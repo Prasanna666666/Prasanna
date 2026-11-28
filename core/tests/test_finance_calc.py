@@ -19,6 +19,7 @@ from atlas_core.finance_calc import (
     summary_records,
     total,
     transactions,
+    unusual,
     verify_summary,
 )
 from atlas_core.records import Record, RecordError
@@ -215,3 +216,27 @@ def test_possible_duplicates_are_reported_for_the_owner_and_still_counted():
     ]
     counted = transactions(rows)
     assert possible_duplicates(counted) == [["a1", "b7"]] and total(counted) == Decimal("212.51")
+
+
+def test_an_expense_far_above_the_usual_for_its_category_is_found_exactly_and_a_first_purchase_never_is():
+    """S6-X09 / S5-X02: more than three times the exact median of at least three earlier expenses in the same category and currency. The median
+    is a Decimal (no float): 3x 40.00 is 120.00, so 120.00 is not unusual and 120.01 is."""
+    rows = [
+        tx("g1", "2026-09-01", "40.00"),
+        tx("g2", "2026-09-08", "38.00"),
+        tx("g3", "2026-09-15", "42.00"),
+        tx("g4", "2026-09-22", "120.00"),  # exactly 3x the median of 38, 40, 42 (40.00): not more than
+        tx("g5", "2026-10-01", "131.01"),  # earlier 38, 40, 42, 120: median 41.00, 3x = 123.00
+        tx("r1", "2026-09-01", "900.00", category="rent"),  # a first purchase in its category: nothing to compare with
+        tx("u1", "2026-09-30", "999.00", kind="income", category="groceries"),  # income is not an expense
+    ]
+    found = unusual(transactions(rows))
+    assert [(u.record_id, u.amount, u.typical) for u in found] == [("g5", Decimal("131.01"), Decimal("41.00"))]
+    assert all(isinstance(u.typical, Decimal) for u in found)
+
+
+def test_unusual_compares_only_within_one_currency_and_category():
+    eur = [tx(f"e{i}", f"2026-09-0{i}", "10.00") for i in range(1, 4)]
+    usd = Record("d1", "finance", "2026-09-05", "groceries d1", {"amount": "100.00", "currency": "USD", "kind": "expense", "category": "groceries"})
+    fuel = tx("f1", "2026-09-06", "100.00", category="fuel")
+    assert unusual(transactions([*eur, usd, fuel])) == []

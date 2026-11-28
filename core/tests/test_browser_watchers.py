@@ -9,7 +9,7 @@ import pytest
 
 from atlas_core.actions import ActionGateway, ActionSpec
 from atlas_core.browser import FakeBrowser, run_browser_workflow
-from atlas_core.watchers import Notification, Notifier, bills_due, calendar_conflicts, record_duplicates
+from atlas_core.watchers import Notification, Notifier, bills_due, calendar_conflicts, record_duplicates, unusual_transactions
 
 pytestmark = pytest.mark.criterion(8)
 ALLOWED = frozenset({"shop.example.invalid"})
@@ -136,3 +136,9 @@ def test_record_duplicates_need_a_shared_identity_not_a_similar_name():
     ]
     found = record_duplicates("calendar", events)
     assert [(n.kind, n.dedupe_key, n.suggested_action) for n in found] == [("possible_duplicate", "duplicate:x:y", "calendar.archive")]
+
+
+def test_an_unusual_transaction_notification_carries_a_kind_and_an_id_and_no_figure():
+    [n] = unusual_transactions(["g9"])
+    assert (n.kind, n.record_id, n.dedupe_key, n.suggested_action) == ("unusual_transaction", "g9", "unusual:g9", "finance.review")
+    assert not any(ch.isdigit() for ch in n.kind + n.priority)  # no amount anywhere in what the OS could show

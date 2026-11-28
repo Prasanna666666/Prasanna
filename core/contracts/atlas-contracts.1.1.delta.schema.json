@@ -1932,7 +1932,8 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "calendar_conflict"
+                  "calendar_conflict",
+                  "possible_duplicate"
                 ]
               },
               "record_id": {
@@ -1958,7 +1959,7 @@
           }
         }
       },
-      "description": "What needs the owner's attention, computed by code from the owner's own records (today: overlapping calendar events). Owner client only; a push to another device carries only a kind and an id."
+      "description": "What needs the owner's attention, computed by code from the owner's own records: overlapping calendar events, and contacts or events that look like one thing recorded twice (UC-L23; reported, never merged). Owner client only; a push to another device carries only a kind and an id."
     },
     "RecordList": {
       "type": "object",
@@ -2025,7 +2026,8 @@
           "enum": [
             "ready",
             "empty",
-            "denied"
+            "denied",
+            "failed"
           ]
         },
         "currency": {
@@ -2145,6 +2147,72 @@
         },
         "computed_by_code": {
           "type": "boolean"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "bad_duplicate",
+            "bad_date"
+          ],
+          "description": "Why no figure is shown when state is failed (UC-L23): a duplicate mark that does not match its original, or a transaction date that cannot be read."
+        },
+        "possible_duplicates": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "Groups of transaction ids that look like one transaction recorded more than once (same day, exact amount, currency, kind and merchant). Reported for the owner; every one is still counted (UC-L23).",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            }
+          }
+        },
+        "unusual": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Expenses more than three times the exact median of at least three earlier expenses in the same currency and category, computed by code (S6-X09). Still counted.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "record_id",
+              "day",
+              "category",
+              "currency",
+              "amount",
+              "typical"
+            ],
+            "properties": {
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "day": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "category": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "amount": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "typical": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2,3}$",
+                "description": "The exact median it was compared with; the median of two two-place amounts can have three places."
+              }
+            }
+          }
         }
       },
       "description": "Spending by month and category, computed by code from the owner's Finance records (never by a model), each total the exact sum of the transactions it names. Served only under a current grant for exactly the Finance domain; otherwise `denied`. Owner client only."

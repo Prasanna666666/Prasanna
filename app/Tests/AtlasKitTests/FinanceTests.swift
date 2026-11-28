@@ -56,4 +56,17 @@ final class FinanceTests: XCTestCase {
         XCTAssertEqual(SourceNames.title("mail"), "Mail")
         XCTAssertEqual(SourceNames.title("something_new"), "Something_new")
     }
+
+    func testUnusualExpensesAndPossibleDuplicatesAreShownWithTheCoresExactFiguresAndSaidToBeCounted() {
+        let response: [String: Any] = [
+            "state": "ready", "currency": "EUR", "transaction_count": 4, "months": [["month": "2026-10", "total": "370.00"]],
+            "latest": ["month": "2026-10", "total": "370.00", "categories": [["category": "groceries", "total": "370.00"]]],
+            "unusual": [["record_id": "g9", "day": "2026-10-20", "category": "groceries", "currency": "EUR", "amount": "250.00", "typical": "40.00"]],
+            "possible_duplicates": [["f3", "f4"]],
+        ]
+        guard case .loaded(let view) = FinanceOutcome.from(response) else { return XCTFail("loaded") }
+        XCTAssertEqual(view.notices.first, "€250.00 for groceries on 2026-10-20 is much more than usual (usually €40.00). It is counted in your totals.")
+        XCTAssertEqual(view.notices.last, "One payment may be recorded twice. Both are counted until you check it.")
+        XCTAssertEqual(FinanceOutcome.notices(["unusual": [["day": "x"]]]), [])  // an incomplete entry is not shown half-filled
+    }
 }

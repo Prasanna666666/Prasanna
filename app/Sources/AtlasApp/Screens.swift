@@ -384,6 +384,7 @@ struct FinanceAreaView: View {
                         Text(view.total).font(.system(size: 34, weight: .semibold).monospacedDigit()).foregroundStyle(theme.textPrimary)
                             .accessibilityLabel("Spent in \(view.monthTitle): \(view.total)")
                         if let change = view.changeLine { Text(change).font(TextStyle.secondary).foregroundStyle(theme.textSecondary) }
+                        ForEach(view.notices, id: \.self) { notice in Text(notice).font(TextStyle.secondary).foregroundStyle(theme.textSecondary) }
                     }
                     if !view.categories.isEmpty { lines("By category", view.categories, theme) }
                     if view.months.count > 1 { lines("Month by month", view.months, theme) }

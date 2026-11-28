@@ -20,7 +20,7 @@ from .errors import CoreError, user_error
 from .events import SafeLog
 from .evidence import CitationError, SourceStore, resolve
 from .exact import ExactError, compute
-from .finance_calc import MONEY_DOMAIN, CalcError, by_category, by_month, month_over_month, possible_duplicates, previous_month, transactions
+from .finance_calc import MONEY_DOMAIN, CalcError, by_category, by_month, month_over_month, possible_duplicates, previous_month, transactions, unusual
 from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels
 from .health_calc import HEALTH_DOMAIN, summarise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
@@ -616,6 +616,10 @@ class TaskService:
             "currency": "EUR",
             "transaction_count": len(txs),
             "possible_duplicates": possible_duplicates(txs),  # reported for the owner to confirm; every one of them is still counted
+            "unusual": [  # computed by code: more than three times the median of the earlier expenses in the same category (still counted)
+                {"record_id": u.record_id, "day": u.day, "category": u.category, "currency": u.currency, "amount": str(u.amount), "typical": str(u.typical)}
+                for u in unusual(txs)[-20:]
+            ],
             "months": [{"month": m, "total": str(t)} for m, t in list(spending.items())[-12:]],
             "latest": latest,
             "computed_by_code": True,

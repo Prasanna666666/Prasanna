@@ -183,6 +183,42 @@ def recurring(txs: Iterable[Tx], min_months: int = 3) -> list[tuple[str, Decimal
     return found
 
 
+UNUSUAL_FACTOR = Decimal(3)
+UNUSUAL_HISTORY = 3
+
+
+@dataclass(frozen=True)
+class Unusual:
+    record_id: str
+    day: str
+    category: str
+    currency: str
+    amount: Decimal
+    typical: Decimal  # the exact median of the earlier expenses it is compared with
+
+
+def _median(values: list[Decimal]) -> Decimal:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2  # exact: two-place amounts halve exactly
+
+
+def unusual(txs: Iterable[Tx], factor: Decimal = UNUSUAL_FACTOR, history: int = UNUSUAL_HISTORY) -> list[Unusual]:
+    """Expenses more than `factor` times the median of the EARLIER expenses in the same currency and category, once at least `history` of them
+    exist (S6-X09, S5-X02): computed by code, in exact decimals, oldest first. A first purchase is never unusual: there is nothing to compare it with.
+    Reported for the owner; nothing is hidden, moved or changed."""
+    seen: dict[tuple[str, str], list[Decimal]] = defaultdict(list)
+    found = []
+    for t in sorted((t for t in txs if t.kind == "expense"), key=lambda t: (t.day, t.record_id)):
+        earlier = seen[(t.currency, t.category)]
+        if len(earlier) >= history:
+            typical = _median(earlier)
+            if t.amount > typical * factor:
+                found.append(Unusual(t.record_id, t.day, t.category, t.currency, t.amount, typical))
+        earlier.append(t.amount)
+    return found
+
+
 def budget_variance(txs: Iterable[Tx], month: str, budgets: Mapping[str, Decimal]) -> dict[str, tuple[Decimal, Decimal, Decimal]]:
     """Per budgeted category: (spent, budget, variance = budget - spent). Positive variance means under budget."""
     spent = by_category(txs, month)

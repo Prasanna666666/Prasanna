@@ -520,3 +520,49 @@ def test_the_finance_summary_counts_a_confirmed_duplicate_once_lists_look_alikes
         assert bad["state"] == "failed" and bad["code"] == "bad_duplicate" and bad["latest"] is None and bad["months"] == []
     finally:
         world.close()
+
+
+def test_the_finance_summary_lists_unusual_expenses_computed_by_code_and_still_counts_them(tmp_path):
+    """S6-X09 / S5-X02 over the signed API, under the Finance grant: a grocery bill far above the usual is listed with its exact figure and the
+    exact median it was compared with; the month total still includes it. Without the grant nothing is listed."""
+    (tmp_path / "w").mkdir()
+    world = DomainWorld(tmp_path / "w")
+    usual = [fin(f"g{i}", f"2026-10-0{i}", amount, "groceries", merchant="Market") for i, amount in enumerate(("40.00", "38.00", "42.00"), start=1)]
+    world.sources["finance"] = InMemoryRecords("finance", [*usual, fin("g9", "2026-10-20", "250.00", "groceries", merchant="Market")])
+    try:
+        core = started(world)
+        owner = world.client()
+        assert "unusual" not in owner.finance_summary()  # denied: nothing read, nothing listed
+        world.enable(core, "finance")
+        out = owner.finance_summary()
+        assert out["unusual"] == [{"record_id": "g9", "day": "2026-10-20", "category": "groceries", "currency": "EUR", "amount": "250.00", "typical": "40.00"}]
+        assert out["latest"]["total"] == "370.00"  # 40 + 38 + 42 + 250: listed, never removed
+    finally:
+        world.close()
+
+
+def test_every_finance_summary_the_core_serves_matches_the_api_1_1_contract(tmp_path):
+    """The contract is strict (no extra field): the served summary validates against FinanceSummary in each state it can take, including the
+    look-alikes, unusual expenses (S6-X09) and the refused state with its code (UC-L23)."""
+    from atlas_core import contracts
+
+    (tmp_path / "w").mkdir()
+    world = DomainWorld(tmp_path / "w")
+    usual = [fin(f"g{i}", f"2026-10-0{i}", a, "groceries", merchant=f"Shop {i}") for i, a in enumerate(("40.01", "38.00", "42.00", "39.00", "43.00"), start=1)]
+    twice = fin("g6", "2026-10-04", "39.00", "groceries", merchant="Shop 4")  # g4 recorded again: a look-alike
+    source = InMemoryRecords("finance", [*usual, twice, fin("g9", "2026-10-20", "250.00", "groceries", merchant="Market")])
+    world.sources["finance"] = source
+    try:
+        core = started(world)
+        owner = world.client()
+        contracts.validate("FinanceSummary", owner.finance_summary(), "1.1")  # denied
+        world.enable(core, "finance")
+        ready = owner.finance_summary()
+        assert ready["unusual"][0]["typical"] == "39.505" and ready["possible_duplicates"] == [["g4", "g6"]]  # median of 38, 39, 39, 40.01, 42, 43
+        contracts.validate("FinanceSummary", ready, "1.1")
+        source.put(Record("x1", "finance", "2026-10-21", "groceries x1", {**fin("x1", "2026-10-21", "1.00").fields, "duplicate_of": "missing"}))
+        failed = owner.finance_summary()
+        assert failed["state"] == "failed"
+        contracts.validate("FinanceSummary", failed, "1.1")
+    finally:
+        world.close()

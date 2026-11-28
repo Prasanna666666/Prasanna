@@ -57,6 +57,12 @@ def calendar_conflicts(events: Iterable[tuple[str, datetime, datetime]]) -> list
     return out
 
 
+def unusual_transactions(record_ids: Iterable[str]) -> list[Notification]:
+    """One notification per transaction the Finance calculation found unusual (finance_calc.unusual). Like every notification it carries a kind and
+    a record id only: no amount, merchant or category, which the owner sees after opening it, through the Finance grant."""
+    return [Notification("unusual_transaction", rid, "normal", f"unusual:{rid}", "finance.review") for rid in record_ids]
+
+
 MIN_PHONE_DIGITS = 7
 
 

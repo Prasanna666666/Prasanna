@@ -36,6 +36,9 @@ public struct FinanceView: Equatable {
     public let changeLine: String?
     public let months: [Line]
     public let basis: String
+    /// Plain sentences about expenses the Core found far above the usual for their category, and look-alikes that may be recorded twice. The
+    /// figures are the Core's, exactly as sent; nothing is hidden, and every one of them is still counted.
+    public var notices: [String] = []
 }
 
 public enum FinanceOutcome {
@@ -52,6 +55,20 @@ public enum FinanceOutcome {
     public static func money(_ amount: String, currency: String) -> String {
         let symbol = currency == "EUR" ? "€" : currency + " "
         return amount.hasPrefix("-") ? "-" + symbol + amount.dropFirst() : symbol + amount
+    }
+
+    /// S6-X09 / UC-L23: what the Core found by code that the owner may want to look at. Amounts are shown exactly as the Core computed them.
+    public static func notices(_ response: [String: Any]) -> [String] {
+        var out: [String] = []
+        for entry in response["unusual"] as? [[String: Any]] ?? [] {
+            guard let day = entry["day"] as? String, let category = entry["category"] as? String, let amount = entry["amount"] as? String,
+                  let typical = entry["typical"] as? String else { continue }
+            let currency = entry["currency"] as? String ?? "EUR"
+            out.append("\(money(amount, currency: currency)) for \(category) on \(day) is much more than usual (usually \(money(typical, currency: currency))). It is counted in your totals.")
+        }
+        let twice = (response["possible_duplicates"] as? [[String]] ?? []).count
+        if twice > 0 { out.append(twice == 1 ? "One payment may be recorded twice. Both are counted until you check it." : "\(twice) payments may be recorded twice. All are counted until you check them.") }
+        return out
     }
 
     public static func from(_ response: [String: Any]) -> LoadState<FinanceView> {
@@ -79,7 +96,9 @@ public enum FinanceOutcome {
             }
             let count = response["transaction_count"] as? Int ?? 0
             let basis = "Spending only, added up by Atlas from \(count) transactions on this Mac. These are not account balances."
-            return .loaded(FinanceView(monthTitle: monthTitle(month), total: money(total, currency: currency), categories: categories, changeLine: change, months: months, basis: basis))
+            var view = FinanceView(monthTitle: monthTitle(month), total: money(total, currency: currency), categories: categories, changeLine: change, months: months, basis: basis)
+            view.notices = notices(response)
+            return .loaded(view)
         default: return .unavailable(.unknownState)
         }
     }

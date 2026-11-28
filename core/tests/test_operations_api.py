@@ -480,3 +480,14 @@ def test_a_refused_write_tells_the_owner_why_and_writes_nothing(world):
     assert fixed["status"] == "done" and [r["id"] for r in owner.records("calendar")] == ["e1"]
     again = owner.act("calendar.create", {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T09:00:00+02:00"}})
     assert (again["status"], again["code"]) == ("refused", "exists")
+
+
+def test_the_attention_list_with_possible_duplicates_matches_the_api_1_1_contract(world):
+    from atlas_core import contracts
+
+    owner = world.client()
+    for rid in ("c1", "c2"):
+        owner.act("contacts.create", {"id": rid, "date": "2026-10-01", "title": "Ana", "fields": {"name": "Ana", "email": "ana@example.org"}})
+    items = owner.attention()
+    assert [i["kind"] for i in items] == ["possible_duplicate"]
+    contracts.validate("AttentionList", {"items": items}, "1.1")
