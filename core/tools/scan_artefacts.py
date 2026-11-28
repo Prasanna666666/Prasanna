@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
 
 def sentinels() -> tuple[str, ...]:
-    from conftest import ALL_SENTINELS  # the same list the in-process redaction tests use
+    from sentinels import ALL_SENTINELS  # the same list the in-process redaction tests use; no imports, so a bare Python can scan
 
     return tuple(ALL_SENTINELS)
 

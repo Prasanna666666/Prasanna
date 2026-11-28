@@ -234,8 +234,12 @@ jobs:
         run: |
           udid="$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")"
           xcodebuild test -project AtlasPhone.xcodeproj -scheme AtlasPhone -destination "id=$udid" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$PWD/phone-ui.xcresult"
-      - uses: actions/upload-artifact@v4
+      - name: Scan the result bundle for personal-content sentinels before it is published (S3-C09)
+        id: scan
         if: always()
+        run: python3 -I core/tools/scan_artefacts.py ios/phone-ui.xcresult  # the sentinel list needs no installed package
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scan.outcome == 'success'  # kept for a failed audit too, but never a bundle that failed the scan
         with:
           name: phone-ui-results
           path: ios/phone-ui.xcresult
@@ -261,8 +265,12 @@ jobs:
           brew install xcodegen
           xcodegen generate
           TEST_RUNNER_ATLAS_CI_PYTHON="$(which python)" ATLAS_CI_PYTHON="$(which python)" xcodebuild test -project AtlasMac.xcodeproj -scheme AtlasMac -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -resultBundlePath "$PWD/mac-ui.xcresult"
-      - uses: actions/upload-artifact@v4
+      - name: Scan the result bundle for personal-content sentinels before it is published (S3-C09)
+        id: scan
         if: always()
+        run: python3 -I core/tools/scan_artefacts.py app/xcode/mac-ui.xcresult  # the sentinel list needs no installed package
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scan.outcome == 'success'  # kept for a failed audit too, but never a bundle that failed the scan
         with:
           name: mac-ui-results
           path: app/xcode/mac-ui.xcresult
@@ -342,7 +350,11 @@ jobs:
       - run: bandit -q -r ../images/src -c ../images/pyproject.toml -ll
       - run: pip-audit
       - run: cyclonedx-py environment -o sbom.json
+      - name: Scan the SBOM for personal-content sentinels before it is published (S3-C09)
+        id: scan
+        run: python3 -I ../core/tools/scan_artefacts.py sbom.json
       - uses: actions/upload-artifact@v4
+        if: steps.scan.outcome == 'success'
         with:
           name: sbom
           path: finance/sbom.json

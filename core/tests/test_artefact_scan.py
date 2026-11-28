@@ -69,3 +69,33 @@ def test_the_ci_failure_paths_job_runs_the_core_jobs_own_steps_and_asserts_both_
                    'test "${{ steps.b.outputs.scan }}" = "failure"', 'test "${{ steps.b.outputs.published }}" != "success"',
                    'test "${{ steps.b.outcome }}" = "failure"', 'test "${{ steps.fetch-b.outcome }}" = "failure"'):  # fmt: skip
         assert needle in job, needle
+
+
+# Binary uploads the text scan cannot inspect, with the reason each is published anyway.
+BINARY_UPLOADS = {
+    "mac-app-launch-screenshot": "a PNG of the first-run screen of a fresh app with no source enabled",
+    "Atlas-app-unsigned": "the compressed app bundle built from the repository's own sources",
+}
+
+
+def test_every_artefact_the_workflow_publishes_is_scanned_first_and_held_back_when_the_scan_fails():
+    """S3-C09: every upload in the workflow comes after a sentinel scan of what it publishes and runs only if that scan passed: the core jobs
+    through the shared action (the default success() condition), the macOS and phone UI result bundles and the SBOM through an explicit
+    `steps.scan.outcome == 'success'` gate. Before this, the UI result bundles were published with `if: always()` and the SBOM unscanned."""
+    import yaml
+
+    workflow = yaml.safe_load((ROOT.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    unscanned = []
+    for job_name, job in workflow["jobs"].items():
+        steps = job.get("steps", [])
+        for index, step in enumerate(steps):
+            if not str(step.get("uses", "")).startswith("actions/upload-artifact"):
+                continue
+            name = step.get("with", {}).get("name", "")
+            if name in BINARY_UPLOADS or name.startswith("seeded-") or job_name == "core-failure-paths":
+                continue
+            scans = [s for s in steps[:index] if "scan_artefacts.py" in str(s.get("run", "")) and s.get("id")]
+            gated = bool(scans) and f"steps.{scans[-1]['id']}.outcome == 'success'" in str(step.get("if", ""))
+            if not gated:
+                unscanned.append(f"{job_name}:{name}")
+    assert unscanned == []

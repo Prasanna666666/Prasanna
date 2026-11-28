@@ -12,6 +12,18 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sentinels import (  # noqa: F401  (re-exported: every test imports them from conftest)
+    ALL_SENTINELS,
+    KEY,
+    SENTINEL_ATTACH,
+    SENTINEL_DOC,
+    SENTINEL_EMAIL,
+    SENTINEL_FILENAME,
+    SENTINEL_FIN,
+    SENTINEL_HEALTH,
+    SENTINEL_QUESTION,
+    SENTINEL_SUBJECT,
+)
 
 from atlas_core.answer import LanguageIn
 from atlas_core.events import SafeLog
@@ -22,18 +34,8 @@ from atlas_core.policy import InMemoryGrants, PolicyEngine
 from atlas_core.service import Deps, FaultInjector, TaskService
 from atlas_core.tasks import TaskStore
 
-KEY = "test-only-task-store-key-0001"
 T0 = datetime(2026, 11, 20, 12, 0, 0, tzinfo=UTC)
 
-SENTINEL_QUESTION = "QUESTION-SENTINEL-what-is-the-secret-total"
-SENTINEL_DOC = "DOCTEXT-SENTINEL-4471"
-SENTINEL_FIN = "FINANCE-SENTINEL-8841"
-SENTINEL_HEALTH = "HEALTH-SENTINEL-2207"
-SENTINEL_ATTACH = "ATTACH-SENTINEL-5530"
-SENTINEL_SUBJECT = "SUBJECT-SENTINEL-6612"
-SENTINEL_EMAIL = "owner.sentinel@example.invalid"
-SENTINEL_FILENAME = "filename-sentinel-9035.pdf"
-ALL_SENTINELS = (SENTINEL_QUESTION, SENTINEL_DOC, SENTINEL_FIN, SENTINEL_HEALTH, SENTINEL_ATTACH, SENTINEL_SUBJECT, SENTINEL_EMAIL, SENTINEL_FILENAME, KEY)
 
 DOC_PAGE1 = f"Invoice {SENTINEL_DOC}: the total due is 1250.50 euro."
 DOC_PAGE2 = "Payment received on 2026-03-14."
