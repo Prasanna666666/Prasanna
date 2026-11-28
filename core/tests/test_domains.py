@@ -566,3 +566,75 @@ def test_every_finance_summary_the_core_serves_matches_the_api_1_1_contract(tmp_
         contracts.validate("FinanceSummary", failed, "1.1")
     finally:
         world.close()
+
+
+def _standing(rid, kind, amount, **fields):
+    return Record(rid, "finance", fields.pop("date", "2026-10-01"), f"{kind} {rid}", {"amount": amount, "currency": "EUR", "kind": kind, **fields})
+
+
+def test_the_finance_summary_serves_budget_variance_and_statement_reconciliation_by_code_under_the_finance_grant(tmp_path, monkeypatch):
+    """UC-017 over the signed API 1.1: the latest month's spending against each migrated monthly budget, and each statement's stated closing balance
+    against its opening balance plus the period's income less its expenses, exact and validated against the strict contract. A budget or a statement is
+    never counted as a transaction. Without the grant nothing is read; a withdrawal during the reconciliation withholds every figure."""
+    from atlas_core import contracts
+    from atlas_core import service as service_module
+
+    (tmp_path / "w").mkdir()
+    world = DomainWorld(tmp_path / "w")
+    records = [
+        *FINANCE,  # rent 412.30, tea 0.10 + 0.20 and income 3000.00 in 2026-10
+        fin("old", "2026-09-30", "5.00", "tea"),  # outside the statement period
+        _standing("b-rent", "budget", "400.00", category="rent", period="monthly"),
+        _standing("b-tea", "budget", "0.30", category="tea", period="monthly"),
+        _standing("b-food", "budget", "100.00", category="food", period="monthly"),
+        _standing("s-ok", "statement", "3587.40", opening="1000.00", period_start="2026-10-01", period_end="2026-10-31", date="2026-10-31"),
+        _standing("s-off", "statement", "3587.41", opening="1000.00", period_start="2026-10-01", period_end="2026-10-31", date="2026-10-31"),
+    ]
+    world.sources["finance"] = InMemoryRecords("finance", records)
+    try:
+        core = started(world)
+        owner = world.client()
+        denied = owner.finance_summary()
+        assert denied["state"] == "denied" and "budgets" not in denied and "statements" not in denied
+        world.enable(core, "finance")
+        out = owner.finance_summary()
+        contracts.validate("FinanceSummary", out, "1.1")
+        assert out["transaction_count"] == 5 and out["latest"]["total"] == "412.60"  # budgets and statements are not transactions
+        assert out["budgets"] == [
+            {"month": "2026-10", "category": "food", "currency": "EUR", "budget": "100.00", "spent": "0.00", "variance": "100.00", "state": "under"},
+            {"month": "2026-10", "category": "rent", "currency": "EUR", "budget": "400.00", "spent": "412.30", "variance": "-12.30", "state": "over"},
+            {"month": "2026-10", "category": "tea", "currency": "EUR", "budget": "0.30", "spent": "0.30", "variance": "0.00", "state": "on"},
+        ]
+        ok, off = out["statements"]
+        assert (ok["state"], ok["difference"], ok["computed_closing"], ok["income"], ok["expenses"]) == ("matched", "0.00", "3587.40", "3000.00", "412.60")
+        assert (off["state"], off["difference"], off["transaction_count"]) == ("differs", "0.01", 4)
+        assert off["transaction_ids"] == ["i1", "f1", "f2", "f3"]  # the transactions in the period, oldest first; the one on 2026-09-30 is not among them
+        real = service_module.statement_checks
+
+        def withdraw_while_reconciling(*args, **kwargs):
+            found = real(*args, **kwargs)
+            core.designation.withdraw("finance", "withdraw-finance-during-reconciliation")
+            return found
+
+        monkeypatch.setattr(service_module, "statement_checks", withdraw_while_reconciling)
+        withheld = owner.finance_summary()
+        assert withheld["state"] == "denied" and "statements" not in withheld and "budgets" not in withheld
+    finally:
+        world.close()
+
+
+def test_two_budgets_for_one_category_withhold_every_figure_with_a_code(tmp_path):
+    from atlas_core import contracts
+
+    (tmp_path / "w").mkdir()
+    world = DomainWorld(tmp_path / "w")
+    twice = [_standing("b1", "budget", "400.00", category="rent"), _standing("b2", "budget", "450.00", category="rent")]
+    world.sources["finance"] = InMemoryRecords("finance", [*FINANCE, *twice])
+    try:
+        core = started(world)
+        world.enable(core, "finance")
+        out = world.client().finance_summary()
+        assert (out["state"], out["code"], out["latest"]) == ("failed", "duplicate_budget", None)
+        contracts.validate("FinanceSummary", out, "1.1")
+    finally:
+        world.close()

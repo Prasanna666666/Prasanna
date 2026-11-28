@@ -2277,9 +2277,12 @@
           "type": "string",
           "enum": [
             "bad_duplicate",
-            "bad_date"
+            "bad_date",
+            "duplicate_budget",
+            "bad_period",
+            "bad_amount"
           ],
-          "description": "Why no figure is shown when state is failed (UC-L23): a duplicate mark that does not match its original, or a transaction date that cannot be read."
+          "description": "Why no figure is shown when state is failed: a duplicate mark that does not match its original (UC-L23), a transaction date that cannot be read, two budgets for one category and currency, or a statement whose period or balances cannot be read."
         },
         "possible_duplicates": {
           "type": "array",
@@ -2335,6 +2338,139 @@
                 "type": "string",
                 "pattern": "^-?[0-9]{1,12}\\.[0-9]{2,3}$",
                 "description": "The exact median it was compared with; the median of two two-place amounts can have three places."
+              }
+            }
+          }
+        },
+        "budgets": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "The latest month's spending per budgeted category against the owner's monthly budget records, computed by code in exact decimals in the budget's own currency. variance = budget - spent: under, on or over budget (UC-017).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "month",
+              "category",
+              "currency",
+              "budget",
+              "spent",
+              "variance",
+              "state"
+            ],
+            "properties": {
+              "month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}$"
+              },
+              "category": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "budget": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "spent": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "variance": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "under",
+                  "on",
+                  "over"
+                ]
+              }
+            }
+          }
+        },
+        "statements": {
+          "type": "array",
+          "maxItems": 24,
+          "description": "Each statement record reconciled by code: opening + income - expenses recorded in the period (both days included, one currency) against the stated closing balance; matched, or the exact difference (closing - computed_closing) and the transactions in the period (UC-017).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "period_start",
+              "period_end",
+              "currency",
+              "opening",
+              "closing",
+              "income",
+              "expenses",
+              "computed_closing",
+              "difference",
+              "state",
+              "transaction_count",
+              "transaction_ids"
+            ],
+            "properties": {
+              "period_start": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "period_end": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "opening": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "closing": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "income": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "expenses": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "computed_closing": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "difference": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "matched",
+                  "differs"
+                ]
+              },
+              "transaction_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "transaction_ids": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                },
+                "description": "The transactions in the period, oldest first; the first 200 when there are more (transaction_count is the whole number)."
               }
             }
           }

@@ -240,3 +240,158 @@ def test_unusual_compares_only_within_one_currency_and_category():
     usd = Record("d1", "finance", "2026-09-05", "groceries d1", {"amount": "100.00", "currency": "USD", "kind": "expense", "category": "groceries"})
     fuel = tx("f1", "2026-09-06", "100.00", category="fuel")
     assert unusual(transactions([*eur, usd, fuel])) == []
+
+
+# UC-017: statement reconciliation, budget variance against budget records and loan amortisation, by code in exact decimals.
+from atlas_core.finance_calc import amortise, budget_lines, exact_money, reconcile_statement, statement_checks  # noqa: E402
+
+
+def standing(rid, kind, amount, currency="EUR", **fields):
+    return Record(rid, "finance", fields.pop("date", "2026-10-01"), f"{kind} {rid}", {"amount": amount, "currency": currency, "kind": kind, **fields})
+
+
+def test_budgets_payslips_goals_and_statements_are_never_counted_as_transactions():
+    others = [
+        standing("b", "budget", "400.00", category="groceries"),
+        standing("p", "payslip", "2500.01", period="2026-10", gross="3300.01"),
+        standing("g", "goal", "1200.99", note="bike"),
+        standing("s", "statement", "10.00", opening="0.00", period_start="2026-10-01", period_end="2026-10-31"),
+    ]
+    txs = transactions([*DATA, *others])
+    assert {t.record_id for t in txs} == {r.record_id for r in DATA}
+    assert cash_flow(txs, "2026-10") == cash_flow(transactions(DATA), "2026-10")
+
+
+STATEMENT_TXS = [
+    tx("a", "2026-10-01", "0.10", kind="income", category="interest"),  # the first day is inside
+    tx("b", "2026-10-31", "0.20"),  # the last day is inside
+    tx("c", "2026-11-01", "99.00"),  # the day after is outside
+    tx("d", "2026-09-30", "99.00"),  # the day before is outside
+    Record(
+        "u", "finance", "2026-10-15", "usd", {"amount": "5.00", "currency": "USD", "kind": "expense", "category": "x"}
+    ),  # another currency is never added in
+]
+
+
+def test_a_statement_reconciles_exactly_over_its_inclusive_period_or_states_the_exact_difference():
+    txs = transactions(STATEMENT_TXS)
+    ok = reconcile_statement(txs, "2026-10-01", "2026-10-31", "1000.00", "999.90", "EUR")
+    assert ok.matched and (ok.income, ok.expenses, ok.computed_closing, ok.difference) == (Decimal("0.10"), Decimal("0.20"), Decimal("999.90"), Decimal("0.00"))
+    assert ok.transaction_ids == ("a", "b")
+    off = reconcile_statement(txs, "2026-10-01", "2026-10-31", "1000.00", "999.89", "EUR")
+    assert not off.matched and off.difference == Decimal("-0.01") and off.transaction_ids == ("a", "b")
+    negative = reconcile_statement(txs, "2026-10-01", "2026-10-31", "-0.05", "-0.15", "EUR")  # an overdrawn account
+    assert negative.matched and negative.computed_closing == Decimal("-0.15")
+    empty = reconcile_statement(txs, "2026-12-01", "2026-12-31", "1.00", "1.00", "EUR")
+    assert empty.matched and empty.transaction_ids == ()
+    usd = reconcile_statement(txs, "2026-10-01", "2026-10-31", "10.00", "5.00", "USD")
+    assert usd.matched and usd.transaction_ids == ("u",)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "opening", "closing", "code"),
+    [
+        ("2026-10-31", "2026-10-01", "1.00", "1.00", "bad_period"),
+        ("2026-10", "2026-10-31", "1.00", "1.00", "bad_period"),
+        ("2026-10-01", "2026-10-31", "1.001", "1.00", "bad_amount"),  # never rounded silently
+        ("2026-10-01", "2026-10-31", 1.0, "1.00", "not_exact"),  # a float is refused, never converted
+        ("2026-10-01", "2026-10-31", "", "1.00", "bad_amount"),
+        ("2026-10-01", "2026-10-31", "NaN", "1.00", "bad_amount"),
+    ],
+)
+def test_a_statement_that_cannot_be_reconciled_exactly_is_refused_with_a_code(start, end, opening, closing, code):
+    with pytest.raises(CalcError) as e:
+        reconcile_statement(transactions(STATEMENT_TXS), start, end, opening, closing, "EUR")
+    assert e.value.code == code
+
+
+def test_statement_records_are_reconciled_oldest_first():
+    records = [
+        standing("s2", "statement", "999.90", opening="1000.00", period_start="2026-10-01", period_end="2026-10-31"),
+        standing("s1", "statement", "1000.00", opening="1099.00", period_start="2026-09-01", period_end="2026-09-30"),
+    ]
+    checks = statement_checks(records, transactions(STATEMENT_TXS))
+    assert [(c.end, c.matched, c.difference) for c in checks] == [("2026-09-30", True, Decimal("0.00")), ("2026-10-31", True, Decimal("0.00"))]
+
+
+def test_budget_lines_compare_the_month_with_each_budget_record_exactly_in_its_own_currency():
+    records = [
+        tx("g1", "2026-10-02", "0.10"),
+        tx("g2", "2026-10-03", "0.20"),
+        tx("g0", "2026-09-03", "50.00"),  # another month
+        Record("u1", "finance", "2026-10-04", "usd", {"amount": "7.00", "currency": "USD", "kind": "expense", "category": "groceries"}),
+        standing("bg", "budget", "0.30", category="groceries"),
+        standing("bf", "budget", "10.00", category="fuel"),
+        standing("bu", "budget", "5.00", currency="USD", category="groceries"),
+    ]
+    lines = budget_lines(records, transactions(records), "2026-10")
+    assert [(b.currency, b.category, b.budget, b.spent, b.variance, b.state) for b in lines] == [
+        ("EUR", "fuel", Decimal("10.00"), Decimal("0.00"), Decimal("10.00"), "under"),
+        ("EUR", "groceries", Decimal("0.30"), Decimal("0.30"), Decimal("0.00"), "on"),  # 0.10 + 0.20 is exactly 0.30
+        ("USD", "groceries", Decimal("5.00"), Decimal("7.00"), Decimal("-2.00"), "over"),
+    ]
+    with pytest.raises(CalcError) as e:
+        budget_lines([*records, standing("bg2", "budget", "0.40", category="groceries")], transactions(records), "2026-10")
+    assert e.value.code == "duplicate_budget"
+    with pytest.raises(CalcError) as e2:
+        budget_lines(records, transactions(records), "October")
+    assert e2.value.code == "bad_period"
+
+
+def test_a_loan_schedule_is_exact_rounds_half_up_each_period_and_its_last_payment_settles_the_balance():
+    s = amortise("10000.00", "5", 12)
+    assert s.payment == Decimal("856.07") and len(s.instalments) == 12 and s.rounding == "half_up_cent_per_period_last_payment_settles"
+    first = s.instalments[0]
+    assert (first.interest, first.principal, first.balance) == (
+        Decimal("41.67"),
+        Decimal("814.40"),
+        Decimal("9185.60"),
+    )  # 10000 * 5 / 1200 = 41.666... -> 41.67
+    last = s.instalments[-1]
+    assert (last.payment, last.interest, last.balance) == (Decimal("856.12"), Decimal("3.55"), Decimal("0.00"))
+    assert s.total_interest == sum((i.interest for i in s.instalments), Decimal(0)) == Decimal("272.89")
+    assert s.total_paid == s.principal + s.total_interest == Decimal("10272.89")
+    for before, after in zip(s.instalments, s.instalments[1:], strict=False):
+        assert after.balance == before.balance - after.principal and after.payment == after.interest + after.principal
+    assert all(isinstance(v, Decimal) and v == v.quantize(Decimal("0.01")) for i in s.instalments for v in (i.payment, i.interest, i.principal, i.balance))
+
+
+def test_loan_schedule_edge_cases_zero_rate_one_month_and_a_payment_that_would_overpay():
+    zero = amortise("100.00", "0", 3)  # 33.333... -> 33.33, and the last payment takes the extra cent
+    assert [i.payment for i in zero.instalments] == [Decimal("33.33"), Decimal("33.33"), Decimal("33.34")] and zero.total_interest == Decimal("0.00")
+    one = amortise("1000.00", "12", 1)
+    assert [(i.payment, i.interest, i.balance) for i in one.instalments] == [(Decimal("1010.00"), Decimal("10.00"), Decimal("0.00"))]
+    tiny = amortise("0.10", "0", 12)  # 0.0083 rounds up to 0.01: the loan is repaid after ten payments, never overpaid
+    assert len(tiny.instalments) == 10 and tiny.total_paid == Decimal("0.10") and tiny.instalments[-1].balance == Decimal("0.00")
+    long = amortise("100000.00", "3.5", 360)
+    assert long.payment == Decimal("449.04") and long.instalments[-1].balance == Decimal("0.00") and long.total_paid == long.principal + long.total_interest
+
+
+@pytest.mark.parametrize(
+    ("principal", "rate", "months", "code"),
+    [
+        (10000.0, "5", 12, "not_exact"),
+        ("10000.00", 5.0, 12, "not_exact"),
+        ("10000.001", "5", 12, "bad_amount"),
+        ("0.00", "5", 12, "bad_amount"),
+        ("-1.00", "5", 12, "bad_amount"),
+        ("100.00", "-0.1", 12, "bad_rate"),
+        ("100.00", "100.1", 12, "bad_rate"),
+        ("100.00", "five", 12, "bad_rate"),
+        ("100.00", "5", 0, "bad_term"),
+        ("100.00", "5", 1201, "bad_term"),
+        ("100.00", "5", True, "bad_term"),
+    ],
+)
+def test_a_loan_that_cannot_be_computed_exactly_is_refused_with_a_code(principal, rate, months, code):
+    with pytest.raises(CalcError) as e:
+        amortise(principal, rate, months)
+    assert e.value.code == code
+
+
+def test_exact_money_never_takes_a_float_or_rounds_silently():
+    assert exact_money("1.5") == Decimal("1.50") and exact_money(3) == Decimal("3.00") and exact_money(Decimal("-0.01")) == Decimal("-0.01")
+    for value, code in ((0.1, "not_exact"), (True, "not_exact"), ("0.005", "bad_amount"), ("Infinity", "bad_amount"), ("x", "bad_amount")):
+        with pytest.raises(CalcError) as e:
+            exact_money(value)
+        assert e.value.code == code

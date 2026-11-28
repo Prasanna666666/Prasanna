@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 
 from .records import Record
 from .rules import load_rules
@@ -22,6 +22,7 @@ MONEY_DOMAIN = next(
 CENT = Decimal("0.01")
 ONE_PLACE = Decimal("0.1")
 SUMMARY_PREFIX = "sum-"
+TRANSACTION_KINDS = ("expense", "income")  # the Finance records that are money moving; budgets, payslips, goals and statements are not added to them
 DUPLICATE_OF = "duplicate_of"  # set by the owner on a transaction they confirmed is another record imported twice: kept, never counted again
 
 
@@ -78,6 +79,8 @@ def all_transactions(records: Iterable[Record]) -> list[Tx]:
     for r in records:
         if r.domain != MONEY_DOMAIN or r.record_id.startswith(SUMMARY_PREFIX):
             continue  # a summary is derived: it never feeds another summary
+        if r.fields.get("kind") not in TRANSACTION_KINDS:
+            continue  # a budget, payslip, goal or statement is Finance data, not a transaction: it is never added to spending or income
         day = r.date[:10]
         if len(day) != DAY_LENGTH or day[4] != "-" or day[7] != "-":
             raise CalcError("bad_date")
@@ -289,3 +292,174 @@ def verify_summary(summary: Record, records: Iterable[Record]) -> bool:
     if any(t.month != month or t.category != category or t.kind != "expense" or t.currency != summary.fields.get("currency", "") for t in parts):
         return False
     return total(parts) == Decimal(summary.fields["amount"])
+
+
+_MONTH_LENGTH = 7
+
+
+def _day_or_error(text: str) -> str:
+    if len(text) != DAY_LENGTH or text[4] != "-" or text[7] != "-" or not (text[:4] + text[5:7] + text[8:]).isdigit():
+        raise CalcError("bad_period")
+    return text
+
+
+def exact_money(value: object) -> Decimal:
+    """A money input as an exact Decimal with two places: a Decimal, an int or the text of one, never a float, and never more than two places (nothing is silently rounded)."""
+    if isinstance(value, bool) or not isinstance(value, Decimal | int | str):
+        raise CalcError("not_exact")  # a float (or anything else) is refused, not converted
+    try:
+        d = Decimal(value)
+        if not d.is_finite() or d != d.quantize(CENT):
+            raise CalcError("bad_amount")
+        return d.quantize(CENT)
+    except InvalidOperation:
+        raise CalcError("bad_amount") from None
+
+
+@dataclass(frozen=True)
+class StatementCheck:
+    """A statement period reconciled by code: the stated opening balance plus the income less the expenses recorded in the period, against the stated closing balance."""
+
+    start: str
+    end: str
+    currency: str
+    opening: Decimal
+    closing: Decimal  # as the statement states it
+    income: Decimal
+    expenses: Decimal
+    computed_closing: Decimal
+    difference: Decimal  # closing - computed_closing, exact; zero when matched
+    transaction_ids: tuple[str, ...]  # every transaction in the period and currency, oldest first
+
+    @property
+    def matched(self) -> bool:
+        return self.difference == 0
+
+
+def reconcile_statement(txs: Iterable[Tx], start: str, end: str, opening: object, closing: object, currency: str) -> StatementCheck:
+    """Opening + income - expenses over [start, end] (both days included) in ONE currency, against the stated closing balance: matched, or the exact difference and the transactions it is made of.
+    Computed by two routes (Decimal sums and integer minor units) that must agree. Another currency's transactions are never added in."""
+    start, end = _day_or_error(start), _day_or_error(end)
+    if end < start:
+        raise CalcError("bad_period")
+    open_, close = exact_money(opening), exact_money(closing)
+    inside = sorted((t for t in txs if t.currency == currency and start <= t.day <= end), key=lambda t: (t.day, t.record_id))
+    income, expenses = total(t for t in inside if t.kind == "income"), total(t for t in inside if t.kind == "expense")
+    computed = (open_ + income - expenses).quantize(CENT)
+    by_minor = int(open_ * 100) + sum(t.minor for t in inside if t.kind == "income") - sum(t.minor for t in inside if t.kind == "expense")
+    if Decimal(by_minor) / 100 != computed:
+        raise CalcError("sums_disagree")
+    return StatementCheck(start, end, currency, open_, close, income, expenses, computed, (close - computed).quantize(CENT), tuple(t.record_id for t in inside))
+
+
+def statement_checks(records: Iterable[Record], txs: Iterable[Tx]) -> list[StatementCheck]:
+    """Every Finance statement record (a period with a stated opening and closing balance, e.g. migrated from the legacy app) reconciled against the counted transactions, oldest period first."""
+    items = list(txs)
+    found = []
+    for r in records:
+        if r.domain == MONEY_DOMAIN and r.fields.get("kind") == "statement":
+            fields = r.fields
+            found.append(
+                reconcile_statement(
+                    items, fields.get("period_start", ""), fields.get("period_end", ""), fields.get("opening", ""), fields["amount"], fields["currency"]
+                )
+            )
+    return sorted(found, key=lambda c: (c.end, c.start, c.currency))
+
+
+@dataclass(frozen=True)
+class BudgetLine:
+    month: str
+    category: str
+    currency: str
+    budget: Decimal
+    spent: Decimal
+    variance: Decimal  # budget - spent, exact: positive is under budget, negative over
+
+    @property
+    def state(self) -> str:
+        return "under" if self.variance > 0 else "over" if self.variance < 0 else "on"
+
+
+def budget_lines(records: Iterable[Record], txs: Iterable[Tx], month: str) -> list[BudgetLine]:
+    """The month's spending per budgeted category against the owner's monthly budget records (e.g. migrated from the legacy app), in each budget's own currency, exactly. Two budgets for one
+    category and currency are refused (`duplicate_budget`): which one holds is the owner's decision, never guessed."""
+    if len(month) != _MONTH_LENGTH or month[4] != "-" or not (month[:4] + month[5:]).isdigit():
+        raise CalcError("bad_period")
+    budgets: dict[str, dict[str, Decimal]] = defaultdict(dict)
+    for r in records:
+        if r.domain == MONEY_DOMAIN and r.fields.get("kind") == "budget":
+            category = r.fields.get("category", "uncategorised") or "uncategorised"
+            if category in budgets[r.fields["currency"]]:
+                raise CalcError("duplicate_budget")
+            budgets[r.fields["currency"]][category] = exact_money(r.fields["amount"])
+    items = list(txs)
+    lines = []
+    for currency in sorted(budgets):
+        for category, (spent, budget, variance) in budget_variance(only(items, currency), month, budgets[currency]).items():
+            lines.append(BudgetLine(month, category, currency, budget, spent, variance))
+    return lines
+
+
+@dataclass(frozen=True)
+class Instalment:
+    number: int
+    payment: Decimal
+    interest: Decimal
+    principal: Decimal
+    balance: Decimal  # what is still owed after this payment
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """A fixed-rate loan repaid monthly (an annuity). The nominal annual rate is divided by twelve; each period's interest is the balance times that rate, rounded half-up to the cent in that period;
+    the level payment is the exact annuity payment rounded half-up to the cent, and the last payment is whatever settles the balance exactly (so it can differ from the others by a few cents)."""
+
+    principal: Decimal
+    annual_rate: Decimal  # percent, nominal
+    payment: Decimal  # the level payment
+    instalments: tuple[Instalment, ...]
+    total_interest: Decimal
+    total_paid: Decimal
+    rounding: str = "half_up_cent_per_period_last_payment_settles"
+
+
+MAX_MONTHS = 1200
+MAX_RATE = Decimal(100)
+
+
+def amortise(principal: object, annual_rate_percent: object, months: int) -> Schedule:
+    """A loan amortisation schedule by code, in exact decimals: no float, the rounding stated and applied in every period, and the total interest the exact sum of the per-period interest.
+    Checked by two routes: the payments add up to the principal plus the total interest, in Decimal and in integer minor units, and the balance ends at exactly zero."""
+    loan = exact_money(principal)
+    if isinstance(annual_rate_percent, bool) or not isinstance(annual_rate_percent, Decimal | int | str):
+        raise CalcError("not_exact")
+    try:
+        rate = Decimal(annual_rate_percent)
+    except InvalidOperation:
+        raise CalcError("bad_rate") from None
+    if loan <= 0:
+        raise CalcError("bad_amount")
+    if not rate.is_finite() or rate < 0 or rate > MAX_RATE:
+        raise CalcError("bad_rate")
+    if isinstance(months, bool) or not isinstance(months, int) or not 1 <= months <= MAX_MONTHS:
+        raise CalcError("bad_term")
+    with localcontext() as ctx:
+        ctx.prec = 60  # far beyond any cent that is kept: only the stated roundings below ever round
+        monthly = rate / 1200
+        exact_payment = loan / months if monthly == 0 else loan * monthly / (1 - (1 + monthly) ** -months)
+        payment = exact_payment.quantize(CENT, rounding=ROUND_HALF_UP)
+        balance, rows = loan, []
+        for number in range(1, months + 1):
+            interest = (balance * monthly).quantize(CENT, rounding=ROUND_HALF_UP)
+            pay = (
+                payment if number < months and payment < balance + interest else balance + interest
+            )  # the last payment, or an earlier one that would overpay, settles exactly
+            balance -= pay - interest
+            rows.append(Instalment(number, pay, interest, pay - interest, balance))
+            if balance == 0:
+                break
+    total_interest, total_paid = _decimal_sum(i.interest for i in rows), _decimal_sum(i.payment for i in rows)
+    if total_paid != (loan + total_interest).quantize(CENT) or _minor_sum(int(i.payment * 100) for i in rows) != total_paid or balance != 0:
+        raise CalcError("sums_disagree")
+    return Schedule(loan, rate, payment, tuple(rows), total_interest, total_paid)

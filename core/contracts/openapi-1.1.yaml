@@ -689,7 +689,7 @@ paths:
   /v1/finance/summary:
     get:
       operationId: financeSummary
-      summary: Spending by month and category, computed by code from the owner's Finance records, under a current Finance grant.
+      summary: Spending by month and category, budget variance and statement reconciliation, computed by code from the owner's Finance records, under a current Finance grant.
       x-atlas-status: served by the Core when it has a Finance record source; API 1.1 additive
       parameters:
       - $ref: '#/components/parameters/ApiVersion'

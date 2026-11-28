@@ -20,7 +20,19 @@ from .errors import CoreError, user_error
 from .events import SafeLog
 from .evidence import CitationError, SourceStore, resolve
 from .exact import ExactError, compute
-from .finance_calc import MONEY_DOMAIN, CalcError, by_category, by_month, month_over_month, possible_duplicates, previous_month, transactions, unusual
+from .finance_calc import (
+    MONEY_DOMAIN,
+    CalcError,
+    budget_lines,
+    by_category,
+    by_month,
+    month_over_month,
+    possible_duplicates,
+    previous_month,
+    statement_checks,
+    transactions,
+    unusual,
+)
 from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels
 from .health_calc import HEALTH_DOMAIN, summarise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
@@ -104,6 +116,32 @@ class ModePort(Protocol):
 
     def get(self) -> str: ...
     def set(self, mode: str) -> None: ...
+
+
+def _budget_view(records: list[Any], txs: list[Any], month: str) -> list[dict[str, Any]]:
+    """The month's spending against each monthly budget record (UC-017), computed by code in exact decimals in the budget's own currency."""
+    keys = ("month", "category", "currency")
+    return [
+        {**{k: getattr(b, k) for k in keys}, "budget": str(b.budget), "spent": str(b.spent), "variance": str(b.variance), "state": b.state}
+        for b in budget_lines(records, txs, month)[:50]
+    ]
+
+
+def _statement_view(records: list[Any], txs: list[Any]) -> list[dict[str, Any]]:
+    """Each statement's stated closing balance against its opening balance plus the period's income less its expenses (UC-017), exact; the latest 24."""
+    money = ("opening", "closing", "income", "expenses", "computed_closing", "difference")
+    return [
+        {
+            "period_start": s.start,
+            "period_end": s.end,
+            "currency": s.currency,
+            **{k: str(getattr(s, k)) for k in money},
+            "state": "matched" if s.matched else "differs",
+            "transaction_count": len(s.transaction_ids),
+            "transaction_ids": list(s.transaction_ids[:200]),
+        }
+        for s in statement_checks(records, txs)[-24:]
+    ]
 
 
 class SimulatedCrash(Exception):
@@ -611,7 +649,8 @@ class TaskService:
         if token is None:
             return {"state": "denied", **blank}
         try:
-            result = self._finance_result(transactions(d.finance_records()), blank)
+            records = list(d.finance_records())
+            result = self._finance_result(transactions(records), blank, records)
         except CalcError as error:
             result = {"state": "failed", **blank, "code": error.code}  # e.g. a duplicate mark that does not match its original: no figure is shown
         if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
@@ -619,7 +658,7 @@ class TaskService:
         return result
 
     @staticmethod
-    def _finance_result(txs: list[Any], blank: dict[str, Any]) -> dict[str, Any]:
+    def _finance_result(txs: list[Any], blank: dict[str, Any], records: list[Any]) -> dict[str, Any]:
         spending = by_month(txs)
         if not spending:
             return {"state": "empty", **blank, "transaction_count": len(txs)}
@@ -645,6 +684,8 @@ class TaskService:
             ],
             "months": [{"month": m, "total": str(t)} for m, t in list(spending.items())[-12:]],
             "latest": latest,
+            "budgets": _budget_view(records, txs, month),
+            "statements": _statement_view(records, txs),
             "computed_by_code": True,
         }
 

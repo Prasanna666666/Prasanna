@@ -79,7 +79,16 @@
         "category",
         "merchant",
         "note",
-        "duplicate_of"
+        "duplicate_of",
+        "period",
+        "period_start",
+        "period_end",
+        "by_date",
+        "opening",
+        "gross",
+        "tax",
+        "pension",
+        "holiday"
       ],
       "required": [
         "amount",
@@ -87,7 +96,12 @@
         "kind"
       ],
       "money": [
-        "amount"
+        "amount",
+        "opening",
+        "gross",
+        "tax",
+        "pension",
+        "holiday"
       ],
       "currency_codes": [
         "currency"
@@ -95,7 +109,11 @@
       "kinds": {
         "kind": [
           "expense",
-          "income"
+          "income",
+          "budget",
+          "payslip",
+          "goal",
+          "statement"
         ]
       }
     },
