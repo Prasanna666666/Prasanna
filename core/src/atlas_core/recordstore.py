@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS history (seq INTEGER PRIMARY KEY AUTOINCREMENT, recor
 CREATE INDEX IF NOT EXISTS history_record ON history(record_id);
 CREATE TABLE IF NOT EXISTS audit_anchor (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS receipts (action_id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, result TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS baseline (owner TEXT PRIMARY KEY, seq INTEGER NOT NULL, at TEXT NOT NULL, sources TEXT NOT NULL);
 """
 
 
@@ -131,6 +132,61 @@ class RecordStore:
 
     def close(self) -> None:
         self._conn.close()
+
+    # -- the "last looked" baseline (UC-005): the history position and the indexed sources' content hashes the owner last saw, durable here ------
+    def baseline(self, owner: str) -> tuple[int, str, dict[str, list[str]]] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT seq, at, sources FROM baseline WHERE owner=?", (owner,)).fetchone()
+        return None if row is None else (int(row["seq"]), str(row["at"]), json.loads(row["sources"]))
+
+    def set_baseline(self, owner: str, seq: int, sources: dict[str, list[str]]) -> str:
+        at = self._clock().isoformat()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO baseline (owner, seq, at, sources) VALUES (?,?,?,?) "
+                "ON CONFLICT(owner) DO UPDATE SET seq=excluded.seq, at=excluded.at, sources=excluded.sources",
+                (owner, seq, at, json.dumps(sources, sort_keys=True)),
+            )
+        return at
+
+    def latest_seq(self) -> int:
+        with self._lock:
+            return int(self._conn.execute("SELECT coalesce(max(seq), 0) FROM history").fetchone()[0])
+
+    def changes_since(self, seq: int) -> list[dict[str, Any]]:
+        """Per record changed after history position `seq`: whether it existed then, whether it exists now, whether it differs, its domain, current
+        title and the time of its latest change. A record created and removed again in between existed at neither point and is left out by the caller."""
+        out = []
+        with self._lock:
+            rows = self._conn.execute("SELECT record_id, max(at) AS at FROM history WHERE seq > ? GROUP BY record_id ORDER BY record_id", (seq,)).fetchall()
+            for row in rows:
+                before = self._conn.execute(
+                    "SELECT after FROM history WHERE record_id=? AND seq <= ? ORDER BY seq DESC LIMIT 1", (row["record_id"], seq)
+                ).fetchone()
+                now = self._conn.execute("SELECT domain, deleted, date, title, fields FROM records WHERE record_id=?", (row["record_id"],)).fetchone()
+                if now is None:
+                    continue  # every history row is written with its record row; none without one
+                was = None if before is None else json.loads(before["after"])
+                existed = was is not None and not was["deleted"]
+                exists = not now["deleted"]
+                same = (
+                    was is not None
+                    and existed
+                    and exists
+                    and (was["date"], was["title"], was["fields"]) == (now["date"], now["title"], json.loads(now["fields"]))
+                )
+                out.append(
+                    {
+                        "id": row["record_id"],
+                        "domain": now["domain"],
+                        "existed": existed,
+                        "exists": exists,
+                        "same": same,
+                        "title": now["title"],
+                        "at": row["at"],
+                    }
+                )
+        return out
 
     # -- reading --------------------------------------------------------------------------------------------------------------------------------
     def get(self, record_id: str, *, include_deleted: bool = False) -> Stored:

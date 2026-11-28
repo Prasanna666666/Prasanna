@@ -31,6 +31,7 @@ from kit.db import connect
 from .access import AccessCheck
 from .documents import FETCH_CHUNK, IndexStore, paragraph_blocks, terms
 from .evidence import StoredSource, sha256_text
+from .evidence import dated as _dated
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 
@@ -447,6 +448,14 @@ class MailIndex(IndexStore):
         out["complete"] = scan_done and paused is None and out["pending"] == 0 and out["failed"] == 0
         return out
 
+    def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
+        """UC-005: every indexed item's content hash and date, by source id (no content). None while this source is not permitted."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            rows = self._conn.execute("SELECT source_id, content_sha, sort_ts FROM msgs WHERE status='indexed'").fetchall()
+        return {r["source_id"]: (str(r["content_sha"]), _dated(r["sort_ts"])) for r in rows}
+
     # -- the source store: what a citation is checked against ----------------------------------------------------------------------------------------------------
     def get(self, source_id: str) -> StoredSource | None:
         """The message as indexed, but only while the mailbox still holds exactly those stored fields. Changed, deleted, malformed now, or access ended: None (fail closed)."""
@@ -459,7 +468,7 @@ class MailIndex(IndexStore):
         parsed = self._current(row)
         if parsed is None:
             return None
-        return StoredSource(row["source_id"], self.source_type, parsed.text(), parts=parsed.parts(), sensitivity=self.label)
+        return StoredSource(row["source_id"], self.source_type, parsed.text(), parts=parsed.parts(), sensitivity=self.label, dated=_dated(row["sort_ts"]))
 
     def _current(self, row: Any) -> Parsed | None:
         try:

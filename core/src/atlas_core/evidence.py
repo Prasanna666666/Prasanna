@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 
@@ -24,6 +25,7 @@ class StoredSource:
     blocks: tuple[tuple[int, int], ...] = ()
     parts: dict[str, tuple[int, int]] = field(default_factory=dict)
     sensitivity: str | None = None  # the TRUSTED label of this source, set by the side that stored it (never by a retriever); None means the type's default
+    dated: str | None = None  # when this version of the source was made (file modification time, message date), as an ISO 8601 time; None if unknown
 
     @property
     def version_sha256(self) -> str:
@@ -32,6 +34,16 @@ class StoredSource:
 
 class SourceStore(Protocol):
     def get(self, source_id: str) -> StoredSource | None: ...
+
+
+def dated(timestamp: float | None) -> str | None:
+    """A stored POSIX time as an ISO 8601 UTC time (seconds), or None when there is none or it is not a usable time."""
+    if timestamp is None:
+        return None
+    try:
+        return datetime.fromtimestamp(float(timestamp), UTC).replace(microsecond=0).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def sha256_text(text: str) -> str:

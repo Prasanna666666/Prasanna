@@ -126,6 +126,10 @@ public final class CoreClient {
     /// What needs the owner's attention, computed by the Core from the owner's own records.
     public func attention() throws -> [[String: Any]] { (try object(call("GET", "/v1/attention")))["items"] as? [[String: Any]] ?? [] }
 
+    /// What changed since the owner last looked (UC-005), and marking exactly that summary as seen. Owner client only.
+    public func changes() throws -> ChangeSummary? { ChangeSummary(try object(call("GET", "/v1/changes"))) }
+    public func markChangesSeen(_ shown: ChangeSummary) throws -> ChangeSummary? { ChangeSummary(try object(call("POST", "/v1/changes/seen", shown.seenRequest))) }
+
     /// Library search over the enabled sources: results plus how much of each source has been read.
     public func librarySearch(_ query: String, scope: [String]) throws -> [String: Any] { try object(call("POST", "/v1/library/search", ["query": query, "scope": scope])) }
 

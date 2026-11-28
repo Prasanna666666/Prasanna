@@ -25,6 +25,7 @@ from .actions import ActionGateway, ApprovalFile, AuditFile, IdempotencyFile, an
 from .api import CoreApi
 from .backup import drill_passed
 from .capabilities import CoreState, asks_first, registry
+from .changes import ChangeLog
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService
 from .designation import DesignationStore, RollbackAnchor
@@ -285,6 +286,7 @@ class Core:
             storage=self._storage_status,
             notifications=self.notifications,
             capabilities=self.capabilities,
+            changes=None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock),
         )
 
     def _storage_report(self) -> StorageReport:

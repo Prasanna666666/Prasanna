@@ -14,7 +14,7 @@ from typing import Any
 from kit.audit import unproven_figures
 
 from .contracts import validate
-from .evidence import CitationError, SourceStore, check_citation
+from .evidence import CitationError, SourceStore, check_citation, resolve
 from .rules import Rules, load_rules
 from .values import LanguageIn
 
@@ -24,6 +24,105 @@ STOPPED_TEXT = "The task was stopped because permission to one or more sources c
 NO_EVIDENCE_TEXT = "No usable source was found for this question, so no answer was produced."
 DENIED_TEXT = "Nothing was searched: Atlas is not allowed to search the kinds of source that were asked for."
 NUMERIC_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b")
+
+
+# A figure as written in a cited passage: a whole number of 3+ digits, a decimal, or a grouped amount (1,250.00). A year or a numeric date is not a figure.
+_FIGURE = re.compile(r"(?<![\w.,/-])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?![\w/-]|[.,]\d)")
+_CLAUSE_END = re.compile(r"[.;:!?\n()]")
+_WORD = re.compile(r"[^\W\d_]+")
+_FILLER = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+        "of",
+        "at",
+        "to",
+        "for",
+        "in",
+        "on",
+        "by",
+        "now",
+        "will",
+        "would",
+        "this",
+        "that",
+        "these",
+        "those",
+        "it",
+        "its",
+        "it's",
+        "amounts",
+        "amount",
+        "comes",
+        "come",
+        "came",
+        "costs",
+        "cost",
+        "new",
+        "old",
+        "revised",
+        "updated",
+        "quoted",
+        "says",
+        "say",
+        "said",
+        "and",
+        "or",
+    ]
+)
+_YEARLIKE = re.compile(r"(?:19|20)\d{2}")
+
+
+def _stated_figures(text: str) -> list[tuple[tuple[str, ...], str, float]]:
+    """(what the figure is of, its unit, its value) for every figure in a passage whose subject is named in the same clause just before it.
+    The subject is the clause's words before the figure without filler words; the unit is the word right after it. Deterministic, no model."""
+    out = []
+    for match in _FIGURE.finditer(text):
+        written = match.group(1)
+        if _YEARLIKE.fullmatch(written):
+            continue
+        clause = _CLAUSE_END.split(text[: match.start()])[-1]
+        subject = tuple(w for w in (x.lower() for x in _WORD.findall(clause)) if w not in _FILLER)[-3:]
+        after = _WORD.match(text[match.end() :].lstrip())
+        if not subject:
+            continue
+        out.append((subject, after.group(0).lower() if after else "", float(written.replace(",", ""))))
+    return out
+
+
+def find_conflicts(citations: Sequence[dict[str, Any]], store: SourceStore) -> list[dict[str, Any]]:
+    """UC-010: cited passages from DIFFERENT sources that state different figures for the same thing (same subject words, same unit). Each
+    conflict lists every differing figure once, with the citation that states it, its source and, when known, that source's date, so the
+    answer shows all of them and prefers none. Citations that do not resolve are ignored here (they already fail the answer)."""
+    seen: dict[tuple[tuple[str, ...], str], dict[float, dict[str, Any]]] = {}
+    sources: dict[tuple[tuple[str, ...], str], set[str]] = {}
+    for position, citation in enumerate(citations):
+        ref = citation["evidence"]
+        try:
+            text = resolve(ref, store)
+        except CitationError:
+            continue
+        stored = store.get(ref["source_id"])
+        for subject, unit, value in _stated_figures(text):
+            key = (subject, unit)
+            sources.setdefault(key, set()).add(ref["source_id"])
+            figure = {"citation": position, "value": value, "source_id": ref["source_id"], "source_type": ref["source_type"]}
+            if stored is not None and stored.dated is not None:
+                figure["dated"] = stored.dated
+            seen.setdefault(key, {}).setdefault(value, figure)
+    conflicts = []
+    for key in sorted(seen):
+        if len(seen[key]) > 1 and len(sources[key]) > 1:
+            conflicts.append({"figures": [seen[key][v] for v in sorted(seen[key])]})
+    return conflicts[:20]
 
 
 def _language(info: LanguageIn, rules: Rules) -> tuple[dict[str, Any], list[str]]:

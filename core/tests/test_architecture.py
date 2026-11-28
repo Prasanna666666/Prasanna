@@ -63,6 +63,7 @@ LAYER = {
     "sync": 5,
     "operations": 6,
     "answer": 5,
+    "changes": 5,
     "tasks": 5,
     "service": 6,
     "consent": 6,

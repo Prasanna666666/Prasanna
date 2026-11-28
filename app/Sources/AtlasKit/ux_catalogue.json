@@ -71,6 +71,7 @@
   "answer_withheld": "The answer is hidden because permission to a source it used was withdrawn.",
   "task_stopped_no_answer": "The task stopped because permission to a source changed. There is no answer.",
   "sensitive_items_excluded": "Some items were left out because they are more sensitive than your permission covers.",
+  "sources_disagree": "Your sources give different figures for the same thing. Each one is shown with where it is from, and Atlas does not choose between them.",
   "indexing_incomplete": "Atlas is still reading your sources, so it may have missed some.",
   "source_unsupported": "Some files are of a kind Atlas cannot read yet.",
   "os_access_missing": "macOS has not allowed Atlas to read some of your sources.",

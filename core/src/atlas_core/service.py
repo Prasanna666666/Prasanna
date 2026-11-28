@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from .answer import NO_EVIDENCE_TEXT, AnswerInput, build_envelope, denied_envelope, stopped_envelope, withheld_envelope
+from .answer import NO_EVIDENCE_TEXT, AnswerInput, build_envelope, denied_envelope, find_conflicts, stopped_envelope, withheld_envelope
 from .coverage import Provider as CoverageProvider
 from .coverage import build_coverage, required_limitations
 from .egress import Denied, EgressGateway, TaintSet
@@ -65,6 +65,13 @@ class OpsPort(Protocol):
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]: ...
     def attention(self) -> dict[str, Any]: ...
     def records(self, domain: str) -> dict[str, Any]: ...
+
+
+class ChangesPort(Protocol):
+    """What the API needs for "what changed since I last looked" (implemented by `changes.ChangeLog`)."""
+
+    def summary(self) -> dict[str, Any]: ...
+    def seen(self, through_seq: int, sources_digest: str) -> dict[str, Any]: ...
 
 
 class DevicesPort(Protocol):
@@ -450,8 +457,11 @@ class TaskService:
         d.faults.hit("mid:verified")
         covered = {p["evidence"]["source_type"] for p in passages} | (set(record["source_scope"]) - {x["source_type"] for x in denied})
         coverage = build_coverage(covered, d.coverage, d.clock())
+        conflicts = (
+            [] if envelope["verification"]["citation_failures"] else find_conflicts(envelope["citations"], d.sources)
+        )  # UC-010: shown, never resolved silently
         self._to(
-            task_id, "verified", step="verified", data={"coverage": coverage, "coverage_types": sorted(covered)}
+            task_id, "verified", step="verified", data={"coverage": coverage, "coverage_types": sorted(covered), "conflicts": conflicts}
         )  # which sources the counts came from, so delivery can tell if one has since been withdrawn
         d.faults.hit("after:verified")
         return envelope
@@ -811,7 +821,11 @@ class TaskService:
         saved = self._d.store.checkpoint(task_id)[1]
         own = envelope == self._d.store.answer(task_id)  # the saved answer itself, not a withheld/denied replacement
         coverage = self._coverage_for_delivery(task_id, saved) if own and "coverage" in saved else build_coverage((), self._d.coverage, self._d.clock())
-        out = {**envelope, "coverage": coverage, "limitations": list(dict.fromkeys([*envelope["limitations"], *required_limitations(coverage)]))}
+        conflicts = saved.get("conflicts", []) if own else []
+        disagree = ["sources_disagree"] if conflicts else []
+        out = {**envelope, "coverage": coverage, "limitations": list(dict.fromkeys([*envelope["limitations"], *required_limitations(coverage), *disagree]))}
+        if conflicts:
+            out["conflicts"] = conflicts  # API 1.1: cited sources that state different figures for the same thing, each with its source and date
         if own and "model" in saved:
             out["model"] = saved["model"]
         return out
