@@ -25,7 +25,7 @@ from .errors import CoreError, user_error
 from .events import new_id
 from .rules import Rules, load_rules
 
-SCHEMA_VERSION = 2  # 2: tasks.creator (the client that created the task)
+SCHEMA_VERSION = 3  # 2: tasks.creator (the client that created the task); 3: tasks.pinned, tasks.archived (the owner's conversation-history marks)
 KEY_ENV, KEY_FILE_ENV = "ATLAS_TASK_KEY", "ATLAS_TASK_KEY_FILE"
 KEYCHAIN_ITEM = "atlas-task-key"  # the dedicated Keychain item that supplies the key on the Mac (provisioning script: not part of this stage)
 STEPS = ("none", "policy_checked", "retrieved", "drafted", "verified")
@@ -196,6 +196,13 @@ class TaskStore:
                 self._conn.execute(
                     "ALTER TABLE tasks ADD COLUMN creator TEXT"
                 )  # additive: tasks made before this have no recorded creator, so only the owner can reach them
+            columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)")}
+            for mark in ("pinned", "archived"):
+                if mark not in columns:
+                    self._conn.execute(
+                        f"ALTER TABLE tasks ADD COLUMN {mark} INTEGER NOT NULL DEFAULT 0"
+                    )  # additive: every earlier task is unpinned and not archived
+            self._conn.execute("PRAGMA secure_delete = ON")  # a deleted conversation's pages are overwritten, not merely unlinked
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:
@@ -411,6 +418,44 @@ class TaskStore:
                     self.transition(task_id, "failed", now, reason="needs_attention", events=[_state("failed"), _error("needs_attention", task_id)])
                     done.append((task_id, "needs_attention"))
         return done
+
+    # -- the owner's conversation history ------------------------------------------------------------------------------------------------
+    def conversations(self, exclude: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+        """Every task as a conversation entry, pinned first, then newest first. The objective (the owner's question) is part of each entry: it is read only for the owner's own
+        history and search, and is never logged. A task whose objective is in `exclude` (a question Atlas asks itself, such as the daily highlights) is not a conversation."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT task_id, state, created_at, objective, pinned, archived FROM tasks ORDER BY pinned DESC, created_at DESC, task_id DESC"
+            ).fetchall()
+        return [
+            {"task_id": r["task_id"], "state": r["state"], "created_at": r["created_at"], "objective": str(r["objective"]),
+             "pinned": bool(r["pinned"]), "archived": bool(r["archived"])}
+            for r in rows if r["objective"] not in exclude
+        ]  # fmt: skip
+
+    def mark(self, task_id: str, *, pinned: bool | None = None, archived: bool | None = None) -> dict[str, bool]:
+        """Pin, unpin, archive or unarchive one conversation. Safe to repeat; an unknown task is `not_found`."""
+        with self._lock:
+            row = self._row(task_id)
+            now_pinned = bool(row["pinned"]) if pinned is None else pinned
+            now_archived = bool(row["archived"]) if archived is None else archived
+            self._conn.execute("UPDATE tasks SET pinned=?, archived=? WHERE task_id=?", (int(now_pinned), int(now_archived), task_id))
+        return {"pinned": now_pinned, "archived": now_archived}
+
+    def delete(self, task_id: str) -> None:
+        """The owner deletes one conversation: the task with its question, checkpoint, stream events and saved answer are removed in one transaction, and the freed pages are
+        overwritten (secure_delete), so nothing of it can be read back. Only a finished task can be deleted (an unfinished one is a conflict: cancel it first)."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if self._row(task_id)["state"] not in TERMINAL:
+                    raise CoreError("conflict")
+                for table in ("task_events", "answers", "tasks"):
+                    self._conn.execute(f"DELETE FROM {table} WHERE task_id=?", (task_id,))
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
 
     # -- events and answers --------------------------------------------------------------------------------------------------------------
     def events_after(self, task_id: str, after: int) -> list[dict[str, Any]]:

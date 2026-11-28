@@ -162,6 +162,7 @@ struct Turn: Identifiable {
     var failure: String?
     var taskID: String?
     var found: SearchOnlyView?  // UC-L08: the model was not available, so no answer was written; what Atlas found instead
+    var note: String? = nil  // a past question reopened from the history whose answer cannot be shown (withheld, none, still running)
 }
 
 struct DeviceRow: Identifiable {
@@ -214,6 +215,11 @@ final class AppModel: ObservableObject {
     @Published var turns: [Turn] = []
     @Published var busy = false
     @Published var failure: String?
+    // Conversation history: read from the Core's durable store, so past questions survive a restart (the logic is HistoryRunner in AtlasKit)
+    @Published var history: LoadState<HistoryPage> = .idle
+    @Published var historyQuery = ""
+    @Published var historyScope = HistoryScope.active
+    @Published var historyMessage: String?
     @Published var selectedCitation: CitationView?
     @Published var evidence: EvidenceState?
     // Activity and approvals
@@ -289,6 +295,7 @@ final class AppModel: ObservableObject {
         launch = .ready
         await refreshConsent()
         await loadSettings()
+        await loadHistory()
     }
 
     func refreshConsent() async {
@@ -637,6 +644,36 @@ final class AppModel: ObservableObject {
                 record(task: text, phase: turns[index].phase ?? .failed, id: turns[index].taskID ?? turns[index].id.uuidString)
             }
         )
+        await loadHistory()  // the question just asked is now in the Core's history
+    }
+
+    // MARK: conversation history
+
+    func loadHistory() async {
+        guard let client else { return }
+        history = .loading
+        history = await HistoryRunner.load(client: client, query: historyQuery, scope: historyScope)
+    }
+
+    func changeHistory(_ entry: HistoryEntry, _ change: HistoryChange) async {
+        guard let client, case .loaded(let page) = history else { return }
+        historyMessage = nil
+        do {
+            let next = try await HistoryRunner.change(client: client, entry: entry, change: change, page: page, scope: historyScope)
+            history = next.entries.isEmpty ? .empty : .loaded(next)
+        } catch {
+            historyMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")
+        }
+    }
+
+    func openHistory(_ entry: HistoryEntry) async {
+        guard let client else { return }
+        switch await HistoryRunner.open(client: client, entry: entry) {
+        case .answer(let view):
+            turns.append(Turn(question: entry.question, answer: view, phase: TaskPhase.from(coreState: entry.state), failure: nil, taskID: entry.id))
+        case .notice(let text):
+            turns.append(Turn(question: entry.question, answer: nil, phase: nil, failure: nil, taskID: entry.id, note: text))
+        }
     }
 
     private func record(task text: String, phase: TaskPhase, id: String) {

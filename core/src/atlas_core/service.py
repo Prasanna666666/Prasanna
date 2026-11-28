@@ -758,6 +758,45 @@ class TaskService:
             raise CoreError("source_denied", task_id)
         return {"citation_index": index, "text": text, "evidence": evidence}
 
+    # -- the owner's conversation history (API 1.1, owner client only) ----------------------------------------------------------------------
+    def conversations(self, query: str, view: str) -> dict[str, Any]:
+        """The owner's past questions, pinned first and then newest first, matched (case-insensitively) against the question text when `query` is given. `view` is `active` (not
+        archived), `archived` or `all`. Each entry says only whether its answer can be read; the answer itself comes from the answer route, so an answer built from a source that is
+        no longer permitted is reported (and served) as withheld, by the same check that route makes."""
+        needle = query.casefold().strip()
+        items: list[dict[str, Any]] = []
+        for entry in self._d.store.conversations(exclude=frozenset({HIGHLIGHTS_QUESTION})):
+            if (view == "active" and entry["archived"]) or (view == "archived" and not entry["archived"]):
+                continue
+            if needle and needle not in entry["objective"].casefold():
+                continue
+            if len(items) == CONVERSATION_LIMIT:
+                return {"items": items, "more": True}
+            items.append({
+                "task_id": entry["task_id"], "question": _tidy(entry["objective"], 200), "state": entry["state"], "created_at": entry["created_at"],
+                "pinned": entry["pinned"], "archived": entry["archived"], "answer": self._answer_state(entry["task_id"], entry["state"]),
+            })  # fmt: skip
+        return {"items": items, "more": False}
+
+    def _answer_state(self, task_id: str, state: str) -> str:
+        if state not in TERMINAL:
+            return "pending"
+        try:
+            envelope = self.answer(task_id)
+        except CoreError:
+            return "none"  # cancelled, expired or failed before an answer was saved
+        return "withheld" if "answer_withheld" in envelope["limitations"] else "ready"
+
+    def change_conversation(self, task_id: str, change: str) -> dict[str, Any]:
+        """Pin, unpin, archive, unarchive or delete one conversation. Delete removes the task, its question, events and answer from the Core's store for good."""
+        store = self._d.store
+        if change == "delete":
+            store.delete(task_id)
+            return {"task_id": task_id, "change": change, "pinned": False, "archived": False, "deleted": True}
+        marks = {"pin": {"pinned": True}, "unpin": {"pinned": False}, "archive": {"archived": True}, "unarchive": {"archived": False}}[change]
+        now = store.mark(task_id, **marks)
+        return {"task_id": task_id, "change": change, **now, "deleted": False}
+
     def purge_source_type(self, source_type: str) -> int:
         """Called when the owner revokes a source type (register it with `DesignationStore.register_purge`): the content that came from it is removed from every task."""
         denied = [{"source_type": source_type, "reason_code": "grant_revoked"}]
@@ -836,6 +875,7 @@ class TaskService:
 
 
 LIBRARY_LIMIT = 20
+CONVERSATION_LIMIT = 200  # entries in one history listing; `more` says when there are others (narrow with a search)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 

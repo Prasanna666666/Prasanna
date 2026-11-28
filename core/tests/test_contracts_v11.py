@@ -583,6 +583,8 @@ NEW_PATHS = {
     "/v1/notifications/dismiss",
     "/v1/notifications/preferences",
     "/v1/capabilities",
+    "/v1/conversations/search",
+    "/v1/conversations/change",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 

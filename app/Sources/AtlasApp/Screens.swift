@@ -96,6 +96,7 @@ struct AskView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.xl) {
                         PageHeader(title: "Ask Atlas", subtitle: model.scopeLine)
+                        HistorySection(model: model)
                         if model.turns.isEmpty {
                             StateNotice(text: model.scope.isEmpty
                                 ? "No sources are enabled, so Atlas has nothing to search. Turn on a source in Settings."
@@ -113,6 +114,72 @@ struct AskView: View {
     }
 }
 
+/// The owner's past questions, read from the Core (they survive a restart): search, pin, archive, delete, and open one to see its answer again.
+struct HistorySection: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(scheme)
+        DisclosureGroup("Past questions") {
+            VStack(alignment: .leading, spacing: Space.sm) {
+                HStack {
+                    TextField("Search your past questions", text: $model.historyQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Search your past questions")
+                        .onSubmit { Task { await model.loadHistory() } }
+                    Picker("Show", selection: $model.historyScope) { ForEach(HistoryScope.allCases, id: \.self) { Text($0.title).tag($0) } }
+                        .fixedSize()
+                        .onChange(of: model.historyScope) { _, _ in Task { await model.loadHistory() } }
+                    Button("Search") { Task { await model.loadHistory() } }
+                }
+                if let message = model.historyMessage { StateNotice(text: message, style: .problem) }
+                content(theme)
+            }
+            .padding(.top, Space.sm)
+        }
+        .font(TextStyle.body)
+    }
+
+    @ViewBuilder private func content(_ theme: Theme) -> some View {
+        switch model.history {
+        case .idle, .loading:
+            StateNotice(text: "Loading your past questions.", style: .loading)
+        case .empty:
+            StateNotice(text: model.historyQuery.isEmpty ? "No past questions here yet." : "No past question matches that search.")
+        case .unavailable(let reason):
+            StateNotice(text: reason.message, style: .warning)
+        case .denied(let text):
+            StateNotice(text: text, style: .warning)
+        case .failed(let text):
+            StateNotice(text: text, style: .problem)
+        case .loaded(let page), .partial(let page, _):
+            if let note = page.moreNote { StateNotice(text: note, style: .info) }
+            ForEach(page.entries) { entry in row(entry, theme) }
+        }
+    }
+
+    @ViewBuilder private func row(_ entry: HistoryEntry, _ theme: Theme) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+            if entry.pinned { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Button(entry.question) { Task { await model.openHistory(entry) } }
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Shows this question and its answer again.")
+                Text(entry.answerNotice ?? entry.stateLine).font(TextStyle.caption).foregroundStyle(theme.textMuted)
+            }
+            Spacer()
+            ForEach(entry.changes, id: \.self) { change in
+                Button(change.label, role: change == .delete ? .destructive : nil) { Task { await model.changeHistory(entry, change) } }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(change.label): \(entry.question)")
+            }
+        }
+        .padding(.vertical, Space.xs)
+        Divider()
+    }
+}
+
 struct TurnView: View {
     @ObservedObject var model: AppModel
     let turn: Turn
@@ -126,6 +193,7 @@ struct TurnView: View {
             if let phase = turn.phase, turn.answer == nil || !phase.isTerminal { PhaseLabel(phase: phase) }
             if let message = turn.failure { StateNotice(text: message + " Your question is still in the box so you can try again.", style: .problem) }
             if let found = turn.found { FoundView(found: found) }
+            if let note = turn.note { StateNotice(text: note, style: .info) }
             if let answer = turn.answer {
                 Text(answer.text).font(TextStyle.body).textSelection(.enabled).foregroundStyle(theme.textPrimary).accessibilityLabel("Atlas answered: \(answer.text)")
                 Text(answer.trust).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)

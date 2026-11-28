@@ -129,6 +129,11 @@ public final class CoreClient {
     /// Library search over the enabled sources: results plus how much of each source has been read.
     public func librarySearch(_ query: String, scope: [String]) throws -> [String: Any] { try object(call("POST", "/v1/library/search", ["query": query, "scope": scope])) }
 
+    /// The owner's conversation history (owner client only): past questions, pinned first then newest first; `query` matches the question text, `scope` is active, archived or all.
+    public func conversations(query: String, scope: String) throws -> [String: Any] { try object(call("POST", "/v1/conversations/search", ["query": query, "view": scope])) }
+    /// Pin, unpin, archive, unarchive or delete one conversation. Delete removes it from the Core for good.
+    public func changeConversation(_ taskID: String, change: String) throws -> [String: Any] { try object(call("POST", "/v1/conversations/change", ["task_id": taskID, "change": change])) }
+
     /// Paired devices (owner only), a pairing offer for a new device, and revocation.
     public func devices() throws -> [[String: Any]] { (try object(call("GET", "/v1/devices")))["devices"] as? [[String: Any]] ?? [] }
     public func openPairingOffer() throws -> [String: Any] { try object(call("POST", "/v1/devices/offer", [:])) }

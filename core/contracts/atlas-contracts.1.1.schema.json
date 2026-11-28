@@ -1091,6 +1091,154 @@
       },
       "description": "Shape only in WP3.1."
     },
+    "ConversationChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "change"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "pin",
+            "unpin",
+            "archive",
+            "unarchive",
+            "delete"
+          ]
+        }
+      },
+      "description": "Change one conversation. Delete removes the task, its question, events and answer from the Core for good; only a finished task can be deleted. Owner client only."
+    },
+    "ConversationChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "change",
+        "pinned",
+        "archived",
+        "deleted"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "pin",
+            "unpin",
+            "archive",
+            "unarchive",
+            "delete"
+          ]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "description": "The conversation's marks after the change; deleted is true only when the Core no longer holds it."
+    },
+    "ConversationList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "more"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task_id",
+              "question",
+              "state",
+              "created_at",
+              "pinned",
+              "archived",
+              "answer"
+            ],
+            "properties": {
+              "task_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "question": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+                "description": "The owner's own question, on one line and shortened. Owner client only; never logged."
+              },
+              "state": {
+                "$ref": "#/$defs/TaskState"
+              },
+              "created_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "withheld",
+                  "none",
+                  "pending"
+                ],
+                "description": "Whether the answer can be read from the answer route now: withheld when a source it was built from is no longer permitted (the same check the answer route makes), none when the task ended without one, pending while it runs."
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean",
+          "description": "True when more conversations match than are listed."
+        }
+      },
+      "description": "The owner's past questions, pinned first and then newest first. The answers are not included: each is fetched from the answer route, which withholds an answer built from a withdrawn source."
+    },
+    "ConversationSearch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query",
+        "view"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+          "description": "Words to find in the owner's past questions (case-insensitive); empty lists every conversation of the view. Never logged."
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "active",
+            "archived",
+            "all"
+          ]
+        }
+      },
+      "description": "List or search the owner's conversation history (UC-031). Owner client only."
+    },
     "Coverage": {
       "type": "object",
       "additionalProperties": false,

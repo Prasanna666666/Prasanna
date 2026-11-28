@@ -50,6 +50,8 @@ WEB_PATHS = frozenset(
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core has an isolated browser
 RECORDS = re.compile(r"^/v1/records/([a-z]{3,16})$")  # API 1.1 only, an enrolled client: the owner's own or a device the owner paired
 REVIEW = "/v1/review"  # API 1.1 only, an enrolled OWNER client only
+CONVERSATIONS_SEARCH = "/v1/conversations/search"  # API 1.1 only, an enrolled OWNER client only: the owner's past questions
+CONVERSATIONS_CHANGE = "/v1/conversations/change"  # API 1.1 only, an enrolled OWNER client only: pin, unpin, archive, unarchive or delete one
 HEALTH_SUMMARY = "/v1/health/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Health source
 FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Finance source
 ATTENTION = "/v1/attention"  # API 1.1 only, an enrolled OWNER client, and only when the Core has the owner's edits store
@@ -171,6 +173,8 @@ class CoreApi:
             FINANCE_SUMMARY: lambda: self._finance(request, client),
             HEALTH_SUMMARY: lambda: self._health(request, client),
             REVIEW: lambda: self._review(request, client),
+            CONVERSATIONS_SEARCH: lambda: self._conversations(request, path, client),
+            CONVERSATIONS_CHANGE: lambda: self._conversations(request, path, client),
             CONNECTORS: lambda: self._connector_list(request, client),
             CAPABILITIES: lambda: self._capability_list(request, client),
         }
@@ -462,6 +466,20 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         return self._reply(200, self._service.review(None if self._ops is None else self._ops.attention), "ReviewResult", "1.1")
+
+    def _conversations(self, request: Request, path: str, client: str) -> Response:
+        """The owner's conversation history: search (or list, with an empty query) and change one entry. An enrolled OWNER client only, refused before the store is read; the
+        question text in a search is never logged or echoed in an error."""
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        body = self._json_body(request)
+        if path == CONVERSATIONS_SEARCH:
+            validate("ConversationSearch", body, "1.1")
+            return self._reply(200, self._service.conversations(body["query"], body["view"]), "ConversationList", "1.1")
+        validate("ConversationChange", body, "1.1")
+        return self._reply(200, self._service.change_conversation(body["task_id"], body["change"]), "ConversationChanged", "1.1")
 
     def _attention(self, request: Request, client: str) -> Response:
         if self._ops is None:

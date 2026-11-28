@@ -617,6 +617,64 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/conversations/search:
+    post:
+      operationId: searchConversations
+      summary: The owner's past questions, pinned first then newest first, optionally matched against the question text (an empty query lists them). Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core (conversation history, UC-031); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ConversationSearch
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The matching conversations; each answer is read from the answer route, which withholds one built from a withdrawn source
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ConversationList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/conversations/change:
+    post:
+      operationId: changeConversation
+      summary: Pin, unpin, archive, unarchive or delete one conversation. Delete removes it from the Core for good; only a finished task can be deleted. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core (conversation history, UC-031); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ConversationChange
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The conversation's marks after the change
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ConversationChanged
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/attention:
     get:
       operationId: attention
