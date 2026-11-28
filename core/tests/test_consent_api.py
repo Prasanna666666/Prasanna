@@ -271,6 +271,7 @@ def test_the_signed_index_status_says_when_new_items_are_paused_because_the_disk
     world.wait_indexed(core)
     index = core.indexes["documents"]
     assert owner(world).index_status()["paused"] is None
+    index.free_bytes = lambda: MIN_FREE_BYTES - 1  # the disk is nearly full: the background worker's own check keeps the pause in place
     index.pause_growth("disk_pressure")
     status = owner(world).index_status()
     contracts.validate("IndexStatus", status, "1.1")
@@ -280,3 +281,44 @@ def test_the_signed_index_status_says_when_new_items_are_paused_because_the_disk
     resumed = owner(world).index_status()
     assert resumed["paused"] is None
     contracts.validate("IndexStatus", resumed, "1.1")
+
+
+def _wait_judged(core, source_type="documents"):
+    for _ in range(400):
+        report = core.indexes[source_type].coverage()
+        if report["scan_complete"] and report["pending"] == 0:
+            return report
+        time.sleep(0.02)
+    raise AssertionError("indexing did not finish")
+
+
+def test_the_owner_sees_each_file_that_could_not_be_read_with_its_reason_code_and_no_name_or_content(world):
+    """UC-L04/UC-L06: a signed 1.1 route lists the files a permitted source could not read (opaque id, format, reason code, size, time), validated against the
+    contract; no file name and no content is in it; a non-owner client is refused; the index status counts an encrypted file as `encrypted`."""
+    from synthetic_files import encrypted_pdf
+
+    (world.docs / "private-name-sentinel-6620.pdf").write_bytes(encrypted_pdf([["Secret PDFPAGE-SENTINEL-4417"]]))
+    (world.docs / "broken.docx").write_bytes(b"not a zip at all")
+    core = world.build()
+    core.start()
+    world.os.set("documents", "granted")
+    owner(world).enable(["documents"])
+    _wait_judged(core)
+    listing = owner(world).unreadable_files()
+    contracts.validate("UnreadableFiles", listing, "1.1")
+    assert sorted((f["source_type"], f["format"], f["reason_code"]) for f in listing["files"]) == [
+        ("documents", "docx", "corrupt"),
+        ("documents", "pdf", "encrypted"),
+    ]
+    assert listing["truncated"] is False
+    text = json.dumps(listing)
+    assert "private-name-sentinel-6620" not in text and "PDFPAGE-SENTINEL-4417" not in text and "broken" not in text
+    status = owner(world).index_status()
+    contracts.validate("IndexStatus", status, "1.1")
+    assert {"reason_code": "encrypted", "count": 1} in status["failed"] and status["state"] == "needs_attention"
+    with pytest.raises(atlas_client.ClientError) as e:
+        world.client().unreadable_files()
+    assert e.value.code == "forbidden"
+    assert call(core, world, world.owner_key, OWNER, "GET", "/v1/index/unreadable", version="1.0").status == 404
+    owner(world).withdraw(owner(world).consent()["grants"][0]["grant_id"])
+    assert owner(world).unreadable_files() == {"files": [], "truncated": False}  # a withdrawn source is not described

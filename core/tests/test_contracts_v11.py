@@ -547,6 +547,7 @@ NEW_PATHS = {
     "/v1/consent",
     "/v1/consent/{grant_id}",
     "/v1/index/status",
+    "/v1/index/unreadable",
     "/v1/tasks/{task_id}/citations/{index}",
     "/v1/compute",
     "/v1/enrol",

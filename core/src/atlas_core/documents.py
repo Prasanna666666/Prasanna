@@ -11,18 +11,25 @@
 
 from __future__ import annotations
 
+import bisect
 import hashlib
+import io
 import json
+import logging
 import os
 import re
 import shutil
 import stat
 import threading
+import time
+import warnings
+import zipfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
+from xml.etree import ElementTree
 
 from kit.db import connect
 
@@ -40,7 +47,13 @@ MIN_FREE_BYTES = 64 * 1024 * 1024  # below this much free disk, indexing pauses 
 RESULT_LIMIT = 8
 FETCH_CHUNK = 500  # keys per query (well under SQLite's limit on bound parameters)
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched
-SCHEMA_VERSION = 3  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams
+SCHEMA_VERSION = (
+    4  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams; 4: page starts (PDF)
+)
+MAX_TEXT_CHARS = 4 * MAX_BYTES  # more extracted text than this from a (compressed) file is 'oversized': a decompression bomb is refused, not cut
+MAX_PAGES = 2_000  # a PDF with more pages is 'oversized'
+MAX_ZIP_MEMBERS = 2_000  # an Office file listing more parts is 'corrupt' (a zip bomb or not an Office file)
+EXTRACT_SECONDS = 20.0  # a PDF still not extracted after this long is refused as 'timeout' (checked between pages), so one file can never hold the index up
 _BREAK = re.compile(r"\n[ \t\r]*\n")  # a blank line ends a paragraph
 
 
@@ -74,7 +87,7 @@ _CREATED = re.compile(r"\A---\r?\n(?:.*\r?\n)*?created:[ \t]*(\d{4}-\d{2}-\d{2})
 
 
 class ExtractionError(Exception):
-    """A document that cannot be extracted in full. `reason` is a code (never content): unsupported_format, encrypted, corrupt or oversized."""
+    """A document that cannot be extracted in full. `reason` is a code (never content): unsupported_format, encrypted, corrupt, oversized, unreadable or timeout."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -86,6 +99,7 @@ class Extracted:
     text: str
     blocks: tuple[tuple[int, int], ...]
     created: str | None = None  # a date the document itself states: kept separately, never used for ordering
+    pages: tuple[int, ...] = ()  # PDF: the offset in `text` where each page starts (page 1 at 0); a passage is then cited by its page
 
 
 class Extractor(Protocol):
@@ -137,7 +151,146 @@ class TextExtractor:
         return Extracted(text, blocks, _created(text))
 
 
-EXTRACTORS: dict[str, Extractor] = {".txt": TextExtractor(), ".md": TextExtractor()}  # the audited formats; anything else is reported as unsupported
+_CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # an OLE compound file: how Office stores a password-protected .docx
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+class DocxExtractor:
+    """Word .docx (zip + XML, standard library only). One paragraph of the document is one block, so a citation names the paragraph. Refused, never guessed or cut:
+    a password-protected file or an encrypted zip part ('encrypted'), a file that is not a valid Office zip, has no document part, declares a DTD or entity (an entity
+    bomb or external entity) or has invalid XML ('corrupt'), and a part that expands beyond the text limit ('oversized')."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        if data.startswith(_CFB):
+            raise ExtractionError("encrypted")
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                members = archive.infolist()
+                if len(members) > MAX_ZIP_MEMBERS:
+                    raise ExtractionError("corrupt")
+                if any(m.flag_bits & 0x1 for m in members):
+                    raise ExtractionError("encrypted")
+                info = next((m for m in members if m.filename == "word/document.xml"), None)
+                if info is None:
+                    raise ExtractionError("corrupt")
+                if info.file_size > MAX_TEXT_CHARS:
+                    raise ExtractionError("oversized")
+                with archive.open(info) as part:
+                    xml = part.read(MAX_TEXT_CHARS + 1)  # the declared size is not trusted: at most one byte past the limit is ever inflated
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError):
+            raise ExtractionError("corrupt") from None
+        if len(xml) > MAX_TEXT_CHARS:
+            raise ExtractionError("oversized")
+        text = "\n\n".join(self._paragraphs(xml))
+        blocks = paragraph_blocks(text)
+        if not blocks:
+            raise ExtractionError("unreadable")  # a document without any text is not 'indexed'
+        return Extracted(text, blocks)
+
+    @staticmethod
+    def _paragraphs(xml: bytes) -> list[str]:
+        if re.search(rb"<!(?:DOCTYPE|ENTITY)", xml, re.IGNORECASE):
+            raise ExtractionError("corrupt")
+        out: list[str] = []
+        stack: list[list[str]] = []
+        try:
+            for event, element in ElementTree.iterparse(io.BytesIO(xml), events=("start", "end")):  # noqa: S314 - a DTD or entity was refused above, so no entity is ever expanded
+                tag = element.tag
+                if event == "start":
+                    if tag == f"{_W}p":
+                        stack.append([])
+                    continue
+                if tag == f"{_W}p" and stack:
+                    piece = "".join(stack.pop()).strip()
+                    if piece:
+                        out.append(piece)
+                elif stack and tag == f"{_W}t":
+                    stack[-1].append(element.text or "")
+                elif stack and tag == f"{_W}tab":
+                    stack[-1].append("\t")
+                elif stack and tag in (f"{_W}br", f"{_W}cr"):
+                    stack[-1].append("\n")
+                if tag != f"{_W}t":
+                    element.clear()
+        except ElementTree.ParseError:
+            raise ExtractionError("corrupt") from None
+        return [re.sub(r"\n[ \t\r]*\n", "\n", p) for p in out]  # a paragraph stays one paragraph: its line breaks never make it two
+
+
+class PdfExtractor:
+    """PDF text, one page at a time, with the page each passage is on (`pages`), so a citation names the page. Uses pypdf (the optional `pdf` extra); without it a PDF
+    is reported as unsupported. Refused, never guessed or cut: a password-protected PDF ('encrypted'), one pypdf cannot parse ('corrupt'), more than `MAX_PAGES` pages or
+    `MAX_TEXT_CHARS` of text ('oversized'), no text layer at all ('unreadable': a scan is not read without OCR), and one still not done after `EXTRACT_SECONDS` ('timeout').
+    pypdf's own log and warnings are silenced while it runs: they could carry fragments of the document."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        if not data.lstrip()[:5] == b"%PDF-":
+            raise ExtractionError("corrupt")
+        deadline = self._clock() + EXTRACT_SECONDS
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                texts = self._page_texts(data, deadline)
+        except ExtractionError:
+            raise
+        except Exception:  # noqa: BLE001 - any parser failure on untrusted bytes (a RecursionError included) is a 'corrupt' file, never a crash of the index
+            raise ExtractionError("corrupt") from None
+        if self._clock() > deadline:
+            raise ExtractionError("timeout")
+        starts, parts, at = [], [], 0
+        for piece in texts:
+            starts.append(at)
+            parts.append(piece)
+            at += len(piece) + 2
+        text = "\n\n".join(parts)  # a blank line between pages: no block ever spans two pages
+        blocks = paragraph_blocks(text)
+        if not blocks:
+            raise ExtractionError("unreadable")
+        return Extracted(text, blocks, pages=tuple(starts))
+
+    def _page_texts(self, data: bytes, deadline: float) -> list[str]:
+        import pypdf
+
+        reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
+        if reader.is_encrypted:
+            raise ExtractionError("encrypted")
+        if len(reader.pages) > MAX_PAGES:
+            raise ExtractionError("oversized")
+        texts: list[str] = []
+        total = 0
+        for page in reader.pages:
+            if self._clock() > deadline:
+                raise ExtractionError("timeout")
+            piece = (page.extract_text() or "").replace("\x00", "")
+            total += len(piece)
+            if total > MAX_TEXT_CHARS:
+                raise ExtractionError("oversized")
+            texts.append(piece.strip())
+        return texts
+
+
+logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)  # pypdf's messages can quote the document; they are never logged
+
+
+def _pdf_available() -> bool:
+    try:
+        import pypdf  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+# the audited formats; anything else is reported as unsupported
+EXTRACTORS: dict[str, Extractor] = {".txt": TextExtractor(), ".md": TextExtractor(), ".docx": DocxExtractor()}
+if _pdf_available():
+    EXTRACTORS[".pdf"] = PdfExtractor()
 
 
 @dataclass(frozen=True)
@@ -280,10 +433,21 @@ def terms(query: str) -> list[str]:
     return sorted({w for w in _tokens(query) if len(w) >= MIN_WORD})
 
 
+TRIAGE_LIMIT = 200
+FORMAT_OF = {".pdf": "pdf", ".docx": "docx", ".txt": "text", ".md": "markdown"}
+# an internal reason as the contract's code: a link, a device or an entry that could not be examined is 'extraction_failed' (it was not read), never a new free-text reason
+TRIAGE_REASON = {
+    "unsupported_format": "unsupported_format",
+    "encrypted": "encrypted",
+    "corrupt": "corrupt",
+    "oversized": "too_large",
+    "timeout": "timeout",
+}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS docs (
   rel_path TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, content_sha TEXT, size INTEGER NOT NULL,
-  mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0);
+  mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0, pages TEXT);
 CREATE INDEX IF NOT EXISTS docs_order ON docs (status, mtime DESC, rel_path);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -430,6 +594,10 @@ class DocumentIndex(IndexStore):
                 self._conn.executescript(_SCHEMA)
                 if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
                     raise ValueError("newer index than this code understands")
+                if "pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
+                    self._conn.execute(
+                        "ALTER TABLE docs ADD COLUMN pages TEXT"
+                    )  # schema 3 -> 4: one atomic statement; a file it had judged unsupported is re-judged at the next scan
             self._prepare_postings(lambda: ((r["rel_path"], r["text"]) for r in self._conn.execute("SELECT rel_path, text FROM docs WHERE status='indexed'")))
         except BaseException:
             self._conn.close()
@@ -532,12 +700,13 @@ class DocumentIndex(IndexStore):
         self._hit("doc:after_commit")
 
     def _store(self, rel_path: str, status: str, reason: str | None, content_sha: str | None, extracted: Extracted | None) -> None:
-        text = json_blocks = created = None
+        text = json_blocks = created = pages = None
         if extracted is not None:
             text, json_blocks, created = extracted.text, json.dumps(extracted.blocks), extracted.created
+            pages = json.dumps(extracted.pages) if extracted.pages else None
         changed = self._conn.execute(
-            "UPDATE docs SET status=?, reason=?, content_sha=?, text=?, blocks=?, created=? WHERE rel_path=? AND status='pending'",
-            (status, reason, content_sha, text, json_blocks, created, rel_path),
+            "UPDATE docs SET status=?, reason=?, content_sha=?, text=?, blocks=?, created=?, pages=? WHERE rel_path=? AND status='pending'",
+            (status, reason, content_sha, text, json_blocks, created, pages, rel_path),
         ).rowcount
         if changed and text is not None:
             self._post(rel_path, text)
@@ -591,6 +760,29 @@ class DocumentIndex(IndexStore):
             rows = self._conn.execute("SELECT source_id, content_sha, mtime FROM docs WHERE status='indexed'").fetchall()
         return {r["source_id"]: (str(r["content_sha"]), _dated(r["mtime"])) for r in rows}
 
+    # -- triage: which files could not be read, and why (codes only, never a name or any content) ------------------------------------------------------
+    def unreadable(self, limit: int = TRIAGE_LIMIT) -> tuple[list[dict[str, Any]], bool]:
+        """Each file the index could not read (failed or unsupported), as its opaque id, a format code from its extension, its reason code, size and modification time;
+        and whether there were more than `limit`. Nothing of its name or content is returned. Empty unless access is current right now."""
+        if not self._access.permitted(self.source_type):
+            return [], False
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source_id, rel_path, reason, size, mtime FROM docs WHERE status IN ('failed','unsupported') ORDER BY (mtime IS NULL), mtime DESC, source_id LIMIT ?",
+                (limit + 1,),
+            ).fetchall()
+        items = [
+            {
+                "file_id": r["source_id"],
+                "format": FORMAT_OF.get(PurePosixPath(r["rel_path"]).suffix.lower(), "other"),
+                "reason_code": TRIAGE_REASON.get(r["reason"] or "", "extraction_failed"),
+                "size_bytes": int(r["size"]),
+                "modified": iso_utc(r["mtime"]),
+            }
+            for r in rows[:limit]
+        ]
+        return items, len(rows) > limit
+
     # -- the source store: what a citation is checked against ------------------------------------------------------------------------------------------
     def get(self, source_id: str) -> StoredSource | None:
         """The source as it was indexed, but only while the file on disk still has exactly the indexed bytes. Changed, deleted, replaced by a link or unreadable: None (fail closed)."""
@@ -604,6 +796,7 @@ class DocumentIndex(IndexStore):
             row["source_id"],
             self.source_type,
             row["text"],
+            page_starts=tuple(json.loads(row["pages"] or "[]")),
             blocks=tuple((a, b) for a, b in json.loads(row["blocks"])),
             sensitivity=self.label,
             dated=_dated(row["mtime"]),
@@ -636,20 +829,22 @@ class DocumentIndex(IndexStore):
         return rows
 
     def _block_passages(self, row: Any) -> Iterator[dict[str, Any]]:
+        pages = json.loads(row["pages"] or "[]")
         for number, (start, end) in enumerate(json.loads(row["blocks"])):
-            yield self._passage(row, number, start, end)
+            yield self._passage(row, number, start, end, bisect.bisect_right(pages, start) if pages else None)
 
     def _indexed(self) -> Iterator[Any]:
         with self._lock:
             rows = self._conn.execute("SELECT * FROM docs WHERE status='indexed' ORDER BY (mtime IS NULL), mtime DESC, rel_path").fetchall()
         return iter(rows)
 
-    def _passage(self, row: Any, number: int, start: int, end: int) -> dict[str, Any]:
+    def _passage(self, row: Any, number: int, start: int, end: int, page: int | None = None) -> dict[str, Any]:
+        """One passage. A PDF passage is cited by its page (1-based), any other by its block (a .docx block is one paragraph)."""
         evidence = {
             "source_id": row["source_id"],
             "source_type": self.source_type,
             "version_sha256": sha256_text(row["text"]),
-            "locator": {"kind": "block", "block": number},
+            "locator": {"kind": "page", "page": page} if page is not None else {"kind": "block", "block": number},
             "span": {"start": start, "end": end},
         }
         return {"evidence": evidence, "text": row["text"][start:end]}

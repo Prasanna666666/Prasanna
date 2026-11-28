@@ -86,8 +86,31 @@ class ConsentService:
             "paused": "disk_pressure" if space else None,  # S4-X05: the owner is told why nothing new is coming in
         }
 
+    def unreadable_files(self) -> dict[str, Any]:
+        """UC-L04/UC-L06 triage: every file a permitted source could not read, with its reason code and no name or content. Read per source, then each source is checked
+        again at one final boundary (as for the index status), so a source withdrawn meanwhile contributes nothing."""
+        read = [
+            (source_type, index.unreadable())
+            for source_type, index in self._indexes.items()
+            if hasattr(index, "unreadable") and self._access.permitted(source_type)
+        ]
+        files: list[dict[str, Any]] = []
+        truncated = False
+        for source_type, (items, more) in read:
+            if self._access.permitted(source_type):
+                files += [{"source_type": source_type, **item} for item in items]
+                truncated = truncated or more
+        return {"files": files, "truncated": truncated}
 
-_FAILED = {"corrupt": "corrupt", "oversized": "too_large", "unreadable": "extraction_failed", "malformed_message": "corrupt"}
+
+_FAILED = {
+    "corrupt": "corrupt",
+    "oversized": "too_large",
+    "unreadable": "extraction_failed",
+    "malformed_message": "corrupt",
+    "encrypted": "encrypted",
+    "timeout": "timeout",
+}
 
 
 def _translate(error: DesignationError) -> CoreError:

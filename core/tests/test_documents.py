@@ -118,8 +118,10 @@ def test_the_created_date_is_kept_apart_from_the_modification_time(tmp_path):
 @pytest.mark.parametrize(
     ("name", "content", "status", "reason"),
     [
-        ("scan.pdf", b"%PDF-1.4 binary", "unsupported", "unsupported_format"),
-        ("sheet.docx", b"PK\x03\x04", "unsupported", "unsupported_format"),
+        ("sheet.xlsx", b"PK\x03\x04", "unsupported", "unsupported_format"),
+        ("slides.key", b"%PDF-1.4 binary", "unsupported", "unsupported_format"),
+        ("scan.pdf", b"%PDF-1.4 binary", "failed", "corrupt"),  # S3-C03: PDF and .docx are now read; a broken one is corrupt, never cited
+        ("letter.docx", b"PK\x03\x04", "failed", "corrupt"),
         ("bad.txt", b"\xff\xfe\xfa not utf8", "failed", "corrupt"),
         ("nul.txt", b"abc\x00def", "failed", "corrupt"),
         ("empty.txt", b"  \n\n ", "failed", "corrupt"),

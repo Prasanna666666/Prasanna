@@ -307,6 +307,10 @@ class AtlasClient:
     def index_status(self) -> dict[str, Any]:
         return self._json("GET", "/v1/index/status")
 
+    def unreadable_files(self) -> dict[str, Any]:
+        """Which files could not be read and why: opaque ids and reason codes only (an owner client)."""
+        return self._json("GET", "/v1/index/unreadable")
+
     def cancel(self, task_id: str) -> dict[str, Any]:
         return self._json("POST", f"/v1/tasks/{task_id}/cancel")
 

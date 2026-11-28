@@ -1474,6 +1474,27 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/index/unreadable:
+    get:
+      operationId: getUnreadableFiles
+      summary: 'Which files could not be read, each with a reason code (encrypted, corrupt, too large, unsupported format). Opaque ids only: never a name or any content.'
+      x-atlas-status: served by the Core since S3-C03 (an enrolled owner client)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The files that could not be read
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/UnreadableFiles
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
 components:
   securitySchemes:
     SignedRequest:

@@ -63,7 +63,8 @@
     "ChangeSummary",
     "ChangeSeenRequest",
     "BackupStatus",
-    "BackupSettingsRequest"
+    "BackupSettingsRequest",
+    "UnreadableFiles"
   ],
   "$defs": {
     "AnswerEnvelope": {
@@ -3988,6 +3989,81 @@
         }
       },
       "description": "Any of: the backup destination folder (null clears it; it must exist, be writable and not be inside the data folder), the daily hour (null turns the schedule off) and how many verified backups to keep."
+    },
+    "UnreadableFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "truncated"
+      ],
+      "description": "UC-L04/UC-L06 triage: the files a permitted source could not read, newest first, each with a reason code. Never a file name, path or any content.",
+      "properties": {
+        "files": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "file_id",
+              "format",
+              "reason_code",
+              "size_bytes",
+              "modified"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "file_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "pdf",
+                  "docx",
+                  "text",
+                  "markdown",
+                  "other"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "unsupported_format",
+                  "encrypted",
+                  "corrupt",
+                  "too_large",
+                  "limit_exceeded",
+                  "extraction_failed",
+                  "timeout"
+                ]
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "modified": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "More files could not be read than are listed."
+        }
+      }
     }
   }
 }
