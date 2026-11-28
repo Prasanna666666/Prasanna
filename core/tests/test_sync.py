@@ -145,3 +145,12 @@ def test_an_operation_id_is_one_operation_even_across_a_restart(tmp_path):
         assert oct((tmp_path / "sync-receipts.jsonl").stat().st_mode & 0o777) == "0o600"
     finally:
         r.store.close()
+
+
+def test_a_synced_edit_the_store_refuses_for_its_content_is_rejected_with_the_reason_not_reported_as_a_conflict(rig):
+    """A phone's queued edit with a time without its offset is not a version conflict: it is `rejected` with `ambiguous_time`, so the phone does
+    not ask the owner to resolve a conflict that does not exist."""
+    queue = OfflineQueue()
+    queue.add("op-1", "calendar.create", {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T09:00:00"}})
+    [result] = rig.sync.apply("phone-0001", queue.ops)
+    assert (result.status, result.code) == ("rejected", "ambiguous_time")

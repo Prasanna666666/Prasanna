@@ -141,7 +141,7 @@ class SyncService:
         outcome = self._gateway.propose(op.name, op.payload, origin="owner_request", idempotency_key=f"{device_id}:{op.op_id}")
         if outcome.status == "done":
             return OpResult(op.op_id, "applied", current_version=self._version_of(op.payload.get("id", "")))
-        if outcome.status == "failed":  # the store refused: a stale version (or a record that is not there)
+        if outcome.status == "failed" or outcome.code in ("conflict", "exists", "not_found"):  # a stale version, a replayed create, a missing record
             return OpResult(op.op_id, "conflict", "stale_or_missing", self._version_of(op.payload.get("id", "")))
         return OpResult(op.op_id, "rejected", outcome.code or outcome.status)
 

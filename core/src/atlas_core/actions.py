@@ -44,6 +44,11 @@ Handler = Callable[[dict[str, Any]], dict[str, Any]]
 Undo = Callable[[dict[str, Any], dict[str, Any]], None]
 
 
+# The codes a local record store refuses a change with BEFORE writing anything (records.py, recordstore.py). They name no content, so an Atlas-only
+# action reports them as `refused` with the code instead of a bare `handler_failed`, and the owner can see why (e.g. a time without its offset).
+LOCAL_REFUSALS = frozenset({"ambiguous_time", "bad_time", "bad_time_range", "conflict", "exists", "invalid", "not_found", "wrong_domain"})
+
+
 class ActionNotPerformed(Exception):
     """Raised by a handler that can PROVE it did nothing (it refused before any effect). Only this makes a failed external action safe to retry under the same idempotency key; any other failure of an
     action with an external connector is an ambiguous outcome: the provider may have committed it, so it is never run again blindly (TARGET_ARCHITECTURE §20)."""
@@ -397,11 +402,10 @@ class ActionGateway:
                     self._forget(name, idempotency_key, digest)
                 self._log(name, "failed", "handler_failed", digest, approval_id)
                 return Outcome("failed", "handler_failed")  # proven to have done nothing: the same key may be tried again
-            except Exception:  # noqa: BLE001  (a handler's failure is a code; its text could carry content)
+            except Exception as error:  # noqa: BLE001  (a handler's failure is a code; its text could carry content)
                 if external:
                     return self._ambiguous(name, idempotency_key, digest, approval_id)
-                self._log(name, "failed", "handler_failed", digest, approval_id)
-                return Outcome("failed", "handler_failed")
+                return self._local_failure(name, error, digest, approval_id)
             action_id = secrets.token_hex(8)
             self._done[action_id] = _Done(spec, dict(payload), dict(result))
             if self._receipts is not None:
@@ -410,6 +414,16 @@ class ActionGateway:
             self._remember(name, idempotency_key, digest, outcome)
             self._log(name, "done", "", digest, approval_id if category is not None else None)
             return outcome
+
+    def _local_failure(self, name: str, error: Exception, digest: str, approval_id: str | None) -> Outcome:
+        """An Atlas-only action whose handler raised. A local store's refusal (LOCAL_REFUSALS, raised before anything was written) is reported
+        with its code, so the owner is told why; anything else is a bare `handler_failed` (an error's text could carry content)."""
+        refusal = getattr(error, "code", None)
+        if refusal in LOCAL_REFUSALS:
+            self._log(name, "refused", str(refusal), digest, approval_id)
+            return Outcome("refused", str(refusal))
+        self._log(name, "failed", "handler_failed", digest, approval_id)
+        return Outcome("failed", "handler_failed")
 
     def _remember(self, name: str, key: str, digest: str, outcome: Outcome) -> None:
         self._idem[(name, key)] = (digest, outcome)

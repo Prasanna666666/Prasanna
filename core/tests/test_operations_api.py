@@ -463,3 +463,20 @@ def test_contacts_and_events_recorded_twice_are_reported_for_the_owner_and_both_
     assert "duplicate:c1:c2" not in {i["key"] for i in owner.attention()}
     owner.undo(archived["action_id"])
     assert "duplicate:c1:c2" in {i["key"] for i in owner.attention()}
+
+
+def test_a_refused_write_tells_the_owner_why_and_writes_nothing(world):
+    """UC-L21/UC-L23: a local store refuses before writing, with a content-free code, and the gateway now passes that code on as `refused`
+    instead of a bare `handler_failed`, so the app can say what to fix. Nothing is written and the same request can be corrected and sent again."""
+    owner = world.client()
+    naive = owner.act("calendar.create", {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T09:00:00"}})
+    assert (naive["status"], naive["code"]) == ("refused", "ambiguous_time")
+    backwards = owner.act(
+        "calendar.create",
+        {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T10:00:00+02:00", "ends": "2026-10-20T09:00:00+02:00"}},
+    )
+    assert (backwards["status"], backwards["code"]) == ("refused", "bad_time_range") and owner.records("calendar") == []
+    fixed = owner.act("calendar.create", {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T09:00:00+02:00"}})
+    assert fixed["status"] == "done" and [r["id"] for r in owner.records("calendar")] == ["e1"]
+    again = owner.act("calendar.create", {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T09:00:00+02:00"}})
+    assert (again["status"], again["code"]) == ("refused", "exists")

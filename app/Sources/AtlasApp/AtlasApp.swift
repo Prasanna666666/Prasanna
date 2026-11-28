@@ -517,7 +517,7 @@ final class AppModel: ObservableObject {
         let action = draft.domain.createAction
         do {
             let outcome = try await Task.detached { try client.act(action, payload: payload) }.value
-            guard (outcome["status"] as? String) == "done" else { failure = "Atlas could not add that."; return false }
+            guard (outcome["status"] as? String) == "done" else { failure = ActionRefusal.message(outcome, fallback: "Atlas could not add that."); return false }
             undoActionID = outcome["action_id"] as? String
             undoLabel = "Added “\(draft.title)”."
             undoFailure = nil
@@ -532,7 +532,7 @@ final class AppModel: ObservableObject {
         let action = domain.archiveAction, payload: [String: Any] = ["id": record.id, "expected_version": record.version]
         do {
             let outcome = try await Task.detached { try client.act(action, payload: payload) }.value
-            guard (outcome["status"] as? String) == "done" else { failure = "Atlas could not remove that."; return }
+            guard (outcome["status"] as? String) == "done" else { failure = ActionRefusal.message(outcome, fallback: "Atlas could not remove that."); return }
             undoActionID = outcome["action_id"] as? String
             undoLabel = "Removed “\(record.title)”."
             undoFailure = nil

@@ -143,8 +143,8 @@ def test_a_stale_edit_is_a_conflict_not_an_overwrite_and_a_failing_handler_is_a_
     own(gateway, "calendar.create", event(), "c")
     own(gateway, "calendar.edit", {"id": "e1", "expected_version": 1, "title": "Dentist (moved)"}, "e1")
     stale = own(gateway, "calendar.edit", {"id": "e1", "expected_version": 1, "title": "Overwrite"}, "e2")
-    assert (stale.status, stale.code) == ("failed", "handler_failed") and store.get("e1").record.title == "Dentist (moved)"
-    assert "conflict" not in repr(stale)  # the outcome carries a code, never the error text
+    assert (stale.status, stale.code) == ("refused", "conflict") and store.get("e1").record.title == "Dentist (moved)"
+    assert "Overwrite" not in repr(stale) and "Dentist" not in repr(stale)  # the outcome carries a code, never record content
 
 
 def test_a_revoked_connector_refuses_every_one_of_its_actions(rig):
