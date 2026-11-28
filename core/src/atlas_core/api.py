@@ -40,6 +40,7 @@ CONSENT = re.compile(
 H_NONCE_NAME = "x-atlas-nonce"
 COMPUTE = "/v1/compute"  # API 1.1 only
 RESEARCH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/research$")  # API 1.1 only
+FOUND = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/found$")  # API 1.1 only: what Atlas found for a task whose answer could not be written (UC-L08)
 ENROL = "/v1/enrol"  # API 1.1 only
 LIBRARY_SEARCH = "/v1/library/search"  # API 1.1 only, an enrolled client
 CONNECTOR = re.compile(r"^/v1/connectors/([a-z_]{3,30})/(connect|check|disconnect)$")  # API 1.1 only, an enrolled OWNER client only
@@ -172,7 +173,9 @@ class CoreApi:
         handler = handlers.get(path)
         if handler is None:
             research, records = RESEARCH.match(path), RECORDS.match(path)
-            connector = CONNECTOR.match(path)
+            connector, found = CONNECTOR.match(path), FOUND.match(path)
+            if found is not None:
+                return self._found(request, found.group(1), client)
             if connector is not None:
                 return self._connector_move(request, connector.group(1), connector.group(2), client)
             if records is not None:
@@ -450,6 +453,12 @@ class CoreApi:
         if not self._registry.is_owner(client) and not self._service.device_may_ask(body["scope"]):
             raise CoreError("source_denied")  # the same device ceiling a question has, before the policy, the index or any source is touched
         return self._reply(200, self._service.library_search(body["query"], body["scope"]), "LibraryResult", "1.1")
+
+    def _found(self, request: Request, task_id: str, client: str) -> Response:
+        if request.method != "GET":
+            raise CoreError("invalid_request")
+        self._task_access(client, task_id)  # the owner, or the device that asked it; anyone else is told it does not exist
+        return self._reply(200, self._service.search_only(task_id), "SearchOnlyResult", "1.1")
 
     def _pair(self, request: Request) -> Response:
         if self._devices is None:

@@ -125,6 +125,7 @@ struct TurnView: View {
                 .padding(Space.md).background(theme.surface, in: RoundedRectangle(cornerRadius: Radius.medium)).accessibilityLabel("You asked: \(turn.question)")
             if let phase = turn.phase, turn.answer == nil || !phase.isTerminal { PhaseLabel(phase: phase) }
             if let message = turn.failure { StateNotice(text: message + " Your question is still in the box so you can try again.", style: .problem) }
+            if let found = turn.found { FoundView(found: found) }
             if let answer = turn.answer {
                 Text(answer.text).font(TextStyle.body).textSelection(.enabled).foregroundStyle(theme.textPrimary).accessibilityLabel("Atlas answered: \(answer.text)")
                 Text(answer.trust).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
@@ -142,6 +143,30 @@ struct TurnView: View {
                     if let coverage = answer.coverageLine { Text(coverage) }
                     Text(answer.modelLine)
                 }.font(TextStyle.caption).foregroundStyle(theme.textMuted)
+            }
+        }
+    }
+}
+
+/// UC-L08: what Atlas found when the model was not available. Labelled as found, never as an answer: no answer was written.
+struct FoundView: View {
+    let found: SearchOnlyView
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(scheme)
+        VStack(alignment: .leading, spacing: Space.sm) {
+            Text(SearchOnlyView.heading).font(TextStyle.headline).foregroundStyle(theme.textPrimary).accessibilityAddTraits(.isHeader)
+            Text(SearchOnlyView.explanation).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
+            if let notice = found.notice { StateNotice(text: notice, style: .info) }
+            ForEach(found.passages, id: \.sourceID) { passage in
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(passage.title).font(TextStyle.body).foregroundStyle(theme.textPrimary)
+                    Text(passage.excerpt).font(TextStyle.secondary).textSelection(.enabled).foregroundStyle(theme.textSecondary)
+                    Text("\(passage.source). \(passage.place)").font(TextStyle.caption).foregroundStyle(theme.textMuted)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Found in \(passage.source), \(passage.title), \(passage.place): \(passage.excerpt)")
             }
         }
     }
@@ -466,6 +491,7 @@ struct ConnectionsView: View {
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var connecting: ConnectorView?
+    @State private var proposing: ConnectorActionDraft?
 
     var body: some View {
         let theme = Theme(scheme)
@@ -486,6 +512,13 @@ struct ConnectionsView: View {
         }
         .task { await model.loadConnections() }
         .sheet(item: $connecting) { item in ConnectSheet(model: model, connector: item) { connecting = nil } }
+        .sheet(item: proposingBinding) { _ in
+            if let draft = proposing { ProposeActionSheet(model: model, draft: draft) { proposing = nil } }
+        }
+    }
+
+    private var proposingBinding: Binding<ProposalIdentity?> {
+        Binding(get: { proposing.map { ProposalIdentity(id: $0.action) } }, set: { if $0 == nil { proposing = nil } })
     }
 
     @ViewBuilder private func card(_ item: ConnectorView, _ theme: Theme) -> some View {
@@ -507,6 +540,10 @@ struct ConnectionsView: View {
             }
             HStack {
                 if item.isConnected {
+                    ForEach(ConnectorActionDraft.offered(for: item), id: \.name) { change in
+                        Button("\(change.title)…") { proposing = ConnectorActionDraft(connectorID: item.id, change: change) }
+                            .accessibilityHint("Atlas shows you exactly what it will do and asks before anything happens.")
+                    }
                     Button("Check") { Task { await model.checkConnection(item.id) } }
                     Button("Disconnect", role: .destructive) { Task { await model.disconnect(item.id) } }
                 } else {
@@ -516,6 +553,47 @@ struct ConnectionsView: View {
             Divider()
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+struct ProposalIdentity: Identifiable { let id: String }
+
+/// UC-L12: the details of one connector action that asks first. Proposing it opens the approval sheet with the exact payload; editing a detail
+/// afterwards invalidates that approval, so nothing that was not previewed can run.
+struct ProposeActionSheet: View {
+    @ObservedObject var model: AppModel
+    @State var draft: ConnectorActionDraft
+    let close: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    init(model: AppModel, draft: ConnectorActionDraft, close: @escaping () -> Void) {
+        self.model = model
+        self._draft = State(initialValue: draft)
+        self.close = close
+    }
+
+    var body: some View {
+        let theme = Theme(scheme)
+        VStack(alignment: .leading, spacing: Space.lg) {
+            Text(draft.change.title).font(TextStyle.title).accessibilityAddTraits(.isHeader)
+            Text("Type what the service needs. Atlas shows you exactly this and asks before anything happens.").font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
+            ForEach(draft.details.indices, id: \.self) { i in
+                HStack {
+                    TextField("Detail, for example door", text: $draft.details[i].name).textFieldStyle(.roundedBorder)
+                    TextField("Value", text: $draft.details[i].value).textFieldStyle(.roundedBorder)
+                }
+            }
+            Button("Add a detail") { draft.details.append(.init()) }.buttonStyle(.borderless)
+            if let problem = draft.problem() { Text(problem).font(TextStyle.caption).foregroundStyle(theme.textMuted) }
+            if let message = model.connectionMessage { StateNotice(text: message, style: .warning) }
+            HStack {
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Show what Atlas will do") { Task { if await model.proposeConnector(draft) { close() } } }.disabled(draft.problem() != nil).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(Space.xl).frame(minWidth: 460)
+        .onChange(of: draft) { _, changed in model.connectorDetailsChanged(changed) }
     }
 }
 

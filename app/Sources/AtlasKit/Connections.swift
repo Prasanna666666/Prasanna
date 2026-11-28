@@ -5,7 +5,11 @@ import Foundation
 public struct ConnectorView: Equatable, Identifiable {
     public enum State: Equatable { case notConnected, connected, needsAttention(String) }
 
-    public struct Change: Equatable { public let title: String; public let approvalNote: String; public let asksFirst: Bool }
+    public struct Change: Equatable {
+        public let title: String; public let approvalNote: String; public let asksFirst: Bool
+        /// The connector's own name for the action (`writes[].name`); the action the Core runs is `<connector id>.<name>`.
+        public var name: String = ""
+    }
 
     public let id: String
     public let title: String
@@ -61,7 +65,9 @@ public enum ConnectionsOutcome {
         let changes = (row["writes"] as? [[String: Any]] ?? []).compactMap { write -> ConnectorView.Change? in
             guard let name = write["title"] as? String, let approval = write["approval"] as? String else { return nil }
             let asks = approval == "always"
-            return ConnectorView.Change(title: name, approvalNote: asks ? "Atlas asks you first, every time." : "Atlas does this without asking, and you can undo it.", asksFirst: asks)
+            return ConnectorView.Change(
+                title: name, approvalNote: asks ? "Atlas asks you first, every time." : "Atlas does this without asking, and you can undo it.", asksFirst: asks, name: write["name"] as? String ?? ""
+            )
         }
         return ConnectorView(
             id: id, title: title, summary: summary, state: parsed,

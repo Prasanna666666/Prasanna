@@ -161,6 +161,7 @@ struct Turn: Identifiable {
     var phase: TaskPhase?
     var failure: String?
     var taskID: String?
+    var found: SearchOnlyView?  // UC-L08: the model was not available, so no answer was written; what Atlas found instead
 }
 
 struct DeviceRow: Identifiable {
@@ -598,15 +599,15 @@ final class AppModel: ObservableObject {
         await Guarded.run(
             generation,
             work: {
-                try await QuestionRunner.run(
+                try await QuestionRunner.runWithFallback(
                     client: client, question: text, scope: sources, stop: stopSignal,
                     onID: { id in turns[index].taskID = id; question = "" },
                     onState: { state in if let phase = tracker.update(coreState: state) { turns[index].phase = phase } },
                     onStopFailed: { failure = "Atlas could not stop this task yet." }
                 )
             },
-            deliver: { outcome in
-                switch outcome {
+            deliver: { result in
+                switch result.outcome {
                 case .answered(let phase, let raw):
                     let view = AnswerView(raw)
                     if Withdrawal.hides(view, withdrawn: Set(sources).subtracting(scope)) {
@@ -617,6 +618,7 @@ final class AppModel: ObservableObject {
                     record(task: text, phase: turns[index].phase ?? phase, id: turns[index].taskID ?? turns[index].id.uuidString)
                 case .ended(let phase):
                     turns[index].phase = phase
+                    if let found = result.found, Set(sources).isSubset(of: Set(scope)) { turns[index].found = found }  // never shown once a source it searched was turned off
                     record(task: text, phase: phase, id: turns[index].taskID ?? turns[index].id.uuidString)
                 }
             },
@@ -680,19 +682,40 @@ final class AppModel: ObservableObject {
         } catch { failure = (error as? AtlasError)?.message }
     }
 
-    func approveCurrent() async {
-        guard let client, var flow = approval, flow.approved(now: Date()) else { return }
-        approval = flow
-        let payload = approvalPayload
-        let approvalID = flow.summary.approvalID, action = flow.summary.action
+    /// UC-L12, from the Connections screen: propose one connector action that asks first. The approval sheet shows the exact payload the Core returned;
+    /// nothing runs until the owner approves. Returns whether the proposal reached the Core (so the details form can close).
+    func proposeConnector(_ draft: ConnectorActionDraft) async -> Bool {
+        guard let client else { return false }
+        connectionMessage = nil
         do {
-            let granted = try await Task.detached { try client.approve(approvalID: approvalID) }.value
-            guard granted else { flow.finished(success: false, message: "The approval could not be recorded."); approval = flow; return }
-            let outcome = try await Task.detached { try client.act(action, payload: payload, approvalID: approvalID) }.value
-            let done = (outcome["status"] as? String) == "done"
-            flow.finished(success: done, message: "That could not be done. Nothing was changed.")
-            approval = flow
-        } catch { flow.finished(success: false, message: (error as? AtlasError)?.message ?? "That could not be done."); approval = flow }
+            switch try await ProposalRunner.propose(client: client, draft: draft) {
+            case .needsApproval(let flow, let exact):
+                approvalPayload = exact
+                approval = flow
+                activity.append(ActivityItem(id: "approval-" + flow.summary.approvalID, kind: .decision, title: flow.summary.title, detail: "Waiting for your approval", date: Date(), needsAttention: true))
+                return true
+            case .done:
+                activity.append(ActivityItem(id: UUID().uuidString, kind: .action, title: draft.change.title, detail: "Done", date: Date()))
+                return true
+            case .refused(let why):
+                connectionMessage = why
+                return false
+            }
+        } catch { connectionMessage = (error as? AtlasError)?.message; return false }
+    }
+
+    /// The owner edited the details after the preview: the approval no longer applies.
+    func connectorDetailsChanged(_ draft: ConnectorActionDraft) {
+        guard var flow = approval, flow.summary.action == draft.action else { return }
+        ProposalRunner.detailsChanged(&flow, to: draft)
+        approval = flow
+    }
+
+    func approveCurrent() async {
+        guard let client, var flow = approval, flow.canApprove(now: Date()) else { return }
+        // AtlasKit runs exactly the payload the Core returned for the preview; an invalidated, declined or expired approval sends nothing (UC-L12)
+        await ProposalRunner.approve(client: client, flow: &flow, exactPayload: approvalPayload)
+        approval = flow
     }
 
     func declineCurrent() { if var flow = approval { flow.declined(); approval = flow } }

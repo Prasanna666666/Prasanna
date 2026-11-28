@@ -2772,6 +2772,110 @@
         }
       }
     },
+    "SearchOnlyResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "answer_written",
+        "reason",
+        "state",
+        "results",
+        "coverage"
+      ],
+      "properties": {
+        "answer_written": {
+          "const": false
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "model_unavailable"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "results",
+            "no_results",
+            "denied",
+            "partial",
+            "partial_no_results"
+          ]
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "source_type",
+              "title",
+              "excerpt",
+              "locator_kind",
+              "locator"
+            ],
+            "properties": {
+              "source_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "source_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,32}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+              },
+              "excerpt": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,300}$"
+              },
+              "locator_kind": {
+                "type": "string",
+                "pattern": "^[a-z_]{1,32}$"
+              },
+              "locator": {
+                "$ref": "#/$defs/Locator"
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "total",
+              "searched",
+              "complete"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,32}$"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "searched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-L08: the local model was not available, so no answer was written. What Atlas found for the task's question in the task's own sources, through the same policy, gated retrieval and final revocation check as a Library search, each passage with its locator. No model was called and there is no cloud fallback."
+    },
     "Sensitivity": {
       "type": "string",
       "enum": [

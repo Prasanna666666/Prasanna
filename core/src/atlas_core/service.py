@@ -517,13 +517,26 @@ class TaskService:
         """Library (API 1.1): search what the owner enabled, through the same policy decision and the same gated retrieval a question uses, so nothing outside a current grant is read. Results are one entry per
         source with its best passage; the coverage of each source says how much has been read so far, so an incomplete index is never presented as a complete search. Access is checked once more after the last
         read and before anything is returned, against the exact grants the operation was authorised under."""
+        return self._gated_search(query, scope, located=False)
+
+    def search_only(self, task_id: str) -> dict[str, Any]:
+        """UC-L08 (API 1.1): the local model was not available, so no answer was written. Instead of a bare failure the owner gets what Atlas found for the question: the
+        task's own question searched over the task's own sources, through the same policy decision, gated retrieval and final revocation check as a Library search, with
+        each passage's locator. There is no cloud fallback and no model is called; offered only for a finished task that failed with `model_unavailable`."""
+        record = self._d.store.record(task_id)
+        if record["state"] not in TERMINAL or record["terminal_reason"] != "model_unavailable":
+            raise CoreError("conflict", task_id)
+        found = self._gated_search(self._d.store.objective(task_id), list(record["source_scope"]), located=True)
+        return {"answer_written": False, "reason": "model_unavailable", **found}
+
+    def _gated_search(self, query: str, scope: list[str], *, located: bool) -> dict[str, Any]:
         d = self._d
         decision, token = d.policy.decide(scope, d.clock())
         if token is None:
             return {"state": "denied", "results": [], "coverage": []}
         found = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
         coverage = self._library_coverage(scope, decision)
-        results = self._library_results(found)
+        results = self._library_results(found, located=located)
         still_permitted, _withdrawn = d.policy.revalidate(token, d.clock())  # the final check: after the last material read, before delivery
         results = [r for r in results if r["source_type"] in still_permitted]
         for entry in coverage:
@@ -552,7 +565,7 @@ class TaskService:
                 coverage.append({"source_type": source_type, "total": 0, "searched": 0, "complete": False})
         return coverage
 
-    def _library_results(self, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _library_results(self, found: list[dict[str, Any]], *, located: bool = False) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
         for passage in found:
@@ -563,15 +576,16 @@ class TaskService:
             source = self._d.sources.get(evidence["source_id"])
             if source is None:
                 continue
-            results.append(
-                {
-                    "source_id": evidence["source_id"],
-                    "source_type": evidence["source_type"],
-                    "title": _title_of(source.text),
-                    "excerpt": _tidy(str(passage.get("text", "")), 300),
-                    "locator_kind": str(evidence["locator"].get("kind", "span_only")),
-                }
-            )
+            entry = {
+                "source_id": evidence["source_id"],
+                "source_type": evidence["source_type"],
+                "title": _title_of(source.text),
+                "excerpt": _tidy(str(passage.get("text", "")), 300),
+                "locator_kind": str(evidence["locator"].get("kind", "span_only")),
+            }
+            if located:
+                entry["locator"] = dict(evidence["locator"])  # where in the source it is (page, block, message part, cell): never its content
+            results.append(entry)
             if len(results) == LIBRARY_LIMIT:
                 break
         return results

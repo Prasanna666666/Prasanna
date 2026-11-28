@@ -47,6 +47,9 @@ public final class CoreClient {
     public func state(_ taskID: String) throws -> String { try object(call("GET", "/v1/tasks/\(taskID)"))["state"] as? String ?? "failed" }
     public func cancel(_ taskID: String) throws { _ = try call("POST", "/v1/tasks/\(taskID)/cancel") }
     public func answer(_ taskID: String) throws -> [String: Any] { try object(call("GET", "/v1/tasks/\(taskID)/answer")) }
+    /// UC-L08: why a finished task ended (its record's `terminal_reason`), and, when the model was not available, what Atlas found for it (no answer was written).
+    public func failureReason(_ taskID: String) throws -> String? { try object(call("GET", "/v1/tasks/\(taskID)"))["terminal_reason"] as? String }
+    public func searchOnly(_ taskID: String) throws -> [String: Any] { try object(call("GET", "/v1/tasks/\(taskID)/found")) }
     public func passage(_ taskID: String, index: Int) throws -> String { try object(call("GET", "/v1/tasks/\(taskID)/citations/\(index)"))["text"] as? String ?? "" }
     public func compute(kind: String, args: [String]) throws -> [String: Any] { try object(call("POST", "/v1/compute", ["kind": kind, "args": args])) }
     /// First run: enrol this client's public key as the OWNER client. Unsigned and accepted once, over the owner-only socket, while no owner client exists; afterwards the Core refuses it.

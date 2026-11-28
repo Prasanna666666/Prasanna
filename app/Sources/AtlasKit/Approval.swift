@@ -48,8 +48,9 @@ public enum ApprovalDescriber {
     }
 
     /// Nil when the action or category is not one Atlas can describe in plain words: such an action is never shown for approval.
-    public static func describe(approvalID: String, action: String, payload: [String: Any], category: Int) -> ApprovalSummary? {
-        guard let title = titles[action], let consequence = consequences[category] else { return nil }
+    /// `title` is the plain-words name the Core's connector catalogue gives a connector action (`ConnectorView.Change.title`); a built-in action uses its own.
+    public static func describe(approvalID: String, action: String, payload: [String: Any], category: Int, title catalogueTitle: String? = nil) -> ApprovalSummary? {
+        guard let title = titles[action] ?? catalogueTitle.flatMap({ $0.isEmpty ? nil : $0 }), let consequence = consequences[category] else { return nil }
         let rows = payload.keys.sorted().map { ApprovalRow(label: humanise($0), value: render(payload[$0] as Any)) }
         let fingerprint = rows.map { "\($0.label)=\($0.value)" }.joined(separator: "\n")
         return ApprovalSummary(approvalID: approvalID, action: action, title: title, rows: rows, consequence: consequence, category: category, fingerprint: fingerprint)
@@ -71,7 +72,8 @@ public struct ApprovalFlow: Equatable {
     /// If the payload shown is no longer the exact payload, the approval is invalid and a new one must be asked for.
     public mutating func payloadChanged(to payload: [String: Any]) {
         guard state == .pending || state == .approved else { return }
-        if let updated = ApprovalDescriber.describe(approvalID: summary.approvalID, action: summary.action, payload: payload, category: summary.category), updated.fingerprint != summary.fingerprint {
+        if let updated = ApprovalDescriber.describe(approvalID: summary.approvalID, action: summary.action, payload: payload, category: summary.category, title: summary.title),
+           updated.fingerprint != summary.fingerprint {
             state = .invalidated
         }
     }

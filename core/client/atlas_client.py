@@ -204,6 +204,9 @@ class AtlasClient:
     def storage(self) -> dict[str, Any]:
         """What Atlas holds by category, the free space, the pressure level and what Atlas does about it (API 1.1; owner client only; UC-044, UC-L24)."""
         return dict(self._json("GET", "/v1/storage"))
+    def search_only(self, task_id: str) -> dict[str, Any]:
+        """UC-L08 (API 1.1): for a task that failed because the local model was not available, what Atlas found for its question (no answer was written)."""
+        return self._json("GET", f"/v1/tasks/{task_id}/found")
 
     def library_search(self, query: str, scope: list[str]) -> dict[str, Any]:
         """Search the enabled sources (API 1.1): results with a title and excerpt, plus how much of each source has been read."""

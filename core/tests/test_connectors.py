@@ -287,3 +287,31 @@ def test_a_check_that_raises_takes_the_connectors_authority_away_instead_of_leav
     finally:
         adapter.check = original
     assert owner.check_connector("home")["state"] == "connected"
+
+
+def test_uc_l12_a_connector_payload_changed_after_the_owner_approved_it_is_refused_over_the_signed_api(rig):
+    """UC-L12 end to end over the signed API 1.1, as the app's Connections screen drives it: the owner proposes a connector action that needs approval, sees
+    the exact payload, approves it; a request that then carries a different payload with that approval is not run (it asks again, for the new payload), and
+    only the exact payload that was previewed runs, once."""
+    from atlas_core import contracts
+
+    world, service, _ = rig
+    owner = world.client()
+    owner.connect_connector("home", service.address, TOKEN)
+    previewed = {"door": "front"}
+    asked = owner.act("home.unlock_door", previewed)
+    contracts.validate("ActionOutcome", asked, "1.1")
+    assert asked["status"] == "needs_approval" and asked["exact_payload"] == previewed and service.sent == []
+    changed_before = owner.act("home.unlock_door", {"door": "back"}, approval_id=asked["approval_id"])
+    assert changed_before["status"] == "needs_approval" and changed_before["approval_id"] != asked["approval_id"] and service.sent == []
+    assert owner.approve(asked["approval_id"]) is True
+    changed_after = owner.act("home.unlock_door", {"door": "back"}, approval_id=asked["approval_id"])
+    contracts.validate("ActionOutcome", changed_after, "1.1")
+    assert changed_after["status"] == "needs_approval" and changed_after["exact_payload"] == {"door": "back"} and service.sent == []  # refused: never run
+    added = owner.act("home.unlock_door", {"door": "front", "also": "garage"}, approval_id=asked["approval_id"])
+    assert added["status"] == "needs_approval" and service.sent == []  # an added field is a material change too
+    exact = owner.act("home.unlock_door", previewed, approval_id=asked["approval_id"])
+    contracts.validate("ActionOutcome", exact, "1.1")
+    assert exact["status"] == "done" and service.sent == [previewed]
+    again = owner.act("home.unlock_door", previewed, approval_id=asked["approval_id"])
+    assert again["status"] == "needs_approval" and service.sent == [previewed]  # single use
