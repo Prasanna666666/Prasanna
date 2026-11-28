@@ -24,7 +24,8 @@ from .access import OSPermissionProvider, SourceAccess
 from .actions import ActionGateway, ApprovalFile, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
 from .backup import drill_passed
-from .connectors import Adapter, ConnectorHub, SecretStore
+from .capabilities import CoreState, asks_first, registry
+from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService
 from .designation import DesignationStore, RollbackAnchor
 from .devices import CoreIdentity, DeviceDirectory
@@ -52,12 +53,13 @@ from .sync import SyncService
 from .tasks import TaskStore
 from .transport import UnixServer, serve_unix
 from .updater import UpdateOperations
-from .watchers import Notification, storage_pressure
+from .watchers import Notification, NotificationCenter, storage_pressure
 from .web import EngineFactory, WebReader
 
 INDEX_SLICE = 20
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 RESCAN_SECONDS = 300  # how often a permitted source is listed again to notice changes
+WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 
 
 @dataclass
@@ -105,6 +107,9 @@ class CoreConfig:
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
+    notify: Callable[[dict[str, str]], None] | None = (
+        None  # the platform's notification centre: given only a content-free payload (a kind and a record id); None keeps notifications in the app only
+    )
     log: SafeLog = field(default_factory=SafeLog)
 
 
@@ -223,6 +228,8 @@ class Core:
         self._refresh_adapter_types()
         self.tasks = TaskStore(c.data_dir / "tasks.db", c.task_key)
         models = ModelStore(c.data_dir / "models", c.manifest, c.model_record_key)
+        self.models = models
+        self.notifications = NotificationCenter(c.data_dir / "notifications.json", c.notify, c.clock)
         self.gateway = Gateway(models, Router(c.manifest.entries()), c.runtime, signals=lambda: Signals(mode=self.mode.get()), log=c.log)
         self.service = TaskService(
             Deps(
@@ -251,6 +258,7 @@ class Core:
         self.api = self._build_api(c)
         self.server: UnixServer | None = None
         self._scanned: dict[str, datetime] = {}
+        self._watched: float | None = None
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
 
@@ -275,6 +283,8 @@ class Core:
             connectors=self.connectors,
             web=self.web,
             storage=self._storage_status,
+            notifications=self.notifications,
+            capabilities=self.capabilities,
         )
 
     def _storage_report(self) -> StorageReport:
@@ -288,6 +298,39 @@ class Core:
         """A content-free attention item while the disk is low or critical on space (its kind and level only)."""
         total, _used, free = self.config.disk_usage(self.config.data_dir)
         return storage_pressure(pressure_of(free, total), self.clock())
+
+    def capabilities(self) -> dict[str, Any]:
+        """What this Core can do now (UC-032), computed from its real parts: each source's reader and grant, the owner's record store, each connector, the
+        research and browser gates, each approved model and each registered action. Nothing that is not wired is listed as working."""
+        c, rules = self.config, load_rules()
+        readable = frozenset(self.indexes)
+        listed = {} if self.connectors is None else {row["id"]: row["state"] for row in self.connectors.listing()["connectors"]}
+        state = CoreState(
+            offered={name: rules.deferred_to(name) is not None for name in rules.raw["source_types"]},
+            readable=readable,
+            turned_on=frozenset(t for t in readable if self.access.permitted(t)),
+            own_records=() if self.edits is None else ("calendar", "contacts", "notes", "travel"),
+            summaries={MONEY_DOMAIN: MONEY_DOMAIN in c.records, HEALTH_DOMAIN: HEALTH_DOMAIN in c.records},
+            connectors=None if self.connectors is None else listed,
+            catalogue=tuple(sorted(catalogue())),
+            research_configured=c.egress is not None,
+            research_live=c.egress is not None and c.live_network,
+            browser=self.web is not None,
+            models={e.model_id: self.models.is_imported(e.model_id) for e in c.manifest.entries()},
+            actions={} if self.action_gateway is None else asks_first((spec.name, spec.category) for spec in self.action_gateway.specs()),
+        )
+        return registry(state)
+
+    def watch(self) -> int:
+        """One round of the watchers: what needs the owner's attention becomes a content-free notification, kept durably and offered once (quiet hours hold
+        what is not urgent). Returns how many were delivered now."""
+        delivered = self.notifications.release_held()
+        if self.operations is None:
+            return delivered
+        for item in self.operations.attention()["items"]:
+            n = Notification(item["kind"], item["record_id"], item["priority"], item["key"])
+            delivered += self.notifications.offer(n) == "delivered"
+        return delivered
 
     @staticmethod
     def _domain_records(c: CoreConfig, domain: str) -> Callable[[], list[Record]] | None:
@@ -382,6 +425,9 @@ class Core:
         self.service.expire_due()
         for task_id in self.tasks.ids_in(("queued",)):
             self.service.run(task_id)
+        if self._watched is None or time.monotonic() - self._watched >= WATCH_SECONDS:
+            self._watched = time.monotonic()
+            self.watch()
         self._refresh_adapter_types()
         critical = self._disk_critical()
         for source_type, index in self.indexes.items():

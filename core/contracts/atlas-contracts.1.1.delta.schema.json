@@ -51,7 +51,11 @@
     "WebHosts",
     "WebHostRequest",
     "WebReadRequest",
-    "StorageStatus"
+    "StorageStatus",
+    "NotificationList",
+    "NotificationRequest",
+    "NotificationPreference",
+    "CapabilityList"
   ],
   "$defs": {
     "AnswerEnvelope": {
@@ -2981,6 +2985,202 @@
         }
       },
       "description": "What Atlas itself holds on this Mac, by category, the free and total space of its disk, the pressure level (ok, low, critical) and what Atlas does about it: tells the owner and pauses or defers derived work (cache rebuilds, index growth, new backups). It never deletes an original, a task, a grant or a backup, and never drops anything silently (UC-044, UC-L24). Codes and sizes only: no file name, path or content. Owner client only."
+    },
+    "NotificationList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notifications",
+        "categories"
+      ],
+      "properties": {
+        "notifications": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "record_id",
+              "priority",
+              "suggested_action",
+              "at",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "bill_due",
+                  "calendar_conflict",
+                  "possible_duplicate",
+                  "unusual_transaction"
+                ]
+              },
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "urgent"
+                ]
+              },
+              "suggested_action": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z_]{3,30}\\.[a-z_]{3,40}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unread",
+                  "read"
+                ]
+              }
+            }
+          }
+        },
+        "categories": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "on"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "bill_due",
+                  "calendar_conflict",
+                  "possible_duplicate",
+                  "unusual_transaction"
+                ]
+              },
+              "on": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "The owner's kept notifications (UC-L25), newest first, without the dismissed ones, and each category's switch. Content-free: a kind, a record id, a priority and a state; the text is fetched through the guarded path after the owner opens one. Owner client only."
+    },
+    "NotificationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notification_id"
+      ],
+      "properties": {
+        "notification_id": {
+          "$ref": "#/$defs/Opaque"
+        }
+      },
+      "description": "Mark one kept notification read, or dismiss it. Owner client only."
+    },
+    "NotificationPreference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "on"
+      ],
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "bill_due",
+            "calendar_conflict",
+            "possible_duplicate",
+            "unusual_transaction"
+          ]
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "description": "Turn one notification category on or off. A category that is off is not delivered, kept or held for later. Owner client only."
+    },
+    "CapabilityList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capabilities"
+      ],
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "state",
+              "asks_first"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "source",
+                  "records",
+                  "connector",
+                  "research",
+                  "browser",
+                  "model",
+                  "action",
+                  "future"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "off",
+                  "available",
+                  "connected",
+                  "not_connected",
+                  "needs_attention",
+                  "not_set_up",
+                  "not_installed",
+                  "not_built"
+                ]
+              },
+              "asks_first": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "What Atlas can do now (UC-032), computed by the Core from its real parts: each source type (on, off, not set up, not built), the owner's record domains, each connector, the public research and page-reading gates, each approved model, each registered action (and whether it asks the owner first) and what is documented but not built. Nothing that is not wired is reported as working. Codes only, no text. Owner client only."
     }
   }
 }

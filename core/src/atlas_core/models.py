@@ -329,6 +329,14 @@ class ModelStore:
             raise ModelRejected("record_tampered")
         return {p: tuple(i) for p, i in recorded}
 
+    def is_imported(self, model_id: str) -> bool:
+        """Whether the model was imported against the signed manifest and its import record still verifies (a cheap check: no file is hashed)."""
+        try:
+            self._recorded(self._manifest.get(model_id))
+        except ModelRejected:
+            return False
+        return True
+
     def verify_for_load(self, model_id: str) -> VerifiedModel:
         """Check the model in the store against the signed manifest and the import record (no staging yet)."""
         entry = self._manifest.get(model_id)

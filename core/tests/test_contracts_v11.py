@@ -578,6 +578,11 @@ NEW_PATHS = {
     "/v1/app/updates",
     "/v1/app/updates/install",
     "/v1/app/updates/rollback",
+    "/v1/notifications",
+    "/v1/notifications/read",
+    "/v1/notifications/dismiss",
+    "/v1/notifications/preferences",
+    "/v1/capabilities",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 

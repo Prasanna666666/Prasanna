@@ -204,9 +204,27 @@ class AtlasClient:
     def storage(self) -> dict[str, Any]:
         """What Atlas holds by category, the free space, the pressure level and what Atlas does about it (API 1.1; owner client only; UC-044, UC-L24)."""
         return dict(self._json("GET", "/v1/storage"))
+
     def search_only(self, task_id: str) -> dict[str, Any]:
         """UC-L08 (API 1.1): for a task that failed because the local model was not available, what Atlas found for its question (no answer was written)."""
         return self._json("GET", f"/v1/tasks/{task_id}/found")
+
+    def notifications(self) -> dict[str, Any]:
+        """The owner's kept notifications, content-free, and each category's switch (API 1.1; owner client only)."""
+        return dict(self._json("GET", "/v1/notifications"))
+
+    def read_notification(self, notification_id: str) -> dict[str, Any]:
+        return dict(self._json("POST", "/v1/notifications/read", {"notification_id": notification_id}))
+
+    def dismiss_notification(self, notification_id: str) -> dict[str, Any]:
+        return dict(self._json("POST", "/v1/notifications/dismiss", {"notification_id": notification_id}))
+
+    def set_notification_category(self, category: str, on: bool) -> dict[str, Any]:
+        return dict(self._json("POST", "/v1/notifications/preferences", {"category": category, "on": on}))
+
+    def capabilities(self) -> list[dict[str, Any]]:
+        """What Atlas can do now, computed by the Core from its real parts (API 1.1; owner client only)."""
+        return list(self._json("GET", "/v1/capabilities")["capabilities"])
 
     def library_search(self, query: str, scope: list[str]) -> dict[str, Any]:
         """Search the enabled sources (API 1.1): results with a title and excerpt, plus how much of each source has been read."""

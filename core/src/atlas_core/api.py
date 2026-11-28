@@ -25,7 +25,7 @@ from .contracts import ContractError, validate
 from .errors import CoreError, UpdateError, status_of, user_error
 from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry
-from .service import TERMINAL, ConnectorsPort, ConsentPort, DevicesPort, ModePort, OpsPort, TaskService, UpdatesPort, WebPort
+from .service import TERMINAL, ConnectorsPort, ConsentPort, DevicesPort, ModePort, NotificationsPort, OpsPort, TaskService, UpdatesPort, WebPort
 
 JSON = "application/json"
 SSE = "text/event-stream"
@@ -59,6 +59,10 @@ UPDATE_PATHS = frozenset(
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core manages its own install
 DEVICE_PAIR = "/v1/devices/pair"  # API 1.1 only, unsigned (the device is not enrolled yet), guarded by the single-use code
 DEVICE_PATHS = frozenset({"/v1/devices", "/v1/devices/offer", "/v1/devices/revoke"})  # API 1.1 only, an enrolled OWNER client only
+NOTIFICATION_PATHS = frozenset(
+    {"/v1/notifications", "/v1/notifications/read", "/v1/notifications/dismiss", "/v1/notifications/preferences"}
+)  # API 1.1 only, an enrolled OWNER client only, and only when the Core keeps notifications
+CAPABILITIES = "/v1/capabilities"  # API 1.1 only, an enrolled OWNER client only
 OPS_PATHS = frozenset(
     {"/v1/actions", "/v1/actions/approve", "/v1/actions/undo", "/v1/sync"}
 )  # API 1.1 only, and only when the Core was given the owner's edits store
@@ -117,8 +121,11 @@ class CoreApi:
         connectors: ConnectorsPort | None = None,
         web: WebPort | None = None,
         storage: Callable[[], dict[str, Any]] | None = None,
+        notifications: NotificationsPort | None = None,
+        capabilities: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._updates, self._connectors, self._web, self._storage = updates, connectors, web, storage
+        self._notifications, self._capabilities = notifications, capabilities
         self._service, self._registry, self._log, self._consent, self._bootstrap, self._mode, self._ops, self._devices = (
             service,
             registry,
@@ -165,7 +172,9 @@ class CoreApi:
             HEALTH_SUMMARY: lambda: self._health(request, client),
             REVIEW: lambda: self._review(request, client),
             CONNECTORS: lambda: self._connector_list(request, client),
+            CAPABILITIES: lambda: self._capability_list(request, client),
         }
+        handlers.update({p: lambda: self._notification_route(request, path, client) for p in NOTIFICATION_PATHS})
         handlers.update({p: lambda: self._ops_route(request, path, client) for p in OPS_PATHS})
         handlers.update({p: lambda: self._device_route(request, path, client) for p in DEVICE_PATHS})
         handlers.update({p: lambda: self._update_route(request, path, client) for p in UPDATE_PATHS})
@@ -415,6 +424,37 @@ class CoreApi:
             return self._reply(200, self._connectors.link(connector_id, body["fields"]), "ConnectorState", "1.1")
         done = self._connectors.check(connector_id) if move == "check" else self._connectors.unlink(connector_id)
         return self._reply(200, done, "ConnectorState", "1.1")
+
+    def _capability_list(self, request: Request, client: str) -> Response:
+        """What Atlas can do now, computed by the Core from its real parts (UC-032). Owner client only."""
+        if self._capabilities is None:
+            raise CoreError("not_found")
+        if request.method != "GET":
+            raise CoreError("invalid_request")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        return self._reply(200, self._capabilities(), "CapabilityList", "1.1")
+
+    def _notification_route(self, request: Request, path: str, client: str) -> Response:
+        """The owner's kept notifications: list them, mark one read, dismiss one, or turn a category on or off (UC-L25). Owner client only."""
+        if self._notifications is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if path == "/v1/notifications":
+            if request.method != "GET":
+                raise CoreError("invalid_request")
+            return self._reply(200, self._notifications.listing(), "NotificationList", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        if path == "/v1/notifications/preferences":
+            validate("NotificationPreference", body, "1.1")
+            return self._reply(200, self._notifications.set_category(body["category"], body["on"]), "NotificationList", "1.1")
+        validate("NotificationRequest", body, "1.1")
+        port = self._notifications
+        done = port.read(body["notification_id"]) if path == "/v1/notifications/read" else port.dismiss(body["notification_id"])
+        return self._reply(200, done, "NotificationList", "1.1")
 
     def _review(self, request: Request, client: str) -> Response:
         if request.method != "GET":

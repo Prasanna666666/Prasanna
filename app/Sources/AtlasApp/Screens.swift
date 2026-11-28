@@ -670,14 +670,23 @@ struct ActivityView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 PageHeader(title: "Activity", subtitle: "Questions you asked, and what needs your decision.")
-                if items.isEmpty {
+                if items.isEmpty && model.keptNotifications.isEmpty {
                     StateNotice(text: "Nothing has happened yet. When you ask Atlas a question, or something needs your decision, it appears here.")
-                } else {
-                    ForEach(items) { ActivityRow(item: $0); Divider() }
                 }
+                ForEach(model.keptNotifications) { kept in
+                    HStack {
+                        ActivityRow(item: kept.activityItem)
+                        Spacer()
+                        if kept.unread { Button("Mark as read") { Task { await model.readNotification(kept.id) } } }
+                        Button("Dismiss") { Task { await model.dismissNotification(kept.id) } }
+                    }
+                    Divider()
+                }
+                ForEach(items) { ActivityRow(item: $0); Divider() }
             }
             .padding(Space.xl).readingColumn()
         }
+        .task { await model.loadKeptNotifications() }
     }
 }
 
@@ -837,7 +846,22 @@ struct SettingsView: View {
                 }
                 section("Notifications") {
                     Toggle("Tell me when something needs my attention", isOn: Binding(get: { model.notificationsOn }, set: { value in Task { await model.setNotifications(value) } }))
+                    ForEach(model.notificationCategories) { category in
+                        Toggle(category.label, isOn: Binding(get: { category.on }, set: { value in Task { await model.setNotificationCategory(category.id, on: value) } }))
+                    }
                     Text("Notifications never include your content: they only say that something needs you.").font(TextStyle.caption).foregroundStyle(theme.textMuted)
+                }
+                section("What Atlas can do") {
+                    if case .loaded(let views) = model.capabilities {
+                        ForEach(Capabilities.grouped(views), id: \.group) { entry in
+                            Text(entry.group.heading).font(TextStyle.caption).foregroundStyle(theme.textMuted)
+                            ForEach(entry.items) { cap in
+                                HStack { Text(cap.title); Spacer(); Text(cap.stateLine).foregroundStyle(theme.textSecondary) }
+                            }
+                        }
+                    } else {
+                        Text("Atlas cannot list what it can do right now.").foregroundStyle(theme.textSecondary)
+                    }
                 }
                 section("Appearance and accessibility") {
                     Text("Atlas follows your Mac's light or dark appearance, text size and Reduce Motion setting.").foregroundStyle(theme.textSecondary)

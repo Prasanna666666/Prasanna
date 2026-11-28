@@ -55,6 +55,7 @@ LAYER = {
     "browser": 5,
     "web": 6,
     "watchers": 1,
+    "capabilities": 1,
     "updater": 1,
     "health": 5,
     "devices": 2,

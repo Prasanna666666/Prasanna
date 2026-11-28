@@ -114,6 +114,14 @@ public final class CoreClient {
 
     /// What Atlas keeps on this Mac by category, the free space, the pressure level and what Atlas does about it (owner client only; UC-044, UC-L24).
     public func storage() throws -> [String: Any] { try object(call("GET", "/v1/storage")) }
+    /// The owner's kept notifications (content-free) and each category's switch; mark one read, dismiss one, or turn a category on or off (UC-L25).
+    public func notifications() throws -> [String: Any] { try object(call("GET", "/v1/notifications")) }
+    public func readNotification(_ id: String) throws -> [String: Any] { try object(call("POST", "/v1/notifications/read", ["notification_id": id])) }
+    public func dismissNotification(_ id: String) throws -> [String: Any] { try object(call("POST", "/v1/notifications/dismiss", ["notification_id": id])) }
+    public func setNotificationCategory(_ category: String, on: Bool) throws -> [String: Any] { try object(call("POST", "/v1/notifications/preferences", ["category": category, "on": on])) }
+
+    /// What Atlas can do now, computed by the Core from its real parts (UC-032).
+    public func capabilities() throws -> [String: Any] { try object(call("GET", "/v1/capabilities")) }
 
     /// What needs the owner's attention, computed by the Core from the owner's own records.
     public func attention() throws -> [[String: Any]] { (try object(call("GET", "/v1/attention")))["items"] as? [[String: Any]] ?? [] }

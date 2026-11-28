@@ -220,6 +220,9 @@ final class AppModel: ObservableObject {
     @Published var activity: [ActivityItem] = []
     @Published var attention: [ActivityItem] = []
     @Published var notificationsOn = UserDefaults.standard.bool(forKey: AppModel.notifyKey)
+    @Published var keptNotifications: [KeptNotification] = []  // kept by the Core across restarts (UC-L25)
+    @Published var notificationCategories: [NotificationCategorySwitch] = []
+    @Published var capabilities: LoadState<[CapabilityView]> = .idle  // what Atlas can do now, from the Core (UC-032)
     private var notified: Set<String> = []
     static let notifyKey = "atlas.notify"
     @Published var approval: ApprovalFlow?
@@ -736,6 +739,8 @@ final class AppModel: ObservableObject {
             await loadDevices()
             await loadAttention()
             await loadStorage()
+            await loadKeptNotifications()
+            await loadCapabilities()
             await probeOwnRecords()
             await loadFinance()
             await loadHealth()
@@ -758,6 +763,26 @@ final class AppModel: ObservableObject {
         guard let client else { return }
         let raw = try? await Task.detached { try client.storage() }.value
         storage = raw.flatMap { StorageSummary.view($0) }
+    }
+
+    /// The Core's kept notifications and category switches. A Core that does not keep them leaves both empty.
+    func loadKeptNotifications() async { await applyNotifications { try $0.notifications() } }
+    func dismissNotification(_ id: String) async { await applyNotifications { try $0.dismissNotification(id) } }
+    func readNotification(_ id: String) async { await applyNotifications { try $0.readNotification(id) } }
+    func setNotificationCategory(_ category: String, on: Bool) async { await applyNotifications { try $0.setNotificationCategory(category, on: on) } }
+
+    private func applyNotifications(_ call: @escaping @Sendable (CoreClient) throws -> [String: Any]) async {
+        guard let client else { return }
+        let raw = try? await Task.detached(operation: { try call(client) }).value
+        guard let raw, let parsed = KeptNotifications.from(raw) else { return }
+        keptNotifications = parsed.items
+        notificationCategories = parsed.categories
+    }
+
+    /// What Atlas can do now, as the Core computes it; nothing is assumed when the Core cannot say.
+    func loadCapabilities() async {
+        guard let client else { return }
+        do { capabilities = Capabilities.from(try await Task.detached { try client.capabilities() }.value) } catch { capabilities = .unavailable(.unknownState) }
     }
 
     /// Opt-in: the owner turns it on in Settings, and macOS asks once. Off by default; nothing is preselected.
