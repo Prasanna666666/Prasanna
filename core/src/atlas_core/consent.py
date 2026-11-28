@@ -63,6 +63,7 @@ class ConsentService:
         indexed = total = pending = 0
         failed: dict[str, int] = {}
         building = False
+        space = False
         newest: float | None = None
         for report in kept:
             indexed += report["searched"]
@@ -71,6 +72,7 @@ class ConsentService:
             seen = report.get("newest_ts")
             newest = seen if seen is not None and (newest is None or seen > newest) else newest  # numeric UTC seconds: mixed precision cannot misorder
             building = building or not report["scan_complete"] or report["paused"] is not None or report["pending"] > 0
+            space = space or report["paused"] == "disk_pressure"
             for reason, count in report.get("failed_reasons", {}).items():
                 code = _FAILED.get(reason, "extraction_failed")
                 failed[code] = failed.get(code, 0) + count
@@ -81,6 +83,7 @@ class ConsentService:
             "total": total,
             "newest_indexed": iso_utc(newest),  # the newest permitted item's own timestamp; null when nothing permitted is indexed (never guessed)
             "failed": [{"reason_code": k, "count": v} for k, v in sorted(failed.items())],
+            "paused": "disk_pressure" if space else None,  # S4-X05: the owner is told why nothing new is coming in
         }
 
 

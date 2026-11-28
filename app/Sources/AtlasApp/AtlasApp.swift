@@ -708,7 +708,7 @@ final class AppModel: ObservableObject {
             offeredSources = (state["sources"] as? [[String: Any]] ?? []).compactMap { $0["source_type"] as? String }.filter { !enabled.contains($0) }
             let status = try await Task.detached { try client.indexStatus() }.value
             research = (try await Task.detached { try client.mode() }.value) == "research"
-            indexLine = "Indexed \(status["indexed"] as? Int ?? 0) of \(status["total"] as? Int ?? 0), \(status["state"] as? String ?? "")."
+            indexLine = IndexStatusLine.text(status)  // plain words, never the state's code; says when the disk is nearly full (S4-X05)
             await loadDevices()
             await loadAttention()
             await probeOwnRecords()

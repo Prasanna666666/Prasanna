@@ -824,6 +824,20 @@
               }
             }
           }
+        },
+        "paused": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "disk_pressure"
+              ]
+            }
+          ],
+          "description": "Why taking in new items is paused, when it is (S4-X05): the disk is nearly full. What is indexed is still searched; nothing is deleted. Absent or null when not paused."
         }
       },
       "description": "Counts only. Specification-only in WP3.1: no route serves it."

@@ -257,3 +257,26 @@ def test_a_source_withdrawn_while_a_later_source_is_read_is_left_out_of_the_sign
         assert status["newest_indexed"] == iso_utc(alone["newest_ts"]) and status["failed"] == []
     finally:
         w.close()
+
+
+def test_the_signed_index_status_says_when_new_items_are_paused_because_the_disk_is_nearly_full(world):
+    """S4-X05: the owner is told, not just shown "building": with the disk nearly full the index stops taking in new items and the signed status
+    says `paused: disk_pressure` (validated against the 1.1 contract); with space again it resumes and the pause is gone."""
+    from atlas_core.documents import MIN_FREE_BYTES
+
+    core = world.build()
+    core.start()
+    world.os.set("documents", "granted")
+    owner(world).enable(["documents"])
+    world.wait_indexed(core)
+    index = core.indexes["documents"]
+    assert owner(world).index_status()["paused"] is None
+    index.pause_growth("disk_pressure")
+    status = owner(world).index_status()
+    contracts.validate("IndexStatus", status, "1.1")
+    assert status["paused"] == "disk_pressure" and status["state"] == "building"
+    index.free_bytes = lambda: MIN_FREE_BYTES * 10
+    index.run(5)
+    resumed = owner(world).index_status()
+    assert resumed["paused"] is None
+    contracts.validate("IndexStatus", resumed, "1.1")
