@@ -20,7 +20,7 @@ DAYS_AHEAD_FOR_BILL = 3
 
 @dataclass(frozen=True)
 class Notification:
-    kind: str  # bill_due | calendar_conflict | possible_duplicate | unusual_transaction | custom
+    kind: str  # bill_due | calendar_conflict | possible_duplicate | unusual_transaction | storage_pressure | custom
     record_id: str
     priority: str  # normal | urgent
     dedupe_key: str
@@ -61,6 +61,15 @@ def unusual_transactions(record_ids: Iterable[str]) -> list[Notification]:
     """One notification per transaction the Finance calculation found unusual (finance_calc.unusual). Like every notification it carries a kind and
     a record id only: no amount, merchant or category, which the owner sees after opening it, through the Finance grant."""
     return [Notification("unusual_transaction", rid, "normal", f"unusual:{rid}", "finance.review") for rid in record_ids]
+
+
+def storage_pressure(level: str, now: datetime) -> list[Notification]:
+    """One notification when the disk Atlas keeps its data on is low or critical on space (UC-044, UC-L24): its kind and the level, nothing else (no size,
+    no folder, no file). Critical is urgent, because Atlas has stopped taking in new items. Once a day at most per level; nothing when there is room. It
+    names no action: Atlas itself only pauses derived work, and never deletes anything to make room."""
+    if level not in ("low", "critical"):
+        return []
+    return [Notification("storage_pressure", level, URGENT if level == "critical" else "normal", f"storage_pressure:{level}:{now.date()}")]
 
 
 MIN_PHONE_DIGITS = 7

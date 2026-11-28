@@ -10,6 +10,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 GIB = 1 << 30
 LOW_FREE_FRACTION, CRITICAL_FREE_FRACTION = 0.10, 0.03
@@ -80,3 +81,19 @@ def report(
     level = pressure_of(free, total)
     held = sum(counted.values())
     return StorageReport(counted, free, total, level, ACTIONS[level], budget_bytes, budget_bytes is not None and held > budget_bytes)
+
+
+def status(r: StorageReport) -> dict[str, Any]:
+    """The owner's storage view (API 1.1 `StorageStatus`; UC-044, UC-L24): what Atlas holds by category, the free space, the pressure level, what Atlas is
+    doing about it (telling the owner, pausing or deferring derived work) and what it never does (delete an original, a task, a grant or a backup). Codes and
+    sizes only, never a file name or a path; the app turns them into plain words."""
+    return {
+        "pressure": r.pressure,
+        "free_bytes": r.free_bytes,
+        "total_bytes": r.total_bytes,
+        "categories": [{"category": name, "bytes": size} for name, size in r.bytes_by_category.items()],
+        "doing": list(r.actions),
+        "never": list(NEVER),
+        "budget_bytes": r.budget_bytes,
+        "over_budget": r.over_budget,
+    }

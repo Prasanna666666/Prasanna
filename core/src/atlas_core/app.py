@@ -45,11 +45,14 @@ from .records import Record
 from .recordstore import RecordStore, StoreError
 from .rules import load_rules
 from .service import Deps, ResearchGate, TaskService
-from .storage import pressure_of
+from .storage import StorageReport, pressure_of
+from .storage import report as storage_report
+from .storage import status as storage_status
 from .sync import SyncService
 from .tasks import TaskStore
 from .transport import UnixServer, serve_unix
 from .updater import UpdateOperations
+from .watchers import Notification, storage_pressure
 from .web import EngineFactory, WebReader
 
 INDEX_SLICE = 20
@@ -271,7 +274,20 @@ class Core:
             updates=c.updates,
             connectors=self.connectors,
             web=self.web,
+            storage=self._storage_status,
         )
+
+    def _storage_report(self) -> StorageReport:
+        return storage_report(self.config.data_dir, usage=self.config.disk_usage)  # read at each call: a test may swap the disk
+
+    def _storage_status(self) -> dict[str, Any]:
+        """The owner's storage view (UC-044, UC-L24): sizes by category, free space, pressure and what Atlas does about it. Nothing is deleted to make room."""
+        return storage_status(self._storage_report())
+
+    def _storage_alerts(self) -> list[Notification]:
+        """A content-free attention item while the disk is low or critical on space (its kind and level only)."""
+        total, _used, free = self.config.disk_usage(self.config.data_dir)
+        return storage_pressure(pressure_of(free, total), self.clock())
 
     @staticmethod
     def _domain_records(c: CoreConfig, domain: str) -> Callable[[], list[Record]] | None:
@@ -333,7 +349,7 @@ class Core:
             except StoreError:
                 return None
 
-        return Operations(gateway, SyncService(gateway, self.clients, version_of, c.data_dir / "sync-receipts.jsonl"), self.edits)
+        return Operations(gateway, SyncService(gateway, self.clients, version_of, c.data_dir / "sync-receipts.jsonl"), self.edits, self._storage_alerts)
 
     def _purger(self, source_type: str, index: Any) -> Callable[[], None]:
         def purge() -> None:

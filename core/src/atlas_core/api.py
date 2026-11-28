@@ -52,6 +52,7 @@ REVIEW = "/v1/review"  # API 1.1 only, an enrolled OWNER client only
 HEALTH_SUMMARY = "/v1/health/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Health source
 FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Finance source
 ATTENTION = "/v1/attention"  # API 1.1 only, an enrolled OWNER client, and only when the Core has the owner's edits store
+STORAGE = "/v1/storage"  # API 1.1 only, an enrolled OWNER client, and only when the Core was given its storage report
 UPDATE_PATHS = frozenset(
     {"/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core manages its own install
@@ -114,8 +115,9 @@ class CoreApi:
         updates: UpdatesPort | None = None,
         connectors: ConnectorsPort | None = None,
         web: WebPort | None = None,
+        storage: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
-        self._updates, self._connectors, self._web = updates, connectors, web
+        self._updates, self._connectors, self._web, self._storage = updates, connectors, web, storage
         self._service, self._registry, self._log, self._consent, self._bootstrap, self._mode, self._ops, self._devices = (
             service,
             registry,
@@ -157,6 +159,7 @@ class CoreApi:
             COMPUTE: lambda: self._compute(request),
             LIBRARY_SEARCH: lambda: self._library(request, client),
             ATTENTION: lambda: self._attention(request, client),
+            STORAGE: lambda: self._storage_status(request, client),
             FINANCE_SUMMARY: lambda: self._finance(request, client),
             HEALTH_SUMMARY: lambda: self._health(request, client),
             REVIEW: lambda: self._review(request, client),
@@ -425,6 +428,16 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         return self._reply(200, self._ops.attention(), "AttentionList", "1.1")
+
+    def _storage_status(self, request: Request, client: str) -> Response:
+        """What Atlas holds by category, the free space, the pressure level and what Atlas does about it (UC-044, UC-L24). Owner client only."""
+        if self._storage is None:
+            raise CoreError("not_found")
+        if request.method != "GET":
+            raise CoreError("invalid_request")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        return self._reply(200, self._storage(), "StorageStatus", "1.1")
 
     def _library(self, request: Request, client: str) -> Response:
         if request.method != "POST":

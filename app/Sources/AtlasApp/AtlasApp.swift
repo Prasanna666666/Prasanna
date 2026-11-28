@@ -226,6 +226,7 @@ final class AppModel: ObservableObject {
     // Settings
     @Published var grants: [[String: Any]] = []
     @Published var indexLine = ""
+    @Published var storage: StorageView?  // what Atlas keeps on this Mac, in plain words (UC-044, UC-L24); nil when the Core cannot say
     @Published var research = false
     @Published var devices: [DeviceRow] = []
     @Published var pairingInvite: String?
@@ -711,6 +712,7 @@ final class AppModel: ObservableObject {
             indexLine = IndexStatusLine.text(status)  // plain words, never the state's code; says when the disk is nearly full (S4-X05)
             await loadDevices()
             await loadAttention()
+            await loadStorage()
             await probeOwnRecords()
             await loadFinance()
             await loadHealth()
@@ -726,6 +728,13 @@ final class AppModel: ObservableObject {
         let raw = (try? await Task.detached { try client.attention() }.value) ?? []
         attention = raw.compactMap { ActivityItem.fromAttention($0, now: Date()) }
         await deliverNotifications()
+    }
+
+    /// The storage view: AtlasKit turns the Core's report into words; this only fetches it. When the Core cannot say, the section stays hidden.
+    func loadStorage() async {
+        guard let client else { return }
+        let raw = try? await Task.detached { try client.storage() }.value
+        storage = raw.flatMap { StorageSummary.view($0) }
     }
 
     /// Opt-in: the owner turns it on in Settings, and macOS asks once. Off by default; nothing is preselected.

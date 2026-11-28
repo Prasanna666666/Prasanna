@@ -201,6 +201,10 @@ class AtlasClient:
         """What needs the owner's attention (API 1.1; owner client only): today, overlapping calendar events."""
         return list(self._json("GET", "/v1/attention")["items"])
 
+    def storage(self) -> dict[str, Any]:
+        """What Atlas holds by category, the free space, the pressure level and what Atlas does about it (API 1.1; owner client only; UC-044, UC-L24)."""
+        return dict(self._json("GET", "/v1/storage"))
+
     def library_search(self, query: str, scope: list[str]) -> dict[str, Any]:
         """Search the enabled sources (API 1.1): results with a title and excerpt, plus how much of each source has been read."""
         return self._json("POST", "/v1/library/search", {"query": query, "scope": scope})

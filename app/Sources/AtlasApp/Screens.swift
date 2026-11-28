@@ -708,6 +708,22 @@ struct SettingsView: View {
                     Text(model.indexLine).font(TextStyle.caption).foregroundStyle(theme.textMuted)
                     Text("Stopping takes effect at once and removes what Atlas learned from that source.").font(TextStyle.caption).foregroundStyle(theme.textMuted)
                 }
+                if let storage = model.storage {
+                    section("Storage on this Mac") {
+                        Label(storage.headline, systemImage: storage.needsAttention ? "exclamationmark.triangle" : "internaldrive")
+                            .foregroundStyle(theme.textSecondary)
+                        ForEach(Array(storage.rows.enumerated()), id: \.offset) { _, row in
+                            HStack {
+                                Text(row.label)
+                                Spacer()
+                                Text(row.size).foregroundStyle(theme.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        ForEach(storage.doing, id: \.self) { line in Text(line).font(TextStyle.secondary).foregroundStyle(theme.textSecondary) }
+                        Text(storage.never).font(TextStyle.caption).foregroundStyle(theme.textMuted)
+                    }
+                }
                 section("Privacy") {
                     Text("Atlas works on this Mac. Your questions and your sources are never sent to a cloud service.").foregroundStyle(theme.textSecondary)
                 }

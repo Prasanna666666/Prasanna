@@ -62,7 +62,7 @@ def _offered(call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 def _calendar(attention: Callable[[], dict[str, Any]] | None) -> dict[str, Any]:
     if attention is None:
         return {"area": CALENDAR, "state": "unavailable", "summary": "Your own calendar is not available here."}
-    items = attention().get("items", [])
+    items = [i for i in attention().get("items", []) if i.get("kind") != "storage_pressure"]  # the disk is not a calendar matter: it has its own storage view
     if not items:
         return {"area": CALENDAR, "state": "ready", "summary": "No events overlap."}
     word = "event pair overlaps" if len(items) == 1 else "event pairs overlap"

@@ -49,7 +49,8 @@
     "ConnectRequest",
     "WebHosts",
     "WebHostRequest",
-    "WebReadRequest"
+    "WebReadRequest",
+    "StorageStatus"
   ],
   "$defs": {
     "AnswerEnvelope": {
@@ -1947,7 +1948,8 @@
                 "type": "string",
                 "enum": [
                   "calendar_conflict",
-                  "possible_duplicate"
+                  "possible_duplicate",
+                  "storage_pressure"
                 ]
               },
               "record_id": {
@@ -1973,7 +1975,7 @@
           }
         }
       },
-      "description": "What needs the owner's attention, computed by code from the owner's own records: overlapping calendar events, and contacts or events that look like one thing recorded twice (UC-L23; reported, never merged). Owner client only; a push to another device carries only a kind and an id."
+      "description": "What needs the owner's attention, computed by code from the owner's own records: overlapping calendar events, and contacts or events that look like one thing recorded twice (UC-L23; reported, never merged); and, first, while the disk is low or critical on space, one storage_pressure item whose record_id is the level and whose title is empty (UC-044, UC-L24; content-free). Owner client only; a push to another device carries only a kind and an id."
     },
     "RecordList": {
       "type": "object",
@@ -2765,6 +2767,115 @@
         }
       },
       "description": "Read one page, over https, on a host the owner allowed. The answer is a ResearchResult: untrusted text with its provenance."
+    },
+    "StorageStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pressure",
+        "free_bytes",
+        "total_bytes",
+        "categories",
+        "doing",
+        "never",
+        "budget_bytes",
+        "over_budget"
+      ],
+      "properties": {
+        "pressure": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "low",
+            "critical"
+          ]
+        },
+        "free_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "categories": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "bytes"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "tasks",
+                  "designation",
+                  "owner_edits",
+                  "sensitive_records",
+                  "action_audit",
+                  "indexes",
+                  "models",
+                  "history",
+                  "other",
+                  "backups"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "doing": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "defer_new_backups_to_other_volume",
+              "pause_cache_rebuilds",
+              "pause_index_growth",
+              "refuse_new_backups_here",
+              "tell_owner"
+            ]
+          }
+        },
+        "never": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "delete_original",
+              "delete_task",
+              "delete_grant",
+              "delete_backup"
+            ]
+          }
+        },
+        "budget_bytes": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "over_budget": {
+          "type": "boolean"
+        }
+      },
+      "description": "What Atlas itself holds on this Mac, by category, the free and total space of its disk, the pressure level (ok, low, critical) and what Atlas does about it: tells the owner and pauses or defers derived work (cache rebuilds, index growth, new backups). It never deletes an original, a task, a grant or a backup, and never drops anything silently (UC-044, UC-L24). Codes and sizes only: no file name, path or content. Owner client only."
     }
   }
 }

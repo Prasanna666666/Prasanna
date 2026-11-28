@@ -25,7 +25,14 @@ class OpsWorld(World):
         self.clients.register("phone-device-0001", self.device_key.public_key())
 
     def build(self) -> Core:
-        extra = {"edits_key": KEY + "e", "outbox": lambda p: (self.sent.append(p), {"sent": True})[1], "erase": self.erased.append, **self.extra}
+        roomy = lambda path: (1000 << 30, 100 << 30, 900 << 30)  # noqa: E731  (a disk with room: no storage item joins the attention list unless a test asks for one)
+        extra = {
+            "edits_key": KEY + "e",
+            "outbox": lambda p: (self.sent.append(p), {"sent": True})[1],
+            "erase": self.erased.append,
+            "disk_usage": roomy,
+            **self.extra,
+        }
         core = Core(
             CoreConfig(
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,

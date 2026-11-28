@@ -68,6 +68,11 @@ extension ActivityItem {
             return ActivityItem(id: "attention-" + key, kind: .risk, title: "Two events overlap", detail: detail, date: now, needsAttention: true, dedupeKey: key)
         case "possible_duplicate":  // reported by the Core, never merged: the owner decides whether to archive one (UC-L23)
             return ActivityItem(id: "attention-" + key, kind: .decision, title: "Possibly recorded twice", detail: detail, date: now, needsAttention: true, dedupeKey: key)
+        case "storage_pressure":  // content-free from the Core (its level only): the words are the app's own, and the details are in Settings (UC-044, UC-L24)
+            let critical = raw["record_id"] as? String == "critical"
+            return ActivityItem(
+                id: "attention-" + key, kind: .risk, title: critical ? "This Mac is nearly out of space" : "This Mac is running low on space",
+                detail: "Atlas has paused work that can wait. Nothing was deleted. Settings shows what Atlas keeps.", date: now, needsAttention: true, dedupeKey: key)
         default:
             return nil
         }

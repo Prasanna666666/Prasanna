@@ -109,6 +109,9 @@ public final class CoreClient {
     /// The owner's own records of one domain (calendar, contacts or notes).
     public func records(_ domain: String) throws -> [String: Any] { try object(call("GET", "/v1/records/\(domain)")) }
 
+    /// What Atlas keeps on this Mac by category, the free space, the pressure level and what Atlas does about it (owner client only; UC-044, UC-L24).
+    public func storage() throws -> [String: Any] { try object(call("GET", "/v1/storage")) }
+
     /// What needs the owner's attention, computed by the Core from the owner's own records.
     public func attention() throws -> [[String: Any]] { (try object(call("GET", "/v1/attention")))["items"] as? [[String: Any]] ?? [] }
 

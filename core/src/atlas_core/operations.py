@@ -8,6 +8,7 @@ itself with the `untrusted_content` origin, which the gateway refuses.
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -18,7 +19,7 @@ from .devices import DeviceDirectory, DeviceError
 from .errors import CoreError
 from .recordstore import RecordStore
 from .sync import QueuedOp, SyncService
-from .watchers import calendar_conflicts, record_duplicates
+from .watchers import Notification, calendar_conflicts, record_duplicates
 
 
 def _line(text: str) -> str:
@@ -50,8 +51,10 @@ def _moment(text: str) -> datetime | None:
 
 
 class Operations:
-    def __init__(self, gateway: ActionGateway, sync: SyncService, store: RecordStore | None = None) -> None:
-        self._gateway, self._sync, self._store = gateway, sync, store
+    def __init__(
+        self, gateway: ActionGateway, sync: SyncService, store: RecordStore | None = None, storage_alerts: Callable[[], list[Notification]] | None = None
+    ) -> None:
+        self._gateway, self._sync, self._store, self._storage_alerts = gateway, sync, store, storage_alerts
 
     def records(self, domain: str) -> dict[str, Any]:
         """The owner's own records of one domain, newest first. A domain the edits store does not hold is not found."""
@@ -68,9 +71,14 @@ class Operations:
     def attention(self) -> dict[str, Any]:
         """What needs the owner's attention, by code, from the owner's own records: calendar events whose times overlap, and contacts or events that
         look like one thing recorded twice (UC-L23; reported, never merged). Records without a usable start are skipped, never guessed. A pair of
-        events that is a likely duplicate is reported as that, not also as an overlap."""
+        events that is a likely duplicate is reported as that, not also as an overlap. First, when the disk is low or critical on space, one
+        content-free storage item (its kind and level only, no title; UC-044, UC-L24): the app says it in words and shows the storage view."""
+        storage = [
+            {"kind": n.kind, "record_id": n.record_id, "title": "", "priority": n.priority, "key": n.dedupe_key}
+            for n in (self._storage_alerts() if self._storage_alerts is not None else [])
+        ]
         if self._store is None:
-            return {"items": []}
+            return {"items": storage}
         titles: dict[str, str] = {}
         events, own = [], {}
         for domain in ("calendar", "contacts"):
@@ -85,8 +93,8 @@ class Operations:
         duplicates = [n for domain in ("calendar", "contacts") for n in record_duplicates(domain, own[domain])]
         twice = {tuple(n.dedupe_key.split(":")[1:]) for n in duplicates}
         found = [n for n in calendar_conflicts(events) if tuple(n.dedupe_key.split(":")[1:]) not in twice] + duplicates
-        items = []
-        for n in found[:50]:
+        items = storage
+        for n in found[: 50 - len(storage)]:
             first = n.dedupe_key.split(":")[1]
             verb = "overlaps" if n.kind == "calendar_conflict" else "may be the same as"
             items.append(

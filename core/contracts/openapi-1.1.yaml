@@ -610,6 +610,27 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/storage:
+    get:
+      operationId: storageStatus
+      summary: What Atlas holds by category, the free space, the pressure level and what Atlas does about it (pauses derived work; never deletes originals).
+      x-atlas-status: served by the Core when it is given its storage report; API 1.1 additive; an enrolled owner client only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The storage view (codes and sizes only)
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/StorageStatus
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/records/{domain}:
     get:
       operationId: listRecords
