@@ -61,7 +61,9 @@
     "ConversationChange",
     "ConversationChanged",
     "ChangeSummary",
-    "ChangeSeenRequest"
+    "ChangeSeenRequest",
+    "BackupStatus",
+    "BackupSettingsRequest"
   ],
   "$defs": {
     "AnswerEnvelope": {
@@ -2775,7 +2777,11 @@
             "unhealthy_rolled_back",
             "unhealthy_first_install",
             "nothing_to_roll_back_to",
-            "bad_release_folder"
+            "bad_release_folder",
+            "schema_unknown",
+            "schema_newer_than_target",
+            "backup_not_set_up",
+            "backup_failed"
           ]
         }
       },
@@ -3815,6 +3821,173 @@
         }
       },
       "description": "Mark the summary just read as seen: its through_seq and sources_digest, exactly. A summary that is no longer current is refused as conflict."
+    },
+    "BackupStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination",
+        "destination_state",
+        "daily_hour",
+        "keep",
+        "verified_backups",
+        "latest_verified_at",
+        "last_outcome",
+        "last_outcome_at"
+      ],
+      "properties": {
+        "destination": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f]{1,1000}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "destination_state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "not_set",
+            "not_absolute",
+            "missing",
+            "not_a_folder",
+            "not_writable",
+            "inside_data_folder"
+          ]
+        },
+        "daily_hour": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "verified_backups": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "latest_verified_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_outcome": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "backed_up",
+                "backup_exists",
+                "bad_manifest",
+                "bad_passphrase",
+                "could_not_complete",
+                "count_mismatch",
+                "db_unreadable",
+                "destination_inside_data_folder",
+                "destination_missing",
+                "destination_not_a_folder",
+                "destination_not_absolute",
+                "destination_not_set",
+                "destination_not_writable",
+                "hash_mismatch",
+                "integrity_failed",
+                "manifest_not_authentic",
+                "missing_db_key",
+                "missing_file",
+                "no_backup_yet",
+                "not_enough_space",
+                "nothing_to_back_up",
+                "size_mismatch",
+                "verification_failed",
+                "verified",
+                "weak_passphrase"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_outcome_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused": {
+          "type": "string",
+          "enum": [
+            "destination_inside_data_folder",
+            "destination_missing",
+            "destination_not_a_folder",
+            "destination_not_absolute",
+            "destination_not_writable"
+          ]
+        }
+      },
+      "description": "The owner's backups: the destination folder they chose and whether it can be used now, the daily hour (local time; null: no schedule), how many verified backups are kept, how many are, when the newest was made, and the code of the last backup or verification. A refused destination carries its code and changes nothing. Owner client only; present only when the Core has a backup engine."
+    },
+    "BackupSettingsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "destination": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f]{1,1000}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "daily_hour": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "description": "Any of: the backup destination folder (null clears it; it must exist, be writable and not be inside the data folder), the daily hour (null turns the schedule off) and how many verified backups to keep."
     }
   }
 }

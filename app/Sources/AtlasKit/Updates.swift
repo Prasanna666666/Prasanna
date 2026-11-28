@@ -27,6 +27,10 @@ public enum UpdateOutcome {
         case "unhealthy_rolled_back", "unhealthy_first_install": return "The new version did not start properly, so Atlas went back to the one that works."
         case "nothing_to_roll_back_to": return "There is no earlier version to go back to."
         case "bad_release_folder": return "That folder does not hold a complete update (manifest.json, manifest.sig and artefact.zip)."
+        case "backup_not_set_up": return "Atlas makes a backup before every update. Choose a backup folder first; nothing was installed."
+        case "backup_failed": return "The backup made before the update did not succeed, so the update was not installed."
+        case "schema_newer_than_target": return "Your data is newer than that earlier version understands, so Atlas stayed on this version."
+        case "schema_unknown": return "Atlas cannot be sure that earlier version understands your data, so it stayed on this version."
         default: return "That update could not be installed. Nothing was changed."
         }
     }

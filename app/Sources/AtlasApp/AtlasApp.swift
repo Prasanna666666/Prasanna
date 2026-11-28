@@ -198,6 +198,8 @@ final class AppModel: ObservableObject {
     @Published var review: LoadState<ReviewView> = .idle
     @Published var updates: LoadState<UpdateView> = .idle
     @Published var updateMessage: String?
+    @Published var backups: LoadState<BackupView> = .idle
+    @Published var backupMessage: String?
     @Published var offeredSources: [String] = []
     // Own records (Calendar, Contacts, Notes)
     @Published var editsAvailable = false
@@ -479,6 +481,36 @@ final class AppModel: ObservableObject {
             updateMessage = UpdateOutcome.result(response).message
             await loadUpdates()
         } catch { updateMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error") }
+    }
+
+    /// Backups (UC-L15): the Core holds the destination, schedule and retention; this only asks and shows its answer in words.
+    func loadBackups() async {
+        guard let client else { return }
+        do {
+            backups = BackupOutcome.status(try await Task.detached { try client.backupStatus() }.value)
+        } catch AtlasError.core(let code) where code == "not_found" {
+            backups = .idle  // the Core has no backup engine: the section stays hidden
+        } catch { backups = .failed((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")) }
+    }
+
+    func setBackup(_ settings: [String: Any]) async {
+        guard let client else { return }
+        backupMessage = nil
+        do {
+            let response = try await Task.detached { try client.setBackup(settings) }.value
+            backupMessage = BackupOutcome.settingsMessage(response)
+            backups = BackupOutcome.status(response)
+        } catch { backupMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error") }
+    }
+
+    func backUpNow(verifyOnly: Bool = false) async {
+        guard let client else { return }
+        backupMessage = nil
+        do {
+            let response = try await Task.detached { try verifyOnly ? client.verifyBackupNow() : client.backupNow() }.value
+            backups = BackupOutcome.status(response)
+            if case .loaded(let view) = backups { backupMessage = view.lastLine }
+        } catch { backupMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error") }
     }
 
     func rollBackUpdate() async {
@@ -784,6 +816,7 @@ final class AppModel: ObservableObject {
             await loadConnections()
             await loadWeb()
             await loadUpdates()
+            await loadBackups()
         } catch { failure = (error as? AtlasError)?.message }
     }
 

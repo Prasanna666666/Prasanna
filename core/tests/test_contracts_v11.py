@@ -587,6 +587,10 @@ NEW_PATHS = {
     "/v1/capabilities",
     "/v1/conversations/search",
     "/v1/conversations/change",
+    "/v1/backup",
+    "/v1/backup/settings",
+    "/v1/backup/run",
+    "/v1/backup/verify",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 

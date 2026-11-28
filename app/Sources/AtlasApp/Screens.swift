@@ -814,6 +814,49 @@ struct SettingsView: View {
         }
     }
 
+    /// Backups: shown only when the Core can make them. The owner chooses the folder, the daily time and how many to keep; the Core checks the folder and keeps only backups that verify.
+    @ViewBuilder private func backupsSection(_ theme: Theme) -> some View {
+        if case .loaded(let view) = model.backups {
+            VStack(alignment: .leading, spacing: Space.sm) {
+                Text("Backups").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
+                Text(view.destinationLine).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
+                Text(view.scheduleLine).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
+                Text(view.keepLine).font(TextStyle.caption).foregroundStyle(theme.textMuted)
+                Text(view.lastLine).font(TextStyle.caption).foregroundStyle(theme.textSecondary)
+                HStack {
+                    Button("Choose a backup folder…") { chooseBackupFolder() }
+                    Picker("Every day after", selection: Binding(get: { view.dailyHour ?? -1 }, set: { hour in
+                        let settings: [String: Any] = hour < 0 ? ["daily_hour": NSNull()] : ["daily_hour": hour]  // -1: "only when I ask", the schedule is off
+                        Task { await model.setBackup(settings) }
+                    })) {
+                        Text("Only when I ask").tag(-1)
+                        ForEach(0..<24, id: \.self) { Text(BackupOutcome.clock($0)).tag($0) }
+                    }.frame(maxWidth: 220)
+                    Stepper("Keep \(view.keep)", value: Binding(get: { view.keep }, set: { keep in
+                        Task { await model.setBackup(["keep": keep]) }
+                    }), in: 1...30)
+                }
+                HStack {
+                    Button("Back up now") { Task { await model.backUpNow() } }.disabled(!view.destinationReady)
+                    Button("Check the newest backup") { Task { await model.backUpNow(verifyOnly: true) } }.disabled(!view.destinationReady)
+                }
+                if let message = model.backupMessage { Text(message).font(TextStyle.caption).foregroundStyle(theme.textSecondary) }
+            }
+        }
+    }
+
+    private func chooseBackupFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Use for backups"
+        panel.message = "Choose a folder for Atlas's backups, for example on another disk."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await model.setBackup(["destination": url.path]) }
+    }
+
     private func saveRelay() {
         if relayBind.trimmingCharacters(in: .whitespaces).isEmpty {
             UserDefaults.standard.removeObject(forKey: "atlas.relayBind")
@@ -860,6 +903,7 @@ struct SettingsView: View {
                         }
                     }
                     updatesSection(theme)
+                    backupsSection(theme)
                     Text(model.indexLine).font(TextStyle.caption).foregroundStyle(theme.textMuted)
                     Text("Stopping takes effect at once and removes what Atlas learned from that source.").font(TextStyle.caption).foregroundStyle(theme.textMuted)
                 }

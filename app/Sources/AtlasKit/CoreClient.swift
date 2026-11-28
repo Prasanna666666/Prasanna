@@ -106,6 +106,13 @@ public final class CoreClient {
     public func installUpdate(folder: String) throws -> [String: Any] { try object(call("POST", "/v1/app/updates/install", ["folder": folder])) }
     public func rollbackUpdate() throws -> [String: Any] { try object(call("POST", "/v1/app/updates/rollback", [:])) }
 
+    /// Backups: the destination, schedule, retention and last outcome. The Core answers not_found when it has no backup engine.
+    public func backupStatus() throws -> [String: Any] { try object(call("GET", "/v1/backup")) }
+    /// Set any of the destination folder, the daily hour (0-23) and how many verified backups to keep. A refused folder comes back with its code and changes nothing.
+    public func setBackup(_ settings: [String: Any]) throws -> [String: Any] { try object(call("POST", "/v1/backup/settings", settings)) }
+    public func backupNow() throws -> [String: Any] { try object(call("POST", "/v1/backup/run", [:])) }
+    public func verifyBackupNow() throws -> [String: Any] { try object(call("POST", "/v1/backup/verify", [:])) }
+
     /// Health readings summarised by the Core from the owner's Health records (only under a Health grant).
     public func healthSummary() throws -> [String: Any] { try object(call("GET", "/v1/health/summary")) }
 

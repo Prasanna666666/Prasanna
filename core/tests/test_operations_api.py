@@ -272,7 +272,11 @@ def _release_folder(folder, version, signer, tag=b"ok"):
     with zipfile.ZipFile(buffer, "w") as z:
         z.writestr("Atlas.app/Contents/MacOS/Atlas", tag)
     artefact = buffer.getvalue()
-    manifest = json.dumps({"version": version, "sha256": hashlib.sha256(artefact).hexdigest(), "size": len(artefact)}).encode()
+    from atlas_core.app import current_schemas
+
+    manifest = json.dumps(
+        {"version": version, "sha256": hashlib.sha256(artefact).hexdigest(), "size": len(artefact), "schemas": current_schemas()}
+    ).encode()  # each synthetic release understands the running Core's store schemas
     folder.mkdir()
     (folder / "manifest.json").write_bytes(manifest)
     (folder / "manifest.sig").write_bytes(signer.sign(manifest))
@@ -288,12 +292,22 @@ def test_the_owner_installs_a_signed_update_from_a_folder_and_can_go_back_and_a_
     ops = UpdateOperations(Installer(root), signer.public_key())
     (tmp_path / "a").mkdir()
     world = OpsWorld(tmp_path / "a", updates=ops)
+    world.extra["backups"] = _engine(tmp_path / "a" / "core", world.clock)
     world.build().start()
     try:
         owner = world.client()
         assert owner.update_status() == {"installed": None, "can_roll_back": False}
+        assert owner.install_update(_release_folder(tmp_path / "r0", "0.9.0", signer)) == {
+            "installed": None,
+            "restart_needed": False,
+            "refused": "backup_failed",
+        }  # no destination yet: no verified backup, so nothing is installed
+        (tmp_path / "backups").mkdir()
+        owner.set_backup(destination=str(tmp_path / "backups"))
         first = owner.install_update(_release_folder(tmp_path / "r1", "1.0.0", signer))
+        assert owner.backup_status()["last_outcome"] == "backed_up" and owner.backup_status()["verified_backups"] == 1  # the pre-update backup
         assert first == {"installed": "1.0.0", "restart_needed": True}
+        world.clock.advance(1)
         second = owner.install_update(_release_folder(tmp_path / "r2", "1.1.0", signer, b"new"))
         assert second["installed"] == "1.1.0" and owner.update_status() == {"installed": "1.1.0", "can_roll_back": True}
         forged = owner.install_update(_release_folder(tmp_path / "r3", "1.2.0", stranger))
@@ -306,6 +320,60 @@ def test_the_owner_installs_a_signed_update_from_a_folder_and_can_go_back_and_a_
         assert e.value.code == "forbidden"
     finally:
         world.close()
+
+
+def _engine(data_dir, clock):
+    from atlas_core.backup_schedule import KeyedBackups
+
+    db_keys = {"tasks.db": KEY + "t", "designation.db": KEY + "d", "edits.db": KEY + "e"}
+    return KeyedBackups(data_dir, db_keys, {"model_record": "6b" * 32}, lambda: "correct horse battery staple", clock)
+
+
+def test_the_owner_sets_a_backup_destination_and_schedule_backs_up_and_verifies_through_signed_owner_only_routes(tmp_path):
+    from atlas_core.contracts import validate
+
+    (tmp_path / "a").mkdir()
+    world = OpsWorld(tmp_path / "a")
+    world.extra["backups"] = _engine(tmp_path / "a" / "core", world.clock)
+    core = world.build()
+    core.start()
+    try:
+        owner = world.client()
+        status = owner.backup_status()
+        validate("BackupStatus", status, "1.1")
+        assert status["destination_state"] == "not_set" and status["daily_hour"] is None
+        refused = owner.set_backup(destination=str(tmp_path / "a" / "core" / "inside"))
+        validate("BackupStatus", refused, "1.1")
+        assert refused["refused"] == "destination_inside_data_folder" and refused["destination"] is None
+        dest = tmp_path / "backups"
+        dest.mkdir()
+        configured = owner.set_backup(destination=str(dest), daily_hour=0, keep=3)
+        validate("BackupStatus", configured, "1.1")
+        assert configured["destination_state"] == "ready" and configured["keep"] == 3
+        core.tick()  # the Core's background tick makes the day's backup (the hour has come)
+        assert owner.backup_status()["last_outcome"] == "backed_up" and len(list(dest.glob("atlas-backup-*"))) == 1
+        world.clock.advance(1)
+        made = owner.backup_now()
+        validate("BackupStatus", made, "1.1")
+        assert made["verified_backups"] == 2
+        verified = owner.verify_backup_now()
+        validate("BackupStatus", verified, "1.1")
+        assert verified["last_outcome"] == "verified"
+        with pytest.raises(atlas_client.ClientError) as e:
+            world.client()._json("POST", "/v1/backup/settings", {"keep": 0})  # out of range: refused by the contract
+        assert e.value.code == "invalid_request"
+        for call in (world.device().backup_status, world.device().backup_now):
+            with pytest.raises(atlas_client.ClientError) as e:
+                call()  # owner client only
+            assert e.value.code == "forbidden"
+    finally:
+        world.close()
+
+
+def test_a_core_without_a_backup_engine_has_no_backup_routes(world):
+    with pytest.raises(atlas_client.ClientError) as e:
+        world.client().backup_status()
+    assert e.value.code == "not_found"
 
 
 def test_a_core_that_does_not_manage_its_own_install_has_no_update_routes(world):

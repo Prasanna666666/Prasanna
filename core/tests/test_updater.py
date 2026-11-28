@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import zipfile
 from pathlib import Path
 
@@ -212,3 +213,99 @@ def test_a_signed_zip_bomb_or_deceptive_size_metadata_is_refused_and_the_old_ver
     with pytest.raises(UpdateError) as e:
         inst.install(release("1.2.0", art), art, lambda p: True)
     assert e.value.code == "unsafe_artefact" and inst.current_version() == "1.0.0" and real_check
+
+
+# ---- UC-L17: an additive-schema check at rollback, and a verified backup before every install ------------------------------------------------------------
+DATA = {"tasks": 2, "designation": 2, "records": 1}
+
+
+def schema_release(version: str, schemas, tag: bytes = b"ok", signer: Ed25519PrivateKey = SIGNER):
+    art = bundle({"Atlas.app/Contents/MacOS/Atlas": tag + version.encode()})
+    body = {"version": version, "sha256": hashlib.sha256(art).hexdigest(), "size": len(art)}
+    if schemas is not None:
+        body["schemas"] = schemas
+    manifest = json.dumps(body).encode()
+    return manifest, signer.sign(manifest), art
+
+
+def install_all(inst: Installer, releases) -> None:
+    for version, schemas in releases:
+        manifest, sig, art = schema_release(version, schemas)
+        inst.install(verify_release(manifest, sig, SIGNER.public_key()), art, lambda p: True)
+
+
+def write_folder(folder: Path, parts) -> Path:
+    folder.mkdir()
+    for name, data in zip(("manifest.json", "manifest.sig", "artefact.zip"), parts, strict=True):
+        (folder / name).write_bytes(data)
+    return folder
+
+
+def test_a_rollback_to_a_version_that_does_not_understand_the_datas_schemas_is_refused_and_nothing_switches(tmp_path):
+    inst = Installer(tmp_path)
+    install_all(inst, (("1.0.0", {"tasks": 1, "designation": 2, "records": 1}), ("1.1.0", {"tasks": 2, "designation": 2, "records": 1})))
+    with pytest.raises(UpdateError) as e:
+        inst.rollback(DATA)  # the data's task store is at schema 2; 1.0.0 understands only 1
+    assert e.value.code == "schema_newer_than_target" and inst.current_version() == "1.1.0"
+    assert os.readlink(tmp_path / "previous").endswith("1.0.0")  # nothing switched
+    assert inst.rollback({"tasks": 1, "designation": 2}) == "1.0.0"  # data the target understands: allowed
+
+
+def test_a_rollback_to_a_version_whose_schemas_were_never_recorded_or_that_lacks_a_store_is_refused(tmp_path):
+    inst = Installer(tmp_path / "a")
+    install_all(inst, (("1.0.0", None), ("1.1.0", DATA)))
+    with pytest.raises(UpdateError) as e:
+        inst.rollback(DATA)
+    assert e.value.code == "schema_unknown" and inst.current_version() == "1.1.0"
+    other = Installer(tmp_path / "b")
+    install_all(other, (("1.0.0", {"tasks": 2}), ("1.1.0", DATA)))
+    with pytest.raises(UpdateError) as e:
+        other.rollback(DATA)  # 1.0.0 has no records store at all
+    assert e.value.code == "schema_newer_than_target" and other.current_version() == "1.1.0"
+
+
+@pytest.mark.parametrize("schemas", [[1], {"Tasks": 1}, {"tasks": -1}, {"tasks": True}, {"tasks": "2"}, {"../x": 1}])
+def test_a_malformed_schema_map_in_a_signed_manifest_is_refused(schemas):
+    manifest, sig, _art = schema_release("1.0.0", schemas)
+    with pytest.raises(UpdateError) as e:
+        verify_release(manifest, sig, SIGNER.public_key())
+    assert e.value.code == "bad_manifest"
+
+
+def test_the_owners_rollback_checks_the_running_cores_schemas(tmp_path):
+    from atlas_core.app import current_schemas
+    from atlas_core.updater import UpdateOperations
+
+    inst = Installer(tmp_path)
+    older = {**current_schemas(), "tasks": current_schemas()["tasks"] - 1}
+    install_all(inst, (("1.0.0", older), ("1.1.0", current_schemas())))
+    with pytest.raises(UpdateError) as e:
+        UpdateOperations(inst, SIGNER.public_key()).rollback()  # without the data's schemas there is no rollback at all
+    assert e.value.code == "schema_unknown" and inst.current_version() == "1.1.0"
+    with pytest.raises(UpdateError) as e:
+        UpdateOperations(inst, SIGNER.public_key(), data_schemas=current_schemas).rollback()  # the running Core's stores are newer than 1.0.0 understands
+    assert e.value.code == "schema_newer_than_target" and inst.current_version() == "1.1.0"
+
+
+def test_an_update_is_installed_only_after_a_verified_backup_and_a_failed_backup_installs_nothing(tmp_path):
+    from atlas_core.updater import UpdateOperations
+
+    calls = []
+    ops = UpdateOperations(Installer(tmp_path / "root"), SIGNER.public_key(), data_schemas=lambda: DATA)
+    first = write_folder(tmp_path / "r1", schema_release("1.0.0", DATA))
+    with pytest.raises(UpdateError) as e:
+        ops.install_from(first)  # no backup set up: no install
+    assert e.value.code == "backup_not_set_up" and ops.status()["installed"] is None
+    ops.backup = lambda: (calls.append("backup"), False)[1]
+    with pytest.raises(UpdateError) as e:
+        ops.install_from(first)
+    assert e.value.code == "backup_failed" and ops.status()["installed"] is None and not (tmp_path / "root" / "versions" / "1.0.0").exists()
+    ops.backup = lambda: (calls.append("backup"), True)[1]
+    assert ops.install_from(first) == {"installed": "1.0.0", "restart_needed": True}
+    calls.clear()
+    with pytest.raises(UpdateError) as e:
+        ops.install_from(write_folder(tmp_path / "r0", schema_release("0.9.0", DATA)))
+    assert e.value.code == "not_newer" and calls == []  # a release refused anyway costs no backup
+    ops.install_from(write_folder(tmp_path / "r2", schema_release("1.1.0", DATA)))
+    assert calls == ["backup"]
+    assert ops.rollback() == {"installed": "1.0.0", "restart_needed": True}  # the data is understood by 1.0.0

@@ -205,6 +205,22 @@ class AtlasClient:
         """Return to the previous app version (API 1.1; owner client only)."""
         return self._json("POST", "/v1/app/updates/rollback", {})
 
+    def backup_status(self) -> dict[str, Any]:
+        """The owner's backup destination, schedule, retention and last outcome (API 1.1; owner client only; absent unless the Core has a backup engine)."""
+        return self._json("GET", "/v1/backup")
+
+    def set_backup(self, **settings: Any) -> dict[str, Any]:
+        """Set any of `destination` (a folder, or None), `daily_hour` (0-23, or None for no schedule) and `keep` (1-30). A refused destination comes back with its code and changes nothing."""
+        return self._json("POST", "/v1/backup/settings", settings)
+
+    def backup_now(self) -> dict[str, Any]:
+        """Make and verify a backup now, then keep only the newest verified ones (API 1.1; owner client only)."""
+        return self._json("POST", "/v1/backup/run", {})
+
+    def verify_backup_now(self) -> dict[str, Any]:
+        """Verify the newest backup in the destination now (API 1.1; owner client only)."""
+        return self._json("POST", "/v1/backup/verify", {})
+
     def attention(self) -> list[dict[str, Any]]:
         """What needs the owner's attention (API 1.1; owner client only): today, overlapping calendar events."""
         return list(self._json("GET", "/v1/attention")["items"])

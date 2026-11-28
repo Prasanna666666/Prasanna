@@ -25,7 +25,20 @@ from .contracts import ContractError, validate
 from .errors import CoreError, UpdateError, status_of, user_error
 from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry
-from .service import TERMINAL, ChangesPort, ConnectorsPort, ConsentPort, DevicesPort, ModePort, NotificationsPort, OpsPort, TaskService, UpdatesPort, WebPort
+from .service import (
+    TERMINAL,
+    BackupsPort,
+    ChangesPort,
+    ConnectorsPort,
+    ConsentPort,
+    DevicesPort,
+    ModePort,
+    NotificationsPort,
+    OpsPort,
+    TaskService,
+    UpdatesPort,
+    WebPort,
+)
 
 JSON = "application/json"
 SSE = "text/event-stream"
@@ -60,6 +73,9 @@ STORAGE = "/v1/storage"  # API 1.1 only, an enrolled OWNER client, and only when
 UPDATE_PATHS = frozenset(
     {"/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core manages its own install
+BACKUP_PATHS = frozenset(
+    {"/v1/backup", "/v1/backup/settings", "/v1/backup/run", "/v1/backup/verify"}
+)  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a backup engine
 DEVICE_PAIR = "/v1/devices/pair"  # API 1.1 only, unsigned (the device is not enrolled yet), guarded by the single-use code
 DEVICE_PATHS = frozenset({"/v1/devices", "/v1/devices/offer", "/v1/devices/revoke"})  # API 1.1 only, an enrolled OWNER client only
 NOTIFICATION_PATHS = frozenset(
@@ -127,10 +143,11 @@ class CoreApi:
         notifications: NotificationsPort | None = None,
         capabilities: Callable[[], dict[str, Any]] | None = None,
         changes: ChangesPort | None = None,
+        backups: BackupsPort | None = None,
     ) -> None:
         self._updates, self._connectors, self._web, self._storage = updates, connectors, web, storage
         self._notifications, self._capabilities = notifications, capabilities
-        self._changes = changes
+        self._changes, self._backups = changes, backups
         self._service, self._registry, self._log, self._consent, self._bootstrap, self._mode, self._ops, self._devices = (
             service,
             registry,
@@ -187,6 +204,7 @@ class CoreApi:
         handlers.update({p: lambda: self._ops_route(request, path, client) for p in OPS_PATHS})
         handlers.update({p: lambda: self._device_route(request, path, client) for p in DEVICE_PATHS})
         handlers.update({p: lambda: self._update_route(request, path, client) for p in UPDATE_PATHS})
+        handlers.update({p: lambda: self._backup_route(request, path, client) for p in BACKUP_PATHS})
         handlers.update({p: lambda: self._web_route(request, path, client) for p in WEB_PATHS})
         handler = handlers.get(path)
         if handler is None:
@@ -590,6 +608,29 @@ class CoreApi:
             return self._reply(200, self._updates.install_from(Path(body["folder"])), "UpdateResult", "1.1")
         except UpdateError as e:  # a refused update is an answer with its reason, not a server error: nothing changed
             return self._reply(200, {"installed": None, "restart_needed": False, "refused": e.code}, "UpdateResult", "1.1")
+
+    def _backup_route(self, request: Request, path: str, client: str) -> Response:
+        """Backups: their status, the owner's destination, schedule and retention, and a backup or verification now. An enrolled OWNER client only; every answer is the status (a refused
+        destination carries its code and changes nothing)."""
+        if self._backups is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if path == "/v1/backup":
+            if request.method != "GET":
+                raise CoreError("invalid_request")
+            return self._reply(200, self._backups.status(), "BackupStatus", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        if path == "/v1/backup/settings":
+            try:
+                body = json.loads(request.body)
+            except ValueError:
+                raise CoreError("invalid_request") from None
+            validate("BackupSettingsRequest", body, "1.1")
+            return self._reply(200, self._backups.configure(body), "BackupStatus", "1.1")
+        run = self._backups.backup_now if path == "/v1/backup/run" else self._backups.verify_now
+        return self._reply(200, run(), "BackupStatus", "1.1")
 
     def _ops_route(self, request: Request, path: str, client: str) -> Response:
         """The owner's actions (propose, approve, undo: an enrolled OWNER client only; the origin is always the owner's own request) and a device's sync (any enrolled client; the device is the authenticated client)."""

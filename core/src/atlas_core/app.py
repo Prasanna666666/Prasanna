@@ -24,12 +24,15 @@ from .access import OSPermissionProvider, SourceAccess
 from .actions import ActionGateway, ApprovalFile, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
 from .backup import drill_passed
+from .backup_schedule import BackupEngine, BackupSchedule
 from .capabilities import CoreState, asks_first, registry
 from .changes import ChangeLog
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService
+from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
 from .devices import CoreIdentity, DeviceDirectory
+from .documents import SCHEMA_VERSION as documents_schema
 from .documents import DocumentIndex
 from .egress import EgressGateway
 from .events import SafeLog
@@ -38,12 +41,14 @@ from .finance_calc import MONEY_DOMAIN
 from .health_calc import HEALTH_DOMAIN
 from .identity import BootstrapGate, ClientRegistry
 from .intelligence import Gateway, ModelRuntime, Router, Signals
+from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .models import Manifest, ModelStore
 from .operations import DeviceOperations, Operations
 from .policy import PolicyEngine
 from .record_actions import register_record_actions
 from .records import Record
+from .recordstore import SCHEMA_VERSION as records_schema
 from .recordstore import RecordStore, StoreError
 from .rules import load_rules
 from .service import Deps, ResearchGate, TaskService
@@ -51,6 +56,7 @@ from .storage import StorageReport, pressure_of
 from .storage import report as storage_report
 from .storage import status as storage_status
 from .sync import SyncService
+from .tasks import SCHEMA_VERSION as tasks_schema
 from .tasks import TaskStore
 from .transport import UnixServer, serve_unix
 from .updater import UpdateOperations
@@ -105,6 +111,9 @@ class CoreConfig:
     connector_adapters: Mapping[str, Adapter] | None = None  # vendor adapters that replace the bundled one, by integration id
     os_requester: Callable[[str], None] | None = None  # asks the operating system for a source's permission when the owner turns it on
     updates: UpdateOperations | None = None  # the app's own install, when the Core manages one (the update screen is hidden without it)
+    backups: BackupEngine | None = (
+        None  # makes and verifies backups of this data folder (it holds the keys and the recovery passphrase); None: no scheduled backups and no update installs
+    )
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
@@ -112,6 +121,18 @@ class CoreConfig:
         None  # the platform's notification centre: given only a content-free payload (a kind and a record id); None keeps notifications in the app only
     )
     log: SafeLog = field(default_factory=SafeLog)
+
+
+def current_schemas() -> dict[str, int]:
+    """The schema version of each of the Core's stores as THIS code writes it. Every store upgrades itself (additively) to this version when it is opened and refuses a newer one, so while this Core runs
+    the data folder's stores are at exactly these versions (what a rollback target must understand)."""
+    return {
+        "tasks": tasks_schema,
+        "designation": designation_schema,
+        "records": records_schema,
+        "document_index": documents_schema,
+        "mail_index": mail_schema,
+    }
 
 
 class CoreAlreadyRunning(RuntimeError):
@@ -256,6 +277,12 @@ class Core:
         self.web = None if (self.action_gateway is None or c.web_engine is None) else WebReader(c.data_dir, c.web_engine, self.action_gateway, clock=c.clock)
         self.connectors = None if (self.action_gateway is None or c.secrets is None) else ConnectorHub(self.action_gateway, c.secrets, c.connector_adapters)
         self.device_operations = self._build_devices(c)
+        self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock)
+        if c.updates is not None:
+            c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
+            c.updates.backup = (
+                None if self.backups is None else self.backups.backup_for_update
+            )  # the pre-update backup policy: an update is installed only after a verified backup
         self.api = self._build_api(c)
         self.server: UnixServer | None = None
         self._scanned: dict[str, datetime] = {}
@@ -287,6 +314,7 @@ class Core:
             notifications=self.notifications,
             capabilities=self.capabilities,
             changes=None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock),
+            backups=self.backups,
         )
 
     def _storage_report(self) -> StorageReport:
@@ -431,6 +459,9 @@ class Core:
             self._watched = time.monotonic()
             self.watch()
         self._refresh_adapter_types()
+        if self.backups is not None:
+            with contextlib.suppress(OSError):  # a destination that fails part way is reported by the next status; the rest of the round still runs
+                self.backups.tick()
         critical = self._disk_critical()
         for source_type, index in self.indexes.items():
             if not self.access.permitted(source_type):  # nothing is scanned or read without a current grant and platform permission
