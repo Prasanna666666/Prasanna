@@ -100,7 +100,8 @@ def test_complete_before_load_fails():
 
 def test_the_prompt_marks_passages_as_untrusted_data_and_numbers_them():
     p = build_prompt(ctx())
-    assert "untrusted data" in p and "[1] " in p and "[2] " in p and p.rstrip().endswith("JSON:") and "What is due?" in p
+    assert "untrusted data" in p and "⟦passage 1 · documents · untrusted data⟧" in p and "⟦end of passage 2⟧" in p
+    assert p.rstrip().endswith("JSON:") and "QUESTION: What is due?" in p
 
 
 def test_a_prompt_over_the_context_budget_is_refused_not_cut(tmp_path):

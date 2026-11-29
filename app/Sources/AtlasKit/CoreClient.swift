@@ -82,6 +82,16 @@ public final class CoreClient {
     public func approve(approvalID: String) throws -> Bool { (try object(call("POST", "/v1/actions/approve", ["approval_id": approvalID])))["granted"] as? Bool ?? false }
     public func undo(actionID: String) throws -> [String: Any] { try object(call("POST", "/v1/actions/undo", ["action_id": actionID])) }
 
+    /// UC-035: what one bulk change would do to each record, with the exact count. Nothing is written. `change` is find/replace for a rename or field/value for a field change.
+    public func bulkPreview(domain: OwnDomain, kind: BulkKind, ids: [String], change: [String: String] = [:]) throws -> [String: Any] {
+        var body: [String: Any] = ["domain": domain.rawValue, "kind": kind.rawValue, "ids": ids]
+        for (key, value) in change { body[key] = value }
+        return try object(call("POST", "/v1/actions/bulk/preview", body))
+    }
+    /// Run exactly the previewed set; the Core refuses, and writes nothing, if anything changed since the preview.
+    public func bulkExecute(_ preview: BulkPreview) throws -> [String: Any] { try object(call("POST", "/v1/actions/bulk/execute", preview.executeBody)) }
+    public func bulkUndo(bulkID: String) throws -> [String: Any] { try object(call("POST", "/v1/actions/bulk/undo", ["bulk_id": bulkID])) }
+
     /// Spending by month and category, computed by the Core from the owner's Finance records (only under a Finance grant).
     public func financeSummary() throws -> [String: Any] { try object(call("GET", "/v1/finance/summary")) }
 

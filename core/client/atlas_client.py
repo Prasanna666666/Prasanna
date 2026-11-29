@@ -137,6 +137,19 @@ class AtlasClient:
     def undo(self, action_id: str) -> dict[str, Any]:
         return self._json("POST", "/v1/actions/undo", {"action_id": action_id})
 
+    def bulk_preview(self, domain: str, kind: str, ids: list[str], **change: str) -> dict[str, Any]:
+        """UC-035: what one bulk change (archive, rename with `find`/`replace`, or set_field with `field`/`value`) would do to each record, with the exact count. Nothing is written."""
+        return self._json("POST", "/v1/actions/bulk/preview", {"domain": domain, "kind": kind, "ids": ids, **change})
+
+    def bulk_execute(self, preview: dict[str, Any]) -> dict[str, Any]:
+        """Run exactly the previewed set: refused (and nothing written) if any record changed since the preview."""
+        return self._json(
+            "POST", "/v1/actions/bulk/execute", {"preview_id": preview["preview_id"], "set_digest": preview["set_digest"], "count": preview["count"]}
+        )
+
+    def bulk_undo(self, bulk_id: str) -> dict[str, Any]:
+        return self._json("POST", "/v1/actions/bulk/undo", {"bulk_id": bulk_id})
+
     def sync(self, ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Send a device's offline queue (API 1.1): each operation is applied once, in order; the results say applied, duplicate, conflict or rejected."""
         return list(self._json("POST", "/v1/sync", {"ops": ops})["results"])

@@ -48,6 +48,7 @@ LAYER = {
     "recordstore": 4,
     "actions": 1,
     "record_actions": 5,
+    "bulk": 5,  # UC-035: bulk changes over the Action Gateway and the edits store
     "connectors": 5,
     "connector_transport": 1,
     "relay": 2,

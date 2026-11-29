@@ -15,6 +15,7 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .actions import ActionGateway, Outcome
+from .bulk import BulkOperations
 from .devices import DeviceDirectory, DeviceError
 from .errors import CoreError
 from .recordstore import RecordStore
@@ -55,6 +56,7 @@ class Operations:
         self, gateway: ActionGateway, sync: SyncService, store: RecordStore | None = None, storage_alerts: Callable[[], list[Notification]] | None = None
     ) -> None:
         self._gateway, self._sync, self._store, self._storage_alerts = gateway, sync, store, storage_alerts
+        self._bulk = None if store is None else BulkOperations(gateway, store, gateway.clock)
 
     def records(self, domain: str) -> dict[str, Any]:
         """The owner's own records of one domain, newest first. A domain the edits store does not hold is not found."""
@@ -116,6 +118,22 @@ class Operations:
 
     def undo(self, action_id: str) -> dict[str, Any]:
         return _outcome(self._gateway.undo(action_id))
+
+    def bulk_preview(self, request: dict[str, Any]) -> dict[str, Any]:
+        """UC-035: what a bulk change would do, item by item, with the exact count; nothing is written."""
+        if self._bulk is None:
+            raise CoreError("not_found")
+        return self._bulk.preview(request)
+
+    def bulk_execute(self, preview_id: str, set_digest: str, count: int) -> dict[str, Any]:
+        if self._bulk is None:
+            raise CoreError("not_found")
+        return self._bulk.execute(preview_id, set_digest, count)
+
+    def bulk_undo(self, bulk_id: str) -> dict[str, Any]:
+        if self._bulk is None:
+            raise CoreError("not_found")
+        return self._bulk.undo(bulk_id)
 
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         queue = [QueuedOp(o["op_id"], o["name"], o["payload"]) for o in ops]

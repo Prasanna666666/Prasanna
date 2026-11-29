@@ -83,7 +83,7 @@ NOTIFICATION_PATHS = frozenset(
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core keeps notifications
 CAPABILITIES = "/v1/capabilities"  # API 1.1 only, an enrolled OWNER client only
 OPS_PATHS = frozenset(
-    {"/v1/actions", "/v1/actions/approve", "/v1/actions/undo", "/v1/sync"}
+    {"/v1/actions", "/v1/actions/approve", "/v1/actions/undo", "/v1/sync", "/v1/actions/bulk/preview", "/v1/actions/bulk/execute", "/v1/actions/bulk/undo"}
 )  # API 1.1 only, and only when the Core was given the owner's edits store
 
 
@@ -657,8 +657,22 @@ class CoreApi:
         if path == "/v1/actions/approve":
             validate("ApprovalRequest", body, "1.1")
             return self._reply(200, self._ops.approve(body["approval_id"]), "ApprovalResult", "1.1")
+        if path.startswith("/v1/actions/bulk/"):
+            return self._bulk_route(path, body)
         validate("UndoRequest", body, "1.1")
         return self._reply(200, self._ops.undo(body["action_id"]), "ActionOutcome", "1.1")
+
+    def _bulk_route(self, path: str, body: Any) -> Response:
+        """UC-035 (an enrolled OWNER client, checked by the caller): preview, then run exactly the previewed set, then undo the whole run."""
+        assert self._ops is not None
+        if path == "/v1/actions/bulk/preview":
+            validate("BulkPreviewRequest", body, "1.1")
+            return self._reply(200, self._ops.bulk_preview(body), "BulkPreview", "1.1")
+        if path == "/v1/actions/bulk/execute":
+            validate("BulkExecuteRequest", body, "1.1")
+            return self._reply(200, self._ops.bulk_execute(body["preview_id"], body["set_digest"], body["count"]), "BulkResult", "1.1")
+        validate("BulkUndoRequest", body, "1.1")
+        return self._reply(200, self._ops.bulk_undo(body["bulk_id"]), "BulkUndoResult", "1.1")
 
     def _research(self, request: Request, task_id: str, client: str, version: str) -> Response:
         """`POST /v1/tasks/{id}/research`: API 1.1 only, an enrolled OWNER client only. Off unless the Core's live-network gate is on (then `forbidden`)."""

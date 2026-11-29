@@ -316,6 +316,10 @@ class ActionGateway:
             raise ValueError("duplicate action")
         self._specs[spec.name] = spec
 
+    @property
+    def clock(self) -> Callable[[], datetime]:
+        return self._clock
+
     def specs(self) -> list[ActionSpec]:
         return [self._specs[n] for n in sorted(self._specs)]
 

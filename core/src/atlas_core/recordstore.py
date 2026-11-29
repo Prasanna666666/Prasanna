@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS history (seq INTEGER PRIMARY KEY AUTOINCREMENT, recor
 CREATE INDEX IF NOT EXISTS history_record ON history(record_id);
 CREATE TABLE IF NOT EXISTS audit_anchor (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS receipts (action_id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, result TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS bulk_runs (bulk_id TEXT PRIMARY KEY, items TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS baseline (owner TEXT PRIMARY KEY, seq INTEGER NOT NULL, at TEXT NOT NULL, sources TEXT NOT NULL);
 """
 
@@ -129,6 +130,20 @@ class RecordStore:
         with self._lock:
             row = self._conn.execute("SELECT undone FROM receipts WHERE action_id=?", (action_id,)).fetchone()
         return row is not None and row["undone"] == _UNDO_PENDING
+
+    # -- bulk runs (UC-035): which action each item of one bulk change became, so the whole run can be undone, item by item, after a restart --------
+    def put_bulk(self, bulk_id: str, items: list[list[str]]) -> None:
+        with self._lock:
+            self._conn.execute("INSERT INTO bulk_runs (bulk_id, items) VALUES (?,?)", (bulk_id, json.dumps(items)))
+
+    def bulk(self, bulk_id: str) -> tuple[list[list[str]], bool] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT items, undone FROM bulk_runs WHERE bulk_id=?", (bulk_id,)).fetchone()
+        return None if row is None else (json.loads(row["items"]), bool(row["undone"]))
+
+    def mark_bulk_undone(self, bulk_id: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE bulk_runs SET undone=1 WHERE bulk_id=?", (bulk_id,))
 
     def close(self) -> None:
         self._conn.close()

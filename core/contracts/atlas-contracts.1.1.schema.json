@@ -955,6 +955,451 @@
         }
       }
     },
+    "BulkExecuteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preview_id",
+        "set_digest",
+        "count"
+      ],
+      "properties": {
+        "preview_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "set_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        }
+      },
+      "description": "Run exactly the previewed set, once. Refused, with nothing written, if the preview is unknown, used, expired or does not match, or if any record changed since it. Owner client only."
+    },
+    "BulkPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preview_id",
+        "domain",
+        "kind",
+        "count",
+        "items",
+        "not_affected",
+        "set_digest",
+        "expires_at"
+      ],
+      "properties": {
+        "preview_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "calendar",
+            "contacts",
+            "notes",
+            "travel"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "archive",
+            "rename",
+            "set_field"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "version",
+              "title",
+              "before",
+              "after"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+              },
+              "before": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "after": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "not_affected": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "code"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "not_found",
+                  "no_change",
+                  "invalid"
+                ]
+              }
+            }
+          }
+        },
+        "set_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "Every record the bulk change would change, with its version and its exact before and after, and the exact count; and every selected record it would leave alone, with a code. `set_digest` binds the whole plan: executing runs only if the records still give the same plan. Owner client only."
+    },
+    "BulkPreviewRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "domain",
+            "ids"
+          ],
+          "properties": {
+            "kind": {
+              "const": "archive"
+            },
+            "domain": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "contacts",
+                "notes",
+                "travel"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "domain",
+            "ids",
+            "find",
+            "replace"
+          ],
+          "properties": {
+            "kind": {
+              "const": "rename"
+            },
+            "domain": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "contacts",
+                "notes",
+                "travel"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            },
+            "find": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+            },
+            "replace": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "domain",
+            "ids",
+            "field",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "set_field"
+            },
+            "domain": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "contacts",
+                "notes",
+                "travel"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,30}$"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+            }
+          }
+        }
+      ],
+      "description": "UC-035: preview one bulk change to the owner's own records: archive them, rename their titles with one literal find-and-replace, or set one field to one value. Nothing is written. Owner client only."
+    },
+    "BulkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "code",
+        "bulk_id",
+        "count",
+        "done",
+        "items"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "partial",
+            "failed",
+            "refused"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z_0-9]{0,40}$"
+        },
+        "bulk_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "status",
+              "code",
+              "action_id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "needs_approval",
+                  "refused",
+                  "failed"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z_0-9]{0,40}$"
+              },
+              "action_id": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{16}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "description": "The outcome of each item of a bulk change, honestly: `done` only when every item is done, `partial` when some are, `failed` when none are, `refused` when nothing ran."
+    },
+    "BulkUndoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bulk_id"
+      ],
+      "properties": {
+        "bulk_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        }
+      },
+      "description": "Undo every item of one bulk change. Owner client only."
+    },
+    "BulkUndoResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "code",
+        "bulk_id",
+        "items"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "partial",
+            "failed",
+            "refused"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z_0-9]{0,40}$"
+        },
+        "bulk_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "status",
+              "code"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "undone",
+                  "already_undone",
+                  "failed"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z_0-9]{0,40}$"
+              }
+            }
+          }
+        }
+      },
+      "description": "Each item of a bulk change taken back exactly once: an item already undone on its own is reported, never restored twice."
+    },
     "CapabilityList": {
       "type": "object",
       "additionalProperties": false,
