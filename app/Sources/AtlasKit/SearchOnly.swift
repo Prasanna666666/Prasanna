@@ -72,6 +72,12 @@ public struct SearchOnlyView: Equatable {
 public struct QuestionResult {
     public let outcome: QuestionOutcome
     public let found: SearchOnlyView?
+    /// How it ended, in plain words with the next step (UC-016): from the outcome and, for a failed task, the Core's reason.
+    public let ending: TaskEnding?
+
+    public init(outcome: QuestionOutcome, found: SearchOnlyView?, ending: TaskEnding? = nil) {
+        self.outcome = outcome; self.found = found; self.ending = ending ?? TaskEnding.of(outcome, reason: nil)
+    }
 }
 
 extension QuestionRunner {
@@ -79,20 +85,29 @@ extension QuestionRunner {
     /// task (Stop, time running out) never fetches it, and a fallback that cannot be fetched leaves the plain failure as it was.
     public static func runWithFallback(
         client: any QuestionClient & SearchOnlyClient, question: String, scope: [String], stop: StopSignal, pollNanoseconds: UInt64 = 300_000_000,
+        reconnectPolls: Int = defaultReconnectPolls,
         onID: (String) -> Void = { _ in }, onState: (String) -> Void = { _ in }, onStopFailed: () -> Void = {}
     ) async throws -> QuestionResult {
         var taskID: String?
         let outcome = try await run(
-            client: client, question: question, scope: scope, stop: stop, pollNanoseconds: pollNanoseconds,
+            client: client, question: question, scope: scope, stop: stop, pollNanoseconds: pollNanoseconds, reconnectPolls: reconnectPolls,
             onID: { id in taskID = id; onID(id) }, onState: onState, onStopFailed: onStopFailed
         )
         guard case .ended(.failed) = outcome, let id = taskID else { return QuestionResult(outcome: outcome, found: nil) }
-        return QuestionResult(outcome: outcome, found: await fallback(client: client, taskID: id))
+        // Why it failed, so the owner is told the real reason and the next step; a reason that cannot be read gives the generic failure wording.
+        let reason = try? await Task.detached(operation: { try client.failureReason(id) }).value
+        let found = reason == "model_unavailable" ? await searchOnlyFound(client: client, taskID: id) : nil
+        return QuestionResult(outcome: outcome, found: found, ending: TaskEnding.ended(.failed, reason: reason))
     }
 
     /// What Atlas found for a failed task, or nil when the failure was not the model being unavailable (or the Core could not say).
     public static func fallback(client: any SearchOnlyClient, taskID: String) async -> SearchOnlyView? {
         guard let reason = try? await Task.detached(operation: { try client.failureReason(taskID) }).value, reason == "model_unavailable" else { return nil }
+        return await searchOnlyFound(client: client, taskID: taskID)
+    }
+
+    /// The search-only results for a task already known to have failed because the model was not available.
+    static func searchOnlyFound(client: any SearchOnlyClient, taskID: String) async -> SearchOnlyView? {
         guard let raw = try? await Task.detached(operation: { try client.searchOnly(taskID) }).value else { return nil }
         return SearchOnlyView.from(raw)
     }

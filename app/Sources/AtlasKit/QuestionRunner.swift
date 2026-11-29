@@ -16,15 +16,21 @@ extension CoreClient: QuestionClient {}
 public final class StopSignal {
     private var cancellation = SubmissionCancellation()
     private var committed = false
+    private var delivered = false
     public init() {}
+
+    /// The Core accepted the cancel for this task (it records it durably, so it survives a Core restart).
+    public func markDelivered() { delivered = true }
+    /// A Stop was pressed for the running task but the Core has not yet accepted it (for example the Core was restarting): `run` sends it again.
+    public var needsDelivery: Bool { cancellation.requested && !delivered && !committed && cancellation.taskID != nil }
 
     /// The Core reported the task completed: from here a Stop has nothing to cancel, so it is a no-op (no cancel sent, no error shown) and the
     /// result is kept.
     public func markCompleted() { committed = true }
 
     public var taskID: String? { cancellation.taskID }
-    public func begin() { cancellation.begin(); committed = false }
-    public func end() { cancellation.end(); committed = false }
+    public func begin() { cancellation.begin(); committed = false; delivered = false }
+    public func end() { cancellation.end(); committed = false; delivered = false }
     /// True when Stop was pressed before the ID was known.
     public func bind(_ id: String) -> Bool { cancellation.bind(id) }
     /// Records the Stop and returns the task to cancel now, if its ID is known.
@@ -40,10 +46,15 @@ public enum QuestionOutcome {
 
 @MainActor
 public enum QuestionRunner {
+    /// How many consecutive polls may find the Core unreachable (it is restarting) before the question gives up with the plain "cannot be
+    /// reached" error. The task itself is durable in the Core, so a restart is waited out, not reported as a failure.
+    public static let defaultReconnectPolls = 100
+
     /// Ask one question and follow it to its end. `onID` is called once the Core has returned the task ID, `onState` with every Core state seen,
-    /// `onStopFailed` if a Stop could not be delivered (the task then simply runs on and ends as the Core says).
+    /// `onStopFailed` if a Stop could not be delivered (it is sent again once the Core answers; if the task ends first it ends as the Core says).
     public static func run(
         client: QuestionClient, question: String, scope: [String], stop: StopSignal, pollNanoseconds: UInt64 = 300_000_000,
+        reconnectPolls: Int = defaultReconnectPolls,
         onID: (String) -> Void = { _ in }, onState: (String) -> Void = { _ in }, onStopFailed: () -> Void = {}
     ) async throws -> QuestionOutcome {
         stop.begin()
@@ -52,14 +63,30 @@ public enum QuestionRunner {
         let stopNow = stop.bind(id)
         onID(id)
         if stopNow {
-            do { try await Task.detached { try client.cancel(id) }.value } catch { onStopFailed() }
+            do { try await Task.detached { try client.cancel(id) }.value; stop.markDelivered() } catch { onStopFailed() }
         }
         var phase = TaskPhase.unknown
+        var unreachable = 0
         while true {
-            let state = try await Task.detached { try client.state(id) }.value
+            let state: String
+            do {
+                state = try await Task.detached { try client.state(id) }.value
+                unreachable = 0
+            } catch AtlasError.local(let text) {
+                // The Core is not answering (restarting after a crash or an update). Its task and any Stop it accepted are durable, so wait
+                // for it within a bound instead of showing a failure that did not happen.
+                unreachable += 1
+                if unreachable > reconnectPolls { throw AtlasError.local(text) }
+                try await Task.sleep(nanoseconds: pollNanoseconds)
+                continue
+            }
             onState(state)
             phase = TaskPhase.from(coreState: state)
             if phase.isTerminal || phase == .unknown { break }
+            if stop.needsDelivery {  // a Stop the Core did not get (it was down): send it again now that it answers
+                let resent = try? await Task.detached(operation: { try client.cancel(id) }).value
+                if resent != nil { stop.markDelivered() }
+            }
             try await Task.sleep(nanoseconds: pollNanoseconds)
         }
         guard phase == .completed || phase == .completedWithLimitations else { return .ended(phase) }
@@ -74,6 +101,7 @@ public enum QuestionRunner {
     public static func stop(client: QuestionClient, signal: StopSignal) async throws -> Bool {
         guard let id = signal.request() else { return false }
         try await Task.detached { try client.cancel(id) }.value
+        signal.markDelivered()
         return true
     }
 }

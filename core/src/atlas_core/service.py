@@ -35,6 +35,7 @@ from .finance_calc import (
 )
 from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels
 from .health_calc import HEALTH_DOMAIN, summarise
+from .orchestrator import supervise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
 from .records import Record
 from .review import run_review
@@ -185,6 +186,16 @@ class _Stop(Exception):
         self.record = record
 
 
+class _StepCrashed(Exception):
+    """An agent step (retrieval or drafting) raised something that is not one of the Core's own outcomes: a crashed worker, a broken adapter. Its text is never kept."""
+
+
+STEP_POLL_SECONDS = 0.02  # how often a running agent step is checked against the task's deadline and the owner's Stop
+# exceptions an agent step raises that the task path already turns into an honest end of its own (or, for SimulatedCrash, that model a process death)
+_STEP_OUTCOMES: tuple[type[BaseException], ...] = (CoreError, PermissionRevoked, PolicyViolation, ModelUnavailable, SimulatedCrash)
+RECOVERY_LOG_REASONS = frozenset({"requeued", "needs_attention"})  # the task.recovered vocabulary; a cancelled or expired recovery is told by its state alone
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -294,7 +305,8 @@ class TaskService:
         """Run once at start-up, before serving: interrupted tasks resume from their checkpoint or end as needs-attention."""
         done = self._d.store.recover(self._d.clock())
         for task_id, action in done:  # the state events were written in the same transactions as the recovery transitions
-            self._d.log.emit("task.recovered", "tasks", task_id, reason_code=action, state_to=self._d.store.record(task_id)["state"])
+            reason = {"reason_code": action} if action in RECOVERY_LOG_REASONS else {}
+            self._d.log.emit("task.recovered", "tasks", task_id, state_to=self._d.store.record(task_id)["state"], **reason)
         return done
 
     def expire_due(self) -> list[str]:
@@ -302,7 +314,59 @@ class TaskService:
 
     # -- running -----------------------------------------------------------------------------------------------------------------------------
     def run(self, task_id: str) -> dict[str, Any]:
-        """Run a queued task to a terminal state, or resume one that recovery queued again. Returns the task as it ends."""
+        """Run a queued task to a terminal state, or resume one that recovery queued again. Returns the task as it ends.
+
+        A crashed agent step is retried from the task's durable checkpoint while the task has retries (`budget.max_retries`) and time left, the
+        same rule as recovery after a restart; then it ends as needs-attention. A step still running at the deadline ends the task as expired,
+        and the owner's Stop ends it as cancelled. Nothing of this is ever reported as completed."""
+        while True:
+            try:
+                return self._run_once(task_id)
+            except _StepCrashed:
+                if not self._after_crash(task_id):
+                    return self._d.store.record(task_id)
+
+    def _after_crash(self, task_id: str) -> bool:
+        """Decide what a crashed step means. Returns True when the task was queued again to be retried now."""
+        d, now = self._d, self._d.clock()
+        record = d.store.record(task_id)
+        if record["state"] in TERMINAL:
+            return False
+        if record["cancel_requested"]:
+            self._to(task_id, "cancelled", reason="cancelled", events=[{"type": "error", "error": user_error("task_cancelled", task_id)}])
+            return False
+        if now >= datetime.fromisoformat(record["deadline"]):
+            self._to(task_id, "expired", reason="expired", events=[{"type": "error", "error": user_error("task_expired", task_id)}])
+            return False
+        if record["attempt"] < record["budget"]["max_retries"]:
+            self._to(task_id, "queued")  # from its checkpoint: what was already retrieved or drafted is reused, nothing has an outside effect
+            d.log.emit("task.recovered", "tasks", task_id, reason_code="requeued", state_to="queued")
+            return True
+        self._fail(task_id, "needs_attention")
+        d.log.emit("task.recovered", "tasks", task_id, reason_code="needs_attention", state_to="failed")
+        return False
+
+    def _step(self, task_id: str, work: Callable[[], Any]) -> Any:
+        """Run one agent step under the orchestrator's supervision: bounded by the task's deadline, stopped by the owner's Stop, a crash classified."""
+        d = self._d
+        deadline = datetime.fromisoformat(d.store.record(task_id)["deadline"])
+        done = supervise(
+            work, deadline=deadline, cancelled=lambda: d.store.stopping(task_id), clock=d.clock, poll=STEP_POLL_SECONDS, name=f"atlas-step-{task_id}"
+        )
+        if done.kind == "ok":
+            return done.value
+        if done.kind == "cancelled":
+            self._to(task_id, "cancelled", reason="cancelled", events=[{"type": "error", "error": user_error("task_cancelled", task_id)}])
+            raise _Stop(d.store.record(task_id))
+        if done.kind == "expired":
+            self._to(task_id, "expired", reason="expired", events=[{"type": "error", "error": user_error("task_expired", task_id)}])
+            raise _Stop(d.store.record(task_id))
+        error = done.error
+        if isinstance(error, _STEP_OUTCOMES) or not isinstance(error, Exception):
+            raise error  # type: ignore[misc]  # the task path's own outcomes, handled where they always were
+        raise _StepCrashed from None
+
+    def _run_once(self, task_id: str) -> dict[str, Any]:
         try:
             return self._run(task_id)
         except _Stop as stop:
@@ -402,7 +466,9 @@ class TaskService:
             task_id, {"retrieval_started": sorted(token.permitted)}, d.clock()
         )  # durable BEFORE the search: a crash after it must not look untouched (source types only, no content); it proves an ATTEMPT, not a retrieval
         d.faults.hit("after:attempt")
-        result = self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)  # grants re-checked immediately before each source is read
+        result = self._step(
+            task_id, lambda: self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)
+        )  # grants re-checked immediately before each source is read
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
         d.faults.hit("mid:retrieved")
         binding = {
@@ -433,7 +499,7 @@ class TaskService:
         context = self._builder.build(token, question, passages, d.clock())
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
-            answer = self._model.generate(token, context, d.clock())
+            answer = self._step(task_id, lambda: self._model.generate(token, context, d.clock()))
         except ModelUnavailable:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
@@ -479,6 +545,7 @@ class TaskService:
     def _finish(self, task_id: str, envelope: dict[str, Any]) -> dict[str, Any]:
         d = self._d
         status = envelope["verification"]["status"]
+        self._boundary(task_id)  # a Stop that arrived during verification is honoured here: a cancelled task is never finished as completed
         d.faults.hit("before:final")
         if status == "failed":
             self._to(task_id, "failed", reason=FAIL_REASON[status], events=[{"type": "error", "error": user_error("citation_failed", task_id)}])

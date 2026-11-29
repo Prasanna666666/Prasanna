@@ -191,6 +191,11 @@ struct TurnView: View {
             Text(turn.question).font(TextStyle.body).foregroundStyle(theme.textPrimary)
                 .padding(Space.md).background(theme.surface, in: RoundedRectangle(cornerRadius: Radius.medium)).accessibilityLabel("You asked: \(turn.question)")
             if let phase = turn.phase, turn.answer == nil || !phase.isTerminal { PhaseLabel(phase: phase) }
+            if let ending = turn.ending, ending.kind != .completed {
+                // the phase label already names an end without an answer; with an answer (limitations, no evidence) the headline says what it is
+                StateNotice(text: ((turn.answer == nil ? [] : [ending.headline + "."]) + [ending.detail, ending.nextStep].compactMap { $0 }).joined(separator: " "),
+                            style: ending.kind == .completedWithLimitations || ending.kind == .insufficientEvidence ? .warning : .info)
+            }
             if let message = turn.failure { StateNotice(text: message + " Your question is still in the box so you can try again.", style: .problem) }
             if let found = turn.found { FoundView(found: found) }
             if let note = turn.note { StateNotice(text: note, style: .info) }

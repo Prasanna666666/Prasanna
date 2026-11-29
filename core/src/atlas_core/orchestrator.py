@@ -173,6 +173,52 @@ class _Outcome:
     value: Any = None
 
 
+@dataclass
+class Supervised:
+    """How one supervised agent step ended: `ok` (with its value), `crashed` (it raised; the exception is kept for the caller to classify, never
+    logged), `expired` (its deadline passed first, or it returned after it) or `cancelled` (the owner's cancel was seen first)."""
+
+    kind: str
+    value: Any = None
+    error: BaseException | None = None
+
+
+def supervise(
+    work: Callable[[], Any],
+    *,
+    deadline: datetime,
+    cancelled: Callable[[], bool] = lambda: False,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    poll: float = POLL_SECONDS,
+    name: str = "atlas-agent-step",
+) -> Supervised:
+    """Run one agent step in its own daemon thread and wait only until `deadline` or the owner's cancel. Python cannot safely stop a thread, so a
+    blocked step is ABANDONED: the caller moves on, and nothing it returns later is used. A step that returns after its deadline is expired, not
+    completed. Used by the orchestrator's own runs and by the Core task path (TaskService) for retrieval and drafting."""
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            box["value"] = work()
+        except BaseException as error:  # noqa: BLE001  (classified by the caller; its text could carry content, so it is never logged here)
+            box["error"] = error
+        finally:
+            done.set()
+
+    threading.Thread(target=run, daemon=True, name=name).start()
+    while not done.wait(poll):
+        if cancelled():
+            return Supervised("cancelled")
+        if clock() > deadline:
+            return Supervised("expired")
+    if "error" in box:
+        return Supervised("crashed", error=box["error"])
+    if clock() > deadline:
+        return Supervised("expired")
+    return Supervised("ok", box.get("value"))
+
+
 class _Run:
     def __init__(self, plan: list[TaskContract], executors: Mapping[str, Executor], options: RunOptions) -> None:
         self.by_id = {t.task_id: t for t in plan}
@@ -211,31 +257,19 @@ class _Run:
             return
 
     def _call(self, contract: TaskContract, inputs: Mapping[str, Any]) -> _Outcome:
-        """Run the executor in its own daemon thread and wait only as long as the task's own budget (`seconds`), the run's total budget and the owner's cancel allow. Python cannot safely stop a thread, so a
-        blocked executor is ABANDONED: the run moves on and reports it, and nothing it returns later is used. An executor that returns after its deadline is expired, not completed."""
-        box, done = _Outcome("failed"), threading.Event()
-
-        def work() -> None:
-            try:
-                box.value, box.kind = self.executors[contract.role](TaskContext(contract, inputs)), "ok"
-            except Transient:
-                box.kind = "transient"
-            except Exception:  # noqa: BLE001  (a failure is a code; its text could carry content)
-                box.kind = "failed"
-            finally:
-                done.set()
-
+        """Run the executor under `supervise`, bounded by the task's own budget (`seconds`), the run's total budget and the owner's cancel."""
         started = self.options.clock()
         task_deadline = min(self.deadline, started + timedelta(seconds=contract.seconds))
-        threading.Thread(target=work, daemon=True, name=f"atlas-task-{contract.task_id}").start()
-        while not done.wait(POLL_SECONDS):
-            if self.options.cancelled():
-                return _Outcome("cancelled")
-            if self.options.clock() > task_deadline:
-                return _Outcome("expired")
-        if self.options.clock() > task_deadline and box.kind == "ok":
-            return _Outcome("expired")
-        return box
+        done = supervise(
+            lambda: self.executors[contract.role](TaskContext(contract, inputs)),
+            deadline=task_deadline,
+            cancelled=self.options.cancelled,
+            clock=self.options.clock,
+            name=f"atlas-task-{contract.task_id}",
+        )
+        if done.kind == "crashed":
+            return _Outcome("transient" if isinstance(done.error, Transient) else "failed")
+        return _Outcome(done.kind, done.value)
 
     def _state(self, task_id: str) -> str:
         return self.report.tasks[task_id].state

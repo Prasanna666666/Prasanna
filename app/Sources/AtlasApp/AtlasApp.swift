@@ -163,6 +163,7 @@ struct Turn: Identifiable {
     var taskID: String?
     var found: SearchOnlyView?  // UC-L08: the model was not available, so no answer was written; what Atlas found instead
     var note: String? = nil  // a past question reopened from the history whose answer cannot be shown (withheld, none, still running)
+    var ending: TaskEnding? = nil  // UC-016: how it ended, in plain words with the next step (cancelled, expired, failed and why, no evidence)
 }
 
 struct DeviceRow: Identifiable {
@@ -651,6 +652,7 @@ final class AppModel: ObservableObject {
             deliver: { result in
                 switch result.outcome {
                 case .answered(let phase, let raw):
+                    turns[index].ending = result.ending
                     let view = AnswerView(raw)
                     if Withdrawal.hides(view, withdrawn: Set(sources).subtracting(scope)) {
                         turns[index].failure = Withdrawal.removedNotice  // a source it cites was turned off while it ran
@@ -660,6 +662,7 @@ final class AppModel: ObservableObject {
                     record(task: text, phase: turns[index].phase ?? phase, id: turns[index].taskID ?? turns[index].id.uuidString)
                 case .ended(let phase):
                     turns[index].phase = phase
+                    turns[index].ending = result.ending  // Stop shows Cancelled and running out of time shows Expired, each with its own words
                     if let found = result.found, Set(sources).isSubset(of: Set(scope)) { turns[index].found = found }  // never shown once a source it searched was turned off
                     record(task: text, phase: phase, id: turns[index].taskID ?? turns[index].id.uuidString)
                 }

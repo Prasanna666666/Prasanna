@@ -237,6 +237,12 @@ class TaskStore:
             row = self._row(task_id)
             return str(row["checkpoint_step"]), json.loads(row["checkpoint_data"])
 
+    def stopping(self, task_id: str) -> bool:
+        """Whether the owner asked to stop this task, or it has already ended (cheap: read while an agent step runs)."""
+        with self._lock:
+            row = self._conn.execute("SELECT state, cancel_requested FROM tasks WHERE task_id=?", (task_id,)).fetchone()
+        return row is None or bool(row["cancel_requested"]) or row["state"] in TERMINAL
+
     def ids_in(self, states: tuple[str, ...]) -> list[str]:
         marks = ",".join("?" for _ in states)
         with self._lock:
@@ -402,7 +408,9 @@ class TaskStore:
         return expired
 
     def recover(self, now: datetime) -> list[tuple[str, str]]:
-        """After a restart: an interrupted task is queued again from its last checkpoint while it has retries and time left, otherwise it ends as needs-attention."""
+        """After a restart: an interrupted task is queued again from its last checkpoint while it has retries and time left, otherwise it ends as needs-attention.
+        The owner's Stop is durable: an interrupted task whose cancel was requested before the restart ends as cancelled, never resumed and never
+        failed; one whose deadline passed while the Core was down ends as expired."""
         done: list[tuple[str, str]] = []
         with self._lock:
             for task_id in self.ids_in(STALE_EARLY):
@@ -411,7 +419,13 @@ class TaskStore:
             for task_id in self.ids_in(INTERRUPTED):
                 row = self._row(task_id)
                 budget = json.loads(row["budget"])
-                if row["attempt"] < budget["max_retries"] and datetime.fromisoformat(row["deadline"]) > now:
+                if row["cancel_requested"]:
+                    self.transition(task_id, "cancelled", now, reason="cancelled", events=[_state("cancelled"), _error("task_cancelled", task_id)])
+                    done.append((task_id, "cancelled"))
+                elif datetime.fromisoformat(row["deadline"]) <= now:
+                    self.transition(task_id, "expired", now, reason="expired", events=[_state("expired"), _error("task_expired", task_id)])
+                    done.append((task_id, "expired"))
+                elif row["attempt"] < budget["max_retries"]:
                     self.transition(task_id, "queued", now, events=[_state("queued")])
                     done.append((task_id, "requeued"))
                 else:
