@@ -7,6 +7,7 @@ silently. Derived data (the indexes) is the only thing the owner may ask to have
 from __future__ import annotations
 
 import shutil
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,10 +52,27 @@ class StorageReport:
     over_budget: bool
 
 
+def _file_info(path: Path) -> tuple[int, int]:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        # A background writer may have replaced or removed this name since listing it.
+        return 0, 0
+    return info.st_mode, info.st_size
+
+
 def _size(path: Path) -> int:
-    if path.is_file():
-        return path.stat().st_size
-    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file()) if path.is_dir() else 0
+    mode, size = _file_info(path)
+    if stat.S_ISREG(mode):
+        return size
+    if not stat.S_ISDIR(mode):
+        return 0
+    total = 0
+    for child in path.rglob("*"):
+        mode, size = _file_info(child)
+        if stat.S_ISREG(mode):
+            total += size
+    return total
 
 
 def pressure_of(free: int, total: int) -> str:

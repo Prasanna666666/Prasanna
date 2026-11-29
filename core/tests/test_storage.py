@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from atlas_core.storage import ACTIONS, GIB, NEVER, pressure_of, report
@@ -41,6 +43,26 @@ def test_usage_is_reported_by_category_and_originals_are_not_counted(tmp_path):
         "backups": 11,
     }
     assert r.over_budget is True and r.pressure == "ok" and r.actions == ()
+
+
+def test_a_background_file_disappearing_during_accounting_does_not_break_the_report(tmp_path, monkeypatch):
+    models = tmp_path / "models"
+    models.mkdir()
+    temporary = models / "pending"
+    temporary.write_bytes(b"pending")
+    (models / "stable").write_bytes(b"stable")
+    real_stat = Path.stat
+
+    def stat_then_remove(path, *args, **kwargs):
+        info = real_stat(path, *args, **kwargs)
+        if path == temporary:
+            path.unlink()
+        return info
+
+    monkeypatch.setattr(Path, "stat", stat_then_remove)
+    used = report(tmp_path, usage=fake_disk(100 * GIB, 50 * GIB))
+    assert used.bytes_by_category["models"] == len(b"pendingstable")
+    assert not temporary.exists()
 
 
 def test_every_durable_store_the_core_creates_has_its_own_category_and_only_strays_are_other(tmp_path):
