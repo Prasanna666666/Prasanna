@@ -33,7 +33,7 @@ MAIL_MESSAGE = {
 
 
 class World:
-    def __init__(self, tmp: Path, mail: bool = False, durable_clients: bool = False, bootstrap_code: str | None = None) -> None:
+    def __init__(self, tmp: Path, mail: bool = False, durable_clients: bool = False, bootstrap_code: str | None = None, deep: bool = False) -> None:
         self.durable, self.bootstrap_code = durable_clients, bootstrap_code
         data = json.loads(harness.SET_FILE.read_text(encoding="utf-8"))
         self.tmp, self.clock = tmp, Clock()
@@ -45,11 +45,17 @@ class World:
         self.key = Ed25519PrivateKey.generate()
         self.clients = ClientRegistry()
         self.clients.register("client-mac-0001", self.key.public_key())
-        self.manifest = signed([entry_dict("primary-1", {"w.safetensors": b"w"}, runtime="stub")])
+        entries = [entry_dict("primary-1", {"w.safetensors": b"w"}, runtime="stub")]
+        if deep:  # a deep-tier model for Research mode (synthetic weights)
+            entries.append(entry_dict("deep-1", {"w.safetensors": b"d"}, runtime="stub", role="deep"))
+        self.manifest = signed(entries)
         models = tmp / "core" / "models"
-        (models / "primary-1").mkdir(parents=True)
-        (models / "primary-1" / "w.safetensors").write_bytes(b"w")
-        ModelStore(models, self.manifest, b"k" * 32).import_model("primary-1")
+        for model_id, weights in (("primary-1", b"w"), ("deep-1", b"d"))[: len(entries)]:
+            (models / model_id).mkdir(parents=True)
+            (models / model_id / "w.safetensors").write_bytes(weights)
+        store = ModelStore(models, self.manifest, b"k" * 32)
+        for entry in entries:
+            store.import_model(entry["model_id"])
         self.runtime = RunScripted({c["id"]: {**c["model"], "lang": c["language"]} for c in data["cases"]})
         self.mailbox = InMemoryMailbox([MAIL_MESSAGE]) if mail else None
         self.docs = docs

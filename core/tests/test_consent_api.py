@@ -20,7 +20,7 @@ OWNER = "owner-mac-0001"
 
 @pytest.fixture
 def world(tmp_path):
-    w = World(tmp_path)
+    w = World(tmp_path, deep=True)  # Research mode can be selected only while a deep-tier model is imported and verified
     w.owner_key = Ed25519PrivateKey.generate()
     w.clients.register(OWNER, w.owner_key.public_key(), owner=True)
     yield w

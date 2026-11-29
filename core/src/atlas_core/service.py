@@ -20,6 +20,7 @@ from .errors import CoreError, user_error
 from .events import SafeLog
 from .evidence import CitationError, SourceStore, resolve
 from .exact import ExactError, compute
+from .explain import inspect
 from .finance_calc import (
     MONEY_DOMAIN,
     CalcError,
@@ -33,7 +34,7 @@ from .finance_calc import (
     transactions,
     unusual,
 )
-from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels
+from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels, task_mode
 from .health_calc import HEALTH_DOMAIN, summarise
 from .orchestrator import supervise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
@@ -242,6 +243,7 @@ class Deps:
         list  # the source types a question may use right now (a current grant and the platform permission; never a restricted domain)
     )
     finance_records: Callable[[], list[Record]] | None = None  # the Finance records, when this Core has a Finance source (read only under a current grant)
+    mode: Callable[[], str] | None = None  # the owner's selected model mode now; a task records it when it is asked and keeps it (UC-L09)
 
 
 class TaskService:
@@ -275,7 +277,9 @@ class TaskService:
             reason_code=decision["reason_code"],
             count=len(decision["permitted_source_types"]),
         )
-        self._to(task_id, "policy_checked", step="policy_checked")
+        self._to(
+            task_id, "policy_checked", step="policy_checked", data={"model_mode": d.mode()} if d.mode is not None else None
+        )  # UC-L09: the model mode selected when the task was asked; it is kept for every model call of this task, retries and recovery included
         if token is None:
             self._deny(task_id, request["source_scope"], decision["denied"])
         else:
@@ -502,7 +506,14 @@ class TaskService:
         context = self._builder.build(token, question, passages, d.clock())
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
-            answer = self._step(task_id, lambda: self._model.generate(token, context, d.clock()))
+            mode = d.store.checkpoint(task_id)[1].get("model_mode")
+
+            def draft() -> Any:
+                # UC-L09: the task's own mode, set inside the supervised step's thread (a context variable does not cross into a new thread).
+                with task_mode(mode):
+                    return self._model.generate(token, context, d.clock())
+
+            answer = self._step(task_id, draft)
         except ModelUnavailable:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
@@ -636,7 +647,9 @@ class TaskService:
                 reason_code=EGRESS_REASON.get(refused.code, "leak_check"),
                 destination_class="search_provider",
             )
-            raise CoreError("timeout" if refused.code == "unavailable" else "forbidden", task_id) from None
+            raise CoreError(
+                "network_unavailable" if refused.code == "unavailable" else "forbidden", task_id
+            ) from None  # UC-L07: the Internet cannot be reached; said as that, never as a refusal or a slow answer, and nothing local depends on it
         d.log.emit("egress.decision", "egress", task_id, decision="allow", reason_code="allowed", destination_class="search_provider")
         return {
             "url": doc.url,
@@ -830,7 +843,8 @@ class TaskService:
             raise CoreError("invalid_request") from None
 
     def passage(self, task_id: str, index: int) -> dict[str, Any]:
-        """The text of one cited span of a finished task's answer (API 1.1), for the owner to inspect a citation. Fails closed: an unfinished task is a conflict, an answer withheld because
+        """The text of one cited span of a finished task's answer (API 1.1), for the owner to inspect a citation, with where it is in its source, which version of the source it is and why
+        the answer rests on it (UC-007; `explain`). Fails closed: an unfinished task is a conflict, an answer withheld because
         a source is no longer permitted is `source_denied`, a missing citation is `not_found`, and a span that no longer resolves exactly (the source changed or went) is a conflict."""
         envelope = self.answer(task_id)
         if envelope != self._d.store.answer(task_id):
@@ -842,11 +856,16 @@ class TaskService:
             text = resolve(evidence, self._d.sources)
         except CitationError:
             raise CoreError("conflict", task_id) from None
+        explained = inspect(
+            envelope, index, evidence, self._d.sources
+        )  # UC-007: where, which version and why, by code; every read happens before the final check below
+        if explained is None:
+            raise CoreError("conflict", task_id)
         if (
             self.answer(task_id) != envelope
         ):  # the final check, after the last read and before the text leaves: a source withdrawn while it was being read is not delivered
             raise CoreError("source_denied", task_id)
-        return {"citation_index": index, "text": text, "evidence": evidence}
+        return {"citation_index": index, "text": text, "evidence": evidence, **explained}
 
     # -- the owner's conversation history (API 1.1, owner client only) ----------------------------------------------------------------------
     def conversations(self, query: str, view: str) -> dict[str, Any]:

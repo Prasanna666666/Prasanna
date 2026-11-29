@@ -17,7 +17,7 @@ from functools import partial
 from typing import Protocol
 
 from .events import SafeLog, new_id
-from .gate import ModelAnswer, ModelContext, ModelUnavailable
+from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode
 from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel
 
 ROUTE_POLICY_VERSION = "1"
@@ -255,6 +255,9 @@ class Gateway:
     # -- answering -------------------------------------------------------------------------------------------------------------------------
     def generate(self, context: ModelContext) -> ModelAnswer:
         signals = self._signals()
+        pinned = pinned_mode()
+        if pinned is not None and pinned != signals.mode:
+            signals = replace(signals, mode=pinned)  # UC-L09: the task keeps the mode it was asked under; the owner's switch applies to the next task
         route = self._router.route(signals)
         background = signals.priority == "background"
         if background and self.background_held:

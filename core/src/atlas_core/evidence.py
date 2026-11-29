@@ -26,6 +26,7 @@ class StoredSource:
     parts: dict[str, tuple[int, int]] = field(default_factory=dict)
     sensitivity: str | None = None  # the TRUSTED label of this source, set by the side that stored it (never by a retriever); None means the type's default
     dated: str | None = None  # when this version of the source was made (file modification time, message date), as an ISO 8601 time; None if unknown
+    form: str | None = None  # a document's file format (pdf, docx, text, markdown), set by the index that stored it; None for a message or record
 
     @property
     def version_sha256(self) -> str:

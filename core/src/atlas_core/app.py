@@ -35,6 +35,7 @@ from .devices import CoreIdentity, DeviceDirectory
 from .documents import ARRIVAL_BATCH, DocumentIndex
 from .documents import SCHEMA_VERSION as documents_schema
 from .egress import EgressGateway
+from .errors import CoreError
 from .events import SafeLog
 from .evidence import StoredSource
 from .finance_calc import MONEY_DOMAIN
@@ -43,7 +44,7 @@ from .identity import BootstrapGate, ClientRegistry
 from .intelligence import Gateway, ModelRuntime, Router, Signals
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
-from .models import Manifest, ModelStore
+from .models import Manifest, ModelRejected, ModelStore
 from .operations import DeviceOperations, Operations
 from .policy import PolicyEngine
 from .record_actions import register_record_actions
@@ -182,14 +183,17 @@ class _Sources:
 class _Mode:
     """The owner's selected model mode, in memory only: it starts as `default` every time the Core starts (the deep tier is never on by accident)."""
 
-    def __init__(self) -> None:
-        self._mode, self._lock = "default", threading.Lock()
+    def __init__(self, ready: Callable[[str], bool] = lambda _mode: True) -> None:
+        self._mode, self._lock, self._ready = "default", threading.Lock(), ready
 
     def get(self) -> str:
         with self._lock:
             return self._mode
 
     def set(self, mode: str) -> None:
+        """Select a mode for the NEXT task (a task already asked keeps its own). A mode whose model is not imported and verified now is refused and nothing changes (UC-L09)."""
+        if not self._ready(mode):
+            raise CoreError("conflict")
         with self._lock:
             self._mode = mode
 
@@ -241,7 +245,7 @@ class Core:
         return indexes
 
     def _build(self, c: CoreConfig) -> None:
-        self.mode = _Mode()
+        self.mode = _Mode(self._mode_ready)
         self.egress = c.egress
         self.config, self.clock = c, c.clock
         self.designation = DesignationStore(c.data_dir / "designation.db", c.designation_key, c.clock, anchor=c.anchor)
@@ -268,6 +272,7 @@ class Core:
                 finance_records=self._domain_records(c, MONEY_DOMAIN),
                 health_records=self._domain_records(c, HEALTH_DOMAIN),
                 scope=self._open_scope,
+                mode=self.mode.get,
             )
         )
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it
@@ -369,6 +374,21 @@ class Core:
         entry = c.records.get(domain)
         records = getattr(entry[0], "records", None) if entry else None
         return None if records is None else (lambda: list(entry[0].records.values()))  # type: ignore[index, union-attr]
+
+    def _mode_ready(self, mode: str) -> bool:
+        """Whether `mode` can be selected now (UC-L09): `default` always can (it is the primary and its fallbacks, checked again at every load); `research` only while a deep-tier model
+        of the signed manifest is imported and its files verify against it right now. An unverified model is never selected, and nothing falls back to the primary in silence."""
+        if mode != "research":
+            return True
+        for entry in self.config.manifest.entries():
+            if entry.role != "deep":
+                continue
+            try:
+                self.models.verify_for_load(entry.model_id)
+            except (ModelRejected, OSError):
+                continue
+            return True
+        return False
 
     def _open_scope(self) -> list[str]:
         """The source types a question may use right now: a current grant and the platform's permission, and never a restricted domain (Finance and Health have their own summaries)."""

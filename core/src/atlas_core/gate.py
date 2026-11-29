@@ -6,7 +6,9 @@ the token allows, and only a context built here can be given to a model.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -56,6 +58,25 @@ class ModelAnswer:
 
 class ModelGateway(Protocol):
     def generate(self, context: ModelContext) -> ModelAnswer: ...
+
+
+_TASK_MODE: ContextVar[str | None] = ContextVar("atlas_task_mode", default=None)
+
+
+@contextmanager
+def task_mode(mode: str | None) -> Iterator[None]:
+    """UC-L09: the model mode a task was asked under, for the model calls made inside this block. A task keeps the mode that was selected when it was asked, so a switch by
+    the owner applies to the next task only; a task asked before modes were recorded (None) follows the mode selected now."""
+    token = _TASK_MODE.set(mode)
+    try:
+        yield
+    finally:
+        _TASK_MODE.reset(token)
+
+
+def pinned_mode() -> str | None:
+    """The mode the task being answered right now was asked under, or None outside a task (or for a task that recorded none)."""
+    return _TASK_MODE.get()
 
 
 @dataclass(frozen=True)

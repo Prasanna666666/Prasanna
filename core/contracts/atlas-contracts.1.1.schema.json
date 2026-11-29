@@ -2493,7 +2493,8 @@
         "timeout",
         "internal_error",
         "os_access_missing",
-        "index_unavailable"
+        "index_unavailable",
+        "network_unavailable"
       ]
     },
     "EvidenceRef": {
@@ -3777,7 +3778,10 @@
       "required": [
         "citation_index",
         "text",
-        "evidence"
+        "evidence",
+        "location",
+        "version",
+        "why"
       ],
       "properties": {
         "citation_index": {
@@ -3789,9 +3793,352 @@
         },
         "evidence": {
           "$ref": "#/$defs/EvidenceRef"
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "page",
+                "paragraph",
+                "section",
+                "message_text",
+                "message_details",
+                "earlier_message",
+                "attachment",
+                "sheet_cell",
+                "record_fields",
+                "whole_source"
+              ]
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "paragraph": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "section": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sheet": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cell": {
+              "type": "string",
+              "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
+            },
+            "fields": {
+              "type": "array",
+              "maxItems": 40,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{0,31}$"
+              },
+              "description": "Field NAMES from the policy's record schema (and `title`), never a value."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "page"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "page"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "page"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "paragraph"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "paragraph"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "paragraph"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "section"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "section"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "section"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "sheet_cell"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "sheet",
+                  "cell"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "sheet",
+                    "cell"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "record_fields"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "fields"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "fields"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "attachment"
+                  }
+                }
+              },
+              "then": {
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "page"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "message_text",
+                      "message_details",
+                      "earlier_message",
+                      "whole_source"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "propertyNames": {
+                  "enum": [
+                    "kind"
+                  ]
+                }
+              }
+            }
+          ],
+          "description": "Where the cited passage is in its source, in one shape for every source type: a PDF page, a Word paragraph, a section of a text note, a part of a message or the named fields of a record (1-based numbers)."
+        },
+        "version": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version_sha256",
+            "dated_kind"
+          ],
+          "properties": {
+            "version_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Hash of the exact stored text the citation points into (the same as evidence.version_sha256)."
+            },
+            "dated_kind": {
+              "type": "string",
+              "enum": [
+                "file_modified",
+                "message_date",
+                "record_date",
+                "unknown"
+              ]
+            },
+            "dated": {
+              "$ref": "#/$defs/Timestamp",
+              "description": "When that version was made: the file's modification time, or the message's or record's own date."
+            }
+          },
+          "if": {
+            "properties": {
+              "dated_kind": {
+                "const": "unknown"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "dated"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "dated"
+            ]
+          },
+          "description": "Which version of the source the passage is from."
+        },
+        "why": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verification",
+            "checked",
+            "supports",
+            "cited_sources",
+            "unproven_figures",
+            "unproven_dates",
+            "summary"
+          ],
+          "properties": {
+            "verification": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "partially_verified",
+                "unverified",
+                "failed"
+              ]
+            },
+            "checked": {
+              "type": "boolean",
+              "description": "Code found this passage again exactly where and as it was cited (same version, inside the locator, any quote verbatim)."
+            },
+            "supports": {
+              "type": "array",
+              "maxItems": 200,
+              "description": "Every citation of the answer, in order: whether code checked it again just now, and which of the answer's figures and numeric dates it states (as the answer writes them).",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "citation",
+                  "source_type",
+                  "checked",
+                  "figures",
+                  "dates"
+                ],
+                "properties": {
+                  "citation": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "source_type": {
+                    "$ref": "#/$defs/SourceType"
+                  },
+                  "checked": {
+                    "type": "boolean"
+                  },
+                  "figures": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^-?\\d[\\d.,]{0,62}$",
+                      "description": "A figure as the answer writes it (digits and separators only)."
+                    }
+                  },
+                  "dates": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\d[\\d./-]{4,9}\\d$",
+                      "description": "A numeric date as the answer writes it."
+                    }
+                  }
+                }
+              }
+            },
+            "cited_sources": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "unproven_figures": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "unproven_dates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^\\d[\\d./-]{4,9}\\d$"
+              }
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "A short account in plain words, built by code from the facts above, never by a model."
+            }
+          },
+          "description": "UC-007: why the answer rests on this passage, computed deterministically."
         }
       },
-      "description": "The text of one cited span, for the owner to inspect a citation. Served only while every source the answer used is still permitted and the span still resolves exactly; otherwise the call fails closed. Never logged."
+      "description": "The text of one cited span, for the owner to inspect a citation, with where it is in its source, which version of the source it is and why the answer rests on it (UC-007). Served only while every source the answer used is still permitted and the span still resolves exactly; otherwise the call fails closed. Never logged."
     },
     "PolicyDecision": {
       "type": "object",

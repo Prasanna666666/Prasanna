@@ -51,6 +51,8 @@ public final class CoreClient {
     public func failureReason(_ taskID: String) throws -> String? { try object(call("GET", "/v1/tasks/\(taskID)"))["terminal_reason"] as? String }
     public func searchOnly(_ taskID: String) throws -> [String: Any] { try object(call("GET", "/v1/tasks/\(taskID)/found")) }
     public func passage(_ taskID: String, index: Int) throws -> String { try object(call("GET", "/v1/tasks/\(taskID)/citations/\(index)"))["text"] as? String ?? "" }
+    /// UC-007: one citation with where it is in its source, which version of the source it is and why the answer rests on it (a `PassageText`).
+    public func citation(_ taskID: String, index: Int) throws -> [String: Any] { try object(call("GET", "/v1/tasks/\(taskID)/citations/\(index)")) }
     public func compute(kind: String, args: [String]) throws -> [String: Any] { try object(call("POST", "/v1/compute", ["kind": kind, "args": args])) }
     /// First run: enrol this client's public key as the OWNER client. Unsigned and accepted once, over the owner-only socket, while no owner client exists; afterwards the Core refuses it.
     /// `bootstrapCode` is the single-use first-run code the process that STARTED the Core handed to this app over a private channel; without it a Core started normally refuses.

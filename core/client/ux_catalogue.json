@@ -39,7 +39,8 @@
   "timeout": "That took too long. You can try again.",
   "internal_error": "Something went wrong inside Atlas. Nothing was sent anywhere. You can try again.",
   "os_access_missing": "macOS has not given Atlas access to that folder or app. Allow it in System Settings, then ask again.",
-  "index_unavailable": "Atlas is still preparing that source. Try again in a moment."
+  "index_unavailable": "Atlas is still preparing that source. Try again in a moment.",
+  "network_unavailable": "Atlas cannot reach the Internet right now, so it could not search the web. Answers from your own files and mail still work. Try again when you are back online."
  },
  "terminal_reasons": {
   "none": "",

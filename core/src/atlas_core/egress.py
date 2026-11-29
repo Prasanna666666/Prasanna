@@ -345,7 +345,13 @@ class EgressGateway:
         host = parts.hostname or ""
         if parts.scheme != "https" or not host or parts.username or parts.password or parts.port not in (None, 443):
             raise self._refuse("destination_not_allowed", host, purpose)
-        if not public_address(host, self._resolve):
+        try:
+            addresses = list(self._resolve(host))
+        except OSError:
+            raise self._refuse(
+                "unavailable", host, purpose
+            ) from None  # the name could not be looked up at all (no network, no DNS): offline, not a private address
+        if not public_address(host, lambda _h: addresses):
             raise self._refuse("destination_not_public", host, purpose)
         return host
 

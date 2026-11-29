@@ -23,6 +23,11 @@ TABLE: dict[str, tuple[int, str, bool]] = {
     "internal_error": (500, "Something went wrong inside Atlas.", True),
 }
 
+# codes only an API 1.1 route ever answers with (the 1.1 ErrorCode adds them; a 1.0 route never raises one)
+TABLE_1_1: dict[str, tuple[int, str, bool]] = {
+    "network_unavailable": (503, "Atlas cannot reach the Internet right now. Answers from your own sources are not affected.", True),
+}
+
 
 class CoreError(Exception):
     """An error with a code from the taxonomy. The text of the exception is the code only."""
@@ -33,12 +38,16 @@ class CoreError(Exception):
         self.task_id = task_id
 
 
+def _entry(code: str) -> tuple[int, str, bool]:
+    return TABLE[code] if code in TABLE else TABLE_1_1[code]
+
+
 def status_of(code: str) -> int:
-    return TABLE[code][0]
+    return _entry(code)[0]
 
 
 def user_error(code: str, task_id: str | None = None) -> dict[str, Any]:
-    _, message, retryable = TABLE[code]
+    _, message, retryable = _entry(code)
     out: dict[str, Any] = {"code": code, "message": message, "retryable": retryable}
     if task_id:
         out["task_id"] = task_id

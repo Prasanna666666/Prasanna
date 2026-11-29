@@ -959,6 +959,7 @@ class DocumentIndex(IndexStore):
             blocks=tuple((a, b) for a, b in json.loads(row["blocks"])),
             sensitivity=self.label,
             dated=_dated(row["mtime"]),
+            form=FORMAT_OF.get(PurePosixPath(row["rel_path"]).suffix.lower(), "other"),
         )
 
     def _current(self, row: Any) -> bool:
