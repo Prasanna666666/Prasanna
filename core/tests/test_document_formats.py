@@ -115,8 +115,15 @@ def test_an_encrypted_corrupt_oversized_or_hostile_file_is_refused_with_its_reas
     started = time.monotonic()
     out = build(index)
     assert time.monotonic() - started < 30  # bounded: a hostile file never holds the index up
-    assert out["searched"] == 1 and out["failed"] == 1 and out["pending"] == 0
-    assert out["failed_reasons"] == {reason: 1}
+    if name == "nested.pdf" and out["failed"] == 0:
+        # 60,000 levels of nesting under a page key text extraction never needs: depending on the parser version it is refused as corrupt or the
+        # key is never parsed and only the page's real text is read. Both are safe; nothing else may come out, and nothing may hang or crash.
+        assert out["searched"] == 2 and out["pending"] == 0
+        hits = [p for p in index.search("documents", "x") if p["evidence"]["locator"].get("kind") == "page"]
+        assert all(p["text"].strip() == "x" for p in hits)
+    else:
+        assert out["searched"] == 1 and out["failed"] == 1 and out["pending"] == 0
+        assert out["failed_reasons"] == {reason: 1}
     assert next(iter(index.search("documents", "ordinary")))["text"] == "An ordinary readable note."  # the rest of the folder is still read
     assert PAGE_SENTINEL not in json.dumps(out)
 

@@ -27,7 +27,7 @@ final class SearchOnlyTests: XCTestCase {
         func failureReason(_ taskID: String) throws -> String? { reasonsAsked += 1; return reason }
         func searchOnly(_ taskID: String) throws -> [String: Any] {
             searches += 1
-            if failSearch { throw AtlasError.core("conflict") }
+            if failSearch { throw AtlasError.core(code: "conflict") }
             return found
         }
     }
