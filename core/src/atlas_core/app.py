@@ -290,6 +290,15 @@ class Core:
         self.web = None if (self.action_gateway is None or c.web_engine is None) else WebReader(c.data_dir, c.web_engine, self.action_gateway, clock=c.clock)
         self.connectors = None if (self.action_gateway is None or c.secrets is None) else ConnectorHub(self.action_gateway, c.secrets, c.connector_adapters)
         self.device_operations = self._build_devices(c)
+        self._build_owner_services(c)
+        self.api = self._build_api(c)
+        self.server: UnixServer | None = None
+        self._scanned: dict[str, datetime] = {}
+        self._watched: float | None = None
+        self._stop = threading.Event()
+        self._threads: list[threading.Thread] = []
+
+    def _build_owner_services(self, c: CoreConfig) -> None:
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock)
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock)
@@ -304,12 +313,6 @@ class Core:
             c.updates.backup = (
                 None if self.backups is None else self.backups.backup_for_update
             )  # the pre-update backup policy: an update is installed only after a verified backup
-        self.api = self._build_api(c)
-        self.server: UnixServer | None = None
-        self._scanned: dict[str, datetime] = {}
-        self._watched: float | None = None
-        self._stop = threading.Event()
-        self._threads: list[threading.Thread] = []
 
     def _build_api(self, c: CoreConfig) -> CoreApi:
         """The edge: the API over the service, the client registry and the optional consent, actions and device parts. With no owner enrolled it starts only with a one-time code (or the development stand-in)."""

@@ -18,8 +18,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import secrets
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -27,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import CoreError
+from .state_file import save_json_state
 from .watchers import Notification
 
 FILE = "watchers.json"
@@ -111,13 +110,7 @@ class SourceWatchers:
             entry["baseline"] = {k: v for k, v in baseline.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(baseline, dict) else None
 
     def _save(self) -> None:
-        temporary = self._file.with_name(f".{FILE}.{secrets.token_hex(4)}")
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(self._state, handle, sort_keys=True)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, self._file)
+        save_json_state(self._file, self._state)
 
     def _today(self, now: datetime) -> str:
         return now.astimezone(self._tz).date().isoformat()

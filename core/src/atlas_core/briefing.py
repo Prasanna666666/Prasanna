@@ -22,9 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import secrets
 import threading
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -33,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import CoreError
+from .state_file import save_json_state
 from .watchers import Notification
 
 FILE = "briefing.json"
@@ -294,13 +293,7 @@ class BriefingService:
         return state
 
     def _save(self) -> None:
-        temporary = self._file.with_name(f".{FILE}.{secrets.token_hex(4)}")
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(self._state, handle, sort_keys=True)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, self._file)
+        save_json_state(self._file, self._state)
 
     # ---- when ------------------------------------------------------------------------------------------------------------------------------------
     def _moment_on(self, schedule: Mapping[str, Any], day: date) -> datetime:
@@ -386,6 +379,33 @@ class BriefingService:
         return identifier
 
     # ---- what the owner sees and sets ------------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _section_view(stored: dict[str, Any], now_section: dict[str, Any]) -> dict[str, Any]:
+        area = stored["area"]
+        entry: dict[str, Any] = {
+            "area": area,
+            "state": now_section["state"],
+            "reason": now_section["reason"],
+            "items": [],
+            "already_reported": int(stored.get("already_reported", 0)),
+            "resolved": 0,
+            "counts": now_section.get("counts"),
+            "not_checked": now_section.get("not_checked", []),
+        }
+        if now_section["state"] in ("not_permitted", "unavailable"):
+            entry["already_reported"] = 0
+            return entry
+        by_key = {item["key"]: item for item in now_section["items"]}
+        for key, new in stored["keys"]:
+            if key in by_key:
+                shown = {k: v for k, v in by_key[key].items() if k != "key"}
+                entry["items"].append({"id": item_id(key), **shown, "new": bool(new)})
+            else:
+                entry["resolved"] += 1
+        if stored["state"] != "ready" and not stored["keys"] and area != "changes" and now_section["state"] == "ready":
+            entry["state"] = "empty"
+        return entry
+
     def view(self) -> dict[str, Any]:
         """The schedule, when the next briefing is due, and the latest briefing with each item's details read again now under the current grants."""
         with self._lock:
@@ -400,34 +420,8 @@ class BriefingService:
                 return out
             latest = self._state["briefings"][-1]
             live = self._sources.collect(now, latest["cadence"], self._tz)
-        sections, skipped = [], []
-        for stored in latest["sections"]:
-            area = stored["area"]
-            now_section = live[area]
-            entry: dict[str, Any] = {
-                "area": area,
-                "state": now_section["state"],
-                "reason": now_section["reason"],
-                "items": [],
-                "already_reported": int(stored.get("already_reported", 0)),
-                "resolved": 0,
-                "counts": now_section.get("counts"),
-                "not_checked": now_section.get("not_checked", []),
-            }
-            if now_section["state"] in ("not_permitted", "unavailable"):
-                skipped.append({"area": area, "reason": now_section["reason"]})  # withheld now, whatever it held when it was made
-                entry["already_reported"] = 0
-            else:
-                by_key = {i["key"]: i for i in now_section["items"]}
-                for key, new in stored["keys"]:
-                    if key in by_key:
-                        shown = {k: v for k, v in by_key[key].items() if k != "key"}
-                        entry["items"].append({"id": item_id(key), **shown, "new": bool(new)})
-                    else:
-                        entry["resolved"] += 1  # listed then, gone now (an overlap fixed, a deadline moved)
-                if stored["state"] != "ready" and not stored["keys"] and area != "changes":
-                    entry["state"] = "empty" if now_section["state"] == "ready" else now_section["state"]  # nothing listed when it was made
-            sections.append(entry)
+        sections = [self._section_view(stored, live[stored["area"]]) for stored in latest["sections"]]
+        skipped = [{"area": section["area"], "reason": section["reason"]} for section in sections if section["state"] in ("not_permitted", "unavailable")]
         out["latest"] = {
             "id": latest["id"],
             "period": latest["period"],

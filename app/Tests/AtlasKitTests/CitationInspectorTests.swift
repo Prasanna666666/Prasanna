@@ -16,12 +16,12 @@ final class CitationInspectorTests: XCTestCase {
         }
     }
 
-    static let hash = String(repeating: "ab", count: 32)
+    static let versionHash = String(repeating: "ab", count: 32)
 
     static func passage(type: String, location: [String: Any], version: [String: Any], checked: Bool = true, unproven: [Double] = []) -> [String: Any] {
         [
             "citation_index": 0, "text": "The total due is 1250.50 euro.",
-            "evidence": ["source_id": "doc00001", "source_type": type, "version_sha256": hash, "locator": ["kind": "span_only"], "span": ["start": 0, "end": 5]],
+            "evidence": ["source_id": "doc00001", "source_type": type, "version_sha256": versionHash, "locator": ["kind": "span_only"], "span": ["start": 0, "end": 5]],
             "location": location, "version": version,
             "why": [
                 "verification": unproven.isEmpty ? "verified" : "partially_verified", "checked": checked,
@@ -34,7 +34,7 @@ final class CitationInspectorTests: XCTestCase {
 
     func testAPdfPageIsShownWithItsVersionAndWhatCodeChecked() async throws {
         let core = ScriptedCore()
-        core.reply = Self.passage(type: "documents", location: ["kind": "page", "page": 2], version: ["version_sha256": Self.hash, "dated_kind": "file_modified", "dated": "2025-11-20T12:00:00+00:00"])
+        core.reply = Self.passage(type: "documents", location: ["kind": "page", "page": 2], version: ["version_sha256": Self.versionHash, "dated_kind": "file_modified", "dated": "2025-11-20T12:00:00+00:00"])
         guard case .loaded(let shown) = await CitationInspector.load(client: core, taskID: "task-1", index: 0) else { return XCTFail("the inspection loads") }
         XCTAssertEqual(shown.source, "Documents")
         XCTAssertEqual(shown.place, "Page 2")
@@ -58,17 +58,17 @@ final class CitationInspectorTests: XCTestCase {
         XCTAssertEqual(CitationInspector.place(["kind": "record_fields", "fields": ["title", "amount", "period_start"]]), "The record's title, amount and period start")
         XCTAssertEqual(CitationInspector.place(["kind": "sheet_cell", "sheet": 1, "cell": "B4"]), "Sheet 1, cell B4")
         XCTAssertEqual(CitationInspector.place(["kind": "something_new"]), "In the source")
-        XCTAssertEqual(CitationInspector.version(["version_sha256": Self.hash, "dated_kind": "record_date", "dated": "2026-10-15T00:00:00+00:00"]), "The record dated 15 October 2026, 00:00 UTC.")
-        XCTAssertEqual(CitationInspector.version(["version_sha256": Self.hash, "dated_kind": "unknown"]), "Atlas does not know when this version was made.")
+        XCTAssertEqual(CitationInspector.version(["version_sha256": Self.versionHash, "dated_kind": "record_date", "dated": "2026-10-15T00:00:00+00:00"]), "The record dated 15 October 2026, 00:00 UTC.")
+        XCTAssertEqual(CitationInspector.version(["version_sha256": Self.versionHash, "dated_kind": "unknown"]), "Atlas does not know when this version was made.")
     }
 
     func testAPassageCodeCouldNotCheckAndUnprovenFiguresAreSaidPlainly() {
-        let raw = Self.passage(type: "mail", location: ["kind": "message_text"], version: ["version_sha256": Self.hash, "dated_kind": "message_date", "dated": "2026-03-14T09:30:00+00:00"], checked: false, unproven: [777.77])
+        let raw = Self.passage(type: "mail", location: ["kind": "message_text"], version: ["version_sha256": Self.versionHash, "dated_kind": "message_date", "dated": "2026-03-14T09:30:00+00:00"], checked: false, unproven: [777.77])
         let shown = CitationInspector.from(raw)
         XCTAssertEqual(shown?.checks.first, "Atlas could not check this passage against its source again. Do not rely on it.")
         XCTAssertEqual(shown?.checks.last, "Some figures or dates in the answer were not found in any cited passage.")
         XCTAssertEqual(shown?.version, "The message dated 14 March 2026, 09:30 UTC.")
-        for code in ["message_text", "message_date", "partially_verified", Self.hash] { XCTAssertFalse((shown?.checks ?? []).joined().contains(code), code) }
+        for code in ["message_text", "message_date", "partially_verified", Self.versionHash] { XCTAssertFalse((shown?.checks ?? []).joined().contains(code), code) }
     }
 
     func testAnIncompleteReplyAndEachRefusalAreSaidPlainly() async {
