@@ -637,3 +637,54 @@ def test_no_core_can_start_on_a_partly_restored_folder(world, tmp_path):
     restore_backup(folder, PASS, target, provision_keys=provision)
     assert "tasks.db" in seen["files"] and seen["exit"] == EXIT_BUSY
     os.close(acquire_data_dir(target))  # released once the restore returned
+
+
+def test_an_action_key_replayed_after_a_restore_never_runs_its_action_again(tmp_path):
+    """ATLAS-ACT-019 across backup and restore: the Action Gateway's content-free intent/outcome journal and approval journal are in the backup, so
+    on a restored Core (a different installation, started from the restored folder) replaying an executed action's idempotency key returns the
+    recorded outcome and runs nothing: the approved invitation is not sent again (not even re-offered for approval), the create is not run again,
+    the receipts list is the same, and the restored change can still be undone exactly once."""
+    from test_operations_api import NOTE, OpsWorld
+
+    from atlas_core import contracts
+
+    (tmp_path / "a").mkdir()
+    world = OpsWorld(tmp_path / "a")
+    world.build().start()
+    owner = world.client()
+    made = owner.act("notes.create", NOTE, idempotency_key="note-create-1")
+    invitation = {"to": "alex@example.invalid", "event": "e1"}
+    asked = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0001")
+    assert owner.approve(asked["approval_id"]) is True
+    sent = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0001", approval_id=asked["approval_id"])
+    assert (made["status"], sent["status"]) == ("done", "done") and world.sent == [invitation]
+    before = owner.action_receipts()
+    keys = {"tasks.db": KEY + "t", "designation.db": KEY + "d", "edits.db": KEY + "e"}
+    folder = create_backup(world.tmp / "core", tmp_path / "backups", db_keys=keys, keys=BUNDLE, passphrase=PASS, clock=NOW)
+    world.close()
+
+    provisioned: dict[str, str] = {}
+    report = restore_backup(folder, PASS, tmp_path / "b" / "core", provision_keys=provisioned.update)
+    restored = OpsWorld(tmp_path / "b", edits_key=provisioned["db:edits.db"])
+    core = restored.build()
+    core.start()
+    try:
+        owner = restored.client()
+        resent = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0001")
+        assert (resent["status"], resent["action_id"]) == ("done", sent["action_id"]) and restored.sent == []  # recorded, not sent or re-offered
+        reused = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0002", approval_id=asked["approval_id"])
+        assert reused["status"] == "needs_approval" and restored.sent == []  # the used approval stays used
+        replay = owner.act("notes.create", NOTE, idempotency_key="note-create-1")
+        assert (replay["status"], replay["action_id"]) == ("done", made["action_id"]) and len(core.edits.in_domain("notes")) == 1
+        listed = owner.action_receipts()
+        contracts.validate("ActionReceiptList", {"receipts": listed}, "1.1")
+        assert [(r["idempotency_key"], r["status"], r["action_id"], r["undo"]) for r in listed] == [
+            (r["idempotency_key"], r["status"], r["action_id"], r["undo"]) for r in before
+        ]
+        assert owner.undo(made["action_id"])["code"] == "undone" and owner.undo(made["action_id"])["code"] == "already_undone"
+        assert core.edits.in_domain("notes") == []
+    finally:
+        restored.close()
+    manifest = json.loads((folder / "manifest.json").read_text())  # the journals are in the inventory, restored, and hold no payload content
+    assert {"actions-idempotency.jsonl", "actions-approvals.jsonl"} <= set(manifest["files"]) & set(report.files)
+    assert b"alex@example.invalid" not in (folder / "actions-idempotency.jsonl").read_bytes() + (folder / "actions-approvals.jsonl").read_bytes()

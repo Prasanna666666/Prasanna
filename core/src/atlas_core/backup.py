@@ -1,6 +1,6 @@
 """Backup, restore and key recovery of the Core's NON-derivable state (Stage 4; UC-L15, UC-040).
 
-What is backed up: the task, edits, Finance and Health stores (`tasks.db`, `edits.db`, `finance-records.db`, `health-records.db`), the designation store as read-only history (`designation.db`), the public client registry (`clients.json`) and the content-free action audit chain (`actions-audit.jsonl`). The wrapped store keys are in `keys.enc`. What is NOT backed up: document/Mail/native indexes (derived and rebuilt from the owner's own sources), the model folder (re-imported from the signed manifest), the Core identity key, model-record Keychain item, designation rollback anchor, paired-device list, connector credentials and originals (the owner's files and mail are never copied here).
+What is backed up: the task, edits, Finance and Health stores (`tasks.db`, `edits.db`, `finance-records.db`, `health-records.db`), the designation store as read-only history (`designation.db`), the public client registry (`clients.json`), the content-free action audit chain (`actions-audit.jsonl`) and the Action Gateway's content-free intent/outcome and approval journals (`actions-idempotency.jsonl`, `actions-approvals.jsonl`), so an action key replayed after a restore never runs its action again. The wrapped store keys are in `keys.enc`. What is NOT backed up: document/Mail/native indexes (derived and rebuilt from the owner's own sources), the model folder (re-imported from the signed manifest), the Core identity key, model-record Keychain item, designation rollback anchor, paired-device list, connector credentials and originals (the owner's files and mail are never copied here).
 
 Rules this module enforces:
 
@@ -57,7 +57,11 @@ LIVE_DBS = ("tasks.db", "edits.db", "finance-records.db", "health-records.db")  
 PLAIN_FILES = (
     "clients.json",
     "actions-audit.jsonl",
-)  # public keys, and the content-free action audit chain. The Core's identity key and the device list are NOT backed up: devices pair again after a restore
+    "actions-idempotency.jsonl",
+    "actions-approvals.jsonl",
+)  # public keys, the content-free action audit chain, and the Action Gateway's content-free intent/outcome journal and approval journal (hashes,
+# codes, ids and times only; ATLAS-ACT-019): without them a key replayed after a restore would run its action again. The Core's identity key and
+# the device list are NOT backed up: devices pair again after a restore
 HISTORY_DIR, HISTORY_NAME = "history", "designation-history.db"
 DERIVED = ("documents.db", "mail.db", "models")  # named in the manifest so a reader can see they are deliberately absent
 
