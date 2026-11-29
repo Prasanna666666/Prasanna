@@ -32,8 +32,8 @@ from .consent import ConsentService
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
 from .devices import CoreIdentity, DeviceDirectory
+from .documents import ARRIVAL_BATCH, DocumentIndex
 from .documents import SCHEMA_VERSION as documents_schema
-from .documents import DocumentIndex
 from .egress import EgressGateway
 from .events import SafeLog
 from .evidence import StoredSource
@@ -65,7 +65,8 @@ from .web import EngineFactory, WebReader
 
 INDEX_SLICE = 20
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
-RESCAN_SECONDS = 300  # how often a permitted source is listed again to notice changes
+RESCAN_SECONDS = 300  # how often a permitted source without a watcher (Mail, records) is listed again to notice changes
+ARRIVAL_SECONDS = 30  # UC-039: how often a designated folder is looked at for new, changed and removed files
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 
 
@@ -472,7 +473,14 @@ class Core:
                 continue
             now = self.clock()
             last = self._scanned.get(source_type)
-            if last is None or (now - last).total_seconds() >= RESCAN_SECONDS:
+            if hasattr(
+                index, "watch_arrivals"
+            ):  # UC-039: a designated folder is watched; what arrived is journalled once and applied a bounded batch per round
+                if last is None or (now - last).total_seconds() >= ARRIVAL_SECONDS:
+                    index.detect_arrivals()
+                    self._scanned[source_type] = now
+                index.apply_arrivals(ARRIVAL_BATCH)
+            elif last is None or (now - last).total_seconds() >= RESCAN_SECONDS:
                 with contextlib.suppress(
                     MailError
                 ):  # the source did not answer (or answered nonsense): the index stands as it was, and the next try comes after the usual interval

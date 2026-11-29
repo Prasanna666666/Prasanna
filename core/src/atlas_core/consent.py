@@ -59,23 +59,40 @@ class ConsentService:
         described). Every source's coverage is read first and kept apart; only then, at one final authorization boundary, is each source checked
         again and the response built from the ones still permitted, so a source withdrawn while any later source was read is left out entirely."""
         reports = [(source_type, index.coverage()) for source_type, index in self._indexes.items() if self._access.permitted(source_type)]
-        kept = [report for source_type, report in reports if self._access.permitted(source_type)]  # the final boundary, after every read
-        indexed = total = pending = 0
+        kept = sorted(
+            ((source_type, report) for source_type, report in reports if self._access.permitted(source_type)), key=lambda pair: pair[0]
+        )  # the final boundary, after every read
+        indexed = total = 0
         failed: dict[str, int] = {}
         building = False
         space = False
         newest: float | None = None
-        for report in kept:
+        sources: list[dict[str, Any]] = []
+        for source_type, report in kept:
             indexed += report["searched"]
             total += report["total"]
-            pending += report["pending"]
             seen = report.get("newest_ts")
             newest = seen if seen is not None and (newest is None or seen > newest) else newest  # numeric UTC seconds: mixed precision cannot misorder
-            building = building or not report["scan_complete"] or report["paused"] is not None or report["pending"] > 0
+            busy = not report["scan_complete"] or report["paused"] is not None or report["pending"] > 0
+            building = building or busy
             space = space or report["paused"] == "disk_pressure"
+            own_failed = 0
             for reason, count in report.get("failed_reasons", {}).items():
                 code = _FAILED.get(reason, "extraction_failed")
                 failed[code] = failed.get(code, 0) + count
+                own_failed += count
+            sources.append(
+                {
+                    "source_type": source_type,
+                    "state": "building" if busy else ("needs_attention" if own_failed else "idle"),
+                    "indexed": report["searched"],
+                    "total": report["total"],
+                    "pending": report["pending"],
+                    "newest_indexed": iso_utc(
+                        seen
+                    ),  # UC-L26: this source's own newest indexed item; null when it has none indexed (never borrowed from another source)
+                }
+            )
         state = "building" if building else ("needs_attention" if failed else "idle")
         return {
             "state": state,
@@ -84,6 +101,7 @@ class ConsentService:
             "newest_indexed": iso_utc(newest),  # the newest permitted item's own timestamp; null when nothing permitted is indexed (never guessed)
             "failed": [{"reason_code": k, "count": v} for k, v in sorted(failed.items())],
             "paused": "disk_pressure" if space else None,  # S4-X05: the owner is told why nothing new is coming in
+            "sources": sources,
         }
 
     def unreadable_files(self) -> dict[str, Any]:

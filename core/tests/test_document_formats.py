@@ -184,7 +184,7 @@ def test_a_schema_3_index_gains_page_starts_on_open_and_a_pdf_it_judged_unsuppor
     index.close()
     again = DocumentIndex(tmp_path / "index.db", KEY, tmp_path / "docs", "documents", access=AllowAll())
     try:
-        assert again._conn.execute("PRAGMA user_version").fetchone()[0] == documents.SCHEMA_VERSION == 4
+        assert again._conn.execute("PRAGMA user_version").fetchone()[0] == documents.SCHEMA_VERSION == 5
         assert "pages" in {r["name"] for r in again._conn.execute("PRAGMA table_info(docs)")}
         assert next(iter(again.search("documents", "plain")))["text"] == "A plain note."  # what was indexed survives the upgrade
         out = build(again)

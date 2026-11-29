@@ -941,9 +941,62 @@
             }
           ],
           "description": "Why taking in new items is paused, when it is (S4-X05): the disk is nearly full. What is indexed is still searched; nothing is deleted. Absent or null when not paused."
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "UC-L26: one entry per currently permitted source, in source-type order: its own state, counts and the time of its newest indexed item (null when it has none indexed; never guessed). Counts only, never a name or content.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "state",
+              "indexed",
+              "total",
+              "pending",
+              "newest_indexed"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "building",
+                  "rebuilding",
+                  "needs_attention"
+                ]
+              },
+              "indexed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newest_indexed": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
         }
       },
-      "description": "Counts only. Specification-only in WP3.1: no route serves it."
+      "description": "Counts only, summed over the permitted sources, with the same counts per source in `sources`. Never content."
     },
     "Limitation": {
       "type": "string",

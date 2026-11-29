@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import bisect
+import functools
 import hashlib
 import io
 import json
@@ -22,6 +23,7 @@ import shutil
 import stat
 import threading
 import time
+import unicodedata
 import warnings
 import zipfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -46,10 +48,11 @@ MAX_FILES = 20_000  # a folder with more files is scanned only that far and says
 MIN_FREE_BYTES = 64 * 1024 * 1024  # below this much free disk, indexing pauses (and says so) instead of failing halfway
 RESULT_LIMIT = 8
 FETCH_CHUNK = 500  # keys per query (well under SQLite's limit on bound parameters)
-MIN_WORD = 2  # words shorter than this are neither indexed nor searched
+MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
 SCHEMA_VERSION = (
-    4  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams; 4: page starts (PDF)
+    5  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams; 4: page starts (PDF);
 )
+# 5: unspaced scripts also indexed by single character, text matched in NFKC form, and the folder-arrival journal and snapshot (UC-039)
 MAX_TEXT_CHARS = 4 * MAX_BYTES  # more extracted text than this from a (compressed) file is 'oversized': a decompression bomb is refused, not cut
 MAX_PAGES = 2_000  # a PDF with more pages is 'oversized'
 MAX_ZIP_MEMBERS = 2_000  # an Office file listing more parts is 'corrupt' (a zip bomb or not an Office file)
@@ -60,19 +63,41 @@ _BREAK = re.compile(r"\n[ \t\r]*\n")  # a blank line ends a paragraph
 # A word is letters and digits plus the combining marks that belong to a letter (Python's \w leaves these out, which cut Hindi, Thai, Hebrew-with-points and Arabic-with-vowels
 # words into fragments). The Devanagari danda (U+0964, U+0965) is punctuation, not a word character.
 def _tokens(text: str) -> list[str]:
-    """Words, with every run of an unspaced script (Han, Hiragana, Katakana, Hangul) turned into its overlapping two-character pieces: those
-    scripts write a whole sentence without a space, so a word-character match would make it one unfindable token. A run of one character
-    stays one character (and, like any one-character word, is neither indexed nor searched)."""
+    """Words, with every run of an unspaced script (Han, Hiragana, Katakana, Hangul) turned into its overlapping two-character pieces AND its
+    single characters: those scripts write a whole sentence without a space, so a word-character match would make it one unfindable token, and a
+    one-character word (a single kanji such as 本 or 猫) is common. The text is compared in its compatibility form (NFKC), so full-width Latin
+    letters and digits and half-width katakana match their ordinary forms; only matching uses this form, never a cited span."""
     out: list[str] = []
-    for word in _WORD.findall(text.lower()):
+    for word in _WORD.findall(unicodedata.normalize("NFKC", text).lower()):
         for part in _UNSPACED_SPLIT.split(word):
             if not part:
                 continue
             if _UNSPACED.fullmatch(part):
-                out.extend([part] if len(part) == 1 else [part[i : i + 2] for i in range(len(part) - 1)])
+                out.extend(part[i : i + 2] for i in range(len(part) - 1))
+                out.extend(part)  # UC-L26: each character as well, so a one-character query word is found
             else:
                 out.append(part)
     return out
+
+
+def _indexable(word: str) -> bool:
+    """A word long enough to index and search: two characters or more, or a single character of an unspaced script (a whole word there)."""
+    return len(word) >= MIN_WORD or bool(_UNSPACED.fullmatch(word))
+
+
+def _query_words(query: str) -> list[str]:
+    """The query's searchable words. An unspaced run of two or more characters is searched by its two-character pieces only (its single characters
+    would match far more than the phrase); a run of one character is searched as that character."""
+    out: list[str] = []
+    for word in _WORD.findall(unicodedata.normalize("NFKC", query).lower()):
+        for part in _UNSPACED_SPLIT.split(word):
+            if not part:
+                continue
+            if _UNSPACED.fullmatch(part) and len(part) > 1:
+                out.extend(part[i : i + 2] for i in range(len(part) - 1))
+            else:
+                out.append(part)
+    return [w for w in out if _indexable(w)]
 
 
 _UNSPACED_CHARS = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af\u31f0-\u31ff\uff66-\uff9f"
@@ -430,7 +455,61 @@ def iso_utc(epoch: float | None) -> str | None:
 
 
 def terms(query: str) -> list[str]:
-    return sorted({w for w in _tokens(query) if len(w) >= MIN_WORD})
+    return sorted(set(_query_words(query)))
+
+
+# -- the folder-arrival watcher (UC-039): what changed in the folder since Atlas last looked ------------------------------------------------------------------
+ARRIVAL_BATCH = 50  # journal entries applied per step: a burst is taken in a bounded batch at a time, never in one long hold
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change in the designated folder: names, sizes and times only, never content. `change` is added, changed or removed."""
+
+    rel_path: str
+    change: str
+    size: int
+    mtime: float | None
+    kind: str
+
+
+Snapshot = dict[str, tuple[int, float | None, str]]  # rel_path -> (size, mtime, kind) as last recorded
+
+
+class ChangeFeed(Protocol):
+    """Where the watcher learns what changed since it last looked: (changes, the feed's own new cursor, whether the listing was cut off). The portable feed
+    lists the folder and compares it with the stored snapshot; a platform event stream (FSEvents on macOS, with its event id as the cursor) can stand behind
+    the same interface. Every feed reads names, sizes and times only, through the guarded scanner."""
+
+    def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]: ...
+
+
+def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool) -> list[Change]:
+    """The changes that turn `known` into what was found: additions and changes in listing order, then removals in name order. Nothing is taken as removed
+    when the listing was cut off, nor below a directory that could not be read (absence there is not evidence of removal)."""
+    out: list[Change] = []
+    seen: set[str] = set()
+    for item in found:
+        seen.add(item.rel_path)
+        before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind)
+        if before is None or tuple(before) != now:
+            out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind))
+    blind = tuple(f"{f.rel_path}/" for f in found if f.kind == "unreadable_directory")
+    if cut_off or any(f.rel_path == "." and f.kind == "unreadable_directory" for f in found):
+        return out
+    out += [Change(rel, "removed", 0, None, known[rel][2]) for rel in sorted(set(known) - seen) if not (blind and rel.startswith(blind))]
+    return out
+
+
+class SnapshotFeed:
+    """The portable feed: one guarded listing of the folder, compared with the snapshot. It keeps no cursor of its own (the snapshot is the cursor)."""
+
+    def __init__(self, scanner: Scanner) -> None:
+        self._scanner = scanner
+
+    def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]:
+        found, cut_off = self._scanner.walk()
+        return diff_snapshot(known, found, cut_off), None, cut_off
 
 
 TRIAGE_LIMIT = 200
@@ -450,6 +529,8 @@ CREATE TABLE IF NOT EXISTS docs (
   mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0, pages TEXT);
 CREATE INDEX IF NOT EXISTS docs_order ON docs (status, mtime DESC, rel_path);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS arrivals (seq INTEGER PRIMARY KEY AUTOINCREMENT, rel_path TEXT NOT NULL, change TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watch_snapshot (rel_path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
 """
 POSTINGS_DDL = """
 CREATE TABLE IF NOT EXISTS postings (term TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (term, key)) WITHOUT ROWID;
@@ -486,7 +567,7 @@ class IndexStore:
     def _post(self, key: str, text: str) -> None:
         """Record the words of one indexed text (inside the caller's transaction, replacing any earlier record of that key)."""
         self._conn.execute("DELETE FROM postings WHERE key=?", (key,))
-        self._conn.executemany("INSERT OR IGNORE INTO postings (term, key) VALUES (?,?)", [(w, key) for w in {w for w in _tokens(text) if len(w) >= MIN_WORD}])
+        self._conn.executemany("INSERT OR IGNORE INTO postings (term, key) VALUES (?,?)", [(w, key) for w in {w for w in _tokens(text) if _indexable(w)}])
 
     def _prepare_postings(self, texts: Callable[[], Iterable[tuple[str, str]]]) -> None:
         """Create the term table; an index written before it existed is filled from what it already holds (one transaction)."""
@@ -586,6 +667,8 @@ class DocumentIndex(IndexStore):
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
         self.free_bytes: Callable[[], int] = lambda: shutil.disk_usage(path.parent).free
         self.cancelled = threading.Event()
+        self.feed: ChangeFeed | None = None  # UC-039: where arrivals are learned; None is the portable snapshot feed over this index's scanner
+        self._watch_lock = threading.Lock()  # one detection or application at a time; the index lock is NOT held while the folder is listed
         self._lock = threading.RLock()
         self._conn = connect(path, key)
         try:  # ATLAS-CORE-084: a constructor that fails after acquiring its connection closes it here, at the acquisition site
@@ -650,6 +733,76 @@ class DocumentIndex(IndexStore):
             "INSERT OR REPLACE INTO docs (rel_path, source_id, status, reason, size, mtime, seen_gen) VALUES (?,?,?,?,?,?,?)",
             (item.rel_path, source_id_for(item.rel_path), status, reason, item.size, item.mtime, gen),
         )
+
+    # -- the folder-arrival watcher (UC-039): a durable journal of what changed, applied a bounded batch at a time ---------------------------------------
+    def watch_arrivals(self, max_events: int = ARRIVAL_BATCH) -> dict[str, int]:
+        """One watcher step: learn what changed since the last look, then apply at most `max_events` journal entries. The new and changed files become
+        pending (indexed by `run`, newest first, a slice at a time); a removed file is forgotten with its text. Returns counts only."""
+        return {"detected": self.detect_arrivals(), "applied": self.apply_arrivals(max_events)}
+
+    def detect_arrivals(self) -> int:
+        """Ask the feed what changed against the stored snapshot and record each change as ONE journal entry, in the same transaction that moves the
+        snapshot forward: a crash before the commit records nothing (the next look finds the same changes again), and after it each change is in the
+        journal exactly once (the next look no longer sees it). Access is checked before anything is listed; the index lock is not held while listing."""
+        self._require()
+        with self._watch_lock:
+            with self._lock:
+                known: Snapshot = {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"]) for r in self._conn.execute("SELECT * FROM watch_snapshot")}
+                cursor = self._meta("feed_cursor") or None
+            changes, new_cursor, cut_off = (self.feed or SnapshotFeed(self.scanner)).changes(known, cursor)
+            self._hit("arrival:listed")
+
+            def record() -> None:
+                for c in changes:
+                    self._conn.execute(
+                        "INSERT INTO arrivals (rel_path, change, size, mtime, kind) VALUES (?,?,?,?,?)", (c.rel_path, c.change, c.size, c.mtime, c.kind)
+                    )
+                    if c.change == "removed":
+                        self._conn.execute("DELETE FROM watch_snapshot WHERE rel_path=?", (c.rel_path,))
+                    else:
+                        self._conn.execute(
+                            "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind) VALUES (?,?,?,?)", (c.rel_path, c.size, c.mtime, c.kind)
+                        )
+                self._hit("arrival:recorded")  # a failure here rolls the whole look back
+                self._set_meta("feed_cursor", new_cursor or "")
+                self._set_meta("scan_cut_off", "1" if cut_off else "0")
+                self._set_meta("scan_state", "done")
+
+            self._transaction(record)
+            return len(changes)
+
+    def apply_arrivals(self, max_events: int = ARRIVAL_BATCH) -> int:
+        """Apply the oldest unapplied journal entries, at most `max_events`, each in its own transaction that also advances the durable cursor and drops the
+        entry: after a restart the entries not yet applied are replayed, each exactly once. Access is checked again before every entry, so a withdrawal stops
+        the batch before the next file is touched. Returns how many were applied."""
+        self._require()
+        applied = 0
+        with self._watch_lock:
+            with self._lock:
+                cursor = int(self._meta("arrival_cursor", "0"))
+                rows = self._conn.execute("SELECT * FROM arrivals WHERE seq > ? ORDER BY seq LIMIT ?", (cursor, max(max_events, 0))).fetchall()
+            for row in rows:
+                self._require()
+                self._hit("arrival:before")
+                self._transaction(functools.partial(self._apply_arrival, row))
+                applied += 1
+        return applied
+
+    def _apply_arrival(self, row: Any) -> None:
+        if row["change"] == "removed":
+            self._conn.execute("DELETE FROM postings WHERE key=?", (row["rel_path"],))
+            self._conn.execute("DELETE FROM docs WHERE rel_path=?", (row["rel_path"],))  # a source that is gone is gone: its text and passages with it
+        else:
+            self._note_file(Found(row["rel_path"], int(row["size"]), row["mtime"], row["kind"]), int(self._meta("generation", "0")))
+        self._hit("arrival:mid_commit")
+        self._set_meta("arrival_cursor", str(row["seq"]))
+        self._set_meta("arrivals_applied", str(int(self._meta("arrivals_applied", "0")) + 1))
+        self._conn.execute("DELETE FROM arrivals WHERE seq <= ?", (row["seq"],))
+
+    def arrivals_queued(self) -> int:
+        """How many noticed changes are not yet applied (a count only)."""
+        with self._lock:
+            return int(self._conn.execute("SELECT count(*) AS n FROM arrivals").fetchone()["n"])
 
     # -- indexing: extract and store, a bounded slice at a time, newest first ------------------------------------------------------------------------
     def run(self, max_docs: int = 10) -> dict[str, Any]:
@@ -719,6 +872,8 @@ class DocumentIndex(IndexStore):
         def wipe() -> None:
             self._conn.execute("DELETE FROM docs")
             self._conn.execute("DELETE FROM postings")
+            self._conn.execute("DELETE FROM arrivals")  # the watcher's journal and snapshot go too: a new grant starts from nothing
+            self._conn.execute("DELETE FROM watch_snapshot")
             self._conn.execute("DELETE FROM meta")
 
         self._transaction(wipe, guarded=False)  # the purge is what a revocation triggers: it must always be able to run
@@ -734,7 +889,10 @@ class DocumentIndex(IndexStore):
             }
             missing = self._conn.execute("SELECT count(*) AS n FROM docs WHERE mtime IS NULL AND status != 'failed'").fetchone()["n"]
             newest = self._conn.execute("SELECT max(mtime) AS t FROM docs WHERE status='indexed'").fetchone()["t"]
-            scan_done = self._meta("scan_state") == "done" and self._meta("scan_cut_off") != "1"
+            queued = int(self._conn.execute("SELECT count(*) AS n FROM arrivals").fetchone()["n"])
+            scan_done = (
+                self._meta("scan_state") == "done" and self._meta("scan_cut_off") != "1" and queued == 0
+            )  # an arrival noticed but not yet applied means the index does not yet reflect the folder
             paused = self._meta("paused") or None
         out = {
             "total": sum(counts.values()),
@@ -747,6 +905,7 @@ class DocumentIndex(IndexStore):
             "failed_reasons": failed_reasons,
             "scan_complete": scan_done,
             "paused": paused,
+            "arrivals_queued": queued,
             "newest_ts": None if newest is None else float(newest),  # seconds since the epoch, UTC: compared as numbers, formatted only for display
         }
         out["complete"] = scan_done and paused is None and out["pending"] == 0 and out["unsupported"] == 0 and out["failed"] == 0
