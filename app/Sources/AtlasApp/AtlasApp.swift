@@ -938,14 +938,16 @@ final class AppModel: ObservableObject {
 struct UITestProbeView: View {
     /// ATLAS_UI_TEST_PROBE_VARIANT adds the real first-run screen's modifiers one at a time (architect review 6095905696: bisect the Dark-only
     /// difference): plain, primary (.foregroundStyle(.primary)), fixed (.fixedSize), container (an accessibility container with a label and
-    /// identifier), theme (Atlas's background), all (every one of them).
+    /// identifier), theme (Atlas's background), all (every one of them); intro is "all" with the real screen's large introduction style
+    /// (TextStyle.intro), so the same job shows whether the style alone changes the audit's result on the probe.
     private let variant = ProcessInfo.processInfo.environment["ATLAS_UI_TEST_PROBE_VARIANT"] ?? "plain"
     @Environment(\.colorScheme) private var scheme
 
-    private func has(_ name: String) -> Bool { variant == name || variant == "all" }
+    private func has(_ name: String) -> Bool { variant == name || variant == "all" || variant == "intro" }
 
     var body: some View {
-        let text = Text("Atlas answers from your own documents and mail, on this Mac. Nothing leaves your computer.")
+        let plain = Text("Atlas answers from your own documents and mail, on this Mac. Nothing leaves your computer.")
+        let text = variant == "intro" ? plain.font(TextStyle.intro) : plain
         let styled = Group {
             if has("primary") { text.foregroundStyle(.primary) } else { text }
         }

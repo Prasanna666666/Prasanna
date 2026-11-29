@@ -46,6 +46,11 @@ enum TextStyle {
     static let body = Font.body
     static let secondary = Font.callout
     static let caption = Font.footnote
+    /// The first-run screen's two introductory sentences: large text (22 pt, medium weight) rather than 13 pt body. The hosted audit runs on a
+    /// 1x (non-Retina) display, where 13 pt regular strokes are about one pixel wide and mostly anti-aliased grey (run 46224736983: only about
+    /// 12% of the paragraph's glyph pixels reached the full text colour in Light, and the audit flagged it in both appearances while the
+    /// 26 pt title beside it, at the same colours, passed). At this size the strokes are solid even at 1x and the text is judged as large text.
+    static let intro = Font.title.weight(.medium)
 }
 
 /// The short, purposeful transition: none when the system asks for Reduce Motion.

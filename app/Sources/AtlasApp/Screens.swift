@@ -768,13 +768,13 @@ struct GetStartedView: View {
     var body: some View {
         let theme = Theme(scheme)
         VStack(alignment: .leading, spacing: Space.lg) {
-            Text("Welcome to Atlas").font(.largeTitle).accessibilityAddTraits(.isHeader)
-            // Two short paragraphs with the same words and order (was one long one): the hosted audit flagged the single paragraph while its
-            // rendered pixels measured 14.94:1, so the layout is the variable under test (architect review 6094252873, option b).
+            Text("Welcome to Atlas").font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)  // bold keeps the title above the larger introduction
+            // Two short paragraphs in the large introduction style (TextStyle.intro): at 13 pt body size the hosted 1x display drew them with
+            // mostly anti-aliased strokes and the audit failed them for contrast in both appearances, while the large title at the same colours passed.
             Text("Atlas answers from your own documents and mail, on this Mac. Nothing leaves your computer.")
-                .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                .font(TextStyle.intro).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
             Text("Atlas reads nothing until you choose it here, and you can change this at any time in Settings.")
-                .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                .font(TextStyle.intro).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
             Toggle("My documents", isOn: $choice.documents)
             Toggle("My mail (message text only; attachments are not read)", isOn: $choice.mail)
             if let failure = model.failure { StateNotice(text: failure, style: .problem) }

@@ -41,7 +41,7 @@ final class AccessibilityAuditTests: XCTestCase {
     /// MAC-08 diagnosis (architect review 6094872675, option iii): the same paragraph alone in a minimal window, in the same hosted job,
     /// with the window, element and app state recorded. It records the audit's findings without gating on them; the gate stays above.
     func testDiagnosticTheFlaggedParagraphInAMinimalWindow() throws {
-        for variant in ["plain", "primary", "fixed", "container", "theme", "all"] {
+        for variant in ["plain", "primary", "fixed", "container", "theme", "all", "intro"] {
             for appearance in ["Light", "Dark"] { try probe(variant: variant, appearance: appearance) }
         }
     }
