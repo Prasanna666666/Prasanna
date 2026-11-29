@@ -4021,6 +4021,403 @@
         }
       ]
     },
+    "MemoryCorrectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "expected_version",
+        "text"
+      ],
+      "description": "Correct a memory: the prior value is kept in its history and the corrected value is current. A stale version is a conflict.",
+      "properties": {
+        "memory_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+        }
+      }
+    },
+    "MemoryDeleteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_ids"
+      ],
+      "description": "Delete memories for good, with every prior version. Owner client only.",
+      "properties": {
+        "memory_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        }
+      }
+    },
+    "MemoryDeletionList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "truncated"
+      ],
+      "description": "The content-free audit of memory deletions, newest first: id, time, versions removed and why. Never the deleted content.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "memory_id",
+              "deleted_at",
+              "versions_removed",
+              "reason"
+            ],
+            "properties": {
+              "memory_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "deleted_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "versions_removed": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "owner_request",
+                  "expired"
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MemoryDeletionResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deleted",
+        "not_found",
+        "deleted_at",
+        "versions_removed",
+        "residual_copies"
+      ],
+      "description": "A content-free deletion receipt: which ids were deleted, which did not exist, when, how many versions were removed, and that no copy remains elsewhere.",
+      "properties": {
+        "deleted": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        },
+        "not_found": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        },
+        "deleted_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "versions_removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "residual_copies": {
+          "type": "string",
+          "enum": [
+            "none"
+          ],
+          "description": "The memory store is not part of a backup, so no copy remains after deletion."
+        }
+      }
+    },
+    "MemoryExpiryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "expected_version",
+        "expires_at"
+      ],
+      "description": "Set when a memory expires, or clear it with null.",
+      "properties": {
+        "memory_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "MemoryList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "truncated"
+      ],
+      "description": "The current memories that match a search, newest change first: never an expired or deleted one, and only the corrected value as current.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/MemoryRecord"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MemoryRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "text",
+        "provenance",
+        "confidence",
+        "version",
+        "created_at",
+        "updated_at",
+        "expires_at",
+        "history"
+      ],
+      "description": "One governed memory (UC-028): its current value with provenance, confidence, times and expiry, and every prior value it was corrected from (UC-006). Owner client only.",
+      "properties": {
+        "memory_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "owner_statement",
+                "owner_correction",
+                "source"
+              ],
+              "description": "The owner said it, the owner corrected an earlier value, or it cites a source the Core holds."
+            },
+            "source_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "location": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+              "description": "Where in the source (a page, paragraph, row or message). Never logged."
+            }
+          }
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "likely",
+            "uncertain"
+          ],
+          "description": "How sure Atlas is of the fact: confirmed by the owner, likely, or uncertain."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 1000,
+          "description": "Prior versions, oldest first: kept when a correction replaced them; removed only when the memory is deleted.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "text",
+              "provenance",
+              "confidence",
+              "replaced_at"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+                "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+              },
+              "provenance": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "owner_statement",
+                      "owner_correction",
+                      "source"
+                    ],
+                    "description": "The owner said it, the owner corrected an earlier value, or it cites a source the Core holds."
+                  },
+                  "source_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                  },
+                  "location": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+                    "description": "Where in the source (a page, paragraph, row or message). Never logged."
+                  }
+                }
+              },
+              "confidence": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "likely",
+                  "uncertain"
+                ],
+                "description": "How sure Atlas is of the fact: confirmed by the owner, likely, or uncertain."
+              },
+              "replaced_at": {
+                "$ref": "#/$defs/Timestamp"
+              }
+            }
+          }
+        }
+      }
+    },
+    "MemoryRememberRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "description": "Remember a fact: the owner's own statement, or one citing a source the Core holds. Owner client only.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "likely",
+            "uncertain"
+          ],
+          "description": "How sure Atlas is of the fact: confirmed by the owner, likely, or uncertain."
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the memory expires (in the future, with an offset)."
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id"
+          ],
+          "properties": {
+            "source_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "location": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+              "description": "Where in the source (a page, paragraph, row or message). Never logged."
+            }
+          }
+        }
+      }
+    },
+    "MemorySearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "description": "Search the owner's memories (UC-L20: find the affected memories). Owner client only.",
+      "properties": {
+        "query": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+          "description": "Words that must all appear in a memory (case-insensitive); empty lists every current memory. Never logged."
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$",
+          "description": "Only memories whose current or any prior version cites this source."
+        }
+      }
+    },
     "ModeState": {
       "type": "object",
       "additionalProperties": false,

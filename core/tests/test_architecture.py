@@ -40,6 +40,7 @@ LAYER = {
     "backup_schedule": 1,
     "briefing": 1,
     "source_watch": 1,
+    "memory": 1,
     "keyrestore": 1,
     "storage": 1,
     "launchagent": 1,

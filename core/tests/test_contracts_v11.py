@@ -601,6 +601,12 @@ NEW_PATHS = {
     "/v1/briefing/schedule",
     "/v1/watchers",
     "/v1/watchers/settings",
+    "/v1/memory/remember",
+    "/v1/memory/search",
+    "/v1/memory/correct",
+    "/v1/memory/expiry",
+    "/v1/memory/delete",
+    "/v1/memory/deletions",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 

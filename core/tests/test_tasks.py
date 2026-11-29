@@ -175,6 +175,7 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
         "designation.py",
         "documents.py",
         "mail.py",
+        "memory.py",  # the owner's governed memory: its own new file (memory.db) and key
         "recordstore.py",
         "tasks.py",
     ]

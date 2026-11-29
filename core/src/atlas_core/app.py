@@ -45,6 +45,7 @@ from .identity import BootstrapGate, ClientRegistry
 from .intelligence import Gateway, ModelRuntime, Router, Signals
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
+from .memory import MemoryStore
 from .models import Manifest, ModelRejected, ModelStore
 from .operations import DeviceOperations, Operations
 from .policy import PolicyEngine
@@ -103,6 +104,7 @@ class CoreConfig:
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     allowed_uids: Iterable[int] | None = None
     egress: EgressGateway | None = None  # public-web research; None (the default) means the Core makes no outbound request at all
+    memory_key: str | None = None  # the key of the owner's governed memory store (UC-028); None means the Core keeps no memory and serves no memory routes
     edits_key: str | None = None  # the key of the owner's own edits store (Calendar, Contacts, Notes); None means the Core has no owner actions and no sync
     outbox: Callable[[dict[str, Any]], dict[str, Any]] | None = (
         None  # the platform sender for `calendar.send_invitation` (a real adapter is not built; None means the action does not exist)
@@ -217,7 +219,7 @@ class Core:
     def _close_partial(self, c: CoreConfig) -> None:
         """After a failed construction: close what was opened, newest first, each on its own (one failing close never keeps another open)."""
         opened = [*getattr(self, "indexes", {}).values()]
-        opened += [getattr(self, name, None) for name in ("edits", "tasks", "designation")]
+        opened += [getattr(self, name, None) for name in ("memory", "edits", "tasks", "designation")]
         for store in [s for s in opened if s is not None]:
             try:
                 store.close()
@@ -291,6 +293,12 @@ class Core:
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock)
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock)
+        evidence = _Sources(self.indexes)
+        self.memory = (
+            None
+            if c.memory_key is None
+            else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, known_source=lambda source_id: evidence.get(source_id) is not None)
+        )
         if c.updates is not None:
             c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
             c.updates.backup = (
@@ -330,6 +338,7 @@ class Core:
             backups=self.backups,
             briefing=self.briefing,
             watchers=self.source_watch,
+            memory=self.memory,
         )
 
     def _briefing_sources(self, c: CoreConfig) -> BriefingSources:
@@ -515,6 +524,8 @@ class Core:
                 self.backups.tick()
         with contextlib.suppress(OSError):  # a briefing that cannot be written now is produced on a later tick of the same period
             self.briefing.tick()
+        if self.memory is not None:
+            self.memory.purge_expired()  # an expired memory is deleted for good even when nobody reads memory
         critical = self._disk_critical()
         for source_type, index in self.indexes.items():
             if not self.access.permitted(source_type):  # nothing is scanned or read without a current grant and platform permission
@@ -592,6 +603,8 @@ class Core:
         self.tasks.close()
         if self.edits is not None:
             self.edits.close()
+        if self.memory is not None:
+            self.memory.close()
         self.designation.close()
         self._release_lock()
         return True

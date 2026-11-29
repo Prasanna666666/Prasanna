@@ -125,6 +125,29 @@ public final class CoreClient {
     public func backupNow() throws -> [String: Any] { try object(call("POST", "/v1/backup/run", [:])) }
     public func verifyBackupNow() throws -> [String: Any] { try object(call("POST", "/v1/backup/verify", [:])) }
 
+    /// The owner's governed memory (owner client only). The Core answers not_found when it keeps no memory.
+    public func remember(_ text: String, options: [String: Any] = [:]) throws -> [String: Any] {
+        var body = options
+        body["text"] = text
+        return try object(call("POST", "/v1/memory/remember", body))
+    }
+    public func searchMemory(_ query: String, sourceId: String? = nil) throws -> [String: Any] {
+        var body: [String: Any] = ["query": query]
+        if let sourceId { body["source_id"] = sourceId }
+        return try object(call("POST", "/v1/memory/search", body))
+    }
+    /// Correct a memory against the version the owner saw; the earlier value stays in its history.
+    public func correctMemory(_ memoryId: String, expectedVersion: Int, text: String) throws -> [String: Any] {
+        try object(call("POST", "/v1/memory/correct", ["memory_id": memoryId, "expected_version": expectedVersion, "text": text]))
+    }
+    /// Set when a memory is forgotten (an ISO 8601 time with its offset), or nil to keep it until it is deleted.
+    public func setMemoryExpiry(_ memoryId: String, expectedVersion: Int, expiresAt: String?) throws -> [String: Any] {
+        let expiry: Any = expiresAt ?? NSNull()
+        return try object(call("POST", "/v1/memory/expiry", ["memory_id": memoryId, "expected_version": expectedVersion, "expires_at": expiry]))
+    }
+    public func deleteMemory(_ memoryIds: [String]) throws -> [String: Any] { try object(call("POST", "/v1/memory/delete", ["memory_ids": memoryIds])) }
+    public func memoryDeletions() throws -> [String: Any] { try object(call("GET", "/v1/memory/deletions")) }
+
     /// Health readings summarised by the Core from the owner's Health records (only under a Health grant).
     public func healthSummary() throws -> [String: Any] { try object(call("GET", "/v1/health/summary")) }
 

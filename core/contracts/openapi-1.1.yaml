@@ -1707,6 +1707,188 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/remember:
+    post:
+      operationId: rememberFact
+      summary: Remember a fact with its provenance (the owner's own statement, or a source the Core holds), confidence and optional expiry. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryRememberRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '201':
+          description: The memory as stored
+          headers: &id003
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryRecord
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/search:
+    post:
+      operationId: searchMemory
+      summary: The owner's current memories (never an expired or deleted one; a corrected memory by its corrected value), optionally matched by words or by a cited source. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemorySearchRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The matching memories with provenance and correction history
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/correct:
+    post:
+      operationId: correctMemory
+      summary: Correct a memory against the version the owner saw; the prior value is kept as a version in its history and the corrected value becomes current. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryCorrectRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The corrected memory
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryRecord
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/expiry:
+    post:
+      operationId: setMemoryExpiry
+      summary: Set or clear when a memory expires; once it has passed, the memory is deleted for good. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryExpiryRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The memory with its expiry
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryRecord
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/delete:
+    post:
+      operationId: deleteMemory
+      summary: Delete memories for good, with every prior version, and return a content-free receipt. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryDeleteRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The deletion receipt
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryDeletionResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/deletions:
+    get:
+      operationId: listMemoryDeletions
+      summary: The content-free audit of memory deletions (id, time, versions removed, reason). Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The deletion audit
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryDeletionList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
 components:
   securitySchemes:
     SignedRequest:

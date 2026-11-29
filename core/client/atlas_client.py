@@ -149,6 +149,7 @@ class AtlasClient:
 
     def bulk_undo(self, bulk_id: str) -> dict[str, Any]:
         return self._json("POST", "/v1/actions/bulk/undo", {"bulk_id": bulk_id})
+
     def action_receipts(self) -> list[dict[str, Any]]:
         """The owner's executed actions, newest first, with each one's outcome and whether it can be undone now (API 1.1; owner client only)."""
         return list(self._json("GET", "/v1/actions/receipts")["receipts"])
@@ -252,6 +253,30 @@ class AtlasClient:
     def set_watcher(self, watcher_id: str, **settings: Any) -> list[dict[str, Any]]:
         """Pause or resume one watcher (`paused`), or set its `cadence_minutes` and `daily_budget` (API 1.1; owner client only)."""
         return list(self._json("POST", "/v1/watchers/settings", {"watcher_id": watcher_id, **settings})["watchers"])
+
+    def remember(self, text: str, **options: Any) -> dict[str, Any]:
+        """Remember a fact (API 1.1; owner client only): `confidence`, `source` ({"source_id", "location"?}) and `expires_at` are optional."""
+        return self._json("POST", "/v1/memory/remember", {"text": text, **options})
+
+    def search_memory(self, query: str = "", source_id: str | None = None) -> dict[str, Any]:
+        """The owner's current memories matching every word of `query` (and citing `source_id`, when given)."""
+        return self._json("POST", "/v1/memory/search", {"query": query, **({} if source_id is None else {"source_id": source_id})})
+
+    def correct_memory(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]:
+        """Correct a memory; the prior value stays in its history."""
+        return self._json("POST", "/v1/memory/correct", {"memory_id": memory_id, "expected_version": expected_version, "text": text})
+
+    def set_memory_expiry(self, memory_id: str, expected_version: int, expires_at: str | None) -> dict[str, Any]:
+        """Set (or clear, with None) when a memory expires."""
+        return self._json("POST", "/v1/memory/expiry", {"memory_id": memory_id, "expected_version": expected_version, "expires_at": expires_at})
+
+    def delete_memory(self, memory_ids: list[str]) -> dict[str, Any]:
+        """Delete memories for good, with their history; returns the content-free receipt."""
+        return self._json("POST", "/v1/memory/delete", {"memory_ids": memory_ids})
+
+    def memory_deletions(self) -> dict[str, Any]:
+        """The content-free audit of memory deletions."""
+        return self._json("GET", "/v1/memory/deletions")
 
     def attention(self) -> list[dict[str, Any]]:
         """What needs the owner's attention (API 1.1; owner client only): today, overlapping calendar events."""

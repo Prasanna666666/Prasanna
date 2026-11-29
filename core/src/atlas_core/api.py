@@ -33,6 +33,7 @@ from .service import (
     ConnectorsPort,
     ConsentPort,
     DevicesPort,
+    MemoryPort,
     ModePort,
     NotificationsPort,
     OpsPort,
@@ -80,6 +81,9 @@ BACKUP_PATHS = frozenset(
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a backup engine
 BRIEFING_PATHS = frozenset({"/v1/briefing", "/v1/briefing/schedule"})  # API 1.1 only, an enrolled OWNER client only (UC-014, UC-029)
 WATCHER_PATHS = frozenset({"/v1/watchers", "/v1/watchers/settings"})  # API 1.1 only, an enrolled OWNER client only (UC-038)
+MEMORY_PATHS = frozenset(
+    {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
+)  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a memory store key
 DEVICE_PAIR = "/v1/devices/pair"  # API 1.1 only, unsigned (the device is not enrolled yet), guarded by the single-use code
 DEVICE_PATHS = frozenset({"/v1/devices", "/v1/devices/offer", "/v1/devices/revoke"})  # API 1.1 only, an enrolled OWNER client only
 NOTIFICATION_PATHS = frozenset(
@@ -87,7 +91,16 @@ NOTIFICATION_PATHS = frozenset(
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core keeps notifications
 CAPABILITIES = "/v1/capabilities"  # API 1.1 only, an enrolled OWNER client only
 OPS_PATHS = frozenset(
-    {"/v1/actions", "/v1/actions/approve", "/v1/actions/undo", "/v1/actions/receipts", "/v1/sync", "/v1/actions/bulk/preview", "/v1/actions/bulk/execute", "/v1/actions/bulk/undo"}
+    {
+        "/v1/actions",
+        "/v1/actions/approve",
+        "/v1/actions/undo",
+        "/v1/actions/receipts",
+        "/v1/sync",
+        "/v1/actions/bulk/preview",
+        "/v1/actions/bulk/execute",
+        "/v1/actions/bulk/undo",
+    }
 )  # API 1.1 only, and only when the Core was given the owner's edits store
 
 
@@ -150,10 +163,11 @@ class CoreApi:
         backups: BackupsPort | None = None,
         briefing: BriefingPort | None = None,
         watchers: WatchersPort | None = None,
+        memory: MemoryPort | None = None,
     ) -> None:
         self._updates, self._connectors, self._web, self._storage = updates, connectors, web, storage
         self._notifications, self._capabilities = notifications, capabilities
-        self._changes, self._backups = changes, backups
+        self._changes, self._backups, self._memory = changes, backups, memory
         self._briefing, self._watchers = briefing, watchers
         self._service, self._registry, self._log, self._consent, self._bootstrap, self._mode, self._ops, self._devices = (
             service,
@@ -214,6 +228,7 @@ class CoreApi:
         handlers.update({p: lambda: self._backup_route(request, path, client) for p in BACKUP_PATHS})
         handlers.update({p: lambda: self._briefing_route(request, path, client) for p in BRIEFING_PATHS})
         handlers.update({p: lambda: self._watcher_route(request, path, client) for p in WATCHER_PATHS})
+        handlers.update({p: lambda: self._memory_route(request, path, client) for p in MEMORY_PATHS})
         handlers.update({p: lambda: self._web_route(request, path, client) for p in WEB_PATHS})
         handler = handlers.get(path)
         if handler is None:
@@ -676,6 +691,37 @@ class CoreApi:
         body = self._json_body(request)
         validate("WatcherSettings", body, "1.1")
         return self._reply(200, self._watchers.configure(body), "WatcherList", "1.1")
+
+    def _memory_route(self, request: Request, path: str, client: str) -> Response:
+        """The owner's governed memory (UC-006, UC-028, UC-L20): remember, search, correct, set expiry, delete and the deletion audit. An enrolled OWNER client only, refused
+        before the body or the store is read (a paired member device is never told what Atlas remembers). Memory text is never logged or echoed in an error."""
+        memory = self._memory
+        if memory is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if path == "/v1/memory/deletions":
+            if request.method != "GET":
+                raise CoreError("invalid_request")
+            return self._reply(200, memory.deletions(), "MemoryDeletionList", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        if path == "/v1/memory/search":
+            validate("MemorySearchRequest", body, "1.1")
+            return self._reply(200, memory.search(body["query"], body.get("source_id")), "MemoryList", "1.1")
+        if path == "/v1/memory/delete":
+            validate("MemoryDeleteRequest", body, "1.1")
+            return self._reply(200, memory.delete(body["memory_ids"]), "MemoryDeletionResult", "1.1")
+        if path == "/v1/memory/remember":
+            validate("MemoryRememberRequest", body, "1.1")
+            made = memory.remember(body["text"], confidence=body.get("confidence", "confirmed"), source=body.get("source"), expires_at=body.get("expires_at"))
+            return self._reply(201, made, "MemoryRecord", "1.1")
+        if path == "/v1/memory/correct":
+            validate("MemoryCorrectRequest", body, "1.1")
+            return self._reply(200, memory.correct(body["memory_id"], body["expected_version"], body["text"]), "MemoryRecord", "1.1")
+        validate("MemoryExpiryRequest", body, "1.1")
+        return self._reply(200, memory.set_expiry(body["memory_id"], body["expected_version"], body["expires_at"]), "MemoryRecord", "1.1")
 
     def _ops_route(self, request: Request, path: str, client: str) -> Response:
         """The owner's actions (propose, approve, undo, receipts: an enrolled OWNER client only; the origin is always the owner's own request) and a device's sync (any enrolled client; the device is the authenticated client)."""

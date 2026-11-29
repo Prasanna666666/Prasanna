@@ -295,8 +295,8 @@ def test_the_host_builds_a_config_from_the_keychain_folders_and_an_installed_sig
         tmp_path / "data", tmp_path / "s", "boot-code-0123456789abc", HostOptions(("documents", docs), ("mail", mail), tmp_path / "pub.key"), HostEnv("darwin", sec, "owner", runtime=object())
     )  # fmt: skip
     finance_key = next(iter(config.records.values()))[1]
-    keys = {config.task_key, config.designation_key, config.documents_key, config.mail_key, config.edits_key, finance_key}
-    assert len(keys) == 6 and all(
+    keys = {config.task_key, config.designation_key, config.documents_key, config.mail_key, config.edits_key, config.memory_key, finance_key}
+    assert len(keys) == 7 and all(
         len(k) == 64 for k in keys
     )  # every store has a key of its own, including the Finance index and len(config.model_record_key) == 32
     assert (

@@ -118,6 +118,7 @@ KEY_NAMES = (
     "documents-index",
     "mail-index",
     "edits-store",
+    "memory-store",
     "finance-records",
     "finance-index",
     "health-records",
@@ -182,6 +183,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         edits_key=keys[
             "edits-store"
         ],  # the owner's own edits store: Calendar, Contacts and Notes actions and device sync. No sender and no eraser are provided, so sending and permanent erasure do not exist here
+        memory_key=keys["memory-store"],  # the owner's governed memory (UC-028): its own encrypted store and key
         require_restore_drill=True,  # Finance and Health wait for a passed restore drill (G-O05)
         bootstrap_code=bootstrap_code,
         updates=_updates(options),
