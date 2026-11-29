@@ -675,3 +675,176 @@ def test_a_connector_undo_that_provably_sent_nothing_clears_its_intent_and_succe
         assert provider.state() == {"light": "off", "compensations": 1}
     finally:
         store.close()
+
+
+# -- ATLAS-ACT-019: the durable intent/outcome journal, the local crash window and the receipts list (UC-015, UC-L13) -----------------------------
+
+_KILLED_AFTER_LOCAL_EFFECT = """
+import os, sys
+from pathlib import Path
+sys.path[:0] = [sys.argv[2], sys.argv[3]]  # the tests and THIS checkout's sources
+from conftest import KEY
+from test_actions import Outbox, event
+from atlas_core.actions import ActionGateway, IdempotencyFile
+from atlas_core.record_actions import register_record_actions
+from atlas_core.recordstore import RecordStore
+folder = Path(sys.argv[1])
+store = RecordStore(folder / "edits.db", KEY + "e", frozenset({"calendar", "contacts", "notes"}))
+store.put_receipt = lambda *a: os._exit(9)  # the record change has committed; the process dies before its receipt and outcome are written
+gateway = ActionGateway(idempotency=IdempotencyFile(folder / "idem.jsonl"), receipts=store)
+register_record_actions(gateway, store, Outbox(), lambda _rid: None)
+gateway.propose("calendar.create", event(), origin="owner_request", idempotency_key="c1")
+"""
+
+
+def journal_rig(tmp_path):
+    from atlas_core.actions import IdempotencyFile
+
+    store = RecordStore(tmp_path / "edits.db", KEY + "e", frozenset({"calendar", "contacts", "notes"}))
+    outbox = Outbox()
+    gateway = ActionGateway(idempotency=IdempotencyFile(tmp_path / "idem.jsonl"), receipts=store)
+    register_record_actions(gateway, store, outbox, lambda _rid: None)
+    return gateway, store, outbox
+
+
+def test_a_local_change_killed_between_its_effect_and_its_outcome_is_reported_unknown_after_restart_and_never_run_again(tmp_path):
+    """ATLAS-ACT-019 crash window for a LOCAL action: the record change committed and the process died before the receipt and outcome were
+    written. The intent was on disk before the effect, so after the restart a retry with the same key is answered `outcome_unknown` (not done, and
+    not a misleading `exists` from running the create a second time), the handler is not called again, and the receipts list says the same."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from atlas_core import contracts
+
+    tests = Path(__file__).parent
+    killed = subprocess.run(
+        [sys.executable, "-c", _KILLED_AFTER_LOCAL_EFFECT, str(tmp_path), str(tests), str(tests.parent / "src")], check=False, capture_output=True
+    )
+    assert killed.returncode == 9, killed.stderr
+    gateway, store, _ = journal_rig(tmp_path)
+    try:
+        calls: list[str] = []
+        real_create = store.create
+        store.create = lambda record: (calls.append(record.record_id), real_create(record))[1]
+        again = own(gateway, "calendar.create", event(), "c1")
+        assert (again.status, again.code, again.action_id) == ("failed", "outcome_unknown", None) and calls == []
+        assert store.get("e1").version == 1  # the one effect that happened, once
+        listed = gateway.receipts()
+        assert listed == [
+            {"action_id": None, "action": "calendar.create", "idempotency_key": "c1", "status": "outcome_unknown", "at": listed[0]["at"], "undo": "unavailable"}
+        ]
+        contracts.validate("ActionReceiptList", {"receipts": listed}, "1.1")
+    finally:
+        store.close()
+
+
+def test_a_torn_journal_record_never_absorbs_the_next_outcome_so_a_replay_after_restart_runs_nothing(tmp_path):
+    """A crash that cut a journal line short must not swallow the NEXT record: before it is appended the torn tail is cut off. Otherwise the done
+    record joins the torn bytes, is unreadable after a restart, and the same key would run the action a second time."""
+    from atlas_core.actions import IdempotencyFile
+
+    (tmp_path / "idem.jsonl").write_bytes(b'{"action_id": null, "code": "outcome_unkno')  # an earlier write interrupted mid-line
+    runs: list[int] = []
+
+    def build():
+        g = ActionGateway(idempotency=IdempotencyFile(tmp_path / "idem.jsonl"))
+        g.register(ActionSpec("note.write", frozenset({"local_reversible"}), lambda p: runs.append(1) or {"ok": True}, undo=lambda p, r: None))
+        return g
+
+    first = build().propose("note.write", {"t": "x"}, origin="owner_request", idempotency_key="k")
+    again = build().propose("note.write", {"t": "x"}, origin="owner_request", idempotency_key="k")  # a restart
+    assert (first.status, again.status, again.action_id) == ("done", "done", first.action_id) and runs == [1]
+    assert all(json.loads(line) for line in (tmp_path / "idem.jsonl").read_text().splitlines())  # every remaining line is a whole record
+
+
+_DIGEST = '"digest": "' + "a" * 64 + '"'
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "not json",
+        '{"name": "note.write", "key": "k", ' + _DIGEST + ', "status": "done", "code": "", "action_id": null}',  # done without its action
+        '{"name": "note.write", "key": "k", ' + _DIGEST + ', "status": "maybe", "code": "", "action_id": null}',
+        '{"name": "note.write", "key": "k", "digest": "short", "status": "failed", "code": "outcome_unknown", "action_id": null}',
+        '{"name": "note.write", "key": "k", ' + _DIGEST + ', "status": "failed", "code": "outcome_unknown", "action_id": null, "extra": 1}',
+        '{"name": "note.write", "key": "k", ' + _DIGEST + ', "status": "failed", "code": "outcome_unknown", "action_id": null, "at": "2026-11-01T09:00:00"}',
+    ],
+    ids=["not_json", "done_without_action_id", "unknown_status", "bad_digest", "extra_field", "time_without_offset"],
+)
+def test_a_damaged_journal_line_fails_closed_instead_of_forgetting_an_executed_action(tmp_path, bad):
+    """Any complete journal line that is not exactly a record (only a torn LAST line is tolerated) makes the journal untrusted: the gateway is not
+    built, so no action is served, rather than silently dropping a record and letting its key run the action again."""
+    from atlas_core.actions import IdempotencyFile
+
+    good = '{"action_id": null, "code": "outcome_unknown", "digest": "' + "b" * 64 + '", "key": "k0", "name": "mail.send", "status": "failed"}'
+    (tmp_path / "idem.jsonl").write_text(good + "\n" + bad + "\n" + good + "\n")
+    with pytest.raises(ValueError, match="idempotency_state_corrupt"):
+        IdempotencyFile(tmp_path / "idem.jsonl").load()
+    with pytest.raises(ValueError):
+        ActionGateway(idempotency=IdempotencyFile(tmp_path / "idem.jsonl"))
+    (tmp_path / "idem.jsonl").write_text(good + "\n" + good[:20])  # only a torn last line: ignored, the record before it still counts
+    assert IdempotencyFile(tmp_path / "idem.jsonl").load()[("mail.send", "k0")][1].code == "outcome_unknown"
+
+
+def test_a_local_refusal_clears_its_intent_durably_so_the_same_key_may_run_once_the_record_allows_it(tmp_path):
+    """The intent never traps a local change the store refused before writing anything (a stale version): the refusal is reported with its code,
+    the intent is cleared on disk, and after a restart the same key and payload run once the record is at that version."""
+    gateway, store, _ = journal_rig(tmp_path)
+    own(gateway, "notes.create", {"id": "n1", "date": "2026-10-18T00:00:00+00:00", "title": "Passport", "fields": {"text": "Renew it."}}, "n-create")
+    stale = {"id": "n1", "expected_version": 2, "title": "Passport renewed"}
+    assert own(gateway, "notes.edit", stale, "n-edit").code == "conflict"
+    own(gateway, "notes.edit", {"id": "n1", "expected_version": 1, "title": "Passport (v2)"}, "n-bump")
+    store.close()
+    gateway, store, _ = journal_rig(tmp_path)  # a restart
+    try:
+        retried = own(gateway, "notes.edit", stale, "n-edit")
+        assert retried.status == "done" and store.get("n1").record.title == "Passport renewed"
+        assert own(gateway, "notes.edit", stale, "n-edit").action_id == retried.action_id  # and once only
+    finally:
+        store.close()
+
+
+def test_receipts_survive_a_restart_list_each_outcome_honestly_and_an_undo_after_restart_happens_exactly_once(tmp_path):
+    """UC-015 and UC-L13 across restarts: the receipts list is rebuilt from the durable journal and the encrypted receipts. A reversible change is
+    `available` to undo, an external send is `not_reversible`, an external action whose outcome is unknown is listed as such (never as done). An
+    undo after a restart takes the change back once; the list then says `undone` after a further restart, and a second undo is refused."""
+    from atlas_core import contracts
+
+    invitation = {"to": "alex@example.invalid", "event": "e1"}
+    gateway, store, outbox = journal_rig(tmp_path)
+    created = own(gateway, "calendar.create", event(), "c1")
+    pending = own(gateway, "calendar.send_invitation", invitation, "s1")
+    gateway.grant(pending.approval_id, by_owner=True)
+    sent = gateway.propose("calendar.send_invitation", invitation, origin="owner_request", idempotency_key="s1", approval_id=pending.approval_id)
+    assert sent.status == "done" and len(outbox.sent) == 1
+    store.close()
+
+    gateway, store, outbox = journal_rig(tmp_path)  # a restart
+    gateway.register(ActionSpec("mail.send", frozenset({"external_send"}), lambda p: 1 / 0))
+    pending = own(gateway, "mail.send", {"to": "b@example.invalid"}, "m1")
+    gateway.grant(pending.approval_id, by_owner=True)
+    lost = gateway.propose("mail.send", {"to": "b@example.invalid"}, origin="owner_request", idempotency_key="m1", approval_id=pending.approval_id)
+    assert lost.code == "outcome_unknown"
+    listed = gateway.receipts()
+    contracts.validate("ActionReceiptList", {"receipts": listed}, "1.1")
+    assert [(r["action"], r["idempotency_key"], r["status"], r["action_id"], r["undo"]) for r in listed] == [
+        ("mail.send", "m1", "outcome_unknown", None, "unavailable"),
+        ("calendar.send_invitation", "s1", "done", sent.action_id, "not_reversible"),
+        ("calendar.create", "c1", "done", created.action_id, "available"),
+    ]
+    assert all(r["at"] is not None and datetime.fromisoformat(r["at"]).utcoffset() is not None for r in listed)
+    assert "alex@example.invalid" not in json.dumps(listed) and "Dentist" not in json.dumps(listed)  # never the payload or the result
+    assert gateway.undo(created.action_id).code == "undone" and store.get("e1", include_deleted=True).deleted
+    store.close()
+
+    gateway, store, outbox = journal_rig(tmp_path)  # another restart
+    try:
+        assert {r["idempotency_key"]: r["undo"] for r in gateway.receipts()}["c1"] == "undone"
+        assert gateway.undo(created.action_id).code == "already_undone" and store.get("e1", include_deleted=True).deleted
+        assert own(gateway, "calendar.create", event(), "c1").action_id == created.action_id  # a replay of the original change runs nothing
+        replayed = gateway.propose("calendar.send_invitation", invitation, origin="owner_request", idempotency_key="s1")
+        assert (replayed.status, replayed.action_id) == ("done", sent.action_id) and outbox.sent == []  # the send is not repeated
+    finally:
+        store.close()

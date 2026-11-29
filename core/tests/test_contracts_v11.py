@@ -561,6 +561,7 @@ NEW_PATHS = {
     "/v1/actions/bulk/preview",
     "/v1/actions/bulk/execute",
     "/v1/actions/bulk/undo",
+    "/v1/actions/receipts",
     "/v1/sync",
     "/v1/devices",
     "/v1/devices/offer",

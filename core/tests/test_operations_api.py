@@ -566,3 +566,106 @@ def test_the_attention_list_with_possible_duplicates_matches_the_api_1_1_contrac
     items = owner.attention()
     assert [i["kind"] for i in items] == ["possible_duplicate"]
     contracts.validate("AttentionList", {"items": items}, "1.1")
+
+
+def test_receipts_replays_and_undo_survive_a_restart_of_the_core_over_the_signed_api(tmp_path):
+    """ATLAS-ACT-019, UC-015, UC-L13 over the signed API 1.1 with the Core restarted between steps: the receipts list (owner client only, strict
+    contract) is rebuilt from the durable journal and the encrypted receipts; a replay of the same idempotency key after the restart runs nothing
+    and returns the same action id; an undo after the restart takes the change back once, and after a further restart it is listed as undone and
+    a second undo is refused; an approved external send replayed after a restart is not sent again."""
+    from atlas_core import contracts
+
+    world = OpsWorld(tmp_path)
+    world.build().start()
+    try:
+        owner = world.client()
+        made = owner.act("notes.create", NOTE, idempotency_key="note-create-1")
+        edited = owner.act("notes.edit", {"id": "n1", "expected_version": 1, "fields": {"text": "Renew it before March."}}, idempotency_key="note-edit-01")
+        invitation = {"to": "alex@example.invalid", "event": "e1"}
+        asked = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0001")
+        assert owner.approve(asked["approval_id"]) is True
+        sent = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0001", approval_id=asked["approval_id"])
+        assert (made["status"], edited["status"], sent["status"]) == ("done", "done", "done") and world.sent == [invitation]
+        world.close()
+
+        core = world.build()  # a restart of the same installation
+        core.start()
+        owner = world.client()
+        listed = owner.action_receipts()
+        contracts.validate("ActionReceiptList", {"receipts": listed}, "1.1")
+        assert [(r["idempotency_key"], r["status"], r["action_id"], r["undo"]) for r in listed] == [
+            ("invite-0001", "done", sent["action_id"], "not_reversible"),
+            ("note-edit-01", "done", edited["action_id"], "available"),
+            ("note-create-1", "done", made["action_id"], "available"),
+        ]
+        assert "alex@example.invalid" not in json.dumps(listed) and "Renew" not in json.dumps(listed)
+        replay = owner.act("notes.create", NOTE, idempotency_key="note-create-1")
+        assert (replay["status"], replay["action_id"]) == ("done", made["action_id"]) and len(core.edits.in_domain("notes")) == 1
+        resent = owner.act("calendar.send_invitation", invitation, idempotency_key="invite-0001")
+        assert (resent["status"], resent["action_id"]) == ("done", sent["action_id"]) and world.sent == [invitation]  # not sent a second time
+        assert owner.undo(edited["action_id"])["code"] == "undone" and core.edits.get("n1").record.fields["text"] == "Renew it."
+        with pytest.raises(atlas_client.ClientError) as e:
+            world.device().action_receipts()
+        assert e.value.code == "forbidden"
+        world.close()
+
+        core = world.build()  # another restart
+        core.start()
+        owner = world.client()
+        assert {r["idempotency_key"]: r["undo"] for r in owner.action_receipts()}["note-edit-01"] == "undone"
+        assert owner.undo(edited["action_id"])["code"] == "already_undone" and core.edits.get("n1").record.fields["text"] == "Renew it."
+    finally:
+        world.close()
+
+
+def test_a_change_whose_receipt_write_failed_is_reported_unknown_after_a_restart_and_never_run_again_over_the_api(tmp_path):
+    """The crash window between a local effect and its receipt, through the API: the record change committed, then the receipt write failed (the
+    owner got an error, not a success). After a restart the same key is answered `outcome_unknown`, the create is not run a second time, and the
+    receipts list shows it as outcome unknown with nothing to undo."""
+    from atlas_core import contracts
+
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    try:
+
+        def broken(*_args):
+            raise OSError("disk failed at the receipt")
+
+        core.edits.put_receipt = broken  # type: ignore[method-assign]
+        with pytest.raises(atlas_client.ClientError) as e:
+            world.client().act("notes.create", NOTE, idempotency_key="note-create-1")
+        assert e.value.code == "internal_error" and core.edits.get("n1").version == 1
+        world.close()
+
+        core = world.build()  # a restart
+        core.start()
+        owner = world.client()
+        again = owner.act("notes.create", NOTE, idempotency_key="note-create-1")
+        assert (again["status"], again["code"], again["action_id"]) == ("failed", "outcome_unknown", None)
+        assert core.edits.get("n1").version == 1 and len(core.edits.in_domain("notes")) == 1
+        listed = owner.action_receipts()
+        contracts.validate("ActionReceiptList", {"receipts": listed}, "1.1")
+        assert [(r["idempotency_key"], r["status"], r["undo"]) for r in listed] == [("note-create-1", "outcome_unknown", "unavailable")]
+    finally:
+        world.close()
+
+
+def test_a_damaged_action_journal_means_the_core_serves_no_actions(tmp_path):
+    """A complete journal line that is not a record (not only a torn last line) makes the action state untrusted: the restarted Core serves no
+    actions (the actions routes answer not found) rather than forget an action it already ran."""
+    world = OpsWorld(tmp_path)
+    world.build().start()
+    world.client().act("notes.create", NOTE, idempotency_key="note-create-1")
+    world.close()
+    journal = tmp_path / "core" / "actions-idempotency.jsonl"
+    journal.write_text("garbage\n" + journal.read_text())
+    core = world.build()
+    core.start()
+    try:
+        assert core.operations is None
+        with pytest.raises(atlas_client.ClientError) as e:
+            world.client().action_receipts()
+        assert e.value.code == "not_found"
+    finally:
+        world.close()

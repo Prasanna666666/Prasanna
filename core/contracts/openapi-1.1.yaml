@@ -1682,6 +1682,31 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/actions/receipts:
+    get:
+      operationId: actionReceipts
+      summary: The owner's executed actions, newest first, with each outcome (done or outcome unknown) and whether it can be undone now; rebuilt from durable state after a restart.
+      x-atlas-status: served by the Core when it is configured with the owner's edits store (Stages 5 and 6); API 1.1 additive; an enrolled owner client only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The receipts (possibly none); never a payload or a result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionReceiptList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
 components:
   securitySchemes:
     SignedRequest:

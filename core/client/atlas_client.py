@@ -149,6 +149,9 @@ class AtlasClient:
 
     def bulk_undo(self, bulk_id: str) -> dict[str, Any]:
         return self._json("POST", "/v1/actions/bulk/undo", {"bulk_id": bulk_id})
+    def action_receipts(self) -> list[dict[str, Any]]:
+        """The owner's executed actions, newest first, with each one's outcome and whether it can be undone now (API 1.1; owner client only)."""
+        return list(self._json("GET", "/v1/actions/receipts")["receipts"])
 
     def sync(self, ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Send a device's offline queue (API 1.1): each operation is applied once, in order; the results say applied, duplicate, conflict or rejected."""

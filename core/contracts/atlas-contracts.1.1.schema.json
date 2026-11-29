@@ -86,6 +86,86 @@
       },
       "description": "What happened to a proposed action, with a code and never the text of an error."
     },
+    "ActionReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id",
+        "action",
+        "idempotency_key",
+        "status",
+        "at",
+        "undo"
+      ],
+      "properties": {
+        "action_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,30}\\.[a-z][a-z_]{1,30}$"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_:-]{1,256}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "outcome_unknown"
+          ]
+        },
+        "at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "maxLength": 40
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "undo": {
+          "type": "string",
+          "enum": [
+            "available",
+            "undone",
+            "undo_outcome_unknown",
+            "not_reversible",
+            "unavailable"
+          ]
+        }
+      },
+      "description": "One executed action, rebuilt from the Core's durable intent journal and encrypted receipts, so it survives a restart. `outcome_unknown` means the intent was recorded before the effect and the outcome was never recorded (the Core stopped in between): it is never reported as done and never run again under the same key. `undo` says whether it can be taken back now: available, already undone, an undo whose outcome is unknown (never sent again), not reversible, or unavailable (nothing known to take back). Never the payload or the result."
+    },
+    "ActionReceiptList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "receipts"
+      ],
+      "properties": {
+        "receipts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/ActionReceipt"
+          }
+        }
+      },
+      "description": "The owner's executed actions, newest change first (at most 200). Owner client only."
+    },
     "ActionRequest": {
       "type": "object",
       "additionalProperties": false,

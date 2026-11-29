@@ -87,7 +87,7 @@ NOTIFICATION_PATHS = frozenset(
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core keeps notifications
 CAPABILITIES = "/v1/capabilities"  # API 1.1 only, an enrolled OWNER client only
 OPS_PATHS = frozenset(
-    {"/v1/actions", "/v1/actions/approve", "/v1/actions/undo", "/v1/sync", "/v1/actions/bulk/preview", "/v1/actions/bulk/execute", "/v1/actions/bulk/undo"}
+    {"/v1/actions", "/v1/actions/approve", "/v1/actions/undo", "/v1/actions/receipts", "/v1/sync", "/v1/actions/bulk/preview", "/v1/actions/bulk/execute", "/v1/actions/bulk/undo"}
 )  # API 1.1 only, and only when the Core was given the owner's edits store
 
 
@@ -678,9 +678,15 @@ class CoreApi:
         return self._reply(200, self._watchers.configure(body), "WatcherList", "1.1")
 
     def _ops_route(self, request: Request, path: str, client: str) -> Response:
-        """The owner's actions (propose, approve, undo: an enrolled OWNER client only; the origin is always the owner's own request) and a device's sync (any enrolled client; the device is the authenticated client)."""
+        """The owner's actions (propose, approve, undo, receipts: an enrolled OWNER client only; the origin is always the owner's own request) and a device's sync (any enrolled client; the device is the authenticated client)."""
         if self._ops is None:
             raise CoreError("not_found")
+        if path == "/v1/actions/receipts":  # what was done and what can be undone, rebuilt from durable state after a restart
+            if request.method != "GET":
+                raise CoreError("invalid_request")
+            if not self._registry.is_owner(client):
+                raise CoreError("forbidden")
+            return self._reply(200, self._ops.receipts(), "ActionReceiptList", "1.1")
         if request.method != "POST":
             raise CoreError("invalid_request")
         try:

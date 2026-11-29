@@ -175,34 +175,75 @@ class _Done:
 
 
 class IdempotencyFile:
-    """What the gateway has already decided, kept across a restart: one JSON line per (action, idempotency key) with the payload HASH, the outcome status and code and the action id. Never the payload or the
-    result (those can hold personal content), so a replay after a restart answers `done` or `outcome_unknown` without running anything again. Owner-only (0600), appended and fsynced before the outcome returns."""
+    """The durable intent and outcome journal of executed actions (ATLAS-ACT-019), kept across a restart: one JSON line per (action, idempotency key)
+    change with the payload HASH, the outcome status and code, the action id and the time. Never the payload or the result (those can hold personal
+    content), so a replay after a restart answers `done` or `outcome_unknown` without running anything again. Owner-only (0600), appended and fsynced
+    before the effect (the intent) and before the outcome returns.
+
+    Framed like the approval journal: a torn last line (a write cut short by a crash) is cut off before the next append, so it can never absorb the
+    next record, and is ignored on replay. Any other line that is not exactly a journal record makes the journal untrusted (ValueError): the Core then
+    serves no actions rather than forget an action it already ran."""
 
     def __init__(self, path: Path) -> None:
         self._path = path
 
-    def append(self, name: str, key: str, digest: str, outcome: Outcome) -> None:
-        row = {"name": name, "key": key, "digest": digest, "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id}
-        fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    def append(self, name: str, key: str, digest: str, outcome: Outcome, at: str | None = None) -> None:
+        row: dict[str, Any] = {"name": name, "key": key, "digest": digest, "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id}
+        if at is not None:
+            row["at"] = at
+        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "r+b") as handle:
+            data = handle.read()
+            if data and not data.endswith(b"\n"):
+                handle.truncate(data.rfind(b"\n") + 1)  # the interrupted write before this one: cut off, never joined to this record
+            handle.seek(0, os.SEEK_END)
+            handle.write((json.dumps(row, sort_keys=True) + "\n").encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
 
-    def load(self) -> dict[tuple[str, str], tuple[str, Outcome]]:
-        seen: dict[tuple[str, str], tuple[str, Outcome]] = {}
+    def load(self) -> dict[tuple[str, str], tuple[str, Outcome, str | None]]:
+        """(action, key) -> (payload hash, outcome, time), in the order of their latest change (oldest first)."""
+        seen: dict[tuple[str, str], tuple[str, Outcome, str | None]] = {}
         if not self._path.exists():
             return seen
-        for line in self._path.read_text(encoding="utf-8").splitlines():
+        data = self._path.read_bytes()
+        complete = data if data.endswith(b"\n") else data[: data.rfind(b"\n") + 1]
+        try:
+            lines = complete.decode("utf-8").splitlines()
+        except UnicodeDecodeError:
+            raise ValueError("idempotency_state_corrupt") from None
+        for line in lines:
             try:
-                row = json.loads(line)
-                if row["status"] == "forgotten":  # an intent whose handler proved it did nothing: the key may be tried again
-                    seen.pop((row["name"], row["key"]), None)
-                    continue
-                seen[(row["name"], row["key"])] = (row["digest"], Outcome(row["status"], row.get("code", ""), row.get("action_id")))
+                name, key, digest, outcome, at = _strict_journal_row(json.loads(line))
             except (ValueError, KeyError, TypeError):
-                continue  # a torn last line is skipped; every complete line before it still counts
+                raise ValueError("idempotency_state_corrupt") from None
+            seen.pop((name, key), None)
+            if outcome.status != "forgotten":  # an intent whose handler proved it did nothing: the key may be tried again
+                seen[(name, key)] = (digest, outcome, at)
         return seen
+
+
+_MAX_NAME, _MAX_KEY = 64, 256
+_JOURNAL_BASE = frozenset({"name", "key", "digest", "status", "code", "action_id"})
+_JOURNAL_STATES = frozenset({("done", ""), ("failed", "outcome_unknown"), ("forgotten", "")})
+
+
+def _strict_journal_row(row: Any) -> tuple[str, str, str, Outcome, str | None]:
+    """One journal record, taken only if every field has exactly its own type and form (a row written before `at` existed has no `at`)."""
+    if not isinstance(row, dict) or set(row) not in (_JOURNAL_BASE, _JOURNAL_BASE | {"at"}):
+        raise ValueError("fields")
+    name, key, digest, status, code, action_id = (row[k] for k in ("name", "key", "digest", "status", "code", "action_id"))
+    if not all(isinstance(v, str) for v in (name, key, digest, status, code)) or not (0 < len(name) <= _MAX_NAME and 0 < len(key) <= _MAX_KEY):
+        raise ValueError("types")
+    if not _HEX64.fullmatch(digest) or (status, code) not in _JOURNAL_STATES:
+        raise ValueError("state")
+    names_action = isinstance(action_id, str) and _HEX16.fullmatch(action_id) is not None
+    if (status == "done") != names_action or (status != "done" and action_id is not None):
+        raise ValueError("action_id")  # a done record names its action; no other record names one
+    at = row.get("at")
+    if at is not None and (not isinstance(at, str) or datetime.fromisoformat(at).utcoffset() is None):
+        raise ValueError("at")
+    return name, key, digest, Outcome(status, code, action_id), at
 
 
 class ApprovalFile:
@@ -305,7 +346,8 @@ class ActionGateway:
         self._approval_file = approvals
         self._approvals: dict[str, Approval] = approvals.load() if approvals is not None else {}
         self._done: dict[str, _Done] = {}
-        self._idem: dict[tuple[str, str], tuple[str, Outcome]] = idempotency.load() if idempotency is not None else {}
+        # (action, key) -> (payload hash, outcome, time), oldest change first: the intents and outcomes of executed actions (ATLAS-ACT-019)
+        self._idem: dict[tuple[str, str], tuple[str, Outcome, str | None]] = idempotency.load() if idempotency is not None else {}
         self._revoked: set[str] = set()
         self.audit: list[AuditEntry] = list(history or [])  # a history loaded from disk continues the same chain
         self.prompts = 0  # approvals asked of the owner; reversible local work never moves it
@@ -395,21 +437,15 @@ class ActionGateway:
                 self._log(name, "needs_approval", f"category_{category}", digest, pending.approval_id)
                 return Outcome("needs_approval", f"category_{category}", approval_id=pending.approval_id, category=category, exact_payload=dict(payload))
             external = spec.connector is not None or category is not None  # an effect outside Atlas's own transactional stores
-            if external:
-                # ATLAS-ACT-019: the intent is on disk BEFORE the effect, so a crash between the effect and its outcome is answered
-                # `outcome_unknown` on a retry with the same key after the restart, and the effect never runs twice
+            changes = spec.effects != frozenset({"read"})
+            if changes:
+                # ATLAS-ACT-019: the intent is on disk BEFORE the effect (local or external), so a crash between the effect and its outcome is
+                # answered `outcome_unknown` on a retry with the same key after the restart, is listed as such, and the effect never runs twice
                 self._remember(name, idempotency_key, digest, Outcome("failed", "outcome_unknown"))
             try:
                 result = spec.handler(dict(payload))
-            except ActionNotPerformed:
-                if external:
-                    self._forget(name, idempotency_key, digest)
-                self._log(name, "failed", "handler_failed", digest, approval_id)
-                return Outcome("failed", "handler_failed")  # proven to have done nothing: the same key may be tried again
             except Exception as error:  # noqa: BLE001  (a handler's failure is a code; its text could carry content)
-                if external:
-                    return self._ambiguous(name, idempotency_key, digest, approval_id)
-                return self._local_failure(name, error, digest, approval_id)
+                return self._handler_failed(name, idempotency_key, digest, approval_id, error, external=external, changes=changes)
             action_id = secrets.token_hex(8)
             self._done[action_id] = _Done(spec, dict(payload), dict(result))
             if self._receipts is not None:
@@ -418,6 +454,18 @@ class ActionGateway:
             self._remember(name, idempotency_key, digest, outcome)
             self._log(name, "done", "", digest, approval_id if category is not None else None)
             return outcome
+
+    def _handler_failed(self, name: str, key: str, digest: str, approval_id: str | None, error: Exception, *, external: bool, changes: bool) -> Outcome:
+        if isinstance(error, ActionNotPerformed):
+            if changes:
+                self._forget(name, key, digest)
+            self._log(name, "failed", "handler_failed", digest, approval_id)
+            return Outcome("failed", "handler_failed")  # proven to have done nothing: the same key may be tried again
+        if external:
+            return self._ambiguous(name, key, digest, approval_id)
+        if changes:
+            self._forget(name, key, digest)  # a local store refuses or rolls back as one transaction: nothing was changed
+        return self._local_failure(name, error, digest, approval_id)
 
     def _local_failure(self, name: str, error: Exception, digest: str, approval_id: str | None) -> Outcome:
         """An Atlas-only action whose handler raised. A local store's refusal (LOCAL_REFUSALS, raised before anything was written) is reported
@@ -430,9 +478,12 @@ class ActionGateway:
         return Outcome("failed", "handler_failed")
 
     def _remember(self, name: str, key: str, digest: str, outcome: Outcome) -> None:
-        self._idem[(name, key)] = (digest, outcome)
+        now = self._clock()
+        at = now.isoformat() if now.utcoffset() is not None else None  # a moment is kept only with its offset, never guessed
         if self._idem_file is not None:
-            self._idem_file.append(name, key, digest, outcome)
+            self._idem_file.append(name, key, digest, outcome, at)  # on disk first: memory never holds a state a restart would lose
+        self._idem.pop((name, key), None)
+        self._idem[(name, key)] = (digest, outcome, at)
 
     def _forget(self, name: str, key: str, digest: str) -> None:
         self._idem.pop((name, key), None)
@@ -481,6 +532,38 @@ class ActionGateway:
                 self._receipts.mark_undone(action_id)
             self._log(done.spec.name, "done", "undone", digest, None)
             return Outcome("done", "undone", action_id=action_id)
+
+    # -- receipts: what the owner can see and take back (UC-015, UC-L13) ---------------------------------------------------------------------
+    def receipts(self, limit: int = 200) -> list[dict[str, Any]]:
+        """The executed actions, newest change first: each one's action id (none when its outcome is unknown), name, idempotency key, outcome,
+        time and whether it can be undone now. Rebuilt from the durable journal and receipts after a restart; never the payload or the result.
+        An intent whose outcome is unknown (the process stopped between the effect and its outcome) is listed as `outcome_unknown`, never as done."""
+        with self._lock:
+            rows = list(self._idem.items())[::-1][: max(0, limit)]
+            return [
+                {
+                    "action_id": outcome.action_id,
+                    "action": name,
+                    "idempotency_key": key,
+                    "status": "done" if outcome.status == "done" else "outcome_unknown",
+                    "at": at,
+                    "undo": self._undo_state(name, outcome),
+                }
+                for (name, key), (_digest, outcome, at) in rows
+            ]
+
+    def _undo_state(self, name: str, outcome: Outcome) -> str:
+        if outcome.status != "done" or outcome.action_id is None:
+            return "unavailable"  # nothing is known to have happened, so there is nothing to take back
+        spec = self._specs.get(name)
+        if spec is not None and spec.undo is None:
+            return "not_reversible"
+        done = self._done.get(outcome.action_id) or self._from_receipt(outcome.action_id)
+        if done is None:
+            return "unavailable"  # no durable receipt, or its action is not registered in this run
+        if done.undone:
+            return "undone"
+        return "undo_outcome_unknown" if done.undo_unknown else "available"
 
     @staticmethod
     def _undo_refusal(done: _Done | None) -> str | None:

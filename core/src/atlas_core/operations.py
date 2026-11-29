@@ -134,6 +134,9 @@ class Operations:
         if self._bulk is None:
             raise CoreError("not_found")
         return self._bulk.undo(bulk_id)
+    def receipts(self) -> dict[str, Any]:
+        """The owner's executed actions and what can be undone, from the durable journal and receipts (UC-015, UC-L13; ATLAS-ACT-019)."""
+        return {"receipts": self._gateway.receipts()}
 
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         queue = [QueuedOp(o["op_id"], o["name"], o["payload"]) for o in ops]
