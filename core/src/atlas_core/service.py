@@ -133,6 +133,20 @@ class BackupsPort(Protocol):
     def verify_now(self) -> dict[str, Any]: ...
 
 
+class BriefingPort(Protocol):
+    """What the API needs for the owner's scheduled briefing (implemented by `briefing.BriefingService`)."""
+
+    def view(self) -> dict[str, Any]: ...
+    def set_schedule(self, body: Mapping[str, Any]) -> dict[str, Any]: ...
+
+
+class WatchersPort(Protocol):
+    """What the API needs for the source watchers (implemented by `source_watch.SourceWatchers`)."""
+
+    def listing(self) -> dict[str, Any]: ...
+    def configure(self, body: Mapping[str, Any]) -> dict[str, Any]: ...
+
+
 class ModePort(Protocol):
     """The owner's selected model mode (`default` or `research`); kept by the composition root and read by the gateway on every call."""
 

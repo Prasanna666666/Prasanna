@@ -41,6 +41,8 @@ public struct KeptNotification: Equatable, Identifiable {
         case "calendar_conflict": return "Two events overlap"
         case "possible_duplicate": return "Possibly recorded twice"
         case "unusual_transaction": return "An unusual expense"
+        case "briefing_ready": return "Your briefing is ready"
+        case "source_changed": return "Something changed in a source you watch"
         default: return nil
         }
     }
@@ -65,6 +67,8 @@ public struct NotificationCategorySwitch: Equatable, Identifiable {
         case "calendar_conflict": return "Events that overlap"
         case "possible_duplicate": return "Things that may be recorded twice"
         case "unusual_transaction": return "Unusual expenses"
+        case "briefing_ready": return "Your scheduled briefing"
+        case "source_changed": return "Changes in the sources you watch"
         default: return ""
         }
     }

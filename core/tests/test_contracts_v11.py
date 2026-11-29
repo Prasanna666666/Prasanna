@@ -596,6 +596,10 @@ NEW_PATHS = {
     "/v1/backup/settings",
     "/v1/backup/run",
     "/v1/backup/verify",
+    "/v1/briefing",
+    "/v1/briefing/schedule",
+    "/v1/watchers",
+    "/v1/watchers/settings",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 

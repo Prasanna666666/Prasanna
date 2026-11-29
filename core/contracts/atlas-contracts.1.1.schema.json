@@ -935,6 +935,450 @@
       },
       "description": "The owner's backups: the destination folder they chose and whether it can be used now, the daily hour (local time; null: no schedule), how many verified backups are kept, how many are, when the newest was made, and the code of the last backup or verification. A refused destination carries its code and changes nothing. Owner client only; present only when the Core has a backup engine."
     },
+    "Briefing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule",
+        "next_at",
+        "latest"
+      ],
+      "properties": {
+        "schedule": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/BriefingSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latest": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "period",
+                "cadence",
+                "generated_at",
+                "opened_at",
+                "sections",
+                "skipped",
+                "computed_by_code"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/Opaque"
+                },
+                "period": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-([0-9]{2}-[0-9]{2}|W[0-9]{2})$"
+                },
+                "cadence": {
+                  "type": "string",
+                  "enum": [
+                    "daily",
+                    "weekdays",
+                    "weekly"
+                  ]
+                },
+                "generated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "opened_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "sections": {
+                  "type": "array",
+                  "maxItems": 7,
+                  "items": {
+                    "$ref": "#/$defs/BriefingSection"
+                  }
+                },
+                "skipped": {
+                  "type": "array",
+                  "maxItems": 7,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "area",
+                      "reason"
+                    ],
+                    "properties": {
+                      "area": {
+                        "type": "string",
+                        "enum": [
+                          "attention",
+                          "deadlines",
+                          "travel",
+                          "unusual_expenses",
+                          "changes",
+                          "weather",
+                          "travel_updates"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "not_permitted",
+                          "not_configured",
+                          "network_off"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "computed_by_code": {
+                  "const": true
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "The owner's briefing schedule, when the next one is due, and the latest briefing (one per period; UC-014, UC-029), from authorised local sources only. Owner client only."
+    },
+    "BriefingItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "record_id",
+        "title",
+        "priority",
+        "at",
+        "days_until",
+        "amount",
+        "typical",
+        "currency",
+        "category",
+        "new"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "calendar_conflict",
+            "possible_duplicate",
+            "storage_pressure",
+            "deadline",
+            "event",
+            "trip",
+            "unusual_expense"
+          ]
+        },
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "urgent"
+          ]
+        },
+        "at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?([+-][0-9]{2}:[0-9]{2}|Z))?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "days_until": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "amount": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "typical": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,12}\\.[0-9]{2,3}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "currency": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{0,3}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "new": {
+          "type": "boolean"
+        }
+      },
+      "description": "One item of a briefing, read again through its guarded path when the briefing is opened. Dates, day counts and amounts are computed by code (amounts are the Finance calculation's exact decimals as text)."
+    },
+    "BriefingSchedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cadence",
+        "hour",
+        "minute",
+        "weekday"
+      ],
+      "properties": {
+        "cadence": {
+          "type": "string",
+          "enum": [
+            "daily",
+            "weekdays",
+            "weekly"
+          ]
+        },
+        "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "weekday": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "When the owner's briefing is made, in the owner's local time: daily, on weekdays (Monday to Friday) or weekly on one day (0 is Monday), at an hour and minute."
+    },
+    "BriefingScheduleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule"
+      ],
+      "properties": {
+        "schedule": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cadence",
+                "hour"
+              ],
+              "properties": {
+                "cadence": {
+                  "type": "string",
+                  "enum": [
+                    "daily",
+                    "weekdays",
+                    "weekly"
+                  ]
+                },
+                "hour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23
+                },
+                "minute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 59
+                },
+                "weekday": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "Set the briefing schedule (a weekly one names its weekday), or null to turn it off. A period already briefed is never briefed twice. Owner client only."
+    },
+    "BriefingSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "area",
+        "state",
+        "reason",
+        "items",
+        "already_reported",
+        "resolved",
+        "counts",
+        "not_checked"
+      ],
+      "properties": {
+        "area": {
+          "type": "string",
+          "enum": [
+            "attention",
+            "deadlines",
+            "travel",
+            "unusual_expenses",
+            "changes",
+            "weather",
+            "travel_updates"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "empty",
+            "not_permitted",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "not_permitted",
+                "not_configured",
+                "network_off"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/BriefingItem"
+          }
+        },
+        "already_reported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counts": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "added",
+                "edited",
+                "removed"
+              ],
+              "properties": {
+                "added": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "edited": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "removed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "not_checked": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        }
+      },
+      "description": "One area of a briefing. A source that is not permitted now is withheld (not_permitted) whatever it held when the briefing was made; weather and live travel updates are always unavailable (network_off): the briefing makes no network request."
+    },
     "Budget": {
       "type": "object",
       "additionalProperties": false,
@@ -3590,7 +4034,9 @@
                   "bill_due",
                   "calendar_conflict",
                   "possible_duplicate",
-                  "unusual_transaction"
+                  "unusual_transaction",
+                  "briefing_ready",
+                  "source_changed"
                 ]
               },
               "record_id": {
@@ -3645,7 +4091,9 @@
                   "bill_due",
                   "calendar_conflict",
                   "possible_duplicate",
-                  "unusual_transaction"
+                  "unusual_transaction",
+                  "briefing_ready",
+                  "source_changed"
                 ]
               },
               "on": {
@@ -3671,7 +4119,9 @@
             "bill_due",
             "calendar_conflict",
             "possible_duplicate",
-            "unusual_transaction"
+            "unusual_transaction",
+            "briefing_ready",
+            "source_changed"
           ]
         },
         "on": {
@@ -5422,6 +5872,143 @@
           "description": "Positions in citations[] that failed to resolve or verify."
         }
       }
+    },
+    "Watcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watcher_id",
+        "state",
+        "stop_reason",
+        "cadence_minutes",
+        "daily_budget",
+        "polls_today",
+        "last_poll_at",
+        "next_poll_at",
+        "changes_seen",
+        "last_change_at"
+      ],
+      "properties": {
+        "watcher_id": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "active",
+            "paused",
+            "stopped",
+            "budget_reached"
+          ]
+        },
+        "stop_reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "source_revoked",
+                "not_permitted"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cadence_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "daily_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "polls_today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_poll_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_poll_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "changes_seen": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_change_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "One watcher over a local source (UC-038): its state, how often it looks (cadence) and how many looks a day it may make (budget). A source that is not permitted stops its watcher before any further read."
+    },
+    "WatcherList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watchers"
+      ],
+      "properties": {
+        "watchers": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/Watcher"
+          }
+        }
+      },
+      "description": "Every source watcher of this Core. Owner client only."
+    },
+    "WatcherSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watcher_id"
+      ],
+      "minProperties": 2,
+      "properties": {
+        "watcher_id": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "cadence_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "daily_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "description": "Pause or resume one watcher, or set its cadence (minutes) and daily budget (looks a day). Owner client only."
     },
     "WebHostRequest": {
       "type": "object",

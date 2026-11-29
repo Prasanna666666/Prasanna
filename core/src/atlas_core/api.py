@@ -28,6 +28,7 @@ from .identity import H_VERSION, BootstrapGate, ClientRegistry
 from .service import (
     TERMINAL,
     BackupsPort,
+    BriefingPort,
     ChangesPort,
     ConnectorsPort,
     ConsentPort,
@@ -37,6 +38,7 @@ from .service import (
     OpsPort,
     TaskService,
     UpdatesPort,
+    WatchersPort,
     WebPort,
 )
 
@@ -76,6 +78,8 @@ UPDATE_PATHS = frozenset(
 BACKUP_PATHS = frozenset(
     {"/v1/backup", "/v1/backup/settings", "/v1/backup/run", "/v1/backup/verify"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a backup engine
+BRIEFING_PATHS = frozenset({"/v1/briefing", "/v1/briefing/schedule"})  # API 1.1 only, an enrolled OWNER client only (UC-014, UC-029)
+WATCHER_PATHS = frozenset({"/v1/watchers", "/v1/watchers/settings"})  # API 1.1 only, an enrolled OWNER client only (UC-038)
 DEVICE_PAIR = "/v1/devices/pair"  # API 1.1 only, unsigned (the device is not enrolled yet), guarded by the single-use code
 DEVICE_PATHS = frozenset({"/v1/devices", "/v1/devices/offer", "/v1/devices/revoke"})  # API 1.1 only, an enrolled OWNER client only
 NOTIFICATION_PATHS = frozenset(
@@ -144,10 +148,13 @@ class CoreApi:
         capabilities: Callable[[], dict[str, Any]] | None = None,
         changes: ChangesPort | None = None,
         backups: BackupsPort | None = None,
+        briefing: BriefingPort | None = None,
+        watchers: WatchersPort | None = None,
     ) -> None:
         self._updates, self._connectors, self._web, self._storage = updates, connectors, web, storage
         self._notifications, self._capabilities = notifications, capabilities
         self._changes, self._backups = changes, backups
+        self._briefing, self._watchers = briefing, watchers
         self._service, self._registry, self._log, self._consent, self._bootstrap, self._mode, self._ops, self._devices = (
             service,
             registry,
@@ -205,6 +212,8 @@ class CoreApi:
         handlers.update({p: lambda: self._device_route(request, path, client) for p in DEVICE_PATHS})
         handlers.update({p: lambda: self._update_route(request, path, client) for p in UPDATE_PATHS})
         handlers.update({p: lambda: self._backup_route(request, path, client) for p in BACKUP_PATHS})
+        handlers.update({p: lambda: self._briefing_route(request, path, client) for p in BRIEFING_PATHS})
+        handlers.update({p: lambda: self._watcher_route(request, path, client) for p in WATCHER_PATHS})
         handlers.update({p: lambda: self._web_route(request, path, client) for p in WEB_PATHS})
         handler = handlers.get(path)
         if handler is None:
@@ -635,6 +644,38 @@ class CoreApi:
             return self._reply(200, self._backups.configure(body), "BackupStatus", "1.1")
         run = self._backups.backup_now if path == "/v1/backup/run" else self._backups.verify_now
         return self._reply(200, run(), "BackupStatus", "1.1")
+
+    def _briefing_route(self, request: Request, path: str, client: str) -> Response:
+        """The owner's briefing (UC-014, UC-029): the latest one with its schedule (GET), or a new schedule (POST; null turns it off). Owner client only."""
+        if self._briefing is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if path == "/v1/briefing":
+            if request.method != "GET":
+                raise CoreError("invalid_request")
+            return self._reply(200, self._briefing.view(), "Briefing", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("BriefingScheduleRequest", body, "1.1")
+        return self._reply(200, self._briefing.set_schedule(body), "Briefing", "1.1")
+
+    def _watcher_route(self, request: Request, path: str, client: str) -> Response:
+        """The source watchers (UC-038): each one's state, cadence, budget and changes seen (GET), or pausing, resuming and setting one (POST). Owner client only."""
+        if self._watchers is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if path == "/v1/watchers":
+            if request.method != "GET":
+                raise CoreError("invalid_request")
+            return self._reply(200, self._watchers.listing(), "WatcherList", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("WatcherSettings", body, "1.1")
+        return self._reply(200, self._watchers.configure(body), "WatcherList", "1.1")
 
     def _ops_route(self, request: Request, path: str, client: str) -> Response:
         """The owner's actions (propose, approve, undo: an enrolled OWNER client only; the origin is always the owner's own request) and a device's sync (any enrolled client; the device is the authenticated client)."""

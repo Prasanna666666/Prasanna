@@ -141,7 +141,14 @@ def push_payload(notification: Notification) -> dict[str, str]:
     return {"k": notification.kind, "id": notification.record_id}
 
 
-CATEGORIES = ("bill_due", "calendar_conflict", "possible_duplicate", "unusual_transaction")  # the kinds the owner can turn on or off, one switch each
+CATEGORIES = (
+    "bill_due",
+    "calendar_conflict",
+    "possible_duplicate",
+    "unusual_transaction",
+    "briefing_ready",
+    "source_changed",
+)  # the kinds the owner can turn on or off, one switch each
 MAX_KEPT = 200  # notifications kept for the in-app list (the oldest dismissed ones go first)
 MAX_SEEN = 5000  # dedupe keys remembered across restarts
 ITEM_STATES = ("unread", "read", "dismissed")

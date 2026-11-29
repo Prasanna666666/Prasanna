@@ -234,6 +234,22 @@ class AtlasClient:
         """Verify the newest backup in the destination now (API 1.1; owner client only)."""
         return self._json("POST", "/v1/backup/verify", {})
 
+    def briefing(self) -> dict[str, Any]:
+        """The briefing schedule, when the next one is due, and the latest briefing (API 1.1; owner client only)."""
+        return self._json("GET", "/v1/briefing")
+
+    def set_briefing_schedule(self, schedule: dict[str, Any] | None) -> dict[str, Any]:
+        """Set the briefing schedule ({cadence, hour, minute, weekday}) or turn it off with None (API 1.1; owner client only)."""
+        return self._json("POST", "/v1/briefing/schedule", {"schedule": schedule})
+
+    def watchers(self) -> list[dict[str, Any]]:
+        """Every source watcher with its state, cadence, daily budget and changes seen (API 1.1; owner client only)."""
+        return list(self._json("GET", "/v1/watchers")["watchers"])
+
+    def set_watcher(self, watcher_id: str, **settings: Any) -> list[dict[str, Any]]:
+        """Pause or resume one watcher (`paused`), or set its `cadence_minutes` and `daily_budget` (API 1.1; owner client only)."""
+        return list(self._json("POST", "/v1/watchers/settings", {"watcher_id": watcher_id, **settings})["watchers"])
+
     def attention(self) -> list[dict[str, Any]]:
         """What needs the owner's attention (API 1.1; owner client only): today, overlapping calendar events."""
         return list(self._json("GET", "/v1/attention")["items"])

@@ -45,6 +45,20 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(KeptNotifications.from(["notifications": []]))
     }
 
+    func testABriefingAndAWatchedSourceChangeAreShownInPlainWordsWithoutContent() {
+        let response: [String: Any] = [
+            "notifications": [
+                ["id": "n1111111111", "kind": "briefing_ready", "record_id": "b0123456789abcdef", "priority": "normal", "suggested_action": NSNull(), "at": "2026-11-20T07:30:00+00:00", "state": "unread"],
+                ["id": "n2222222222", "kind": "source_changed", "record_id": "documents", "priority": "normal", "suggested_action": NSNull(), "at": "2026-11-20T07:00:00+00:00", "state": "unread"],
+            ],
+            "categories": [["category": "briefing_ready", "on": true], ["category": "source_changed", "on": false]],
+        ]
+        guard let parsed = KeptNotifications.from(response) else { return XCTFail("not parsed") }
+        XCTAssertEqual(parsed.items.map { $0.title }, ["Your briefing is ready", "Something changed in a source you watch"])
+        XCTAssertFalse(parsed.items.contains { $0.title.contains("briefing_ready") || $0.title.contains("documents") })
+        XCTAssertEqual(parsed.categories.map { $0.label }, ["Your scheduled briefing", "Changes in the sources you watch"])
+    }
+
     func testABurstIsLimitedSoAtlasNeverBecomesNoisy() {
         let many = (1...10).map { attention("k\($0)", TimeInterval($0)) }
         XCTAssertEqual(NotificationPlanner.plans(for: many, alreadyNotified: [], enabled: true).count, NotificationPlanner.maxPerRound)

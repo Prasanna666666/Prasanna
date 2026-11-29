@@ -16,7 +16,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,7 @@ from .actions import ActionGateway, ApprovalFile, AuditFile, IdempotencyFile, an
 from .api import CoreApi
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
+from .briefing import BriefingService, BriefingSources
 from .capabilities import CoreState, asks_first, registry
 from .changes import ChangeLog
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
@@ -53,6 +54,7 @@ from .recordstore import SCHEMA_VERSION as records_schema
 from .recordstore import RecordStore, StoreError
 from .rules import load_rules
 from .service import Deps, ResearchGate, TaskService
+from .source_watch import DEFAULT_CADENCE_MINUTES, SourceWatchers
 from .storage import StorageReport, pressure_of
 from .storage import report as storage_report
 from .storage import status as storage_status
@@ -66,8 +68,7 @@ from .web import EngineFactory, WebReader
 
 INDEX_SLICE = 20
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
-RESCAN_SECONDS = 300  # how often a permitted source without a watcher (Mail, records) is listed again to notice changes
-ARRIVAL_SECONDS = 30  # UC-039: how often a designated folder is looked at for new, changed and removed files
+RESCAN_SECONDS = DEFAULT_CADENCE_MINUTES * 60  # how often a permitted source is listed again to notice changes, by default (each watcher has its own cadence)
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 
 
@@ -122,6 +123,7 @@ class CoreConfig:
     notify: Callable[[dict[str, str]], None] | None = (
         None  # the platform's notification centre: given only a content-free payload (a kind and a record id); None keeps notifications in the app only
     )
+    timezone: tzinfo | None = None  # the owner's local time for the briefing schedule and the watchers' days; None: the Mac's own
     log: SafeLog = field(default_factory=SafeLog)
 
 
@@ -257,6 +259,9 @@ class Core:
         models = ModelStore(c.data_dir / "models", c.manifest, c.model_record_key)
         self.models = models
         self.notifications = NotificationCenter(c.data_dir / "notifications.json", c.notify, c.clock)
+        self.source_watch = SourceWatchers(
+            c.data_dir, self.indexes, self.access.permitted, c.clock, self.notifications.offer, c.timezone
+        )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.gateway = Gateway(models, Router(c.manifest.entries()), c.runtime, signals=lambda: Signals(mode=self.mode.get()), log=c.log)
         self.service = TaskService(
             Deps(
@@ -283,6 +288,8 @@ class Core:
         self.web = None if (self.action_gateway is None or c.web_engine is None) else WebReader(c.data_dir, c.web_engine, self.action_gateway, clock=c.clock)
         self.connectors = None if (self.action_gateway is None or c.secrets is None) else ConnectorHub(self.action_gateway, c.secrets, c.connector_adapters)
         self.device_operations = self._build_devices(c)
+        self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock)
+        self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock)
         if c.updates is not None:
             c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
@@ -319,8 +326,30 @@ class Core:
             storage=self._storage_status,
             notifications=self.notifications,
             capabilities=self.capabilities,
-            changes=None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock),
+            changes=self.changes,
             backups=self.backups,
+            briefing=self.briefing,
+            watchers=self.source_watch,
+        )
+
+    def _briefing_sources(self, c: CoreConfig) -> BriefingSources:
+        """What a briefing reads (UC-014, UC-029): the attention list, the owner's own calendar, notes and travel records, unusual expenses through the
+        Finance summary (which checks the Finance grant itself) and the change log. Each is absent when this Core does not have it."""
+        edits = self.edits
+
+        def own_records() -> list[tuple[str, str, str, Mapping[str, Any]]]:
+            assert edits is not None
+            return [
+                (s.record.domain, s.record.record_id, s.record.title, dict(s.record.fields))
+                for d in ("calendar", "notes", "travel")
+                for s in edits.in_domain(d)
+            ]
+
+        return BriefingSources(
+            attention=None if self.operations is None else self.operations.attention,
+            records=None if edits is None else own_records,
+            finance=self.service.finance_summary if MONEY_DOMAIN in c.records else None,
+            changes=None if self.changes is None else self.changes.summary,
         )
 
     def _storage_report(self) -> StorageReport:
@@ -447,6 +476,7 @@ class Core:
 
     def _purger(self, source_type: str, index: Any) -> Callable[[], None]:
         def purge() -> None:
+            self.source_watch.stop(source_type, "source_revoked")  # the watcher stops before anything else is read, and forgets its baseline
             self._scanned.pop(source_type, None)  # a new grant starts from an empty index and a fresh scan at once
             index.purge()
             self.service.purge_source_type(source_type)
@@ -483,29 +513,32 @@ class Core:
         if self.backups is not None:
             with contextlib.suppress(OSError):  # a destination that fails part way is reported by the next status; the rest of the round still runs
                 self.backups.tick()
+        with contextlib.suppress(OSError):  # a briefing that cannot be written now is produced on a later tick of the same period
+            self.briefing.tick()
         critical = self._disk_critical()
         for source_type, index in self.indexes.items():
             if not self.access.permitted(source_type):  # nothing is scanned or read without a current grant and platform permission
                 self._scanned.pop(source_type, None)
+                self.source_watch.stop(source_type, "not_permitted")
                 continue
             if critical:  # the disk is nearly full: no new items are taken in (the pause is shown in coverage); nothing already stored is touched, and questions are still answered
                 index.pause_growth("disk_pressure")
                 continue
             now = self.clock()
-            last = self._scanned.get(source_type)
-            if hasattr(
-                index, "watch_arrivals"
-            ):  # UC-039: a designated folder is watched; what arrived is journalled once and applied a bounded batch per round
-                if last is None or (now - last).total_seconds() >= ARRIVAL_SECONDS:
-                    index.detect_arrivals()
-                    self._scanned[source_type] = now
-                index.apply_arrivals(ARRIVAL_BATCH)
-            elif last is None or (now - last).total_seconds() >= RESCAN_SECONDS:
+            arrivals = hasattr(index, "watch_arrivals")  # UC-039: a designated folder's arrivals are journalled once and applied a bounded batch per round
+            if self.source_watch.due(source_type, now):  # its watcher's cadence and daily budget (UC-038); permission is checked again first
                 with contextlib.suppress(
                     MailError
-                ):  # the source did not answer (or answered nonsense): the index stands as it was, and the next try comes after the usual interval
-                    index.scan()
+                ):  # the source did not answer (or answered nonsense): the index stands as it was, and the next try comes after the cadence
+                    if arrivals:
+                        index.detect_arrivals()  # what changed since the stored snapshot is journalled once, not a full rescan
+                    else:
+                        index.scan()
                 self._scanned[source_type] = now
+                prints = index.fingerprints() if hasattr(index, "fingerprints") else None
+                self.source_watch.polled(source_type, prints, bool(index.coverage()["complete"]), now)
+            if arrivals:
+                index.apply_arrivals(ARRIVAL_BATCH)
             index.run(INDEX_SLICE)
 
     def _refresh_adapter_types(self) -> None:
