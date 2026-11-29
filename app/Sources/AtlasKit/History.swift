@@ -169,6 +169,15 @@ public enum HistoryRunner {
         return HistoryOutcome.applying(result, to: page, scope: scope)
     }
 
+    /// Delete only when the Core confirms it removed the requested conversation.
+    public static func delete(client: HistoryClient, entry: HistoryEntry) async throws {
+        let id = entry.id
+        let result = try await Task.detached { try client.changeConversation(id, change: HistoryChange.delete.rawValue) }.value
+        guard result["task_id"] as? String == id, result["change"] as? String == HistoryChange.delete.rawValue, result["deleted"] as? Bool == true else {
+            throw AtlasError.core(code: "internal_error")
+        }
+    }
+
     /// Open a past question. Only an answer the Core reports as ready is fetched; an answer the Core withheld (a source it used was turned off) is never shown, even
     /// if the listing was read before the source was turned off.
     public static func open(client: HistoryClient, entry: HistoryEntry) async -> HistoryOpened {

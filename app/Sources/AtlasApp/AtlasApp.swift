@@ -223,6 +223,8 @@ final class AppModel: ObservableObject {
     @Published var historyQuery = ""
     @Published var historyScope = HistoryScope.active
     @Published var historyMessage: String?
+    private var historyRequest: UUID?
+    private let historyGeneration = ResultGeneration()
     @Published var selectedCitation: CitationView?
     private var evidenceRequest: UUID?
     @Published var evidence: EvidenceState?
@@ -635,8 +637,9 @@ final class AppModel: ObservableObject {
         guard let client, !text.isEmpty, !scope.isEmpty, gate.begin() else { return }  // a second submission while one runs is ignored here, not just by the button
         busy = true; failure = nil; closeEvidence()
         tracker = PhaseTracker()
-        turns.append(Turn(question: text, answer: nil, phase: .received, failure: nil, taskID: nil))
-        let index = turns.count - 1
+        let turn = Turn(question: text, answer: nil, phase: .received, failure: nil, taskID: nil)
+        turns.append(turn)
+        func turnIndex() -> Int? { turns.firstIndex { $0.id == turn.id } }
         let sources = scope
         defer { busy = false; gate.end() }
         // The flow lives in AtlasKit (QuestionRunner) so its every Stop timing is tested: a cancelled, expired or failed task ends with its own
@@ -647,12 +650,17 @@ final class AppModel: ObservableObject {
             work: {
                 try await QuestionRunner.runWithFallback(
                     client: client, question: text, scope: sources, stop: stopSignal,
-                    onID: { id in turns[index].taskID = id; question = "" },
-                    onState: { state in if let phase = tracker.update(coreState: state) { turns[index].phase = phase } },
+                    onID: { id in
+                        if let index = turnIndex() { turns[index].taskID = id; question = "" }
+                    },
+                    onState: { state in
+                        if let index = turnIndex(), let phase = tracker.update(coreState: state) { turns[index].phase = phase }
+                    },
                     onStopFailed: { failure = "Atlas could not stop this task yet." }
                 )
             },
             deliver: { result in
+                guard let index = turnIndex() else { return }
                 switch result.outcome {
                 case .answered(let phase, let raw):
                     turns[index].ending = result.ending
@@ -671,6 +679,7 @@ final class AppModel: ObservableObject {
                 }
             },
             failed: { error in
+                guard let index = turnIndex() else { return }
                 let message = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")
                 turns[index].failure = message
                 turns[index].phase = .failed
@@ -678,6 +687,7 @@ final class AppModel: ObservableObject {
                 record(task: text, phase: .failed, id: turns[index].id.uuidString)
             },
             stale: {
+                guard let index = turnIndex() else { return }
                 turns[index].failure = Withdrawal.staleNotice
                 record(task: text, phase: turns[index].phase ?? .failed, id: turns[index].taskID ?? turns[index].id.uuidString)
             }
@@ -689,16 +699,29 @@ final class AppModel: ObservableObject {
 
     func loadHistory() async {
         guard let client else { return }
+        let request = UUID()
+        historyRequest = request
         history = .loading
-        history = await HistoryRunner.load(client: client, query: historyQuery, scope: historyScope)
+        let result = await HistoryRunner.load(client: client, query: historyQuery, scope: historyScope)
+        if historyRequest == request { history = result }
     }
 
     func changeHistory(_ entry: HistoryEntry, _ change: HistoryChange) async {
         guard let client, case .loaded(let page) = history else { return }
         historyMessage = nil
+        let token = historyGeneration.token()
         do {
-            let next = try await HistoryRunner.change(client: client, entry: entry, change: change, page: page, scope: historyScope)
-            history = next.entries.isEmpty ? .empty : .loaded(next)
+            if change == .delete {
+                try await HistoryRunner.delete(client: client, entry: entry)
+                historyGeneration.advance()
+                turns.removeAll { $0.taskID == entry.id }
+                activity.removeAll { $0.kind == .task && $0.id == entry.id }
+                closeEvidence()
+                await loadHistory()
+                return
+            }
+            _ = try await HistoryRunner.change(client: client, entry: entry, change: change, page: page, scope: historyScope)
+            if historyGeneration.isCurrent(token) { await loadHistory() }
         } catch {
             historyMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")
         }
@@ -707,8 +730,9 @@ final class AppModel: ObservableObject {
     func openHistory(_ entry: HistoryEntry) async {
         guard let client else { return }
         let token = generation.token()
+        let historyToken = historyGeneration.token()
         let result = await HistoryRunner.open(client: client, entry: entry)
-        guard generation.isCurrent(token) else { return }
+        guard generation.isCurrent(token), historyGeneration.isCurrent(historyToken) else { return }
         switch result {
         case .answer(let view):
             turns.append(Turn(question: entry.question, answer: view, phase: TaskPhase.from(coreState: entry.state), failure: nil, taskID: entry.id))

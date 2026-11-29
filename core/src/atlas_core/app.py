@@ -45,6 +45,7 @@ from .identity import BootstrapGate, ClientRegistry
 from .intelligence import Gateway, ModelRuntime, Router, Signals
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
+from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
 from .models import Manifest, ModelRejected, ModelStore
 from .operations import DeviceOperations, Operations
@@ -138,6 +139,7 @@ def current_schemas() -> dict[str, int]:
         "records": records_schema,
         "document_index": documents_schema,
         "mail_index": mail_schema,
+        "memory": memory_schema,
     }
 
 

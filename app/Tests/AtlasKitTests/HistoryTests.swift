@@ -9,6 +9,7 @@ final class HistoryTests: XCTestCase {
         var listing: [String: Any] = ["items": [], "more": false]
         var answerValue: [String: Any] = ["answer": "Synthetic answer", "citations": [], "limitations": []]
         var changeError: Error?
+        var changeReply: [String: Any]?
         var queries: [(String, String)] = []
         var changes: [(String, String)] = []
         var answersFetched = 0
@@ -17,6 +18,7 @@ final class HistoryTests: XCTestCase {
         func changeConversation(_ taskID: String, change: String) throws -> [String: Any] {
             changes.append((taskID, change))
             if let changeError { throw changeError }
+            if let changeReply { return changeReply }
             switch change {
             case "delete": return ["task_id": taskID, "change": change, "pinned": false, "archived": false, "deleted": true]
             case "pin": return ["task_id": taskID, "change": change, "pinned": true, "archived": false, "deleted": false]
@@ -43,6 +45,28 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(fresh?.entries.map { $0.question }, ["Synthetic newer", "Synthetic older"])
         XCTAssertEqual(fresh?.entries.first?.stateLine, TaskPhase.completed.label)
         XCTAssertEqual(core.queries.first?.1, "active")
+    }
+
+    func testDeletionRequiresConfirmationForTheRequestedQuestion() async throws {
+        let core = ScriptedCore()
+        let entry = HistoryEntry(id: "task-0001", question: "Synthetic question", createdAt: "t", state: "completed", pinned: false, archived: false, answer: .ready)
+        try await HistoryRunner.delete(client: core, entry: entry)
+        XCTAssertEqual(core.changes.last?.0, entry.id)
+        XCTAssertEqual(core.changes.last?.1, "delete")
+
+        let unconfirmed: [[String: Any]] = [
+            ["task_id": "task-0002", "change": "delete", "deleted": true],
+            ["task_id": entry.id, "change": "delete", "deleted": false],
+        ]
+        for response in unconfirmed {
+            core.changeReply = response
+            do {
+                try await HistoryRunner.delete(client: core, entry: entry)
+                XCTFail("An unconfirmed deletion must leave local copies alone")
+            } catch AtlasError.core(let code) {
+                XCTAssertEqual(code, "internal_error")
+            }
+        }
     }
 
     func testSearchSendsOneCleanLineOfAtMostTwoHundredCharacters() async {

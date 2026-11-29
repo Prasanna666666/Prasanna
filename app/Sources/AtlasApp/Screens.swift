@@ -133,6 +133,8 @@ struct HistorySection: View {
                         .onChange(of: model.historyScope) { _, _ in Task { await model.loadHistory() } }
                     Button("Search") { Task { await model.loadHistory() } }
                 }
+                Text("Past questions are kept on this Mac. Archive hides a question without removing it. Delete removes the question and answer from this Mac’s conversation history; existing backups may still contain a copy.")
+                    .font(TextStyle.caption).foregroundStyle(theme.textMuted)
                 if let message = model.historyMessage { StateNotice(text: message, style: .problem) }
                 content(theme)
             }

@@ -52,6 +52,13 @@ MAX_SCHEMA = 10_000
 MAX_SCHEMAS = 32
 
 
+def _require_compatible(data: Mapping[str, int], understood: Mapping[str, int] | None) -> None:
+    if understood is None:
+        raise UpdateError("schema_unknown")
+    if any(understood.get(store, -1) < version for store, version in data.items()):
+        raise UpdateError("schema_newer_than_target")
+
+
 @dataclass(frozen=True)
 class Release:
     version: str
@@ -228,11 +235,7 @@ class Installer:
             raise UpdateError("nothing_to_roll_back_to")
         target, running = os.path.basename(os.readlink(link)), self.current_version()
         if data_schemas is not None:
-            understood = self.schemas_of(target)
-            if understood is None:
-                raise UpdateError("schema_unknown")  # fail closed: a version that never said what it understands is not trusted with the data
-            if any(understood.get(store, -1) < version for store, version in data_schemas.items()):
-                raise UpdateError("schema_newer_than_target")
+            _require_compatible(data_schemas, self.schemas_of(target))
         self._point("current", target)
         if running is not None:
             self._point("previous", running)  # so the rollback can itself be undone
@@ -274,6 +277,9 @@ class UpdateOperations:
         manifest, signature, artefact = (self._read(folder, name) for name in self.FILES)
         release = verify_release(manifest, signature, self._key)
         self._installer.precheck(release, artefact)  # a release that would be refused anyway costs no backup
+        if self.data_schemas is None:
+            raise UpdateError("schema_unknown")
+        _require_compatible(self.data_schemas(), None if release.schemas is None else dict(release.schemas))
         if self.backup is None:
             raise UpdateError("backup_not_set_up")  # the pre-update backup policy: no verified backup, no install
         if not self.backup():

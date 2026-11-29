@@ -309,3 +309,30 @@ def test_an_update_is_installed_only_after_a_verified_backup_and_a_failed_backup
     ops.install_from(write_folder(tmp_path / "r2", schema_release("1.1.0", DATA)))
     assert calls == ["backup"]
     assert ops.rollback() == {"installed": "1.0.0", "restart_needed": True}  # the data is understood by 1.0.0
+
+
+def test_an_update_that_cannot_read_the_memory_store_is_refused_before_backup(tmp_path):
+    from atlas_core.app import current_schemas
+    from atlas_core.memory import SCHEMA_VERSION
+    from atlas_core.updater import UpdateOperations
+
+    schemas = current_schemas()
+    assert schemas["memory"] == SCHEMA_VERSION
+    old_schemas = {name: version for name, version in schemas.items() if name != "memory"}
+    installer = Installer(tmp_path / "app")
+    backups = []
+    ops = UpdateOperations(installer, SIGNER.public_key(), data_schemas=current_schemas, backup=lambda: (backups.append(True), True)[1])
+    assert ops.install_from(write_folder(tmp_path / "r1", schema_release("1.0.0", schemas)))["installed"] == "1.0.0"
+    backups.clear()
+
+    incomplete = write_folder(tmp_path / "r2", schema_release("1.1.0", old_schemas))
+    with pytest.raises(UpdateError) as stale:
+        ops.install_from(incomplete)
+    assert stale.value.code == "schema_newer_than_target"
+
+    unspecified = write_folder(tmp_path / "r3", schema_release("1.2.0", None))
+    with pytest.raises(UpdateError) as unknown:
+        ops.install_from(unspecified)
+    assert unknown.value.code == "schema_unknown"
+    assert backups == []
+    assert installer.current_version() == "1.0.0"
