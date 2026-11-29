@@ -242,7 +242,7 @@ sys.path.insert(0, sys.argv[3])
 from test_maintenance import _Items, BUNDLE
 from atlas_core.maintenance import provision_staged
 items = _Items(path=Path(sys.argv[1]), crash_at=int(sys.argv[2]))
-provision_staged(items, BUNDLE, Path(sys.argv[4]))
+provision_staged(items, BUNDLE, Path(sys.argv[4]), Path(sys.argv[5]))
 """
 
 
@@ -263,11 +263,13 @@ def test_a_process_killed_at_any_key_write_is_finished_or_undone_by_the_next_rec
 
     store, target = tmp_path / "keychain.json", tmp_path / "restored"
     _Items(OLD, path=store)
-    run = [sys.executable, "-c", _CRASHING_RUN, str(store), str(crash_at), str(Path(__file__).parent), str(target)]
+    lock = tmp_path / "account.lock"
+    run = [sys.executable, "-c", _CRASHING_RUN, str(store), str(crash_at), str(Path(__file__).parent), str(target), str(lock)]
     done = subprocess.run(run, check=False, capture_output=True)
     assert done.returncode == 9, done.stderr
     items = _Items(path=store)
-    assert keyrestore.recover(items) == outcome
+    with keyrestore.guard(lock):
+        assert keyrestore.recover(items) == outcome
     assert items.store == (OLD if outcome != "completed" else _after(target))
 
 
