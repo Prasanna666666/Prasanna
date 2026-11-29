@@ -43,11 +43,18 @@ final class SearchOnlyTests: XCTestCase {
         let result = try await QuestionRunner.runWithFallback(client: core, question: "What is the total due?", scope: ["documents"], stop: StopSignal(), pollNanoseconds: 1_000)
         guard case .ended(.failed) = result.outcome else { return XCTFail("the task still failed: no answer was written") }
         let found = try XCTUnwrap(result.found)
-        XCTAssertEqual(found.passages, [FoundPassage(sourceID: "src-0001", source: "Documents", title: "Invoice 2026-031", excerpt: "Total due: 1250.50 EUR", place: "Page 2")])
+        XCTAssertEqual(found.passages, [FoundPassage(sourceID: "src-0001", sourceType: "documents", source: "Documents", title: "Invoice 2026-031", excerpt: "Total due: 1250.50 EUR", place: "Page 2")])
         XCTAssertNil(found.notice)
         XCTAssertTrue(SearchOnlyView.heading.contains("No answer was written"))
         XCTAssertEqual(core.answers, 0)  // the answer route is never asked for a failed task
         XCTAssertEqual(core.searches, 1)
+    }
+
+    func testAVisibleFallbackIsWithheldWhenOneOfItsSourcesIsWithdrawn() throws {
+        let found = try XCTUnwrap(SearchOnlyView.from(Self.foundInvoice))
+        XCTAssertTrue(Withdrawal.hides(found, withdrawn: ["documents"]))
+        XCTAssertFalse(Withdrawal.hides(found, withdrawn: ["mail"]))
+        XCTAssertFalse(Withdrawal.hides(found, withdrawn: []))
     }
 
     func testAnyOtherFailureNeverFetchesTheSearchOnlyResults() async throws {

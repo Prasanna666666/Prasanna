@@ -43,6 +43,7 @@ LAYER = {
     "memory": 1,
     "keyrestore": 1,
     "storage": 1,
+    "state_file": 1,
     "launchagent": 1,
     "records": 4,
     "finance_calc": 4,

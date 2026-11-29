@@ -224,6 +224,7 @@ final class AppModel: ObservableObject {
     @Published var historyScope = HistoryScope.active
     @Published var historyMessage: String?
     @Published var selectedCitation: CitationView?
+    private var evidenceRequest: UUID?
     @Published var evidence: EvidenceState?
     // Activity and approvals
     @Published var activity: [ActivityItem] = []
@@ -303,8 +304,10 @@ final class AppModel: ObservableObject {
 
     func refreshConsent() async {
         guard let client else { return }
+        let token = generation.token()
         do {
             let state = try await Task.detached { try client.consent() }.value
+            guard generation.isCurrent(token) else { return }
             let active = ((state["grants"] as? [[String: Any]]) ?? []).filter { ($0["revoked"] as? Bool) == false }
             grants = active
             needsGetStarted = GetStartedFlow.needsGetStarted(completedOnce: UserDefaults.standard.bool(forKey: Self.completedKey), activeGrants: active.count)
@@ -630,7 +633,7 @@ final class AppModel: ObservableObject {
     func ask() async {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let client, !text.isEmpty, !scope.isEmpty, gate.begin() else { return }  // a second submission while one runs is ignored here, not just by the button
-        busy = true; failure = nil; selectedCitation = nil; evidence = nil
+        busy = true; failure = nil; closeEvidence()
         tracker = PhaseTracker()
         turns.append(Turn(question: text, answer: nil, phase: .received, failure: nil, taskID: nil))
         let index = turns.count - 1
@@ -703,7 +706,10 @@ final class AppModel: ObservableObject {
 
     func openHistory(_ entry: HistoryEntry) async {
         guard let client else { return }
-        switch await HistoryRunner.open(client: client, entry: entry) {
+        let token = generation.token()
+        let result = await HistoryRunner.open(client: client, entry: entry)
+        guard generation.isCurrent(token) else { return }
+        switch result {
         case .answer(let view):
             turns.append(Turn(question: entry.question, answer: view, phase: TaskPhase.from(coreState: entry.state), failure: nil, taskID: entry.id))
         case .notice(let text):
@@ -723,21 +729,27 @@ final class AppModel: ObservableObject {
 
     func showEvidence(turn: Turn, citation: CitationView) async {
         guard let client, let id = turn.taskID else { return }
+        let request = UUID()
+        evidenceRequest = request
         selectedCitation = citation
         evidence = nil
         await Guarded.run(  // a passage that returns after access changed, or after another citation was opened, is never written (MAC-20)
             generation,
             work: { try await Task.detached { try client.passage(id, index: citation.id) }.value },
-            deliver: { text in if selectedCitation?.id == citation.id { evidence = EvidenceState.from(coreCode: nil, text: text) } },
+            deliver: { text in if evidenceRequest == request { evidence = EvidenceState.from(coreCode: nil, text: text) } },
             failed: { error in
-                guard selectedCitation?.id == citation.id else { return }
+                guard evidenceRequest == request else { return }
                 if case AtlasError.core(let code) = error { evidence = EvidenceState.from(coreCode: code, text: nil) } else { evidence = .unsupportedLocator }
             },
-            stale: { if selectedCitation?.id == citation.id { selectedCitation = nil; evidence = nil } }  // closed, never left waiting
+            stale: { if evidenceRequest == request { closeEvidence() } }  // closed, never left waiting
         )
     }
 
-    func closeEvidence() { selectedCitation = nil; evidence = nil }
+    func closeEvidence() {
+        evidenceRequest = nil
+        selectedCitation = nil
+        evidence = nil
+    }
 
     // MARK: approvals (exact action, exact payload; the owner decides)
 
@@ -800,8 +812,10 @@ final class AppModel: ObservableObject {
 
     func loadSettings() async {
         guard let client else { return }
+        let token = generation.token()
         do {
             let state = try await Task.detached { try client.consent() }.value
+            guard generation.isCurrent(token) else { return }
             grants = (state["grants"] as? [[String: Any]] ?? []).filter { ($0["revoked"] as? Bool) == false }
             let enabled = Set(grants.compactMap { $0["source_type"] as? String })
             offeredSources = (state["sources"] as? [[String: Any]] ?? []).compactMap { $0["source_type"] as? String }.filter { !enabled.contains($0) }
@@ -917,21 +931,39 @@ final class AppModel: ObservableObject {
 
     func withdraw(_ grantID: String) async {
         guard let client else { return }
-        let before = Set(scope)
         do {
-            _ = try await Task.detached { try client.withdraw(grantID: grantID) }.value
-            generation.advance()  // anything still running from before this change is not shown when it returns
-            await refreshConsent()
-            let withdrawn = before.subtracting(scope)  // the source types no longer allowed after this withdrawal
-            library = Withdrawal.library(library, withdrawn: withdrawn)
-            for index in turns.indices where turns[index].answer.map({ Withdrawal.hides($0, withdrawn: withdrawn) }) == true {
-                turns[index].answer = nil
-                turns[index].failure = Withdrawal.removedNotice
-                selectedCitation = nil
-                evidence = nil
-            }
+            let state = try await Task.detached { try client.withdraw(grantID: grantID) }.value
+            applyWithdrawal(grantID, state: state)
             await loadSettings()
         } catch { failure = (error as? AtlasError)?.message }
+    }
+
+    private func applyWithdrawal(_ grantID: String, state: [String: Any]) {
+        let before = Set(scope)
+        let active = Set(((state["grants"] as? [[String: Any]]) ?? []).compactMap { grant in
+            (grant["revoked"] as? Bool) == false ? grant["grant_id"] as? String : nil
+        })
+        // Apply the successful response immediately. A response from an overlapping
+        // withdrawal may be older, so it can only remove local grants.
+        generation.advance()
+        grants.removeAll { grant in
+            guard let id = grant["grant_id"] as? String else { return true }
+            return id == grantID || !active.contains(id)
+        }
+
+        let withdrawn = before.subtracting(scope)
+        library = Withdrawal.library(library, withdrawn: withdrawn)
+        closeEvidence()
+        for index in turns.indices {
+            if let answer = turns[index].answer, Withdrawal.hides(answer, withdrawn: withdrawn) {
+                turns[index].answer = nil
+                turns[index].failure = Withdrawal.removedNotice
+            }
+            if let found = turns[index].found, Withdrawal.hides(found, withdrawn: withdrawn) {
+                turns[index].found = nil
+                turns[index].failure = Withdrawal.removedNotice
+            }
+        }
     }
 }
 

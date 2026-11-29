@@ -13,6 +13,7 @@ extension CoreClient: SearchOnlyClient {}
 /// One passage Atlas found, in plain words: where it is, never a code.
 public struct FoundPassage: Equatable {
     public let sourceID: String
+    public let sourceType: String
     public let source: String
     public let title: String
     public let excerpt: String
@@ -53,7 +54,7 @@ public struct SearchOnlyView: Equatable {
         let passages = rows.compactMap { row -> FoundPassage? in
             guard let id = row["source_id"] as? String, let type = row["source_type"] as? String, let excerpt = row["excerpt"] as? String else { return nil }
             let title = (row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
-            return FoundPassage(sourceID: id, source: SourceNames.title(type), title: title, excerpt: excerpt, place: place(row["locator"] as? [String: Any]))
+            return FoundPassage(sourceID: id, sourceType: type, source: SourceNames.title(type), title: title, excerpt: excerpt, place: place(row["locator"] as? [String: Any]))
         }
         let notice: String?
         switch state {

@@ -24,6 +24,11 @@ public enum Withdrawal {
 
     /// Whether an answer must be taken off the screen because it cites a source that is no longer allowed.
     public static func hides(_ answer: AnswerView, withdrawn: Set<String>) -> Bool { !answer.sourceTypes.isDisjoint(with: withdrawn) }
+
+    /// A fallback search can contain the same source excerpts as an answer.
+    public static func hides(_ found: SearchOnlyView, withdrawn: Set<String>) -> Bool {
+        found.passages.contains { withdrawn.contains($0.sourceType) }
+    }
 }
 
 /// Stale continuations: work started before access changed is not shown when it comes back. Take a token before the request; after it, show the
