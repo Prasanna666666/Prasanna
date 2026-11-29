@@ -381,8 +381,10 @@ def test_a_revoked_source_stops_its_watcher_in_the_core_before_any_further_read_
 
             return call
 
-        for name in ("scan", "fingerprints"):
-            setattr(index, name, spied(getattr(index, name), name))
+        looks = ("scan", "detect_arrivals")  # a designated folder is looked at through its arrival journal (UC-039), other sources by a scan
+        for name in (*looks, "fingerprints", "apply_arrivals"):
+            if hasattr(index, name):
+                setattr(index, name, spied(getattr(index, name), name))
         core.designation.withdraw("documents", "request-withdraw-watch")
         calls.clear()
         world.clock.advance(3600)  # well past the cadence
@@ -391,14 +393,14 @@ def test_a_revoked_source_stops_its_watcher_in_the_core_before_any_further_read_
         stopped = next(r for r in owner.watchers() if r["watcher_id"] == "documents")
         assert (stopped["state"], stopped["stop_reason"]) == ("stopped", "source_revoked")
         world.enable(core, "documents")
-        wait_for(lambda: "scan" in calls)  # a new grant: the watcher starts again at once
+        wait_for(lambda: any(name in calls for name in looks))  # a new grant: the watcher starts again at once
         paused = owner.set_watcher("documents", paused=True, cadence_minutes=15)
         row = next(r for r in paused if r["watcher_id"] == "documents")
         assert (row["state"], row["cadence_minutes"]) == ("paused", 15)
         calls.clear()
         world.clock.advance(3600)
         time.sleep(0.5)
-        assert "scan" not in calls  # a paused watcher does not look
+        assert not any(name in calls for name in looks)  # a paused watcher does not look
         with pytest.raises(atlas_client.ClientError) as bad:
             owner.set_watcher("documents", cadence_minutes=0)
         assert bad.value.code == "invalid_request"
