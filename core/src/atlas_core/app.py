@@ -304,17 +304,18 @@ class Core:
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock)
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock)
-        evidence = _Sources(self.indexes)
-        self.memory = (
-            None
-            if c.memory_key is None
-            else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, known_source=lambda source_id: evidence.get(source_id) is not None)
-        )
+        self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, known_source=self._memory_source_available)
         if c.updates is not None:
             c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
             c.updates.backup = (
                 None if self.backups is None else self.backups.backup_for_update
             )  # the pre-update backup policy: an update is installed only after a verified backup
+
+    def _memory_source_available(self, source_id: str) -> bool:
+        for source_type, index in self.indexes.items():
+            if self.access.permitted(source_type) and index.get(source_id) is not None:
+                return self.access.permitted(source_type)
+        return False
 
     def _build_api(self, c: CoreConfig) -> CoreApi:
         """The edge: the API over the service, the client registry and the optional consent, actions and device parts. With no owner enrolled it starts only with a one-time code (or the development stand-in)."""

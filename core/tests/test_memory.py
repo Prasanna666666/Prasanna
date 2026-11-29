@@ -239,6 +239,26 @@ def test_a_privacy_request_over_the_api_finds_deletes_and_audits_without_content
     assert owner.search_memory("", source_id=source_id)["items"] == []
 
 
+def test_withdrawing_a_source_withholds_memories_that_cite_it_even_in_prior_versions(mworld):
+    core, owner = mworld.cores[0], mworld.client()
+    mworld.enable(core, "documents")
+    core.tick()
+    source_id = sorted(core.indexes["documents"].fingerprints())[0]
+    cited = owner.remember(MARKER, source={"source_id": source_id})
+    fixed = owner.correct_memory(cited["memory_id"], 1, FIXED)
+    keep = owner.remember("Synthetic owner statement")
+    grant = next(g for g in owner.consent()["grants"] if g["source_type"] == "documents" and not g["revoked"])
+
+    owner.withdraw(grant["grant_id"])
+
+    assert [m["memory_id"] for m in owner.search_memory("")["items"]] == [keep["memory_id"]]
+    assert owner.search_memory("", source_id=source_id)["items"] == []
+    with pytest.raises(atlas_client.ClientError) as e:
+        owner.correct_memory(fixed["memory_id"], 2, "Synthetic replacement")
+    assert e.value.code == "not_found"
+    assert owner.delete_memory([fixed["memory_id"]])["versions_removed"] == 2
+
+
 def test_the_owner_sets_an_expiry_over_the_api_and_the_background_tick_deletes_it_when_due(mworld):
     core, owner = mworld.cores[0], mworld.client()
     made = owner.remember(MARKER)

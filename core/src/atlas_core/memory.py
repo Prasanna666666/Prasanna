@@ -13,6 +13,7 @@ and location) or says that it is the owner's own statement; it never replaces th
 * **Deletion.** Removes the memory row and every prior version of it from the store. The file is opened with `secure_delete` (freed space is overwritten) and the
   write-ahead log is checkpointed and truncated after every deletion, so the deleted text does not linger in the file. A content-free receipt (id, time,
   number of versions removed, reason) is kept as the audit of the deletion. memory.db is not part of a backup (backup.DB_FILES), so no residual copy exists.
+* **Source access.** A memory and its history are withheld while any cited source is unavailable or disallowed. Explicit deletion remains available by ID.
 * **Nothing is logged.** No method here logs anything; the API logs only codes and statuses. Errors carry a code, never content.
 """
 
@@ -119,6 +120,16 @@ class MemoryStore:
             "history": self._history(row["memory_id"]),
         }
 
+    @staticmethod
+    def _cited_sources(view: dict[str, Any]) -> set[str]:
+        return {record["provenance"]["source_id"] for record in (view, *view["history"]) if record["provenance"]["kind"] == "source"}
+
+    def _visible_view(self, row: Any) -> dict[str, Any]:
+        view = self._view(row)
+        if not all(self._known_source(source_id) for source_id in self._cited_sources(view)):
+            raise CoreError("not_found")
+        return view
+
     def _current(self, memory_id: str) -> Any:
         """The memory, unless it does not exist or has expired (an expired memory is treated as gone, and is removed by the sweep)."""
         row = self._conn.execute("SELECT * FROM memories WHERE memory_id=?", (memory_id,)).fetchone()
@@ -129,7 +140,7 @@ class MemoryStore:
     def get(self, memory_id: str) -> dict[str, Any]:
         with self._lock:
             self._sweep()
-            return self._view(self._current(memory_id))
+            return self._visible_view(self._current(memory_id))
 
     def search(self, query: str = "", source_id: str | None = None) -> dict[str, Any]:
         """The current (not expired, not deleted) memories whose current text matches every word of `query`, newest change first. With `source_id`, only memories
@@ -142,9 +153,9 @@ class MemoryStore:
                 if not matches(row["text"], query):
                     continue
                 view = self._view(row)
-                if source_id is not None and source_id not in {p["provenance"].get("source_id") for p in (view, *view["history"])}:
-                    continue
-                found.append(view)
+                cited = self._cited_sources(view)
+                if (source_id is None or source_id in cited) and all(self._known_source(item) for item in cited):
+                    found.append(view)
         return {"items": found[:MAX_LISTED], "truncated": len(found) > MAX_LISTED}
 
     def deletions(self) -> dict[str, Any]:
@@ -185,7 +196,7 @@ class MemoryStore:
                 "INSERT INTO memories (memory_id, text, provenance, confidence, version, created_at, updated_at, expires_at) VALUES (?,?,?,?,1,?,?,?)",
                 (memory_id, text, json.dumps(provenance, sort_keys=True), confidence, at, at, expiry),
             )
-            return self._view(self._current(memory_id))
+            return self._visible_view(self._current(memory_id))
 
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]:
         """The owner's correction: the prior value, provenance and confidence become a version in the history (never rewritten), and the corrected value is
@@ -194,6 +205,7 @@ class MemoryStore:
         with self._lock:
             self._sweep()
             row = self._current(memory_id)
+            self._visible_view(row)
             if row["version"] != expected_version or row["text"] == text:
                 raise CoreError("conflict")
             at = self._clock().isoformat()
@@ -211,18 +223,19 @@ class MemoryStore:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
-            return self._view(self._current(memory_id))
+            return self._visible_view(self._current(memory_id))
 
     def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None) -> dict[str, Any]:
         """Set (or, with None, clear) when the memory expires. It is not a correction: the value and version stay as they are."""
         with self._lock:
             self._sweep()
             row = self._current(memory_id)
+            self._visible_view(row)
             if row["version"] != expected_version:
                 raise CoreError("conflict")
             expiry = self._expiry(expires_at)
             self._conn.execute("UPDATE memories SET expires_at=?, updated_at=? WHERE memory_id=?", (expiry, self._clock().isoformat(), memory_id))
-            return self._view(self._current(memory_id))
+            return self._visible_view(self._current(memory_id))
 
     def delete(self, memory_ids: Iterable[str], reason: str = "owner_request") -> dict[str, Any]:
         """Delete these memories for good: the row and every prior version, in one transaction, then the log is truncated. An id that does not exist (or has
