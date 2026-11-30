@@ -2,6 +2,26 @@ import XCTest
 @testable import AtlasKit
 
 final class MemoryTests: XCTestCase {
+    private final class ScriptedCore: MemoryClient {
+        var reply: [String: Any] = [:]
+        var correction: (String, Int, String)?
+        var expiry: (String, Int, String?)?
+        var deletion: [String] = []
+
+        func remember(_ text: String, options: [String: Any]) throws -> [String: Any] { reply }
+        func searchMemory(_ query: String, sourceId: String?) throws -> [String: Any] { reply }
+        func correctMemory(_ memoryId: String, expectedVersion: Int, text: String) throws -> [String: Any] {
+            correction = (memoryId, expectedVersion, text)
+            return reply
+        }
+        func setMemoryExpiry(_ memoryId: String, expectedVersion: Int, expiresAt: String?) throws -> [String: Any] {
+            expiry = (memoryId, expectedVersion, expiresAt)
+            return reply
+        }
+        func deleteMemory(_ memoryIds: [String]) throws -> [String: Any] { deletion = memoryIds; return reply }
+        func memoryDeletions() throws -> [String: Any] { reply }
+    }
+
     private func record(_ extra: [String: Any] = [:]) -> [String: Any] {
         var value: [String: Any] = [
             "memory_id": "mem-0123456789abcdef", "text": "The synthetic gym locker code is 9902", "provenance": ["kind": "owner_correction"], "confidence": "confirmed",
@@ -11,6 +31,36 @@ final class MemoryTests: XCTestCase {
         ]
         for (key, item) in extra { value[key] = item }
         return value
+    }
+
+    @MainActor
+    func testMemoryChangesUseTheDisplayedVersionAndRequireTheCoreToConfirmTheSameRecord() async throws {
+        let shown = try XCTUnwrap(MemoryOutcome.item(record()))
+        let core = ScriptedCore()
+        core.reply = record(["version": shown.version + 1])
+        let correction = try await MemoryRunner.apply(client: core, change: .correct(shown, "Synthetic correction"))
+        XCTAssertEqual(correction, "Atlas saved your correction.")
+        XCTAssertEqual(core.correction?.0, shown.memoryId)
+        XCTAssertEqual(core.correction?.1, shown.version)
+        XCTAssertEqual(core.correction?.2, "Synthetic correction")
+
+        core.reply = record()
+        _ = try await MemoryRunner.apply(client: core, change: .expiry(shown, nil))
+        XCTAssertEqual(core.expiry?.0, shown.memoryId)
+        XCTAssertEqual(core.expiry?.1, shown.version)
+        XCTAssertNil(core.expiry?.2)
+
+        core.reply = ["deleted": ["mem-0000000000000000"], "not_found": [String]()]
+        do {
+            _ = try await MemoryRunner.apply(client: core, change: .delete(shown))
+            XCTFail("A receipt for a different record must never confirm this deletion")
+        } catch AtlasError.core(let code) {
+            XCTAssertEqual(code, "internal_error")
+        }
+        core.reply = ["deleted": [shown.memoryId], "not_found": [String]()]
+        let deleted = try await MemoryRunner.apply(client: core, change: .delete(shown))
+        XCTAssertEqual(deleted, "Deleted 1 memory and every earlier version.")
+        XCTAssertEqual(core.deletion, [shown.memoryId])
     }
 
     func testACorrectedMemoryShowsTheCurrentValueAndTheEarlierOneWithWhereItCameFrom() {

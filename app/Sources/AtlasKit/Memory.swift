@@ -107,3 +107,66 @@ public enum MemoryOutcome {
         }
     }
 }
+
+public protocol MemoryClient: AnyObject {
+    func remember(_ text: String, options: [String: Any]) throws -> [String: Any]
+    func searchMemory(_ query: String, sourceId: String?) throws -> [String: Any]
+    func correctMemory(_ memoryId: String, expectedVersion: Int, text: String) throws -> [String: Any]
+    func setMemoryExpiry(_ memoryId: String, expectedVersion: Int, expiresAt: String?) throws -> [String: Any]
+    func deleteMemory(_ memoryIds: [String]) throws -> [String: Any]
+    func memoryDeletions() throws -> [String: Any]
+}
+
+extension CoreClient: MemoryClient {}
+
+public enum MemoryChange {
+    case remember(String)
+    case correct(MemoryItem, String)
+    case expiry(MemoryItem, Date?)
+    case delete(MemoryItem)
+}
+
+@MainActor
+public enum MemoryRunner {
+    public static func load(client: MemoryClient, query: String) async throws -> LoadState<[MemoryItem]> {
+        let raw = try await Task.detached { try client.searchMemory(query, sourceId: nil) }.value
+        return MemoryOutcome.listing(raw)
+    }
+
+    public static func deletions(client: MemoryClient) async throws -> [String] {
+        let raw = try await Task.detached { try client.memoryDeletions() }.value
+        guard raw["items"] is [[String: Any]] else { throw AtlasError.core(code: "internal_error") }
+        return MemoryOutcome.deletionLines(raw)
+    }
+
+    public static func apply(client: MemoryClient, change: MemoryChange) async throws -> String {
+        let raw: [String: Any]
+        switch change {
+        case .remember(let text):
+            raw = try await Task.detached { try client.remember(text, options: [:]) }.value
+            try confirm(raw)
+            return "Atlas saved this memory."
+        case .correct(let item, let text):
+            raw = try await Task.detached { try client.correctMemory(item.memoryId, expectedVersion: item.version, text: text) }.value
+            try confirm(raw, id: item.memoryId, version: item.version + 1)
+            return "Atlas saved your correction."
+        case .expiry(let item, let date):
+            let expires = date?.ISO8601Format()
+            raw = try await Task.detached { try client.setMemoryExpiry(item.memoryId, expectedVersion: item.version, expiresAt: expires) }.value
+            try confirm(raw, id: item.memoryId, version: item.version)
+            return "Atlas saved your retention choice."
+        case .delete(let item):
+            raw = try await Task.detached { try client.deleteMemory([item.memoryId]) }.value
+            guard let deleted = raw["deleted"] as? [String], let missing = raw["not_found"] as? [String], deleted + missing == [item.memoryId] else {
+                throw AtlasError.core(code: "internal_error")
+            }
+            return MemoryOutcome.deletionMessage(raw)
+        }
+    }
+
+    private static func confirm(_ raw: [String: Any], id: String? = nil, version: Int? = nil) throws {
+        guard let record = MemoryOutcome.item(raw), id.map({ $0 == record.memoryId }) ?? true, version.map({ $0 == record.version }) ?? true else {
+            throw AtlasError.core(code: "internal_error")
+        }
+    }
+}

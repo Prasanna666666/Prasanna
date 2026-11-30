@@ -933,6 +933,9 @@ struct SettingsView: View {
                 section("Privacy") {
                     Text("Atlas works on this Mac. Your questions and your sources are never sent to a cloud service.").foregroundStyle(theme.textSecondary)
                 }
+                section("What Atlas remembers") {
+                    MemorySection(model: model)
+                }
                 section("Local models and runtime") {
                     Toggle("Research mode (slower, for harder questions)", isOn: Binding(get: { model.research }, set: { value in Task { await model.setResearch(value) } }))
                     Text("Research mode switches off again when Atlas restarts.").font(TextStyle.caption).foregroundStyle(theme.textMuted)

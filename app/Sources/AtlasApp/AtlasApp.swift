@@ -201,6 +201,11 @@ final class AppModel: ObservableObject {
     @Published var updateMessage: String?
     @Published var backups: LoadState<BackupView> = .idle
     @Published var backupMessage: String?
+    @Published private(set) var memories: LoadState<[MemoryItem]> = .idle
+    @Published private(set) var memoryAudit: [String] = []
+    @Published private(set) var memoryMessage: String?
+    @Published private(set) var savingMemory = false
+    private var memoryRequest: UUID?
     @Published var offeredSources: [String] = []
     // Own records (Calendar, Contacts, Notes)
     @Published var editsAvailable = false
@@ -832,6 +837,45 @@ final class AppModel: ObservableObject {
     func declineCurrent() { if var flow = approval { flow.declined(); approval = flow } }
     func dismissApproval() { approval = nil }
 
+    // MARK: governed memory
+
+    func loadMemories(query: String) async {
+        guard let client else { return }
+        let request = UUID()
+        memoryRequest = request
+        memories = .loading
+        memoryAudit = []
+        do {
+            let items = try await MemoryRunner.load(client: client, query: query)
+            guard memoryRequest == request else { return }
+            memories = items
+        } catch {
+            if memoryRequest == request { memories = .failed(MemoryOutcome.errorMessage(error)) }
+            return
+        }
+        do {
+            let audit = try await MemoryRunner.deletions(client: client)
+            if memoryRequest == request { memoryAudit = audit }
+        } catch {
+            if memoryRequest == request { memoryAudit = ["The deletion history is unavailable."] }
+        }
+    }
+
+    func changeMemory(_ change: MemoryChange, query: String) async -> Bool {
+        guard let client, !savingMemory else { return false }
+        savingMemory = true
+        memoryMessage = nil
+        defer { savingMemory = false }
+        do {
+            memoryMessage = try await MemoryRunner.apply(client: client, change: change)
+            await loadMemories(query: query)
+            return true
+        } catch {
+            memoryMessage = MemoryOutcome.errorMessage(error)
+            return false
+        }
+    }
+
     // MARK: settings
 
     func loadSettings() async {
@@ -977,6 +1021,9 @@ final class AppModel: ObservableObject {
 
         let withdrawn = before.subtracting(scope)
         library = Withdrawal.library(library, withdrawn: withdrawn)
+        memoryRequest = nil
+        memories = .idle
+        memoryAudit = []
         closeEvidence()
         for index in turns.indices {
             if let answer = turns[index].answer, Withdrawal.hides(answer, withdrawn: withdrawn) {
