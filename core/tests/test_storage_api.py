@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import pytest
 from test_client import atlas_client
-from test_operations_api import OpsWorld
+from test_operations_api import OpsWorld, _engine
 
 from atlas_core import contracts
 from atlas_core.storage import GIB, NEVER, report, status
@@ -73,6 +73,32 @@ def test_the_owner_reads_the_storage_view_over_the_signed_api_and_a_paired_devic
     with pytest.raises(atlas_client.ClientError) as e:
         world.device().storage()
     assert e.value.code == "forbidden"
+
+
+def test_storage_shows_only_atlas_bundles_in_the_configured_backup_folder(tmp_path):
+    world = OpsWorld(tmp_path)
+    world.extra["backups"] = _engine(tmp_path / "core", world.clock)
+    world.build().start()
+    try:
+        owner = world.client()
+        folder = tmp_path / "external"
+        folder.mkdir()
+        bundle = folder / "atlas-backup-20261129T150000Z"
+        bundle.mkdir()
+        (bundle / "manifest.json").write_bytes(b"synthetic")
+        (bundle / "tasks.db").write_bytes(b"sample")
+        (folder / "owner-document.txt").write_bytes(b"unrelated")
+        (bundle / "link").symlink_to(folder / "owner-document.txt")
+        owner.set_backup(destination=str(folder))
+
+        view = owner.storage()
+        contracts.validate("StorageStatus", view, "1.1")
+        assert {entry["category"]: entry["bytes"] for entry in view["categories"]}["backups"] == len(b"syntheticsample")
+
+        folder.rename(tmp_path / "disconnected")
+        assert "backups" not in {entry["category"] for entry in owner.storage()["categories"]}
+    finally:
+        world.close()
 
 
 def test_a_storage_pressure_notification_carries_only_its_kind_and_level():

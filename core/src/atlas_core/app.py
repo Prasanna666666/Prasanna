@@ -368,7 +368,8 @@ class Core:
         )
 
     def _storage_report(self) -> StorageReport:
-        return storage_report(self.config.data_dir, usage=self.config.disk_usage)  # read at each call: a test may swap the disk
+        paths = self.backups.usage_paths() if self.backups is not None else None
+        return storage_report(self.config.data_dir, backup_paths=paths, usage=self.config.disk_usage)
 
     def _storage_status(self) -> dict[str, Any]:
         """The owner's storage view (UC-044, UC-L24): sizes by category, free space, pressure and what Atlas does about it. Nothing is deleted to make room."""

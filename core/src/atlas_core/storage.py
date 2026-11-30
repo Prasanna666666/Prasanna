@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -54,7 +54,7 @@ class StorageReport:
 
 def _file_info(path: Path) -> tuple[int, int]:
     try:
-        info = path.stat()
+        info = path.lstat()
     except FileNotFoundError:
         # A background writer may have replaced or removed this name since listing it.
         return 0, 0
@@ -85,7 +85,12 @@ def pressure_of(free: int, total: int) -> str:
 
 
 def report(
-    data_dir: Path, *, backups_dir: Path | None = None, budget_bytes: int | None = None, usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage
+    data_dir: Path,
+    *,
+    backups_dir: Path | None = None,
+    backup_paths: Sequence[Path] | None = None,
+    budget_bytes: int | None = None,
+    usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage,
 ) -> StorageReport:
     """What the Core's data uses, where. Originals are never copied into the data folder, so they are not counted: the report says what Atlas itself holds."""
     counted: dict[str, int] = {name: sum(_size(data_dir / f) for f in files) for name, files in CATEGORIES.items()}
@@ -93,7 +98,9 @@ def report(
     counted["models"] = _size(data_dir / "models")
     counted["history"] = _size(data_dir / "history")
     counted["other"] = sum(_size(p) for p in data_dir.iterdir() if p.name not in known) if data_dir.exists() else 0
-    if backups_dir is not None:
+    if backup_paths is not None:
+        counted["backups"] = sum(_size(path) for path in backup_paths)
+    elif backups_dir is not None:
         counted["backups"] = _size(backups_dir)
     total, _used, free = usage(data_dir if data_dir.exists() else data_dir.parent)
     level = pressure_of(free, total)

@@ -27,7 +27,7 @@ from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any, Protocol
 
-from .backup import BackupError, VerifyResult, create_backup, verify_backup
+from .backup import MANIFEST, BackupError, VerifyResult, create_backup, verify_backup
 
 SETTINGS_FILE = "backup-settings.json"
 DEFAULT_KEEP, MAX_KEEP = 7, 30
@@ -180,6 +180,19 @@ class BackupSchedule:
         """The finished backups in `destination`, newest first: only folders named exactly as create_backup names them, never a link."""
         found = [p for p in destination.iterdir() if BACKUP_NAME.match(p.name) and not p.is_symlink() and p.is_dir()]
         return sorted(found, key=lambda p: p.name, reverse=True)
+
+    def usage_paths(self) -> tuple[Path, ...] | None:
+        """Atlas bundles in the chosen destination. Listing them does not write or open a backup."""
+        raw = self._state["destination"]
+        if not isinstance(raw, str) or not Path(raw).is_absolute():
+            return None
+        try:
+            destination = Path(raw).resolve()
+            if destination.is_relative_to(self._data_dir.resolve()):
+                return None
+            return tuple(path for path in self._backups(destination) if (path / MANIFEST).is_file())
+        except OSError:
+            return None  # the destination is unavailable; the storage report still works
 
     def _prune(self, destination: Path) -> None:
         verified = [p for p in self._backups(destination) if self._engine.verify(p).ok]
