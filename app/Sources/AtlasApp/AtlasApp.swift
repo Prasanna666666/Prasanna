@@ -911,7 +911,11 @@ final class AppModel: ObservableObject {
     }
 
     func loadBriefingSchedule() async {
-        guard let client, !savingBriefingSchedule else { return }
+        guard !savingBriefingSchedule else { return }
+        guard let client else {
+            briefingSchedule = .unavailable(.coreUnreachable)
+            return
+        }
         briefingSchedule = .loading
         do {
             let status = try await Task.detached { try client.briefingSchedule() }.value

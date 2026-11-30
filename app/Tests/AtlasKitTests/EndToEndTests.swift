@@ -47,8 +47,10 @@ final class EndToEndTests: XCTestCase {
         let base = URL(fileURLWithPath: "/tmp/atl" + UUID().uuidString.prefix(8).lowercased())  // a Unix socket path must stay under 104 bytes
         let dataDir = base.appendingPathComponent("core").path, socket = base.appendingPathComponent("run/core.sock").path
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let documents = base.appendingPathComponent("documents")
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
         try CoreTestKeychain.verifyEmpty(python: python)
-        let launcher = CoreLauncher(executable: URL(fileURLWithPath: python), arguments: ["-m", "atlas_core.serve"])
+        let launcher = CoreLauncher(executable: URL(fileURLWithPath: python), arguments: ["-m", "atlas_core.serve", "--documents-source", "documents=\(documents.path)"])
         defer {
             launcher.stop()
             CoreTestKeychain.clean(python: python)
@@ -69,11 +71,24 @@ final class EndToEndTests: XCTestCase {
         XCTAssertNil(launcher.bootstrapCode)
         XCTAssertEqual((try owner.consent()["grants"] as? [Any])?.count, 0)  // signed, owner-only, over the real socket
         XCTAssertEqual(try owner.mode(), "default")
+        XCTAssertNil(try owner.latestBriefing())
+        let schedule = try XCTUnwrap(BriefingSchedule(cadence: .weekly, hour: 8, minute: 15, weekday: 0))
+        XCTAssertEqual(try owner.setBriefingSchedule(schedule).schedule, schedule)
+        XCTAssertThrowsError(try intruder.briefingSchedule())
+        let watchers = try owner.updateSourceWatcher("documents", change: .limits(cadenceMinutes: 23, dailyBudget: 5))
+        XCTAssertEqual(watchers.first { $0.id == "documents" }?.state, .stopped)
+        XCTAssertThrowsError(try intruder.sourceWatchers())
 
         launcher.stop()  // shutdown, then a restart with the same data folder: the owner is still enrolled and needs no code
         try launcher.start(dataDir: dataDir, socket: socket)
         let again = CoreClient(socketPath: socket, signer: signer, clientID: "owner-swift-ci-0001")
         XCTAssertEqual((try again.consent()["grants"] as? [Any])?.count, 0)
+        XCTAssertEqual(try again.briefingSchedule().schedule, schedule)
+        XCTAssertNil(try again.setBriefingSchedule(nil).schedule)
+        let watcher = try XCTUnwrap(again.sourceWatchers().first { $0.id == "documents" })
+        XCTAssertEqual(watcher.state, .stopped)
+        XCTAssertEqual(watcher.cadenceMinutes, 23)
+        XCTAssertEqual(watcher.dailyBudget, 5)
         XCTAssertThrowsError(try intruder.enrolSelf(bootstrapCode: launcher.bootstrapCode), "even the new code cannot create a second owner")
     }
 
