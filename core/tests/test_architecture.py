@@ -26,6 +26,8 @@ LAYER = {
     "gate": 4,
     "evidence": 4,
     "documents": 4,
+    "document_formats": 1,
+    "document_worker": 2,
     "designation": 4,
     "access": 4,
     "mail": 4,

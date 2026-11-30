@@ -102,9 +102,10 @@ def _ins(code: int, jt: int, jf: int, k: int) -> bytes:
     return struct.pack("HBBI", code, jt, jf, k)
 
 
-def filter_program(arch: int, socket_nr: int) -> bytes:
-    """The classic-BPF program: wrong architecture -> kill; io_uring_setup -> EPERM; socket(domain != AF_UNIX) -> EPERM; everything else allowed."""
+def filter_program(arch: int, socket_nr: int, *, allow_unix: bool = True) -> bytes:
+    """Deny socket creation (optionally allowing AF_UNIX) and io_uring_setup on the expected architecture."""
     ld, jeq, ret = 0x20, 0x15, 0x06
+    denied = _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM)
     return b"".join(
         [
             _ins(ld, 0, 0, 4),  # 0: arch
@@ -115,7 +116,7 @@ def filter_program(arch: int, socket_nr: int) -> bytes:
             _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM),  # 5
             _ins(jeq, 1, 0, socket_nr),  # 6: socket -> 8, else 7
             _ins(ret, 0, 0, SECCOMP_RET_ALLOW),  # 7
-            _ins(ld, 0, 0, 16),  # 8: first argument (the domain)
+            _ins(ld, 0, 0, 16) if allow_unix else denied,  # 8: read the domain or refuse all sockets
             _ins(jeq, 1, 0, AF_UNIX),  # 9: AF_UNIX -> 11, else 10
             _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM),  # 10
             _ins(ret, 0, 0, SECCOMP_RET_ALLOW),  # 11
@@ -123,7 +124,7 @@ def filter_program(arch: int, socket_nr: int) -> bytes:
     )
 
 
-def install_network_deny() -> str:
+def install_network_deny(*, allow_unix: bool = True) -> str:
     """Apply the filter to THIS process (and everything it starts). Returns the mechanism name, or raises SandboxUnavailable. Linux only; macOS uses `launch_prefix`."""
     if sys.platform == "darwin":
         return verify_launcher_sandbox()  # the confinement was applied from outside by `sandbox-exec`; this process asks the OS instead of believing anyone
@@ -132,7 +133,7 @@ def install_network_deny() -> str:
     known = ARCHES.get(platform.machine())
     if known is None:
         raise SandboxUnavailable("architecture")
-    program = filter_program(*known)
+    program = filter_program(*known, allow_unix=allow_unix)
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
         raise SandboxUnavailable("no_new_privs")

@@ -29,7 +29,8 @@ from typing import Any, Protocol
 from kit.db import connect
 
 from .access import AccessCheck
-from .documents import FETCH_CHUNK, IndexStore, paragraph_blocks, terms
+from .document_formats import paragraph_blocks
+from .documents import FETCH_CHUNK, IndexStore, terms
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
 from .policy import PermissionRevoked

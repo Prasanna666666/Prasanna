@@ -12,9 +12,10 @@ from conftest import KEY
 from synthetic_files import docx, docx_xml, encrypted_pdf, pdf
 from test_documents import build, make
 
-from atlas_core import contracts, documents
+from atlas_core import contracts, document_formats, documents
 from atlas_core.access import AllowAll
-from atlas_core.documents import DocumentIndex, DocxExtractor, ExtractionError, PdfExtractor
+from atlas_core.document_formats import DocxExtractor, ExtractionError, PdfExtractor
+from atlas_core.documents import DocumentIndex
 from atlas_core.evidence import CitationError, resolve
 
 PAGE_SENTINEL = "PDFPAGE-SENTINEL-4417"
@@ -111,7 +112,7 @@ HOSTILE = {
         "corrupt",
     ),
     "bad-xml.docx": (lambda: docx(document_xml=b"<w:document><w:body><w:p>"), "corrupt"),
-    "zip-bomb.docx": (lambda: docx(document_xml=docx_xml(["x"])[:-30] + b" " * (documents.MAX_TEXT_CHARS + 10) + docx_xml(["x"])[-30:]), "oversized"),
+    "zip-bomb.docx": (lambda: docx(document_xml=docx_xml(["x"])[:-30] + b" " * (document_formats.MAX_TEXT_CHARS + 10) + docx_xml(["x"])[-30:]), "oversized"),
     "empty.pdf": (lambda: pdf([[]]), "unreadable"),
 }
 
@@ -141,19 +142,19 @@ def test_an_encrypted_corrupt_oversized_or_hostile_file_is_refused_with_its_reas
 def test_a_file_above_the_size_limit_is_too_large_and_a_text_bomb_inside_a_pdf_is_oversized(tmp_path, monkeypatch):
     index = make(tmp_path, {"huge.pdf": b"%PDF-1.4\n" + b"0" * (documents.MAX_BYTES + 1)})
     assert build(index)["failed_reasons"] == {"oversized": 1}
-    monkeypatch.setattr(documents, "MAX_TEXT_CHARS", 40)
+    monkeypatch.setattr(document_formats, "MAX_TEXT_CHARS", 40)
     with pytest.raises(ExtractionError) as e:
         PdfExtractor().extract(pdf([["a" * 30], ["b" * 30]]))
     assert e.value.reason == "oversized"
-    monkeypatch.setattr(documents, "MAX_PAGES", 2)
-    monkeypatch.setattr(documents, "MAX_TEXT_CHARS", 10_000)
+    monkeypatch.setattr(document_formats, "MAX_PAGES", 2)
+    monkeypatch.setattr(document_formats, "MAX_TEXT_CHARS", 10_000)
     with pytest.raises(ExtractionError) as e:
         PdfExtractor().extract(pdf([["a"], ["b"], ["c"]]))
     assert e.value.reason == "oversized"
 
 
 def test_a_compressed_pdf_stream_that_inflates_past_the_limit_is_refused_not_read(monkeypatch):
-    monkeypatch.setattr(documents, "MAX_TEXT_CHARS", 5_000)
+    monkeypatch.setattr(document_formats, "MAX_TEXT_CHARS", 5_000)
     content = ("BT /F1 12 Tf 72 720 Td " + "(" + "A" * 20_000 + ") Tj ET").encode()
     packed = zlib.compress(content, 9)
     data = pdf([["placeholder"]]).replace(b"<< /Length ", b"<< /Filter /FlateDecode /Length ", 1)
@@ -167,7 +168,8 @@ def test_a_compressed_pdf_stream_that_inflates_past_the_limit_is_refused_not_rea
 
 
 def test_a_pdf_that_takes_too_long_is_refused_as_timeout_between_pages():
-    ticks = iter([0.0, 1.0, documents.EXTRACT_SECONDS + 1.0, documents.EXTRACT_SECONDS + 2.0, documents.EXTRACT_SECONDS + 3.0])
+    limit = document_formats.EXTRACT_SECONDS
+    ticks = iter([0.0, 1.0, limit + 1.0, limit + 2.0, limit + 3.0])
     with pytest.raises(ExtractionError) as e:
         PdfExtractor(clock=lambda: next(ticks)).extract(pdf([["one"], ["two"], ["three"]]))
     assert e.value.reason == "timeout"

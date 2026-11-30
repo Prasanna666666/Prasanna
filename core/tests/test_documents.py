@@ -10,11 +10,12 @@ from typing import Any
 import pytest
 from conftest import KEY, World, grant, request
 
-from atlas_core import documents
+from atlas_core import document_formats, documents
 from atlas_core.access import AllowAll
 from atlas_core.answer import NO_EVIDENCE_TEXT
 from atlas_core.contracts import validate
-from atlas_core.documents import DocumentIndex, ExtractionError, TextExtractor, source_id_for
+from atlas_core.document_formats import ExtractionError, TextExtractor
+from atlas_core.documents import DocumentIndex, source_id_for
 from atlas_core.evidence import CitationError, resolve
 from atlas_core.service import SimulatedCrash
 
@@ -83,7 +84,7 @@ def test_blocks_are_exact_paragraph_spans_and_every_passage_resolves_to_its_text
 def test_a_long_paragraph_is_split_into_blocks_never_cut(tmp_path):
     text = ("word " * 600).strip()
     ex = TextExtractor().extract(text.encode())
-    assert len(ex.blocks) > 1 and all(b - a <= documents.MAX_BLOCK_CHARS for a, b in ex.blocks)
+    assert len(ex.blocks) > 1 and all(b - a <= document_formats.MAX_BLOCK_CHARS for a, b in ex.blocks)
     assert "".join(text[a:b] for a, b in ex.blocks).replace(" ", "") == text.replace(" ", "")  # every character is in some block
 
 
@@ -137,7 +138,7 @@ def test_a_file_that_cannot_be_read_in_full_is_an_explicit_outcome_never_skipped
 
 def test_an_oversized_file_and_a_parser_bomb_are_refused_not_truncated(tmp_path, monkeypatch):
     monkeypatch.setattr(documents, "MAX_BYTES", 100)
-    monkeypatch.setattr(documents, "MAX_BLOCKS", 3)
+    monkeypatch.setattr(document_formats, "MAX_BLOCKS", 3)
     index = make(tmp_path, {"big.txt": "x" * 101, "bomb.txt": "a\n\nb\n\nc\n\nd\n\ne", "ok.txt": "fine text"})
     cov = build(index)
     assert cov["reasons"] == {"oversized": 2} and cov["failed"] == 2 and cov["searched"] == 1
