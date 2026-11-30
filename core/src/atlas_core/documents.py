@@ -31,8 +31,10 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
-from xml.etree import ElementTree
+from xml.etree.ElementTree import ParseError
 
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 from kit.db import connect
 
 from .access import AccessCheck
@@ -181,7 +183,7 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 class DocxExtractor:
-    """Word .docx (zip + XML, standard library only). One paragraph of the document is one block, so a citation names the paragraph. Refused, never guessed or cut:
+    """Word .docx (zip + hardened XML). One paragraph of the document is one block, so a citation names the paragraph. Refused, never guessed or cut:
     a password-protected file or an encrypted zip part ('encrypted'), a file that is not a valid Office zip, has no document part, declares a DTD or entity (an entity
     bomb or external entity) or has invalid XML ('corrupt'), and a part that expands beyond the text limit ('oversized')."""
 
@@ -216,12 +218,10 @@ class DocxExtractor:
 
     @staticmethod
     def _paragraphs(xml: bytes) -> list[str]:
-        if re.search(rb"<!(?:DOCTYPE|ENTITY)", xml, re.IGNORECASE):
-            raise ExtractionError("corrupt")
         out: list[str] = []
         stack: list[list[str]] = []
         try:
-            for event, element in ElementTree.iterparse(io.BytesIO(xml), events=("start", "end")):  # noqa: S314 - a DTD or entity was refused above, so no entity is ever expanded
+            for event, element in ElementTree.iterparse(io.BytesIO(xml), events=("start", "end"), forbid_dtd=True):
                 tag = element.tag
                 if event == "start":
                     if tag == f"{_W}p":
@@ -239,7 +239,7 @@ class DocxExtractor:
                     stack[-1].append("\n")
                 if tag != f"{_W}t":
                     element.clear()
-        except ElementTree.ParseError:
+        except (ParseError, DefusedXmlException):
             raise ExtractionError("corrupt") from None
         return [re.sub(r"\n[ \t\r]*\n", "\n", p) for p in out]  # a paragraph stays one paragraph: its line breaks never make it two
 

@@ -72,6 +72,16 @@ def test_a_docx_paragraph_is_one_block_and_resolves_exactly_including_table_cell
     assert cell["text"] == "Cell beta" and resolve(cell["evidence"], index) == "Cell beta"
 
 
+def test_word_prohibits_document_type_declarations_independent_of_xml_encoding():
+    document = docx_xml(["A synthetic paragraph."]).decode("utf-8")
+    root = document.index("<w:document")
+    with_declaration = document[:root] + "<!DOCTYPE document>" + document[root:]
+    for encoding in ("utf-8", "utf-16"):
+        with pytest.raises(ExtractionError) as error:
+            DocxExtractor().extract(docx(document_xml=with_declaration.replace("UTF-8", encoding.upper()).encode(encoding)))
+        assert error.value.reason == "corrupt"
+
+
 def _zip_without_document() -> bytes:
     import io
     import zipfile
