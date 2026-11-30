@@ -125,6 +125,17 @@ public final class CoreClient {
     public func backupNow() throws -> [String: Any] { try object(call("POST", "/v1/backup/run", [:])) }
     public func verifyBackupNow() throws -> [String: Any] { try object(call("POST", "/v1/backup/verify", [:])) }
 
+    public func briefingSchedule() throws -> BriefingScheduleStatus {
+        try BriefingScheduleStatus(response: object(call("GET", "/v1/briefing")))
+    }
+
+    public func setBriefingSchedule(_ schedule: BriefingSchedule?) throws -> BriefingScheduleStatus {
+        let value: Any = schedule?.requestBody as Any? ?? NSNull()
+        let status = try BriefingScheduleStatus(response: object(call("POST", "/v1/briefing/schedule", ["schedule": value])))
+        guard status.schedule == schedule else { throw AtlasError.core(code: "internal_error") }
+        return status
+    }
+
     /// The owner's governed memory (owner client only). The Core answers not_found when it keeps no memory.
     public func remember(_ text: String, options: [String: Any] = [:]) throws -> [String: Any] {
         var body = options

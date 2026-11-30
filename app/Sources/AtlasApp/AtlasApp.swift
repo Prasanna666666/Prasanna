@@ -202,6 +202,9 @@ final class AppModel: ObservableObject {
     @Published var backups: LoadState<BackupView> = .idle
     @Published var backupMessage: String?
     @Published private(set) var memories: LoadState<[MemoryItem]> = .idle
+    @Published private(set) var briefingSchedule: LoadState<BriefingScheduleStatus> = .idle
+    @Published private(set) var briefingScheduleMessage: String?
+    @Published private(set) var savingBriefingSchedule = false
     @Published private(set) var memoryAudit: [String] = []
     @Published private(set) var memoryMessage: String?
     @Published private(set) var savingMemory = false
@@ -877,6 +880,35 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: settings
+
+    func loadBriefingSchedule() async {
+        guard let client, !savingBriefingSchedule else { return }
+        briefingSchedule = .loading
+        do {
+            let status = try await Task.detached { try client.briefingSchedule() }.value
+            guard !Task.isCancelled, self.client === client else { return }
+            briefingSchedule = .loaded(status)
+        } catch {
+            guard !Task.isCancelled, self.client === client else { return }
+            briefingSchedule = .failed((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error"))
+        }
+    }
+
+    func setBriefingSchedule(_ schedule: BriefingSchedule?) async {
+        guard let client, !savingBriefingSchedule else { return }
+        savingBriefingSchedule = true
+        briefingScheduleMessage = nil
+        defer { savingBriefingSchedule = false }
+        do {
+            let status = try await Task.detached { try client.setBriefingSchedule(schedule) }.value
+            guard self.client === client else { return }
+            briefingSchedule = .loaded(status)
+            briefingScheduleMessage = schedule == nil ? "Scheduled briefings are off." : "Briefing schedule saved."
+        } catch {
+            guard self.client === client else { return }
+            briefingScheduleMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")
+        }
+    }
 
     func loadSettings() async {
         guard let client else { return }

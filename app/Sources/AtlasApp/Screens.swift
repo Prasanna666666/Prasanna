@@ -936,6 +936,9 @@ struct SettingsView: View {
                 section("What Atlas remembers") {
                     MemorySection(model: model)
                 }
+                section("Briefing schedule") {
+                    BriefingScheduleSection(model: model)
+                }
                 section("Local models and runtime") {
                     Toggle("Research mode (slower, for harder questions)", isOn: Binding(get: { model.research }, set: { value in Task { await model.setResearch(value) } }))
                     Text("Research mode switches off again when Atlas restarts.").font(TextStyle.caption).foregroundStyle(theme.textMuted)
