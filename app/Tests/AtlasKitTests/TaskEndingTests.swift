@@ -86,6 +86,8 @@ final class RestartingCore: QuestionClient, SearchOnlyClient {
     var cancelled: [String] = []
     var cancelAttempts = 0
     var answers = 0
+    var polledTaskIDs: [String] = []
+    var answeredTaskIDs: [String] = []
     var onAsk: () -> Void = {}
     init(downForPolls: Int, downForCancels: Int = 0, states: [String], reason: String? = nil) {
         self.downForPolls = downForPolls; self.downForCancels = downForCancels; self.states = states; self.reason = reason
@@ -93,6 +95,7 @@ final class RestartingCore: QuestionClient, SearchOnlyClient {
 
     func ask(question: String, scope: [String]) throws -> String { onAsk(); return "task-1" }
     func state(_ taskID: String) throws -> String {
+        polledTaskIDs.append(taskID)
         if downForPolls > 0 { downForPolls -= 1; throw AtlasError.local("unreachable") }
         if !cancelled.isEmpty { return "cancelled" }  // the Core recorded the Stop durably
         return states.isEmpty ? "completed" : states.removeFirst()
@@ -102,13 +105,34 @@ final class RestartingCore: QuestionClient, SearchOnlyClient {
         if downForCancels > 0 { downForCancels -= 1; throw AtlasError.local("unreachable") }
         cancelled.append(taskID)
     }
-    func answer(_ taskID: String) throws -> [String: Any] { answers += 1; return ["answer": "done", "citations": [["quote": "q"]], "limitations": []] }
+    func answer(_ taskID: String) throws -> [String: Any] {
+        answers += 1
+        answeredTaskIDs.append(taskID)
+        return ["answer": "done", "citations": [["quote": "q"]], "limitations": []]
+    }
     func failureReason(_ taskID: String) throws -> String? { reason }
     func searchOnly(_ taskID: String) throws -> [String: Any] { [:] }
 }
 
 @MainActor
 final class QuestionRestartTests: XCTestCase {
+    func testReopeningHistoryFollowsTheSameDurableTaskAcrossARestartWithoutSubmitting() async throws {
+        let core = RestartingCore(downForPolls: 2, states: ["queued", "running", "completed"])
+        core.onAsk = { XCTFail("Reopening history must not submit another question") }
+        let stop = StopSignal()
+        var states: [String] = []
+        let result = try await QuestionRunner.resume(client: core, id: "saved-task", stop: stop, pollNanoseconds: 1_000) { state in
+            XCTAssertEqual(stop.taskID, "saved-task")
+            states.append(state)
+        }
+        guard case .answered(.completed, _) = result else { return XCTFail("Expected the saved task's answer") }
+        XCTAssertEqual(states, ["queued", "running", "completed"])
+        XCTAssertEqual(core.polledTaskIDs, Array(repeating: "saved-task", count: 5))
+        XCTAssertEqual(core.answeredTaskIDs, ["saved-task"])
+        XCTAssertTrue(core.cancelled.isEmpty)
+        XCTAssertNil(stop.taskID)
+    }
+
     func testACoreRestartWhileTheTaskRunsIsWaitedOutAndTheTaskEndsAsTheCoreSays() async throws {
         let core = RestartingCore(downForPolls: 5, states: ["running", "completed"])
         let result = try await QuestionRunner.runWithFallback(client: core, question: "q", scope: ["documents"], stop: StopSignal(), pollNanoseconds: 1_000, reconnectPolls: 10)

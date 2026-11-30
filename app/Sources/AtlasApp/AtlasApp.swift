@@ -746,6 +746,10 @@ final class AppModel: ObservableObject {
 
     func openHistory(_ entry: HistoryEntry) async {
         guard let client else { return }
+        if entry.answer == .pending {
+            await resumeHistory(entry, client: client)
+            return
+        }
         let token = generation.token()
         let historyToken = historyGeneration.token()
         let result = await HistoryRunner.open(client: client, entry: entry)
@@ -756,6 +760,54 @@ final class AppModel: ObservableObject {
         case .notice(let text):
             turns.append(Turn(question: entry.question, answer: nil, phase: nil, failure: nil, taskID: entry.id, note: text))
         }
+    }
+
+    private func resumeHistory(_ entry: HistoryEntry, client: CoreClient) async {
+        guard gate.begin() else { return }
+        busy = true
+        failure = nil
+        closeEvidence()
+        defer { busy = false; gate.end() }
+
+        let token = generation.token()
+        let historyToken = historyGeneration.token()
+        let turn = Turn(question: entry.question, answer: nil, phase: TaskPhase.from(coreState: entry.state), failure: nil, taskID: entry.id)
+        if let existing = turns.firstIndex(where: { $0.taskID == entry.id }) {
+            turns[existing] = turn
+        } else {
+            turns.append(turn)
+        }
+        func index() -> Int? { turns.firstIndex { $0.id == turn.id } }
+        func isCurrent() -> Bool { generation.isCurrent(token) && historyGeneration.isCurrent(historyToken) }
+
+        do {
+            let result = try await QuestionRunner.resume(client: client, id: entry.id, stop: stopSignal) { state in
+                if isCurrent(), let i = index() { turns[i].phase = TaskPhase.from(coreState: state) }
+            }
+            if isCurrent(), let i = index() {
+                switch result {
+                case .answered(let phase, let raw):
+                    turns[i].phase = phase
+                    if (raw["limitations"] as? [String] ?? []).contains("answer_withheld") {
+                        turns[i].note = Withdrawal.removedNotice
+                    } else {
+                        turns[i].answer = AnswerView(raw)
+                    }
+                case .ended(let phase):
+                    turns[i].phase = phase
+                }
+            }
+        } catch {
+            if isCurrent(), let i = index() {
+                turns[i].phase = nil
+                turns[i].note = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")
+            }
+        }
+        if !isCurrent(), let i = index() {
+            turns[i].phase = nil
+            turns[i].note = Withdrawal.staleNotice
+        }
+        await loadHistory()
     }
 
     private func record(task text: String, phase: TaskPhase, id: String) {

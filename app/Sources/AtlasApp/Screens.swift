@@ -167,7 +167,8 @@ struct HistorySection: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Button(entry.question) { Task { await model.openHistory(entry) } }
                     .buttonStyle(.borderless)
-                    .accessibilityHint("Shows this question and its answer again.")
+                    .disabled(entry.answer == .pending && model.busy)
+                    .accessibilityHint(entry.answer == .pending ? "Follows the existing question until it finishes." : "Shows this question and its answer again.")
                 Text(entry.answerNotice ?? entry.stateLine).font(TextStyle.caption).foregroundStyle(theme.textMuted)
             }
             Spacer()

@@ -60,6 +60,25 @@ public enum QuestionRunner {
         stop.begin()
         defer { stop.end() }
         let id = try await Task.detached { try client.ask(question: question, scope: scope) }.value
+        return try await follow(client: client, id: id, stop: stop, pollNanoseconds: pollNanoseconds,
+                                reconnectPolls: reconnectPolls, onID: onID, onState: onState, onStopFailed: onStopFailed)
+    }
+
+    /// Follow a durable task from history. Core recovery owns execution; opening the task sends no submission.
+    public static func resume(
+        client: QuestionClient, id: String, stop: StopSignal, pollNanoseconds: UInt64 = 300_000_000,
+        reconnectPolls: Int = defaultReconnectPolls, onState: (String) -> Void = { _ in }
+    ) async throws -> QuestionOutcome {
+        stop.begin()
+        defer { stop.end() }
+        return try await follow(client: client, id: id, stop: stop, pollNanoseconds: pollNanoseconds,
+                                reconnectPolls: reconnectPolls, onID: { _ in }, onState: onState, onStopFailed: {})
+    }
+
+    private static func follow(
+        client: QuestionClient, id: String, stop: StopSignal, pollNanoseconds: UInt64,
+        reconnectPolls: Int, onID: (String) -> Void, onState: (String) -> Void, onStopFailed: () -> Void
+    ) async throws -> QuestionOutcome {
         let stopNow = stop.bind(id)
         onID(id)
         if stopNow {
