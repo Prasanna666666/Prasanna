@@ -312,7 +312,7 @@ jobs:
           build/Atlas.app/Contents/MacOS/Atlas > /tmp/atlas-app.log 2>&1 &
           app=$!
           for i in $(seq 1 60); do [ -S "$support/run/core.sock" ] && break; sleep 1; done
-          [ -S "$support/run/core.sock" ] || { echo "the app did not start its Core"; cat /tmp/atlas-app.log; ps aux | grep -i atlas | head; exit 1; }
+          [ -S "$support/run/core.sock" ] || { echo "the app did not start its Core"; exit 1; }
           core=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pid'])" "$support/run/core.pid")  # the pid file records the pid, start time, socket and data folder
           echo "app pid $app, core pid $core"
           sleep 4
@@ -322,15 +322,27 @@ jobs:
           for i in $(seq 1 20); do kill -0 "$core" 2>/dev/null || break; sleep 1; done
           if kill -0 "$core" 2>/dev/null; then echo "the Core outlived the app"; exit 1; fi
           echo "the app started its Core and the Core stopped with the app"
-      - uses: actions/upload-artifact@v4
+      - name: Scan the launch log and screenshot before publication
+        id: scan_launch
         if: always()
+        shell: bash
+        run: |
+          files=(/tmp/atlas-app.log)
+          if [ -f /tmp/atlas-launch.png ]; then files+=(/tmp/atlas-launch.png); fi
+          python3 -I core/tools/scan_artefacts.py "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scan_launch.outcome == 'success'
         with:
           name: mac-app-launch-screenshot
           path: /tmp/atlas-launch.png
           if-no-files-found: warn
+      - name: Scan the unpacked app before packaging
+        id: scan_bundle
+        run: python3 -I core/tools/scan_artefacts.py build/Atlas.app
       - name: Package the app for download
         run: ditto -c -k --keepParent build/Atlas.app Atlas-unsigned.zip
       - uses: actions/upload-artifact@v4
+        if: success() && steps.scan_bundle.outcome == 'success'
         with:
           name: Atlas-app-unsigned
           path: Atlas-unsigned.zip
