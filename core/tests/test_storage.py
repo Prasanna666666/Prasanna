@@ -153,7 +153,7 @@ def test_a_question_queued_during_an_index_slice_runs_before_more_index_work(tmp
         events = []
         queued = []
 
-        def queue_during_documents(limit):
+        def queue_during_documents(limit, *, yield_to=None):
             if not queued:
                 question, scope = world.question("en-total")
                 task, _ = core.service.submit(
@@ -161,12 +161,12 @@ def test_a_question_queued_during_an_index_slice_runs_before_more_index_work(tmp
                 )
                 queued.append(task["task_id"])
                 events.append("queued")
-            run_documents(limit)
+            run_documents(limit, yield_to=yield_to)
 
-        def observe_mail(limit):
+        def observe_mail(limit, *, yield_to=None):
             events.append("mail")
             assert core.tasks.answer(queued[0])["citations"]  # the real question produced a grounded answer before mail resumed
-            run_mail(limit)
+            run_mail(limit, yield_to=yield_to)
 
         monkeypatch.setattr(documents, "run", queue_during_documents)
         monkeypatch.setattr(mail, "run", observe_mail)

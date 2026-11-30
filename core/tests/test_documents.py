@@ -88,6 +88,16 @@ def test_a_long_paragraph_is_split_into_blocks_never_cut(tmp_path):
     assert "".join(text[a:b] for a, b in ex.blocks).replace(" ", "") == text.replace(" ", "")  # every character is in some block
 
 
+def test_an_index_slice_leaves_remaining_documents_pending_when_interactive_work_arrives(tmp_path):
+    index = make(tmp_path, {"one.txt": "One sample", "two.txt": "Another sample", "three.txt": "Third sample"})
+    index.scan()
+    check = iter([False, True])
+    first = index.run(yield_to=lambda: next(check))
+    assert first["indexed_now"] == 1 and first["complete"] is False
+    assert index.run()["indexed_now"] == 2
+    assert index.coverage()["complete"] is True
+
+
 def test_the_source_id_is_opaque_and_carries_nothing_of_the_file(tmp_path):
     index = make(tmp_path, {f"{NAME_SENTINEL}.txt": FACT})
     build(index)

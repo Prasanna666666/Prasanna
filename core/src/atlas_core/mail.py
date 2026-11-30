@@ -364,7 +364,7 @@ class MailIndex(IndexStore):
         )
 
     # -- indexing: parse and store, a bounded slice at a time, newest first ----------------------------------------------------------------------------------------
-    def run(self, max_messages: int = 10) -> dict[str, Any]:
+    def run(self, max_messages: int = 10, *, yield_to: Callable[[], bool] | None = None) -> dict[str, Any]:
         """Index at most `max_messages` pending messages, newest first (by stored date), then return, so a question is never queued behind a whole ingestion."""
         self._require()
         done = 0
@@ -373,6 +373,8 @@ class MailIndex(IndexStore):
         for message_id in self._pending(max_messages):
             if self.cancelled.is_set():
                 self._transaction(lambda: self._set_meta("paused", "cancelled"))
+                break
+            if yield_to is not None and yield_to():
                 break
             self._index_one(message_id)
             done += 1

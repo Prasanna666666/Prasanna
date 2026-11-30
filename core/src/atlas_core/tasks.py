@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   idempotency_key TEXT NOT NULL UNIQUE, request_hash TEXT NOT NULL, objective TEXT NOT NULL, checkpoint_step TEXT NOT NULL DEFAULT 'none',
   checkpoint_data TEXT NOT NULL DEFAULT '{}', terminal_reason TEXT NOT NULL DEFAULT 'none', policy_decision TEXT NOT NULL,
   started_at TEXT, finished_at TEXT, audit_ref TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tasks_queued ON tasks(created_at) WHERE state='queued';
 CREATE TABLE IF NOT EXISTS task_events (task_id TEXT NOT NULL, seq INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (task_id, seq));
 CREATE TABLE IF NOT EXISTS answers (task_id TEXT PRIMARY KEY, envelope TEXT NOT NULL);
 """
@@ -247,6 +248,10 @@ class TaskStore:
         marks = ",".join("?" for _ in states)
         with self._lock:
             return [r["task_id"] for r in self._conn.execute(f"SELECT task_id FROM tasks WHERE state IN ({marks}) ORDER BY created_at", states)]
+
+    def has_queued(self) -> bool:
+        with self._lock:
+            return self._conn.execute("SELECT 1 FROM tasks WHERE state='queued' LIMIT 1").fetchone() is not None
 
     # -- writing -------------------------------------------------------------------------------------------------------------------------
     def creator(self, task_id: str) -> str | None:

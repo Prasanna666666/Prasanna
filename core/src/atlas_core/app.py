@@ -535,7 +535,7 @@ class Core:
             self.memory.purge_expired()  # an expired memory is deleted for good even when nobody reads memory
         critical = self._disk_critical()
         for source_type, index in self.indexes.items():
-            if self.tasks.ids_in(("queued",)):
+            if self.tasks.has_queued():
                 return  # a question that arrived during maintenance gets the next round before any more indexing
             if not self.access.permitted(source_type):  # nothing is scanned or read without a current grant and platform permission
                 self._scanned.pop(source_type, None)
@@ -559,7 +559,7 @@ class Core:
                 self.source_watch.polled(source_type, prints, bool(index.coverage()["complete"]), now)
             if arrivals:
                 index.apply_arrivals(ARRIVAL_BATCH)
-            index.run(INDEX_SLICE)
+            index.run(INDEX_SLICE, yield_to=self.tasks.has_queued)
 
     def _refresh_adapter_types(self) -> None:
         """The record domains the owner may designate: all of them, except that Finance and Health wait for a passed restore drill when the Core was told to require one."""

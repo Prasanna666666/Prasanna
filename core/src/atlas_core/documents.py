@@ -585,7 +585,7 @@ class DocumentIndex(IndexStore):
             return int(self._conn.execute("SELECT count(*) AS n FROM arrivals").fetchone()["n"])
 
     # -- indexing: extract and store, a bounded slice at a time, newest first ------------------------------------------------------------------------
-    def run(self, max_docs: int = 10) -> dict[str, Any]:
+    def run(self, max_docs: int = 10, *, yield_to: Callable[[], bool] | None = None) -> dict[str, Any]:
         """Index at most `max_docs` pending documents, newest first, then return, so an interactive request is never queued behind a whole ingestion. Stops early, saying
         so, when cancelled or when the disk is nearly full; neither fails a document."""
         self._require()
@@ -600,6 +600,8 @@ class DocumentIndex(IndexStore):
             if self.free_bytes() < MIN_FREE_BYTES:
                 self._set_pause("disk_pressure")
                 break
+            if yield_to is not None and yield_to():
+                break  # this item remains pending for a later slice
             self._index_one(rel_path)
             done += 1
         return {"indexed_now": done, **self.coverage()}
