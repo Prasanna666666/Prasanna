@@ -140,6 +140,20 @@ public final class CoreClient {
         return status
     }
 
+    public func sourceWatchers() throws -> [SourceWatcher] {
+        try SourceWatcher.decodeList(object(call("GET", "/v1/watchers")))
+    }
+
+    public func updateSourceWatcher(_ id: String, change: SourceWatcherChange) throws -> [SourceWatcher] {
+        var body = change.requestBody
+        body["watcher_id"] = id
+        let watchers = try SourceWatcher.decodeList(object(call("POST", "/v1/watchers/settings", body)))
+        guard let watcher = watchers.first(where: { $0.id == id }), change.isConfirmed(by: watcher) else {
+            throw AtlasError.core(code: "internal_error")
+        }
+        return watchers
+    }
+
     /// The owner's governed memory (owner client only). The Core answers not_found when it keeps no memory.
     public func remember(_ text: String, options: [String: Any] = [:]) throws -> [String: Any] {
         var body = options

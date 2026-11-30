@@ -207,6 +207,10 @@ final class AppModel: ObservableObject {
     private var briefingRequest: UUID?
     @Published private(set) var briefingScheduleMessage: String?
     @Published private(set) var savingBriefingSchedule = false
+    @Published private(set) var sourceWatchers: LoadState<[SourceWatcher]> = .idle
+    @Published private(set) var watcherMessage: String?
+    @Published private(set) var savingWatcher = false
+    private var watcherRequest: UUID?
     @Published private(set) var memoryAudit: [String] = []
     @Published private(set) var memoryMessage: String?
     @Published private(set) var savingMemory = false
@@ -935,6 +939,43 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func loadSourceWatchers() async {
+        guard let client else {
+            sourceWatchers = .unavailable(.coreUnreachable)
+            return
+        }
+        let request = UUID()
+        watcherRequest = request
+        sourceWatchers = .loading
+        do {
+            let watchers = try await Task.detached { try client.sourceWatchers() }.value
+            guard !Task.isCancelled, watcherRequest == request, self.client === client else { return }
+            sourceWatchers = watchers.isEmpty ? .empty : .loaded(watchers)
+        } catch {
+            guard !Task.isCancelled, watcherRequest == request, self.client === client else { return }
+            sourceWatchers = .failed((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error"))
+        }
+    }
+
+    func updateSourceWatcher(_ watcher: SourceWatcher, change: SourceWatcherChange) async {
+        guard let client, !savingWatcher else { return }
+        savingWatcher = true
+        watcherMessage = nil
+        let request = UUID()
+        watcherRequest = request
+        defer { savingWatcher = false }
+        do {
+            let watchers = try await Task.detached { try client.updateSourceWatcher(watcher.id, change: change) }.value
+            guard watcherRequest == request, self.client === client else { return }
+            sourceWatchers = .loaded(watchers)
+            watcherMessage = "Watcher settings saved."
+        } catch {
+            guard watcherRequest == request, self.client === client else { return }
+            watcherMessage = (error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error")
+            await loadSourceWatchers()
+        }
+    }
+
     func loadSettings() async {
         guard let client else { return }
         let token = generation.token()
@@ -1082,6 +1123,9 @@ final class AppModel: ObservableObject {
         memories = .idle
         memoryAudit = []
         clearLatestBriefing()
+        watcherRequest = nil
+        sourceWatchers = .idle
+        watcherMessage = nil
         closeEvidence()
         for index in turns.indices {
             if let answer = turns[index].answer, Withdrawal.hides(answer, withdrawn: withdrawn) {
