@@ -233,7 +233,8 @@ jobs:
         working-directory: ios
         run: |
           udid="$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")"
-          xcodebuild test -project AtlasPhone.xcodeproj -scheme AtlasPhone -destination "id=$udid" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$PWD/phone-ui.xcresult"
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -project AtlasPhone.xcodeproj -scheme AtlasPhone -destination "id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$PWD/phone-ui.xcresult"
       - name: Scan the result bundle for personal-content sentinels before it is published (S3-C09)
         id: scan
         if: always()

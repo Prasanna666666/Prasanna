@@ -86,20 +86,6 @@ final class PairingLogicTests: XCTestCase {
 
 /// The phone engine against the real Core: pairing with a pinned key, reading, working offline, syncing, a conflict, and revocation. Needs `ATLAS_CI_PYTHON` (set by the CI `macos` job).
 final class PhoneEngineEndToEndTests: XCTestCase {
-    private let services = ["task-store", "designation-store", "documents-index", "mail-index", "edits-store", "finance-records", "finance-index", "health-records", "health-index", "calendar-index", "contacts-index", "notes-index", "photos-index", "model-record"].map { "atlas-\($0)" } + ["atlas-designation-anchor", "atlas-installation", "atlas-restore-journal"]
-
-    private func deleteKeychainItems() {
-        for service in services {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-            p.arguments = ["delete-generic-password", "-s", service]
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            try? p.run()
-            p.waitUntilExit()
-        }
-    }
-
     func testAPhonePairsReadsOfflineSyncsHandlesAConflictAndIsWipedWhenRevoked() throws {
         let environment = ProcessInfo.processInfo.environment
         if environment["CI"] != nil { XCTAssertNotNil(environment["ATLAS_CI_PYTHON"], "on CI this test must run, not be skipped") }
@@ -107,9 +93,9 @@ final class PhoneEngineEndToEndTests: XCTestCase {
         let base = URL(fileURLWithPath: "/tmp/atl" + UUID().uuidString.prefix(8).lowercased())
         let socket = base.appendingPathComponent("run/core.sock").path
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        deleteKeychainItems()
+        try CoreTestKeychain.verifyEmpty(python: python)
         let launcher = CoreLauncher(executable: URL(fileURLWithPath: python), arguments: ["-m", "atlas_core.serve"])
-        defer { launcher.stop(); deleteKeychainItems(); try? FileManager.default.removeItem(at: base) }
+        defer { launcher.stop(); CoreTestKeychain.clean(python: python); try? FileManager.default.removeItem(at: base) }
         try launcher.start(dataDir: base.appendingPathComponent("core").path, socket: socket)
 
         let owner = CoreClient(socketPath: socket, signer: Curve25519.Signing.PrivateKey(), clientID: "owner-phone-ci-0001")

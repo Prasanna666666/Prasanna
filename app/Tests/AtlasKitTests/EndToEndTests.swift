@@ -2,23 +2,44 @@ import CryptoKit
 import XCTest
 @testable import AtlasKit
 
-/// The real Swift launcher and client against the real Python Core, as separate processes over a real Unix socket. Skipped unless `ATLAS_CI_PYTHON` names a Python with `atlas_core`
-/// installed (the CI `macos` job sets it). The Core creates its keys in the real Keychain; they are removed afterwards.
-final class EndToEndTests: XCTestCase {
-    private let services = ["task-store", "designation-store", "documents-index", "mail-index", "edits-store", "model-record"].map { "atlas-\($0)" } + ["atlas-designation-anchor", "atlas-installation", "atlas-restore-journal"]
+/// These tests launch the production host. Read its Keychain inventory from the
+/// installed Core so a newly added store cannot leak into the next test.
+enum CoreTestKeychain {
+    static func verifyEmpty(python: String) throws { try run(python: python, operation: "check") }
 
-    private func deleteKeychainItems() {
-        for service in services {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-            p.arguments = ["delete-generic-password", "-s", service]
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            try? p.run()
-            p.waitUntilExit()
-        }
+    static func clean(python: String) {
+        do { try run(python: python, operation: "clean") }
+        catch { XCTFail("Could not remove the Core test's Keychain items") }
     }
 
+    private static func run(python: String, operation: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: python)
+        process.arguments = ["-c", """
+            import sys
+            from atlas_core.host import KEY_NAMES
+            from atlas_core.macos import KeychainAnchor, KeychainItems
+            from atlas_core.keyrestore import JOURNAL_ITEM, OWNER_ITEM
+
+            items = KeychainItems()
+            services = [f"atlas-{name}" for name in KEY_NAMES]
+            services += ["atlas-model-record", KeychainAnchor.SERVICE, OWNER_ITEM, JOURNAL_ITEM]
+            if sys.argv[1] == "check":
+                sys.exit(1 if any(items.read(service) is not None for service in services) else 0)
+            for service in services:
+                items.delete(service)
+            """, operation]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        _ = try XCTUnwrap(process.terminationStatus == 0 ? true : nil, "The Core integration test needs a clean, accessible Keychain")
+    }
+}
+
+/// The real Swift launcher and client against the real Python Core over a Unix
+/// socket. CI supplies the installed Core through ATLAS_CI_PYTHON.
+final class EndToEndTests: XCTestCase {
     func testTheSwiftLauncherStartsARealCoreAndTheSwiftClientEnrolsActsAsOwnerAndSurvivesARestart() throws {
         let environment = ProcessInfo.processInfo.environment
         if environment["CI"] != nil { XCTAssertNotNil(environment["ATLAS_CI_PYTHON"], "on CI this test must run, not be skipped") }  // GitHub Actions sets CI
@@ -26,11 +47,11 @@ final class EndToEndTests: XCTestCase {
         let base = URL(fileURLWithPath: "/tmp/atl" + UUID().uuidString.prefix(8).lowercased())  // a Unix socket path must stay under 104 bytes
         let dataDir = base.appendingPathComponent("core").path, socket = base.appendingPathComponent("run/core.sock").path
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        deleteKeychainItems()
+        try CoreTestKeychain.verifyEmpty(python: python)
         let launcher = CoreLauncher(executable: URL(fileURLWithPath: python), arguments: ["-m", "atlas_core.serve"])
         defer {
             launcher.stop()
-            deleteKeychainItems()
+            CoreTestKeychain.clean(python: python)
             try? FileManager.default.removeItem(at: base)
         }
 
@@ -75,9 +96,9 @@ final class EndToEndTests: XCTestCase {
     func testStopTerminatesWaitsForAndReapsTheCoreAndStartIsIdempotent() throws {
         guard ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] != nil || ProcessInfo.processInfo.environment["CI"] != nil else { throw XCTSkip("ATLAS_CI_PYTHON is not set") }
         let py = try python(), w = try workspace()
-        deleteKeychainItems()
+        try CoreTestKeychain.verifyEmpty(python: py)
         let launcher = CoreLauncher(executable: URL(fileURLWithPath: py), arguments: ["-m", "atlas_core.serve"])
-        defer { launcher.stop(); deleteKeychainItems(); try? FileManager.default.removeItem(at: w.base) }
+        defer { launcher.stop(); CoreTestKeychain.clean(python: py); try? FileManager.default.removeItem(at: w.base) }
         try launcher.start(dataDir: w.dataDir, socket: w.socket)
         let pid = try XCTUnwrap(launcher.processID)
         try launcher.start(dataDir: w.dataDir, socket: w.socket)  // a second start while running must not start a second Core
@@ -90,10 +111,10 @@ final class EndToEndTests: XCTestCase {
     func testARelaunchedAppReapsTheCoreItsPredecessorLeftBehindAndStartsOneCleanCore() throws {
         guard ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] != nil || ProcessInfo.processInfo.environment["CI"] != nil else { throw XCTSkip("ATLAS_CI_PYTHON is not set") }
         let py = try python(), w = try workspace()
-        deleteKeychainItems()
+        try CoreTestKeychain.verifyEmpty(python: py)
         let first = CoreLauncher(executable: URL(fileURLWithPath: py), arguments: ["-m", "atlas_core.serve"])
         let second = CoreLauncher(executable: URL(fileURLWithPath: py), arguments: ["-m", "atlas_core.serve"])
-        defer { first.stop(); second.stop(); deleteKeychainItems(); try? FileManager.default.removeItem(at: w.base) }
+        defer { first.stop(); second.stop(); CoreTestKeychain.clean(python: py); try? FileManager.default.removeItem(at: w.base) }
         do { try first.start(dataDir: w.dataDir, socket: w.socket) } catch { XCTFail("first.start threw: \(error)"); throw error }
         let oldPid = try XCTUnwrap(first.processID)
         // The app "crashed" without stopping its Core: a new app instance (a new launcher object) starts against the same folder and socket.
@@ -111,7 +132,7 @@ final class EndToEndTests: XCTestCase {
     func testAStaleSocketFileAndAStalePidFileDoNotPreventStartingAndAnUnrelatedPidIsNeverKilled() throws {
         guard ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] != nil || ProcessInfo.processInfo.environment["CI"] != nil else { throw XCTSkip("ATLAS_CI_PYTHON is not set") }
         let py = try python(), w = try workspace()
-        deleteKeychainItems()
+        try CoreTestKeychain.verifyEmpty(python: py)
         try FileManager.default.createDirectory(atPath: (w.socket as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: w.socket, contents: Data("stale".utf8))  // a leftover file where the socket goes
         let unrelated = Process()  // an unrelated process whose pid is written in the pid file: it must survive
@@ -120,7 +141,7 @@ final class EndToEndTests: XCTestCase {
         try unrelated.run()
         try String(unrelated.processIdentifier).write(toFile: (w.socket as NSString).deletingLastPathComponent + "/core.pid", atomically: true, encoding: .utf8)
         let launcher = CoreLauncher(executable: URL(fileURLWithPath: py), arguments: ["-m", "atlas_core.serve"])
-        defer { launcher.stop(); unrelated.terminate(); unrelated.waitUntilExit(); deleteKeychainItems(); try? FileManager.default.removeItem(at: w.base) }
+        defer { launcher.stop(); unrelated.terminate(); unrelated.waitUntilExit(); CoreTestKeychain.clean(python: py); try? FileManager.default.removeItem(at: w.base) }
         try launcher.start(dataDir: w.dataDir, socket: w.socket)
         XCTAssertTrue(launcher.isRunning)
         XCTAssertTrue(unrelated.isRunning, "a pid that is not this Core must never be terminated")

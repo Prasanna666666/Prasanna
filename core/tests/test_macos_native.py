@@ -13,6 +13,7 @@ import pytest
 
 from atlas_core.designation import AnchorRecord
 from atlas_core.host import KEY_NAMES
+from atlas_core.keyrestore import JOURNAL_ITEM, OWNER_ITEM
 from atlas_core.macos import KeychainAnchor, KeychainError, KeychainItems
 from atlas_core.tasks import KeychainKeyProvider
 
@@ -77,10 +78,10 @@ def test_the_designation_anchor_round_trips_through_the_real_keychain_and_surviv
 
 
 def test_the_task_store_key_provider_provisions_reads_and_never_replaces_the_real_item():
-    provider = KeychainKeyProvider()
-    items = KeychainItems()
+    account = f"atlas-ci-{uuid.uuid4().hex}"
+    provider = KeychainKeyProvider(account=account)
+    items = KeychainItems(account=account)
     try:
-        items.delete("atlas-task-key")
         with pytest.raises(Exception, match="not been provisioned"):
             provider.get()
         assert provider.provision() is True
@@ -123,7 +124,7 @@ def test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_
     items = KeychainItems()
     # Mirror the production host inventory exactly; adding a store to KEY_NAMES
     # automatically extends this safety preflight and cleanup.
-    created = [f"atlas-{name}" for name in KEY_NAMES] + ["atlas-model-record", KeychainAnchor.SERVICE]
+    created = [f"atlas-{name}" for name in KEY_NAMES] + ["atlas-model-record", KeychainAnchor.SERVICE, OWNER_ITEM, JOURNAL_ITEM]
     for service in created:  # a clean runner has none; do not disturb anyone's real items
         assert items.read(service) is None, "refusing to run against a Mac that already holds Atlas Keychain items"
     cores: list[CoreProcess] = []
