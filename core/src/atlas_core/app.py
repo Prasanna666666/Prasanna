@@ -535,6 +535,8 @@ class Core:
             self.memory.purge_expired()  # an expired memory is deleted for good even when nobody reads memory
         critical = self._disk_critical()
         for source_type, index in self.indexes.items():
+            if self.tasks.ids_in(("queued",)):
+                return  # a question that arrived during maintenance gets the next round before any more indexing
             if not self.access.permitted(source_type):  # nothing is scanned or read without a current grant and platform permission
                 self._scanned.pop(source_type, None)
                 self.source_watch.stop(source_type, "not_permitted")

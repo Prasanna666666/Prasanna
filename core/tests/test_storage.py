@@ -138,3 +138,41 @@ def test_a_nearly_full_disk_stops_every_index_from_growing_and_says_so_and_recov
         assert core.indexes["documents"].coverage()["paused"] is None and core.indexes["documents"].coverage()["total"] > 0
     finally:
         world.close()
+
+
+def test_a_question_queued_during_an_index_slice_runs_before_more_index_work(tmp_path, monkeypatch):
+    from test_app import World
+
+    world = World(tmp_path, mail=True)
+    try:
+        core = world.build()
+        world.enable(core, "documents", "mail")
+        core.tick()  # make the fixture available to the real task service
+        documents, mail = core.indexes["documents"], core.indexes["mail"]
+        run_documents, run_mail = documents.run, mail.run
+        events = []
+        queued = []
+
+        def queue_during_documents(limit):
+            if not queued:
+                question, scope = world.question("en-total")
+                task, _ = core.service.submit(
+                    {"objective": question, "source_scope": scope, "budget": {"max_seconds": 120, "max_retries": 1}, "idempotency_key": "during-index-slice"}
+                )
+                queued.append(task["task_id"])
+                events.append("queued")
+            run_documents(limit)
+
+        def observe_mail(limit):
+            events.append("mail")
+            assert core.tasks.answer(queued[0])["citations"]  # the real question produced a grounded answer before mail resumed
+            run_mail(limit)
+
+        monkeypatch.setattr(documents, "run", queue_during_documents)
+        monkeypatch.setattr(mail, "run", observe_mail)
+        core.tick()
+        assert events == ["queued"]
+        core.tick()
+        assert events == ["queued", "mail"]
+    finally:
+        world.close()
