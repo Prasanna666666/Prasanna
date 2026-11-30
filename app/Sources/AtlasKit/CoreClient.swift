@@ -129,6 +129,10 @@ public final class CoreClient {
         try BriefingScheduleStatus(response: object(call("GET", "/v1/briefing")))
     }
 
+    public func latestBriefing() throws -> Briefing? {
+        try Briefing.decodeLatest(object(call("GET", "/v1/briefing")))
+    }
+
     public func setBriefingSchedule(_ schedule: BriefingSchedule?) throws -> BriefingScheduleStatus {
         let value: Any = schedule?.requestBody as Any? ?? NSNull()
         let status = try BriefingScheduleStatus(response: object(call("POST", "/v1/briefing/schedule", ["schedule": value])))

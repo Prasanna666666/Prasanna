@@ -203,6 +203,8 @@ final class AppModel: ObservableObject {
     @Published var backupMessage: String?
     @Published private(set) var memories: LoadState<[MemoryItem]> = .idle
     @Published private(set) var briefingSchedule: LoadState<BriefingScheduleStatus> = .idle
+    @Published private(set) var latestBriefing: LoadState<Briefing> = .idle
+    private var briefingRequest: UUID?
     @Published private(set) var briefingScheduleMessage: String?
     @Published private(set) var savingBriefingSchedule = false
     @Published private(set) var memoryAudit: [String] = []
@@ -881,6 +883,29 @@ final class AppModel: ObservableObject {
 
     // MARK: settings
 
+    func loadLatestBriefing() async {
+        guard let client else {
+            latestBriefing = .unavailable(.coreUnreachable)
+            return
+        }
+        let request = UUID()
+        briefingRequest = request
+        latestBriefing = .loading
+        do {
+            let briefing = try await Task.detached { try client.latestBriefing() }.value
+            guard !Task.isCancelled, briefingRequest == request, self.client === client else { return }
+            latestBriefing = briefing.map { .loaded($0) } ?? .empty
+        } catch {
+            guard !Task.isCancelled, briefingRequest == request, self.client === client else { return }
+            latestBriefing = .failed((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error"))
+        }
+    }
+
+    func clearLatestBriefing() {
+        briefingRequest = nil
+        latestBriefing = .idle
+    }
+
     func loadBriefingSchedule() async {
         guard let client, !savingBriefingSchedule else { return }
         briefingSchedule = .loading
@@ -1056,6 +1081,7 @@ final class AppModel: ObservableObject {
         memoryRequest = nil
         memories = .idle
         memoryAudit = []
+        clearLatestBriefing()
         closeEvidence()
         for index in turns.indices {
             if let answer = turns[index].answer, Withdrawal.hides(answer, withdrawn: withdrawn) {

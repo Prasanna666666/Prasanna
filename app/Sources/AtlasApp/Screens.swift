@@ -739,12 +739,14 @@ struct HealthAreaView: View {
 
 struct ActivityView: View {
     @ObservedObject var model: AppModel
+    @State private var showsBriefing = false
 
     var body: some View {
         let items = ActivityFeed.merged(model.activity)
         ScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 PageHeader(title: "Activity", subtitle: "Questions you asked, and what needs your decision.")
+                Button("Open latest briefing") { showsBriefing = true }
                 if items.isEmpty && model.keptNotifications.isEmpty {
                     StateNotice(text: "Nothing has happened yet. When you ask Atlas a question, or something needs your decision, it appears here.")
                 }
@@ -762,6 +764,9 @@ struct ActivityView: View {
             .padding(Space.xl).readingColumn()
         }
         .task { await model.loadKeptNotifications() }
+        .sheet(isPresented: $showsBriefing, onDismiss: model.clearLatestBriefing) {
+            BriefingSheet(model: model)
+        }
     }
 }
 
