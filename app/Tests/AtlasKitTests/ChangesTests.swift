@@ -31,6 +31,19 @@ final class ChangesTests: XCTestCase {
         XCTAssertEqual(changes.seenRequest["sources_digest"] as? String, String(repeating: "a", count: 64))
     }
 
+    func testOnlyTheFinalChangePageCanBeAcknowledged() throws {
+        var partial = summary
+        partial["truncated"] = true
+        let continuation = try XCTUnwrap(ChangePage(["summary": partial, "next_page": "next", "seen_receipt": NSNull()]))
+        XCTAssertEqual(continuation.nextPage, "next")
+        XCTAssertFalse(continuation.canAcknowledge)
+        XCTAssertNil(ChangePage(["summary": partial, "next_page": "next", "seen_receipt": "premature"]))
+        let last = try XCTUnwrap(ChangePage(["summary": summary, "next_page": NSNull(), "seen_receipt": "final"]))
+        XCTAssertTrue(last.canAcknowledge)
+        XCTAssertEqual(last.receipt, "final")
+        XCTAssertNil(last.nextPage)
+    }
+
     func testNoBaselineAndNoChangesAreSaidPlainlyAndAMalformedReplyShowsNothing() throws {
         var first = summary
         first["state"] = "no_baseline"

@@ -70,7 +70,7 @@ CONVERSATIONS_SEARCH = "/v1/conversations/search"  # API 1.1 only, an enrolled O
 CONVERSATIONS_CHANGE = "/v1/conversations/change"  # API 1.1 only, an enrolled OWNER client only: pin, unpin, archive, unarchive or delete one
 HEALTH_SUMMARY = "/v1/health/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Health source
 FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Finance source
-CHANGES, CHANGES_SEEN = "/v1/changes", "/v1/changes/seen"  # API 1.1 only, an enrolled OWNER client, and only when the Core has the owner's edits store
+CHANGES, CHANGES_SEEN, CHANGES_PAGE = "/v1/changes", "/v1/changes/seen", "/v1/changes/page"  # owner-only API 1.1 routes
 ATTENTION = "/v1/attention"  # API 1.1 only, an enrolled OWNER client, and only when the Core has the owner's edits store
 STORAGE = "/v1/storage"  # API 1.1 only, an enrolled OWNER client, and only when the Core was given its storage report
 UPDATE_PATHS = frozenset(
@@ -218,8 +218,9 @@ class CoreApi:
             CONVERSATIONS_CHANGE: lambda: self._conversations(request, path, client),
             CONNECTORS: lambda: self._connector_list(request, client),
             CAPABILITIES: lambda: self._capability_list(request, client),
-            CHANGES: lambda: self._changes_route(request, client, seen=False),
-            CHANGES_SEEN: lambda: self._changes_route(request, client, seen=True),
+            CHANGES: lambda: self._changes_route(request, path, client),
+            CHANGES_SEEN: lambda: self._changes_route(request, path, client),
+            CHANGES_PAGE: lambda: self._changes_route(request, path, client),
         }
         handlers.update({p: lambda: self._notification_route(request, path, client) for p in NOTIFICATION_PATHS})
         handlers.update({p: lambda: self._ops_route(request, path, client) for p in OPS_PATHS})
@@ -511,19 +512,22 @@ class CoreApi:
         done = port.read(body["notification_id"]) if path == "/v1/notifications/read" else port.dismiss(body["notification_id"])
         return self._reply(200, done, "NotificationList", "1.1")
 
-    def _changes_route(self, request: Request, client: str, *, seen: bool) -> Response:
+    def _changes_route(self, request: Request, path: str, client: str) -> Response:
         """UC-005: what changed since the owner last looked (GET), and moving the "last looked" marker to the summary just read (POST). Owner client only."""
         if self._changes is None:
             raise CoreError("not_found")
-        if request.method != ("POST" if seen else "GET"):
+        if request.method != ("GET" if path == CHANGES else "POST"):
             raise CoreError("invalid_request")
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
-        if not seen:
+        if path == CHANGES:
             return self._reply(200, self._changes.summary(), "ChangeSummary", "1.1")
         body = self._json_body(request)
+        if path == CHANGES_PAGE:
+            validate("ChangePageRequest", body, "1.1")
+            return self._reply(200, self._changes.page(body["cursor"]), "ChangePage", "1.1")
         validate("ChangeSeenRequest", body, "1.1")
-        return self._reply(200, self._changes.seen(body["through_seq"], body["sources_digest"]), "ChangeSummary", "1.1")
+        return self._reply(200, self._changes.seen(body["through_seq"], body["sources_digest"], body.get("seen_receipt")), "ChangeSummary", "1.1")
 
     def _review(self, request: Request, client: str) -> Response:
         if request.method != "GET":

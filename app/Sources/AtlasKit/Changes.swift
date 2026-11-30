@@ -2,8 +2,8 @@ import Foundation
 
 /// "What changed since I last looked?" (UC-005): the Core's signed change summary in plain words. Counts and the titles of the owner's own records,
 /// the kind of source for indexed items; never a code, an id or a source's text. The Core computes everything; this only words it.
-public struct ChangeSummary: Equatable {
-    public struct RecordChange: Equatable {
+public struct ChangeSummary: Equatable, Sendable {
+    public struct RecordChange: Equatable, Sendable {
         public let id: String
         public let domain: String
         public let change: String
@@ -11,7 +11,7 @@ public struct ChangeSummary: Equatable {
         public let at: String
     }
 
-    public struct SourceChange: Equatable {
+    public struct SourceChange: Equatable, Sendable {
         public let sourceID: String
         public let sourceType: String
         public let change: String
@@ -98,6 +98,24 @@ public struct ChangeSummary: Equatable {
         }
         if truncated { out.append("There are more changes than shown here.") }
         return out
+    }
+}
+
+public struct ChangePage: Sendable {
+    public let summary: ChangeSummary
+    public let nextPage: String?
+    let receipt: String?
+
+    public var canAcknowledge: Bool { receipt != nil }
+
+    init?(_ response: [String: Any]) {
+        guard let raw = response["summary"] as? [String: Any], let summary = ChangeSummary(raw) else { return nil }
+        let next = response["next_page"] as? String
+        let receipt = response["seen_receipt"] as? String
+        guard (next != nil) == summary.truncated, (receipt != nil) != summary.truncated else { return nil }
+        self.summary = summary
+        nextPage = next
+        self.receipt = receipt
     }
 }
 

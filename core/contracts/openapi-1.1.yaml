@@ -1630,6 +1630,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/changes/page:
+    post:
+      operationId: readChangesPage
+      summary: Read one page of changes since the owner last looked. Only the final page carries the receipt required to acknowledge a multi-page summary.
+      x-atlas-status: served by the Core when configured with the owner's edits store; enrolled owner client only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChangePageRequest
+      responses:
+        '200':
+          description: One page, with either the next cursor or the final receipt
+          headers: *id002
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChangePage
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/changes/seen:
     post:
       operationId: markChangesSeen

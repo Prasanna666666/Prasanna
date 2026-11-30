@@ -89,7 +89,9 @@
     "MemoryExpiryRequest",
     "MemoryDeleteRequest",
     "MemoryDeletionResult",
-    "MemoryDeletionList"
+    "MemoryDeletionList",
+    "ChangePageRequest",
+    "ChangePage"
   ],
   "$defs": {
     "AnswerEnvelope": {
@@ -4250,9 +4252,13 @@
         "sources_digest": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "seen_receipt": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
-      "description": "Mark the summary just read as seen: its through_seq and sources_digest, exactly. A summary that is no longer current is refused as conflict."
+      "description": "Mark the summary just read as seen: its through_seq and sources_digest, exactly. A summary that is no longer current is refused as conflict. A report with multiple pages requires the receipt from its final page."
     },
     "BackupStatus": {
       "type": "object",
@@ -5996,6 +6002,97 @@
         },
         "truncated": {
           "type": "boolean"
+        }
+      }
+    },
+    "ChangePageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cursor"
+      ],
+      "properties": {
+        "cursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}\\.[a-f0-9]{64}$"
+            }
+          ]
+        }
+      },
+      "description": "Read the first page (null) or follow the previous page's cursor."
+    },
+    "ChangePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "next_page",
+        "seen_receipt"
+      ],
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/ChangeSummary"
+        },
+        "next_page": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}\\.[a-f0-9]{64}$"
+            }
+          ]
+        },
+        "seen_receipt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          ]
+        }
+      },
+      "description": "One page of the same signed owner's report. Only the final page contains an acknowledgement receipt.",
+      "if": {
+        "properties": {
+          "summary": {
+            "properties": {
+              "truncated": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "next_page": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,9}\\.[a-f0-9]{64}$"
+          },
+          "seen_receipt": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "next_page": {
+            "type": "null"
+          },
+          "seen_receipt": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
         }
       }
     }

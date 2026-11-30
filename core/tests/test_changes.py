@@ -11,6 +11,7 @@ from conftest import KEY
 from test_client import atlas_client
 from test_operations_api import OpsWorld
 
+from atlas_core import changes
 from atlas_core.changes import ChangeLog
 from atlas_core.contracts import ContractError, validate
 from atlas_core.errors import CoreError
@@ -185,3 +186,65 @@ def test_the_signed_api_1_1_route_reads_what_changed_and_moves_the_baseline_for_
         with pytest.raises(atlas_client.ClientError) as refused:
             call(world.device())
         assert refused.value.code == "forbidden"
+
+
+def test_a_truncated_change_summary_requires_the_final_page_of_the_same_snapshot(world, monkeypatch):
+    monkeypatch.setattr(changes, "MAX_ITEMS", 1)
+    owner = world.client()
+    route = "/v1/changes/page"
+    first = owner._json("POST", route, {"cursor": None})
+    initial = first["summary"]
+    owner._json("POST", "/v1/changes/seen", {"through_seq": initial["through_seq"], "sources_digest": initial["sources_digest"]})
+
+    def add(identifier):
+        owner.act("notes.create", {"id": identifier, "date": "2026-10-18T00:00:00+00:00", "title": identifier, "fields": {"text": "Synthetic note"}})
+
+    add("note-a")
+    add("note-b")
+    first = owner._json("POST", route, {"cursor": None})
+    assert first["summary"]["truncated"] and first["seen_receipt"] is None
+    summary = first["summary"]
+    request = {"through_seq": summary["through_seq"], "sources_digest": summary["sources_digest"]}
+    with pytest.raises(atlas_client.ClientError) as blocked:
+        owner._json("POST", "/v1/changes/seen", request)
+    assert blocked.value.code == "conflict"
+    with pytest.raises(atlas_client.ClientError) as unauthorized:
+        world.device()._json("POST", route, {"cursor": first["next_page"]})
+    assert unauthorized.value.code == "forbidden"
+
+    second = owner._json("POST", route, {"cursor": first["next_page"]})
+    assert second["next_page"] is None and not second["summary"]["truncated"]
+    assert {row["id"] for page in (first, second) for row in page["summary"]["records"]} == {"note-a", "note-b"}
+    add("note-c")
+    with pytest.raises(atlas_client.ClientError) as stale_page:
+        owner._json("POST", route, {"cursor": first["next_page"]})
+    assert stale_page.value.code == "conflict"
+    request["seen_receipt"] = second["seen_receipt"]
+    with pytest.raises(atlas_client.ClientError) as stale_receipt:
+        owner._json("POST", "/v1/changes/seen", request)
+    assert stale_receipt.value.code == "conflict"
+
+    page = owner._json("POST", route, {"cursor": None})
+    seen_ids = []
+    while True:
+        seen_ids.extend(row["id"] for row in page["summary"]["records"])
+        if page["next_page"] is None:
+            break
+        page = owner._json("POST", route, {"cursor": page["next_page"]})
+    assert len(seen_ids) == 3 and set(seen_ids) == {"note-a", "note-b", "note-c"}
+    summary = page["summary"]
+    request = {"through_seq": summary["through_seq"], "sources_digest": summary["sources_digest"], "seen_receipt": page["seen_receipt"]}
+    assert owner._json("POST", "/v1/changes/seen", request)["state"] == "no_changes"
+
+
+def test_every_added_source_is_returned_across_the_real_page_limit(setup):
+    _, docs, _, log, *_ = setup
+    seen(log)
+    additions = {f"doc-{i:03}": ("a" * 64, None) for i in range(changes.MAX_ITEMS + 1)}
+    docs.items.update(additions)
+    first = log.page(None)
+    assert len(first["summary"]["sources"]) == changes.MAX_ITEMS
+    last = log.page(first["next_page"])
+    assert len(last["summary"]["sources"]) == 1
+    assert last["seen_receipt"] and last["next_page"] is None
+    assert {row["source_id"] for page in (first, last) for row in page["summary"]["sources"]} == set(additions)

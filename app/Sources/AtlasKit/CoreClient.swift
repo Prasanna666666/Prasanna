@@ -201,6 +201,20 @@ public final class CoreClient {
     public func changes() throws -> ChangeSummary? { ChangeSummary(try object(call("GET", "/v1/changes"))) }
     public func markChangesSeen(_ shown: ChangeSummary) throws -> ChangeSummary? { ChangeSummary(try object(call("POST", "/v1/changes/seen", shown.seenRequest))) }
 
+    public func changesPage(after cursor: String?) throws -> ChangePage {
+        let value: Any = cursor as Any? ?? NSNull()
+        guard let result = ChangePage(try object(call("POST", "/v1/changes/page", ["cursor": value]))) else { throw AtlasError.core(code: "internal_error") }
+        return result
+    }
+
+    public func acknowledgeChanges(_ page: ChangePage) throws -> ChangeSummary {
+        guard let receipt = page.receipt else { throw AtlasError.core(code: "conflict") }
+        var request = page.summary.seenRequest
+        request["seen_receipt"] = receipt
+        guard let result = ChangeSummary(try object(call("POST", "/v1/changes/seen", request))) else { throw AtlasError.core(code: "internal_error") }
+        return result
+    }
+
     /// Library search over the enabled sources: results plus how much of each source has been read.
     public func librarySearch(_ query: String, scope: [String]) throws -> [String: Any] { try object(call("POST", "/v1/library/search", ["query": query, "scope": scope])) }
 

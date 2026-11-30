@@ -571,6 +571,7 @@ NEW_PATHS = {
     "/v1/attention",
     "/v1/storage",
     "/v1/changes",
+    "/v1/changes/page",
     "/v1/changes/seen",
     "/v1/records/{domain}",
     "/v1/finance/summary",

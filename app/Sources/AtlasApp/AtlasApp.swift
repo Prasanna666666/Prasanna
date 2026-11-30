@@ -205,6 +205,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var briefingSchedule: LoadState<BriefingScheduleStatus> = .idle
     @Published private(set) var latestBriefing: LoadState<Briefing> = .idle
     private var briefingRequest: UUID?
+    @Published private(set) var changesPage: LoadState<ChangePage> = .idle
+    @Published private(set) var changesMessage: String?
+    private var changesRequest: UUID?
     @Published private(set) var briefingScheduleMessage: String?
     @Published private(set) var savingBriefingSchedule = false
     @Published private(set) var sourceWatchers: LoadState<[SourceWatcher]> = .idle
@@ -910,6 +913,40 @@ final class AppModel: ObservableObject {
         latestBriefing = .idle
     }
 
+    func loadChangesPage(after cursor: String? = nil, acknowledging page: ChangePage? = nil) async {
+        guard let client else {
+            changesPage = .unavailable(.coreUnreachable)
+            return
+        }
+        let request = UUID()
+        changesRequest = request
+        changesMessage = nil
+        changesPage = .loading
+        do {
+            if let page {
+                _ = try await Task.detached { try client.acknowledgeChanges(page) }.value
+                guard !Task.isCancelled, changesRequest == request, self.client === client else { return }
+                changesMessage = "Marked the report as seen."
+            }
+            let result = try await Task.detached { try client.changesPage(after: cursor) }.value
+            guard !Task.isCancelled, changesRequest == request, self.client === client else { return }
+            changesPage = .loaded(result)
+        } catch {
+            guard !Task.isCancelled, changesRequest == request, self.client === client else { return }
+            if case AtlasError.core("conflict") = error {
+                changesPage = .failed("The report changed. Start again to review the latest report.")
+            } else {
+                changesPage = .failed((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error"))
+            }
+        }
+    }
+
+    func clearChangesPage() {
+        changesRequest = nil
+        changesPage = .idle
+        changesMessage = nil
+    }
+
     func loadBriefingSchedule() async {
         guard !savingBriefingSchedule else { return }
         guard let client else {
@@ -1127,6 +1164,7 @@ final class AppModel: ObservableObject {
         memories = .idle
         memoryAudit = []
         clearLatestBriefing()
+        clearChangesPage()
         watcherRequest = nil
         sourceWatchers = .idle
         watcherMessage = nil
