@@ -6,7 +6,9 @@ struct PhoneRoot: View {
     @ObservedObject var model: PhoneModel
 
     var body: some View {
-        if model.isPaired {
+        if model.unpairing {
+            ProgressView("Removing the saved records and changes from this phone…")
+        } else if model.isPaired {
             TabView {
                 AskView(model: model).tabItem { Label("Ask", systemImage: "bubble.left.and.text.bubble.right") }
                 AreasView(model: model).tabItem { Label("Areas", systemImage: "square.grid.2x2") }
@@ -217,7 +219,9 @@ struct PhoneSettingsView: View {
             }
             .environment(\.headerProminence, .increased)
             .navigationTitle("Settings")
-            .confirmationDialog("Unpair this phone?", isPresented: $confirming) { Button("Unpair", role: .destructive) { model.unpair() } }
+            .confirmationDialog("Unpair this phone?", isPresented: $confirming) {
+                Button("Unpair", role: .destructive) { Task { await model.unpair() } }
+            }
         }
     }
 }

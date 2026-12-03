@@ -88,12 +88,14 @@ public final class PhoneEngine {
     /// Adds something. It is queued first (so nothing is lost if the Mac is away) and then sent if it can be.
     @discardableResult
     public func add(_ draft: RecordDraft) -> SyncOutcome {
+        guard isPaired else { return .failed("Pair this phone before saving changes.") }
         guard queue.enqueue(create: draft, now: clock()) != nil else { return .failed(queue.damaged ? PhoneEngine.damagedQueue : (draft.problem() ?? "Atlas could not save that on this phone.")) }
         return sync()
     }
 
     @discardableResult
     public func archive(_ record: OwnRecord, in domain: OwnDomain) -> SyncOutcome {
+        guard isPaired else { return .failed("Pair this phone before saving changes.") }
         guard queue.enqueue(archive: record, in: domain) != nil else { return .failed(queue.damaged ? PhoneEngine.damagedQueue : "Atlas could not save that on this phone.") }
         return sync()
     }

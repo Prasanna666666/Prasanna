@@ -95,7 +95,11 @@ public final class OfflineQueue {
         if !persist() { operations = before }  // the Core has them; if this phone could not record that, they stay and are answered as duplicates next time, never lost
     }
 
-    func clear() { operations = []; store.erase() }
+    func clear() {
+        operations = []
+        store.erase()
+        damaged = store.load() != nil
+    }
 }
 
 public struct SyncConflict: Equatable {
