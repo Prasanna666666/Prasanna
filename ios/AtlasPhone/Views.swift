@@ -96,7 +96,10 @@ struct AskView: View {
                 List(model.turns) { turn in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(turn.question).font(.headline)
-                        if turn.running { ProgressView() }
+                        if turn.running {
+                            ProgressView()
+                            Button("Stop waiting") { model.stopWaiting(for: turn.id) }
+                        }
                         if let failure = turn.failure { Text(failure).foregroundStyle(.red) }
                         if let answer = turn.answer {
                             Text(answer.text)
@@ -107,7 +110,7 @@ struct AskView: View {
                 }
                 HStack {
                     TextField("Ask Atlas", text: $question, axis: .vertical).textFieldStyle(.roundedBorder)
-                    Button("Send") { let q = question; question = ""; Task { await model.ask(q, scope: ["documents", "mail"]) } }.disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || model.busy)
+                    Button("Send") { let q = question; question = ""; model.ask(q, scope: ["documents", "mail"]) }.disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || model.busy)
                 }
             }
             .padding()

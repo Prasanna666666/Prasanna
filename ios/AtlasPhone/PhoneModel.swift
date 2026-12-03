@@ -7,6 +7,7 @@ final class PhoneModel: ObservableObject {
     struct Turn: Identifiable { let id = UUID(); let question: String; var answer: AnswerView?; var failure: String?; var running = true }
 
     private let session: PhoneSession
+    private var answerWait: Task<Void, Never>?
     @Published var link: PhoneEngine.Link
     @Published var pending = 0
     @Published var message: String?
@@ -31,6 +32,7 @@ final class PhoneModel: ObservableObject {
         guard link != .revoked else {
             readings = [:]
             turns = []
+            answerWait?.cancel()
             message = SyncOutcome.revoked.message
             return false
         }
@@ -47,6 +49,7 @@ final class PhoneModel: ObservableObject {
     func unpair() async {
         guard !unpairing else { return }
         unpairing = true
+        answerWait?.cancel()
         readings = [:]
         turns = []
         pending = 0
@@ -78,36 +81,50 @@ final class PhoneModel: ObservableObject {
     }
 
     /// Ask the Mac a question. The Mac's model, sources and rules answer; with no connection the phone says so.
-    func ask(_ question: String, scope: [String]) async {
+    func ask(_ question: String, scope: [String]) {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isPaired, !text.isEmpty, !busy else { return }
         let turn = Turn(question: text)
         turns.append(turn)
-        defer { if let index = turns.firstIndex(where: { $0.id == turn.id }) { turns[index].running = false } }
+        answerWait = Task { await waitForAnswer(turn.id, question: text, scope: scope) }
+    }
+
+    func stopWaiting(for turn: UUID) {
+        guard let index = turns.firstIndex(where: { $0.id == turn && $0.running }) else { return }
+        answerWait?.cancel()
+        turns[index].running = false
+        turns[index].failure = "This phone stopped waiting. Check your Mac for the task."
+    }
+
+    private func waitForAnswer(_ turn: UUID, question: String, scope: [String]) async {
+        defer { if let index = turns.firstIndex(where: { $0.id == turn }) { turns[index].running = false } }
+        guard !Task.isCancelled else { return }
         guard let ((started, client), state) = await session.perform({ engine in
-            let result = engine.ask(text, scope: scope)
+            let result = engine.ask(question, scope: scope)
             return (result, engine.taskClient())
-        }), apply(state) else { return }
+        }), apply(state), !Task.isCancelled else { return }
         guard case .success(let id) = started, let client else {
-            if let index = turns.firstIndex(where: { $0.id == turn.id }) {
+            if let index = turns.firstIndex(where: { $0.id == turn }) {
                 turns[index].failure = "Your Mac cannot be reached. Questions need your Mac."
             }
             return
         }
         do {
-            while turns.contains(where: { $0.id == turn.id }) {
-                let state = try await Task.detached { try client.state(id) }.value
-                let phase = TaskPhase.from(coreState: state)
-                if phase.isTerminal || phase == .unknown {
-                    guard turns.contains(where: { $0.id == turn.id }) else { return }
-                    let answer = AnswerView(try await Task.detached { try client.answer(id) }.value)
-                    if let index = turns.firstIndex(where: { $0.id == turn.id }) { turns[index].answer = answer }
-                    return
-                }
-                try await Task.sleep(nanoseconds: 400_000_000)
+            try await PhoneAnswerWait.untilTerminal {
+                try await Task.detached { try client.state(id) }.value
+            }
+            try Task.checkCancellation()
+            let answer = AnswerView(try await Task.detached { try client.answer(id) }.value)
+            try Task.checkCancellation()
+            if let index = turns.firstIndex(where: { $0.id == turn }) { turns[index].answer = answer }
+        } catch is CancellationError {
+            return
+        } catch PhoneAnswerWait.Failure.timedOut {
+            if let index = turns.firstIndex(where: { $0.id == turn }) {
+                turns[index].failure = "This phone did not receive an answer in time. Check your Mac for the task."
             }
         } catch {
-            if let index = turns.firstIndex(where: { $0.id == turn.id }) {
+            if !Task.isCancelled, let index = turns.firstIndex(where: { $0.id == turn }) {
                 turns[index].failure = (error as? AtlasError)?.message ?? "Atlas could not finish that."
             }
         }
