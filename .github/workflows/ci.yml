@@ -165,27 +165,27 @@ jobs:
           label: failpath-b
           artefacts: failpath-b
           pytest-args: -p no:cacheprovider -rA --rootdir ../case-b ../case-b
-      - name: Wait for the published report to become readable
+      - name: Read the published report by its upload ID
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ steps.a.outputs.artifact-id }}
         shell: bash
         run: |
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
-          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
-          for delay in 1 2 4 8 16; do
-            if gh api --silent "$artifact"; then exit 0; fi
+          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          for delay in 0 1 2 4 8 16; do
             sleep "$delay"
+            if gh api "$artifact" > "$archive" && unzip -tq "$archive"; then
+              mkdir -p fetched-a
+              unzip -p "$archive" junit-failpath-a.xml > fetched-a/junit-failpath-a.xml
+              unzip -p "$archive" pytest-failpath-a.log > fetched-a/pytest-failpath-a.log
+              exit 0
+            fi
           done
-          gh api --silent "$artifact"
-      - name: "Case A published report, read back by its upload ID"
-        uses: actions/download-artifact@v4
-        with:
-          artifact-ids: ${{ steps.a.outputs.artifact-id }}
-          github-token: ${{ github.token }}
-          run-id: ${{ github.run_id }}
-          merge-multiple: true
-          path: fetched-a
+          echo "The artifact returned by the upload could not be read." >&2
+          exit 1
       - name: Check that the run did not publish the rejected report
         env:
           GH_TOKEN: ${{ github.token }}

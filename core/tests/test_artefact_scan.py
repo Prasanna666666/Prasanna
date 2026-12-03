@@ -68,7 +68,7 @@ def test_the_ci_failure_paths_job_runs_the_core_jobs_own_steps_and_asserts_both_
                    "grep -q 'failures=\"1\"' fetched-a/junit-failpath-a.xml", 'test "${{ steps.b.outputs.status }}" = "0"',
                    'test "${{ steps.b.outputs.scan }}" = "failure"', 'test "${{ steps.b.outputs.published }}" != "success"',
                    'test "${{ steps.b.outcome }}" = "failure"', 'test -z "${{ steps.b.outputs.artifact-id }}"',
-                   'artifact-ids: ${{ steps.a.outputs.artifact-id }}', 'merge-multiple: true', 'test "$count" = "0"',
+                   'ARTIFACT_ID: ${{ steps.a.outputs.artifact-id }}', '/artifacts/$ARTIFACT_ID/zip', 'test "$count" = "0"',
                    '?name=core-test-artefacts-failpath-b" --jq .total_count'):  # fmt: skip
         assert needle in job, needle
 
