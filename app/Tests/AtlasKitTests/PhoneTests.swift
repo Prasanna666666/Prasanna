@@ -87,6 +87,14 @@ final class PairingLogicTests: XCTestCase {
 /// The phone engine against the real Core: pairing with a pinned key, reading, working offline, syncing, a conflict, and revocation. Needs `ATLAS_CI_PYTHON` (set by the CI `macos` job).
 final class PhoneEngineEndToEndTests: XCTestCase {
     func testAPhonePairsReadsOfflineSyncsHandlesAConflictAndIsWipedWhenRevoked() throws {
+        try exercisePhoneLifecycle(overRelay: false)
+    }
+
+    func testAPhoneSyncsOfflineChangesAndHandlesConflictsThroughTheRelay() throws {
+        try exercisePhoneLifecycle(overRelay: true)
+    }
+
+    private func exercisePhoneLifecycle(overRelay: Bool) throws {
         let environment = ProcessInfo.processInfo.environment
         if environment["CI"] != nil { XCTAssertNotNil(environment["ATLAS_CI_PYTHON"], "on CI this test must run, not be skipped") }
         guard let python = environment["ATLAS_CI_PYTHON"] else { throw XCTSkip("ATLAS_CI_PYTHON is not set") }
@@ -102,7 +110,17 @@ final class PhoneEngineEndToEndTests: XCTestCase {
         try owner.enrolSelf(bootstrapCode: try XCTUnwrap(launcher.bootstrapCode))
         _ = try owner.act("notes.create", payload: ["id": "note-passport", "date": "2026-10-18T00:00:00Z", "title": "Passport", "fields": ["text": "Renew it."]])
 
-        let link = SwitchableTransport(UnixHTTP(path: socket))
+        let relay = Process()
+        defer { if relay.isRunning { relay.terminate(); relay.waitUntilExit() } }
+        let address: String
+        let link: SwitchableTransport
+        if overRelay {
+            address = try startRelay(relay, python: python, socket: socket, directory: base)
+            link = SwitchableTransport(try XCTUnwrap(RemoteHTTP(address: address)))
+        } else {
+            address = "https://mac.example.invalid"
+            link = SwitchableTransport(UnixHTTP(path: socket))
+        }
         let vault = MemoryVault()
         let queue = MemoryBlob()
         var caches: [OwnDomain: MemoryBlob] = [:]
@@ -113,14 +131,14 @@ final class PhoneEngineEndToEndTests: XCTestCase {
         let offer = try owner.openPairingOffer()
         let code = try XCTUnwrap(offer["code"] as? String), fingerprint = try XCTUnwrap(offer["core_fingerprint"] as? String)
         XCTAssertEqual(phone.pair(inviteText: "nonsense", label: "My phone"), .failed(PairingOutcome.badInvite))
-        let wrong = PairingInvite(code: "wrong-code-1234", fingerprint: fingerprint, address: "https://mac.example.invalid").text
+        let wrong = PairingInvite(code: "wrong-code-1234", fingerprint: fingerprint, address: address).text
         XCTAssertEqual(phone.pair(inviteText: wrong, label: "My phone"), .failed(PairingOutcome.message(forCoreCode: "forbidden")))
         XCTAssertFalse(phone.isPaired)
-        let impostor = PairingInvite(code: code, fingerprint: String(repeating: "0", count: 64), address: "https://mac.example.invalid").text
+        let impostor = PairingInvite(code: code, fingerprint: String(repeating: "0", count: 64), address: address).text
         XCTAssertEqual(phone.pair(inviteText: impostor, label: "My phone"), .failed(PairingOutcome.impostor))
         XCTAssertFalse(phone.isPaired, "nothing is kept when the Core could not prove itself")
         let second = try owner.openPairingOffer()
-        let invite = PairingInvite(code: try XCTUnwrap(second["code"] as? String), fingerprint: fingerprint, address: "https://mac.example.invalid").text
+        let invite = PairingInvite(code: try XCTUnwrap(second["code"] as? String), fingerprint: fingerprint, address: address).text
         guard case .paired(let device) = phone.pair(inviteText: invite, label: "My phone") else { return XCTFail("pairing should work") }
         XCTAssertTrue(phone.isPaired)
         XCTAssertEqual(phone.link, .online)
@@ -163,13 +181,47 @@ final class PhoneEngineEndToEndTests: XCTestCase {
         guard case .loaded(let after) = RecordsOutcome.from(try owner.records("notes")) else { return XCTFail() }
         XCTAssertTrue(after.contains { $0.title == "Passport" }, "the conflicting archive did not overwrite anything")
 
-        // revocation: the next contact wipes the phone
+        // Revocation wipes unsent work as well as cached records at the next contact.
+        link.up = false
+        draft.title = "Never sent"
+        XCTAssertEqual(phone.add(draft), .offline)
+        XCTAssertEqual(phone.pendingChanges, 1)
         XCTAssertTrue(try owner.revokeDevice(device.id))
+        link.up = true
         _ = phone.records(.notes)
         XCTAssertEqual(phone.link, .revoked)
         XCTAssertFalse(phone.isPaired)
         XCTAssertNil(caches[.notes]?.load(), "the cache is erased when the pairing ends")
         XCTAssertEqual(phone.pendingChanges, 0)
+        XCTAssertTrue(OfflineQueue(store: queue).operations.isEmpty)
+        guard case .loaded(let finalRows) = RecordsOutcome.from(try owner.records("notes")) else { return XCTFail() }
+        XCTAssertFalse(finalRows.contains { $0.title == "Never sent" })
+    }
+
+    private func startRelay(_ relay: Process, python: String, socket: String, directory: URL) throws -> String {
+        let portFile = directory.appendingPathComponent("relay-port")
+        relay.executableURL = URL(fileURLWithPath: python)
+        relay.arguments = ["-c", """
+            import sys
+            from pathlib import Path
+            from atlas_core.relay import Relay
+
+            port_file = Path(sys.argv[2])
+            with Relay("127.0.0.1", 0, Path(sys.argv[1])) as relay:
+                pending = port_file.with_suffix(".pending")
+                pending.write_text(str(relay.server_address[1]), encoding="ascii")
+                pending.replace(port_file)
+                relay.serve_forever()
+            """, socket, portFile.path]
+        try relay.run()
+        let deadline = Date().addingTimeInterval(10)
+        while relay.isRunning && Date() < deadline {
+            if let value = try? String(contentsOf: portFile, encoding: .ascii), let port = UInt16(value), port > 0 {
+                return "http://127.0.0.1:\(port)"
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        throw AtlasError.local("The loopback relay did not start.")
     }
 }
 
