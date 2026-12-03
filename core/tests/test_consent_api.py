@@ -323,3 +323,47 @@ def test_the_owner_sees_each_file_that_could_not_be_read_with_its_reason_code_an
     assert call(core, world, world.owner_key, OWNER, "GET", "/v1/index/unreadable", version="1.0").status == 404
     owner(world).withdraw(owner(world).consent()["grants"][0]["grant_id"])
     assert owner(world).unreadable_files() == {"files": [], "truncated": False}  # a withdrawn source is not described
+
+
+def test_identifying_one_unreadable_file_requires_the_owner_and_current_documents_access(world, monkeypatch):
+    (world.docs / "archive").mkdir()
+    (world.docs / "archive" / "sample.docx").write_bytes(b"not an Office document")
+    (world.docs / "sample.docx").write_bytes(b"not an Office document")
+    core = world.build()
+    core.start()
+    world.os.set("documents", "granted")
+    client = owner(world)
+    client.enable(["documents"])
+    _wait_judged(core)
+    files = client.unreadable_files()["files"]
+    assert len(files) == 2 and {f["reason_code"] for f in files} == {"corrupt"}
+    assert "sample.docx" not in json.dumps(files)
+    paths = []
+    for item in files:
+        file_id = item["file_id"]
+        route = f"/v1/index/unreadable/{file_id}"
+        identity = client._json("GET", route)
+        contracts.validate("UnreadableFileIdentity", identity, "1.1")
+        assert identity["file_id"] == file_id
+        paths.append(identity["relative_path"])
+        with pytest.raises(atlas_client.ClientError) as refused:
+            world.client()._json("GET", route)
+        assert refused.value.code == "forbidden"
+    assert set(paths) == {"archive/sample.docx", "sample.docx"}
+    assert call(core, world, world.owner_key, OWNER, "GET", route, version="1.0").status == 404
+    index = core.indexes["documents"]
+    original = index.unreadable_path
+
+    def withdraw_after_lookup(target):
+        value = original(target)
+        assert value in paths
+        core.designation.withdraw("documents", "test-withdraw-during-identify")
+        return value
+
+    monkeypatch.setattr(index, "unreadable_path", withdraw_after_lookup)
+    with pytest.raises(atlas_client.ClientError) as withdrawn:
+        client._json("GET", route)
+    assert withdrawn.value.code == "not_found"
+    with pytest.raises(atlas_client.ClientError) as gone:
+        client._json("GET", route)
+    assert gone.value.code == "not_found"

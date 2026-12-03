@@ -813,6 +813,7 @@ struct GetStartedView: View {
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
+    @State private var showsUnreadableFiles = false
     @State private var relayBind = UserDefaults.standard.string(forKey: "atlas.relayBind") ?? ""
     @State private var relayNote: String?
     @State private var phoneAddress = UserDefaults.standard.string(forKey: "atlas.phoneAddress") ?? ""
@@ -925,6 +926,7 @@ struct SettingsView: View {
                     updatesSection(theme)
                     backupsSection(theme)
                     Text(model.indexLine).font(TextStyle.caption).foregroundStyle(theme.textMuted)
+                    Button("Files Atlas could not read…") { showsUnreadableFiles = true }
                     Text("Stopping takes effect at once and removes what Atlas learned from that source.").font(TextStyle.caption).foregroundStyle(theme.textMuted)
                 }
                 if let storage = model.storage {
@@ -1016,6 +1018,9 @@ struct SettingsView: View {
             .padding(Space.xl).readingColumn()
         }
         .task { await model.loadSettings() }
+        .sheet(isPresented: $showsUnreadableFiles, onDismiss: model.clearUnreadableFiles) {
+            UnreadableFilesSheet(model: model)
+        }
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

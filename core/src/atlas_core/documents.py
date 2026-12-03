@@ -293,6 +293,7 @@ class SnapshotFeed:
 
 
 TRIAGE_LIMIT = 200
+TRIAGE_PATH_LIMIT = 4096
 FORMAT_OF = {".pdf": "pdf", ".docx": "docx", ".txt": "text", ".md": "markdown"}
 # an internal reason as the contract's code: a link, a device or an entry that could not be examined is 'extraction_failed' (it was not read), never a new free-text reason
 TRIAGE_REASON = {
@@ -728,6 +729,20 @@ class DocumentIndex(IndexStore):
             for r in rows[:limit]
         ]
         return items, len(rows) > limit
+
+    def unreadable_path(self, file_id: str) -> str | None:
+        """The recorded relative path for one failed item. No file is opened here."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            row = self._conn.execute("SELECT rel_path FROM docs WHERE source_id=? AND status IN ('failed','unsupported')", (file_id,)).fetchone()
+        if row is None:
+            return None
+        relative = str(row["rel_path"])
+        path = PurePosixPath(relative)
+        if path.is_absolute() or ".." in path.parts or not relative.isprintable() or len(relative) > TRIAGE_PATH_LIMIT:
+            return None
+        return relative
 
     # -- the source store: what a citation is checked against ------------------------------------------------------------------------------------------
     def get(self, source_id: str) -> StoredSource | None:

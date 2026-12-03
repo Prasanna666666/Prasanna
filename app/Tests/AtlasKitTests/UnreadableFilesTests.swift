@@ -2,6 +2,21 @@ import XCTest
 @testable import AtlasKit
 
 final class UnreadableFilesTests: XCTestCase {
+    func testIdentifyAcceptsOnlyTheSelectedFilesRelativePath() throws {
+        let owner = DeviceIdentity.generate()
+        let transport = ScriptedTransport()
+        let client = CoreClient(transport: transport, signer: owner.signer, clientID: owner.id)
+        let id = "d" + String(repeating: "a", count: 24)
+        let other = "d" + String(repeating: "b", count: 24)
+        let route = "/v1/index/unreadable/\(id)"
+        transport.answers[route] = (200, #"{"file_id":"\#(other)","relative_path":"sample.docx"}"#)
+        XCTAssertThrowsError(try client.identifyUnreadableFile(id))
+        transport.answers[route] = (200, #"{"file_id":"\#(id)","relative_path":"../sample.docx"}"#)
+        XCTAssertThrowsError(try client.identifyUnreadableFile(id))
+        transport.answers[route] = (200, #"{"file_id":"\#(id)","relative_path":"archive/sample.docx"}"#)
+        XCTAssertEqual(try client.identifyUnreadableFile(id), "archive/sample.docx")
+    }
+
     func testEachUnreadableFileIsSaidInPlainWordsAndNoCodeIsShown() {
         let listing: [String: Any] = ["files": [
             ["source_type": "documents", "file_id": "d0123456789abcdef", "format": "pdf", "reason_code": "encrypted", "size_bytes": 10, "modified": NSNull()],
@@ -22,7 +37,7 @@ final class UnreadableFilesTests: XCTestCase {
     }
 
     func testAnEmptyListAndAnUnknownCodeAreSaidPlainly() {
-        XCTAssertEqual(UnreadableFiles.lines(["files": [], "truncated": false]), ["Atlas could read every file it was given."])
+        XCTAssertEqual(UnreadableFiles.lines(["files": [], "truncated": false]), ["No unreadable files have been reported. Check indexing status for coverage."])
         XCTAssertEqual(UnreadableFiles.lines(["files": [["format": "new_kind", "reason_code": "new_reason"]], "truncated": false]), ["A file could not be read."])
     }
 }

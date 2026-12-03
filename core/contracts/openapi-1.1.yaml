@@ -1713,6 +1713,35 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/index/unreadable/{file_id}:
+    get:
+      operationId: identifyUnreadableFile
+      summary: Identify a failed Documents file by its opaque identifier. Returns only the path relative to the designated source folder.
+      x-atlas-status: served by the Core for an enrolled owner client with current Documents access
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^d[0-9a-f]{24}$'
+      responses:
+        '200':
+          description: The failed file's identity as recorded by the index
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/UnreadableFileIdentity
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/receipts:
     get:
       operationId: actionReceipts

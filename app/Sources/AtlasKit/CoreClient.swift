@@ -74,6 +74,19 @@ public final class CoreClient {
     public func withdraw(grantID: String) throws -> [String: Any] { try object(call("DELETE", "/v1/consent/\(grantID)")) }
     public func indexStatus() throws -> [String: Any] { try object(call("GET", "/v1/index/status")) }
 
+    public func unreadableFiles() throws -> UnreadableFileList {
+        guard let result = UnreadableFileList(try object(call("GET", "/v1/index/unreadable"))) else { throw AtlasError.core(code: "internal_error") }
+        return result
+    }
+
+    public func identifyUnreadableFile(_ id: String) throws -> String {
+        guard UnreadableFileList.validID(id) else { throw AtlasError.core(code: "invalid_request") }
+        let response = try object(call("GET", "/v1/index/unreadable/\(id)"))
+        guard response["file_id"] as? String == id, let path = response["relative_path"] as? String, !path.isEmpty,
+              !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { throw AtlasError.core(code: "internal_error") }
+        return path
+    }
+
     /// Propose one typed action as the owner. The answer is done, needs_approval (with the exact payload and an approval id), refused or failed.
     public func act(_ action: String, payload: [String: Any], approvalID: String? = nil) throws -> [String: Any] {
         var body: [String: Any] = ["action": action, "payload": payload, "idempotency_key": UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()]

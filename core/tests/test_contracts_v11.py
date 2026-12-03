@@ -480,7 +480,13 @@ def new_string_fields(node, path="", out=None):
 # The two explicitly modeled free-text response fields of the 1.1 additions: the cited span the owner asked to inspect, and public web text returned as untrusted data (it is public, carries no authority and
 # is not evidence). The five generic owner-content maps are separately enumerated in ALLOWED_OWNER_OBJECT_MAPS below; they are not treated as model evidence or audit content.
 # PassageText.why.summary (UC-007) is built by code from a fixed template and the facts beside it (place, date, the answer's own figures); no model writes it, and it is served with the span.
-ALLOWED_FREE_TEXT = {"PassageText/properties/text", "ResearchResult/properties/text", "PassageText/properties/why/properties/summary"}
+# UnreadableFileIdentity.relative_path is sent only for the owner's explicit lookup under the current Documents grant. The list and logs still omit paths.
+ALLOWED_FREE_TEXT = {
+    "PassageText/properties/text",
+    "ResearchResult/properties/text",
+    "PassageText/properties/why/properties/summary",
+    "UnreadableFileIdentity/properties/relative_path",
+}
 
 
 def open_object_maps(node, path="", out=None):
@@ -549,6 +555,7 @@ NEW_PATHS = {
     "/v1/consent/{grant_id}",
     "/v1/index/status",
     "/v1/index/unreadable",
+    "/v1/index/unreadable/{file_id}",
     "/v1/tasks/{task_id}/citations/{index}",
     "/v1/compute",
     "/v1/enrol",

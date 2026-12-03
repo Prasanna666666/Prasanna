@@ -259,6 +259,9 @@ final class AppModel: ObservableObject {
     // Settings
     @Published var grants: [[String: Any]] = []
     @Published var indexLine = ""
+    @Published private(set) var unreadableFiles: LoadState<UnreadableFileList> = .idle
+    @Published private(set) var unreadableLocation: (id: String, text: String)?
+    private var unreadableRequest: UUID?
     @Published var storage: StorageView?  // what Atlas keeps on this Mac, in plain words (UC-044, UC-L24); nil when the Core cannot say
     @Published var research = false
     @Published var devices: [DeviceRow] = []
@@ -993,6 +996,47 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func loadUnreadableFiles() async {
+        clearUnreadableFiles()
+        guard let client else {
+            unreadableFiles = .unavailable(.coreUnreachable)
+            return
+        }
+        let request = UUID()
+        unreadableRequest = request
+        unreadableFiles = .loading
+        do {
+            let listing = try await Task.detached { try client.unreadableFiles() }.value
+            guard !Task.isCancelled, unreadableRequest == request, self.client === client else { return }
+            unreadableFiles = .loaded(listing)
+        } catch {
+            guard !Task.isCancelled, unreadableRequest == request, self.client === client else { return }
+            unreadableFiles = .failed((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error"))
+        }
+    }
+
+    func identifyUnreadableFile(_ item: UnreadableFileRow) async {
+        guard let client, case .loaded(let listing) = unreadableFiles, listing.files.contains(where: { $0.id == item.id }) else { return }
+        let request = UUID()
+        unreadableRequest = request
+        let id = item.id
+        unreadableLocation = (id, "Finding this file…")
+        do {
+            let location = try await Task.detached { try client.identifyUnreadableFile(id) }.value
+            guard !Task.isCancelled, unreadableRequest == request, self.client === client else { return }
+            unreadableLocation = (id, location == "." ? "Designated Documents folder" : location)
+        } catch {
+            guard !Task.isCancelled, unreadableRequest == request, self.client === client else { return }
+            unreadableLocation = (id, "Atlas can no longer identify this item. Refresh the list.")
+        }
+    }
+
+    func clearUnreadableFiles() {
+        unreadableRequest = nil
+        unreadableLocation = nil
+        unreadableFiles = .idle
+    }
+
     func clearChangesPage() {
         changesRequest = nil
         changesPage = .idle
@@ -1217,6 +1261,7 @@ final class AppModel: ObservableObject {
         memoryAudit = []
         clearLatestBriefing()
         clearChangesPage()
+        clearUnreadableFiles()
         watcherRequest = nil
         sourceWatchers = .idle
         watcherMessage = nil

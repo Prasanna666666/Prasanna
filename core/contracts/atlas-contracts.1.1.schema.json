@@ -6219,6 +6219,26 @@
       },
       "description": "Undo one completed reversible action. Owner client only."
     },
+    "UnreadableFileIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id",
+        "relative_path"
+      ],
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "pattern": "^d[0-9a-f]{24}$"
+        },
+        "relative_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "description": "One failed Documents item's recorded path relative to the designated source folder. Owner only and never file contents."
+    },
     "UnreadableFiles": {
       "type": "object",
       "additionalProperties": false,

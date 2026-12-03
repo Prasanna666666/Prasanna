@@ -51,7 +51,7 @@ FOLLOW_POLL = 0.05
 HTTP_ERROR = 400  # a code whose status is below this is a task outcome, reported on the stream; as a direct reply it is a conflict
 ROUTE = re.compile(r"^/v1/(?:(version)|(tasks)|tasks/([A-Za-z0-9_-]{8,64})(?:/(cancel|answer|receipt|events)|/citations/([0-9]{1,4}))?)$")
 CONSENT = re.compile(
-    r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/status)|(mode)|(index/unreadable))$"
+    r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/status)|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?)$"
 )  # API 1.1 only, and only when the Core was given a consent service
 H_NONCE_NAME = "x-atlas-nonce"
 COMPUTE = "/v1/compute"  # API 1.1 only
@@ -281,10 +281,8 @@ class CoreApi:
             return self._reply(200, port.index_status(), "IndexStatus", "1.1")
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
-        if match.group(5):  # UC-L04/UC-L06: which files could not be read and why (codes only), for the owner
-            if method != "GET":
-                raise CoreError("invalid_request")
-            return self._reply(200, port.unreadable_files(), "UnreadableFiles", "1.1")
+        if match.group(5):  # UC-L04/UC-L06: the owner can list failures or identify one file
+            return self._unreadable_file_route(port, method, match.group(6))
         if match.group(4):
             return self._mode_route(request)
         request_id = f"n-{client}-{nonce}"[-64:] if nonce else ""
@@ -300,6 +298,13 @@ class CoreApi:
         if match.group(2) and method == "DELETE":
             return self._reply(200, port.revoke(match.group(2), request_id), "ConsentState", "1.1")
         raise CoreError("invalid_request")
+
+    def _unreadable_file_route(self, port: ConsentPort, method: str, file_id: str | None) -> Response:
+        if method != "GET":
+            raise CoreError("invalid_request")
+        if file_id is not None:
+            return self._reply(200, port.unreadable_file(file_id), "UnreadableFileIdentity", "1.1")
+        return self._reply(200, port.unreadable_files(), "UnreadableFiles", "1.1")
 
     def _mode_route(self, request: Request) -> Response:
         """The owner's model mode: owner-only (checked by the caller). A change takes effect on the next model call and is lost on restart (back to `default`)."""

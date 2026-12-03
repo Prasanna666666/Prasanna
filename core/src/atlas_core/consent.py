@@ -12,7 +12,7 @@ from typing import Any
 
 from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
-from .documents import iso_utc
+from .documents import DocumentIndex, iso_utc
 from .errors import CoreError
 
 
@@ -119,6 +119,16 @@ class ConsentService:
                 files += [{"source_type": source_type, **item} for item in items]
                 truncated = truncated or more
         return {"files": files, "truncated": truncated}
+
+    def unreadable_file(self, file_id: str) -> dict[str, Any]:
+        """Identify a single failed Documents item under the current grant."""
+        for source_type, index in self._indexes.items():
+            if not isinstance(index, DocumentIndex) or not self._access.permitted(source_type):
+                continue
+            relative = index.unreadable_path(file_id)
+            if relative is not None and self._access.permitted(source_type):
+                return {"file_id": file_id, "relative_path": relative}
+        raise CoreError("not_found")
 
 
 _FAILED = {
