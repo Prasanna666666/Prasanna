@@ -184,6 +184,7 @@ jobs:
           artifact-ids: ${{ steps.a.outputs.artifact-id }}
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
+          merge-multiple: true
           path: fetched-a
       - name: Check that the run did not publish the rejected report
         env:
