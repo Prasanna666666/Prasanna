@@ -79,6 +79,25 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(watchers.first { $0.id == "documents" }?.state, .stopped)
         XCTAssertThrowsError(try intruder.sourceWatchers())
 
+        // UC-035: a signed preview changes nothing, then only its two selected records change.
+        for id in ["bulk-1", "bulk-2", "bulk-3"] {
+            let result = try owner.act("notes.create", payload: ["id": id, "date": "2026-10-18T00:00:00Z", "title": "Draft \(id)", "fields": ["text": "Synthetic note"]])
+            XCTAssertEqual(result["status"] as? String, "done")
+        }
+        func titles(_ client: CoreClient) throws -> Set<String> {
+            guard case .loaded(let records) = RecordsOutcome.from(try client.records("notes")) else { return [] }
+            return Set(records.map(\.title))
+        }
+        let selection = Set(["bulk-1", "bulk-2"])
+        let before = try titles(owner)
+        XCTAssertEqual(before, ["Draft bulk-1", "Draft bulk-2", "Draft bulk-3"])
+        let preview = try XCTUnwrap(BulkPreview.from(owner.bulkPreview(domain: .notes, kind: .rename, ids: selection.sorted(), change: ["find": "Draft", "replace": "Ready"])))
+        XCTAssertTrue(preview.matches(domain: .notes, kind: .rename, selected: selection))
+        XCTAssertEqual(try titles(owner), before)
+        let result = BulkChange.summary(try owner.bulkExecute(preview), domain: .notes)
+        let bulkID = try XCTUnwrap(result.bulkID)
+        XCTAssertEqual(try titles(owner), ["Ready bulk-1", "Ready bulk-2", "Draft bulk-3"])
+
         launcher.stop()  // shutdown, then a restart with the same data folder: the owner is still enrolled and needs no code
         try launcher.start(dataDir: dataDir, socket: socket)
         let again = CoreClient(socketPath: socket, signer: signer, clientID: "owner-swift-ci-0001")
@@ -89,6 +108,8 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(watcher.state, .stopped)
         XCTAssertEqual(watcher.cadenceMinutes, 23)
         XCTAssertEqual(watcher.dailyBudget, 5)
+        XCTAssertEqual(try again.bulkUndo(bulkID: bulkID)["status"] as? String, "done")
+        XCTAssertEqual(try titles(again), before)
         XCTAssertThrowsError(try intruder.enrolSelf(bootstrapCode: launcher.bootstrapCode), "even the new code cannot create a second owner")
     }
 

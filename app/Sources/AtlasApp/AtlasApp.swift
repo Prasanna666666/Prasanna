@@ -222,6 +222,9 @@ final class AppModel: ObservableObject {
     // Own records (Calendar, Contacts, Notes)
     @Published var editsAvailable = false
     @Published var ownRecords: [OwnDomain: LoadState<[OwnRecord]>] = [:]
+    @Published private(set) var bulkUndoIDs: [OwnDomain: String] = [:]
+    @Published private(set) var bulkUndoMessages: [OwnDomain: String] = [:]
+    @Published private(set) var bulkUndoInProgress: Set<OwnDomain> = []
     @Published var undoLabel: String?
     @Published var undoFailure: String?
     private(set) var undoActionID: String?
@@ -561,6 +564,46 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: own records
+
+    func previewBulk(_ domain: OwnDomain, kind: BulkKind, selected: Set<String>, change: [String: String]) async throws -> BulkPreview {
+        guard let client else { throw AtlasError.local(UnavailableReason.coreUnreachable.message) }
+        let raw = try await Task.detached { try client.bulkPreview(domain: domain, kind: kind, ids: selected.sorted(), change: change) }.value
+        guard let preview = BulkPreview.from(raw), preview.matches(domain: domain, kind: kind, selected: selected) else {
+            throw AtlasError.local("Atlas received a preview for a different selection. Refresh and try again.")
+        }
+        return preview
+    }
+
+    func executeBulk(_ preview: BulkPreview) async throws -> (text: String, failedIDs: [String]) {
+        guard let client else { throw AtlasError.local(UnavailableReason.coreUnreachable.message) }
+        let raw = try await Task.detached { try client.bulkExecute(preview) }.value
+        let summary = BulkChange.summary(raw, domain: preview.domain)
+        if let id = summary.bulkID {
+            bulkUndoIDs[preview.domain] = id
+            bulkUndoMessages[preview.domain] = nil
+        }
+        await loadRecords(preview.domain)
+        await loadAttention()
+        return (summary.text, summary.failedIDs)
+    }
+
+    func undoBulk(_ domain: OwnDomain) async {
+        guard let client, let id = bulkUndoIDs[domain], bulkUndoInProgress.insert(domain).inserted else { return }
+        defer { bulkUndoInProgress.remove(domain) }
+        do {
+            let raw = try await Task.detached { try client.bulkUndo(bulkID: id) }.value
+            guard bulkUndoIDs[domain] == id else { return }
+            bulkUndoMessages[domain] = BulkChange.undoSummary(raw, domain: domain)
+            if raw["status"] as? String == "done" || ["already_undone", "unknown_bulk"].contains(raw["code"] as? String ?? "") {
+                bulkUndoIDs[domain] = nil
+            }
+            await loadRecords(domain)
+            await loadAttention()
+        } catch {
+            guard bulkUndoIDs[domain] == id else { return }
+            bulkUndoMessages[domain] = "Atlas could not confirm the undo. Try again to check the same change."
+        }
+    }
 
     func loadRecords(_ domain: OwnDomain) async {
         guard let client else { return }

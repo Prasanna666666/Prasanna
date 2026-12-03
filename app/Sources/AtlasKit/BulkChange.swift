@@ -48,6 +48,12 @@ public struct BulkPreview: Equatable {
     /// Nothing to confirm when the change would not change anything.
     public var canConfirm: Bool { count > 0 }
 
+    /// The preview must account for exactly the selected records in the requested area.
+    public func matches(domain: OwnDomain, kind: BulkKind, selected: Set<String>) -> Bool {
+        let accountedFor = items.map(\.id) + leftAlone.map(\.id)
+        return self.domain == domain && self.kind == kind && accountedFor.count == selected.count && Set(accountedFor) == selected
+    }
+
     /// The body of the execute request: exactly the preview it confirms.
     public var executeBody: [String: Any] { ["preview_id": previewID, "set_digest": setDigest, "count": count] }
 

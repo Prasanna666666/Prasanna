@@ -31,6 +31,14 @@ final class BulkChangeTests: XCTestCase {
         XCTAssertNil(BulkPreview.from([:]))
     }
 
+    func testBulkPreviewMustMatchAreaActionAndEverySelectedRecord() throws {
+        let result = try XCTUnwrap(BulkPreview.from(preview()))
+        XCTAssertTrue(result.matches(domain: .notes, kind: .rename, selected: ["n1", "n2", "n3", "n9"]))
+        XCTAssertFalse(result.matches(domain: .calendar, kind: .rename, selected: ["n1", "n2", "n3", "n9"]))
+        XCTAssertFalse(result.matches(domain: .notes, kind: .archive, selected: ["n1", "n2", "n3", "n9"]))
+        XCTAssertFalse(result.matches(domain: .notes, kind: .rename, selected: ["n1", "n2", "n3", "another"]))
+    }
+
     func testOutcomesAreToldHonestlyItemByItemAndNeverAsRawCodes() {
         let partial = BulkChange.summary(
             ["status": "partial", "code": "", "bulk_id": "fedcba9876543210", "count": 3, "done": 2,

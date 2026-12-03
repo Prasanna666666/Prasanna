@@ -365,6 +365,7 @@ struct RecordsView: View {
     @ObservedObject var model: AppModel
     let domain: OwnDomain
     @State private var adding = false
+    @State private var bulkRows: [OwnRecord]?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -391,8 +392,14 @@ struct RecordsView: View {
                         }
                     }.padding(Space.md).background(theme.surface, in: RoundedRectangle(cornerRadius: Radius.medium))
                 }
+                if model.bulkUndoIDs[domain] != nil {
+                    Button("Undo last bulk change") { Task { await model.undoBulk(domain) } }
+                        .disabled(model.bulkUndoInProgress.contains(domain))
+                }
+                if let message = model.bulkUndoMessages[domain] { StateNotice(text: message) }
                 switch state {
                 case .loaded(let rows), .partial(let rows, _):
+                    if rows.count > 1 { Button("Change multiple records…") { bulkRows = rows } }
                     ForEach(rows) { row in
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: Space.xs) {
@@ -418,6 +425,9 @@ struct RecordsView: View {
         }
         .task(id: domain) { await model.loadRecords(domain) }
         .sheet(isPresented: $adding) { AddRecordSheet(model: model, domain: domain, close: { adding = false }) }
+        .sheet(isPresented: Binding(get: { bulkRows != nil }, set: { if !$0 { bulkRows = nil } })) {
+            if let bulkRows { BulkRecordsSheet(model: model, domain: domain, rows: bulkRows) }
+        }
     }
 }
 
