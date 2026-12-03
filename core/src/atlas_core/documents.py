@@ -591,6 +591,10 @@ class DocumentIndex(IndexStore):
         self._require()
         done = 0
         with self._lock:
+            if self.free_bytes() < MIN_FREE_BYTES:
+                # Even an idle index must report that it cannot accept new files.
+                self._set_pause("disk_pressure")
+                return {"indexed_now": 0, **self.coverage()}
             self._set_pause(None)
         for rel_path in self._pending(max_docs):
             self._require()  # withdrawn or lost between two documents: the next one is not touched

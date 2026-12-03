@@ -271,8 +271,9 @@ def test_the_signed_index_status_says_when_new_items_are_paused_because_the_disk
     world.wait_indexed(core)
     index = core.indexes["documents"]
     assert owner(world).index_status()["paused"] is None
-    index.free_bytes = lambda: MIN_FREE_BYTES - 1  # the disk is nearly full: the background worker's own check keeps the pause in place
-    index.pause_growth("disk_pressure")
+    assert index.coverage()["pending"] == 0
+    index.free_bytes = lambda: MIN_FREE_BYTES - 1
+    assert index.run(5)["paused"] == "disk_pressure"
     status = owner(world).index_status()
     contracts.validate("IndexStatus", status, "1.1")
     assert status["paused"] == "disk_pressure" and status["state"] == "building"
