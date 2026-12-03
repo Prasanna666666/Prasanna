@@ -23,6 +23,9 @@ outputs:
   published:
     description: Outcome of the upload step (success, or skipped when the scan failed)
     value: ${{ steps.upload.outcome }}
+  artifact-id:
+    description: ID returned by a successful upload
+    value: ${{ steps.upload.outputs.artifact-id }}
 runs:
   using: composite
   steps:

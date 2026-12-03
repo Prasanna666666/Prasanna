@@ -134,6 +134,9 @@ jobs:
     # and (B) a log carrying a personal-content sentinel is rejected by the scan, is not published (the artifact does not exist) and fails the
     # steps even though every test passed. This job is green only when both gates behave.
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -162,19 +165,33 @@ jobs:
           label: failpath-b
           artefacts: failpath-b
           pytest-args: -p no:cacheprovider -rA --rootdir ../case-b ../case-b
-      - name: "Case A published report, read back from this run"
-        id: fetch-a
+      - name: Wait for the published report to become readable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.a.outputs.artifact-id }}
+        shell: bash
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+          for delay in 1 2 4 8 16; do
+            if gh api --silent "$artifact"; then exit 0; fi
+            sleep "$delay"
+          done
+          gh api --silent "$artifact"
+      - name: "Case A published report, read back by its upload ID"
         uses: actions/download-artifact@v4
         with:
-          name: core-test-artefacts-failpath-a
+          artifact-ids: ${{ steps.a.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
           path: fetched-a
-      - name: "Case B artifact, which must not exist"
-        id: fetch-b
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: core-test-artefacts-failpath-b
-          path: fetched-b
+      - name: Check that the run did not publish the rejected report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=core-test-artefacts-failpath-b" --jq .total_count)"
+          test "$count" = "0"
       - name: Both gates behaved
         shell: bash
         run: |
@@ -191,8 +208,7 @@ jobs:
           test "${{ steps.b.outputs.status }}" = "0"
           test "${{ steps.b.outputs.scan }}" = "failure"
           test "${{ steps.b.outputs.published }}" != "success"
-          test "${{ steps.fetch-b.outcome }}" = "failure"
-          test ! -e fetched-b/pytest-failpath-b.log
+          test -z "${{ steps.b.outputs.artifact-id }}"
   macos:
     runs-on: macos-latest
     steps:
