@@ -30,6 +30,12 @@ class Toggle:
     def permitted(self, source_type: str) -> bool:
         return self.on
 
+    def grant_id(self, source_type: str) -> str | None:
+        return source_type if self.permitted(source_type) else None
+
+    def retain_granted(self, observed: dict[str, str]) -> set[str]:
+        return {source for source, grant in observed.items() if self.grant_id(source) == grant}
+
 
 class Crash(Exception):
     pass

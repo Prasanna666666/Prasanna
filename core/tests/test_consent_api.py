@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 
 import pytest
@@ -208,9 +209,14 @@ class _Access:
     def __init__(self, withdraw_after_read=()):
         self.checks, self.withdraw = {}, set(withdraw_after_read)
 
-    def permitted(self, source_type):
+    def grant_id(self, source_type):
         self.checks[source_type] = self.checks.get(source_type, 0) + 1
-        return not (source_type in self.withdraw and self.checks[source_type] > 1)
+        if source_type in self.withdraw and self.checks[source_type] > 1:
+            return None
+        return source_type
+
+    def retain_granted(self, observed):
+        return {source for source, grant in observed.items() if self.grant_id(source) == grant}
 
 
 def test_newest_indexed_compares_times_as_numbers_and_never_reports_a_source_withdrawn_while_it_was_read():
@@ -255,6 +261,52 @@ def test_a_source_withdrawn_while_a_later_source_is_read_is_left_out_of_the_sign
 
         assert (status["indexed"], status["total"]) == (alone["searched"], alone["total"])
         assert status["newest_indexed"] == iso_utc(alone["newest_ts"]) and status["failed"] == []
+    finally:
+        w.close()
+
+
+@pytest.mark.parametrize("regrant", [False, True])
+def test_signed_index_status_discards_a_grant_changed_during_the_final_permission_checks(tmp_path, monkeypatch, regrant):
+    w = World(tmp_path, mail=True)
+    w.owner_key = Ed25519PrivateKey.generate()
+    w.clients.register(OWNER, w.owner_key.public_key(), owner=True)
+    try:
+        core = w.build()
+        core.start()
+        w.enable(core, "documents", "mail")
+        w.wait_indexed(core, "documents")
+        w.wait_indexed(core, "mail")
+        original_grant = core.access.grant_id("documents")
+        mail_total = core.indexes["mail"].coverage()["total"]
+        request = threading.local()
+        checks: list[str] = []
+        original_status, original_permission = core.consent.index_status, w.os.current
+
+        def signed_status():
+            request.checking = True
+            try:
+                return original_status()
+            finally:
+                request.checking = False
+
+        def permission(source_type):
+            if getattr(request, "checking", False):
+                checks.append(source_type)
+                if source_type == "mail" and checks.count("mail") == 2:
+                    assert core.designation.withdraw("documents", "withdraw-final-pass")
+                    if regrant:
+                        w.enable(core, "documents")
+            return original_permission(source_type)
+
+        monkeypatch.setattr(core.consent, "index_status", signed_status)
+        monkeypatch.setattr(w.os, "current", permission)
+        status = owner(w).index_status()
+        assert checks == ["documents", "mail", "documents", "mail"]
+        assert [row["source_type"] for row in status["sources"]] == ["mail"]
+        assert status["total"] == mail_total
+        fresh_grant = core.access.grant_id("documents")
+        assert fresh_grant != original_grant
+        assert (fresh_grant is not None) == regrant
     finally:
         w.close()
 

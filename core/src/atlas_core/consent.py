@@ -55,20 +55,23 @@ class ConsentService:
         return self.state()
 
     def index_status(self) -> dict[str, Any]:
-        """Counts only, summed over the indexes that are currently permitted (a source without a current grant contributes nothing and is not
-        described). Every source's coverage is read first and kept apart; only then, at one final authorization boundary, is each source checked
-        again and the response built from the ones still permitted, so a source withdrawn while any later source was read is left out entirely."""
-        reports = [(source_type, index.coverage()) for source_type, index in self._indexes.items() if self._access.permitted(source_type)]
-        kept = sorted(
-            ((source_type, report) for source_type, report in reports if self._access.permitted(source_type)), key=lambda pair: pair[0]
-        )  # the final boundary, after every read
+        """Counts from the same grants that allowed each read, verified after all platform permission checks."""
+        grants: dict[str, str] = {}
+        reports: dict[str, dict[str, Any]] = {}
+        for source_type, index in self._indexes.items():
+            grant = self._access.grant_id(source_type)
+            if grant is not None:
+                grants[source_type] = grant
+                reports[source_type] = index.coverage()
+        kept = self._access.retain_granted(grants)
         indexed = total = 0
         failed: dict[str, int] = {}
         building = False
         space = False
         newest: float | None = None
         sources: list[dict[str, Any]] = []
-        for source_type, report in kept:
+        for source_type in sorted(kept):
+            report = reports[source_type]
             indexed += report["searched"]
             total += report["total"]
             seen = report.get("newest_ts")

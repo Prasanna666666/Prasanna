@@ -653,6 +653,16 @@ class DesignationStore:
             rows = self._conn.execute("SELECT * FROM grants WHERE source_type=? ORDER BY rowid", (source_type,)).fetchall()
         return [self._as_grant(r) for r in rows]
 
+    def active_grant_ids(self, now: datetime) -> dict[str, str]:
+        """Read the current unexpired grant identities in one verified snapshot."""
+        with self._lock:
+            try:
+                self.verify()
+            except StoreCorrupt:
+                return {}
+            rows = self._conn.execute("SELECT source_type, grant_id, expires_at FROM grants WHERE revoked=0").fetchall()
+            return {r["source_type"]: r["grant_id"] for r in rows if r["expires_at"] is None or now < datetime.fromisoformat(r["expires_at"])}
+
     @staticmethod
     def _as_grant(row: Any) -> dict[str, Any]:
         return {

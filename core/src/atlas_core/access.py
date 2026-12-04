@@ -10,7 +10,7 @@ OS permission discovery on macOS (TCC) is NOT implemented here: `OSPermissionPro
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -119,8 +119,19 @@ class SourceAccess:
     # -- AccessCheck: what an adapter asks -----------------------------------------------------------------------------------------------------------------
     def permitted(self, source_type: str) -> bool:
         """True only if the policy engine allows the source type right now (owner grant current, ceiling, expiry) and the platform permission is currently evidenced."""
+        return self.grant_id(source_type) is not None
+
+    def grant_id(self, source_type: str) -> str | None:
         _, token = self._policy.decide([source_type], self._clock())
-        return token is not None
+        return None if token is None else token.grants[source_type][0]
+
+    def retain_granted(self, observed: Mapping[str, str]) -> set[str]:
+        """Require current OS evidence, then reject grants changed during any of those permission checks."""
+        checked = {source: grant for source, grant in observed.items() if self.grant_id(source) == grant}
+        if not checked:
+            return set()
+        active = self._designations.active_grant_ids(self._clock())
+        return {source for source, grant in checked.items() if active.get(source) == grant}
 
     def require(self, source_type: str) -> None:
         if not self.permitted(source_type):
