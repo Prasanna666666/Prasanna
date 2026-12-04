@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -149,14 +150,34 @@ def test_the_os_taking_its_permission_back_ends_the_grant_and_purges(world):
     core.start()
     world.enable(core, "documents")
     world.wait_indexed(core)
-    world.os.set("documents", "missing")
-    assert not core.access.permitted("documents")
-    assert core.indexes["documents"].coverage()["total"] == 0
-    for _ in range(250):  # the purge is finished by the Core's own thread; wait for it (a slower machine takes longer) instead of assuming it is already done
-        if core.designation.pending_purges() == []:
+    index = core.indexes["documents"]
+    purge = core._purger("documents", index)
+    started, release = threading.Event(), threading.Event()
+
+    def held_purge() -> None:
+        started.set()
+        if not release.wait(10):
+            raise TimeoutError("test did not release purge")
+        purge()
+
+    core.designation.register_purge("documents", held_purge)
+    try:
+        world.os.set("documents", "missing")
+        assert started.wait(5)
+        assert not core.access.permitted("documents")
+        assert core.designation.pending_purges() == ["documents"]
+        assert index.coverage()["total"] > 0  # the held purge has yet to delete anything
+        status = world.client().index_status()
+        assert status["sources"] == [] and status["total"] == 0 and status["newest_indexed"] is None
+    finally:
+        release.set()
+
+    for _ in range(250):
+        if not core.designation.pending_purges():
             break
         time.sleep(0.02)
     assert core.designation.pending_purges() == []
+    assert index.coverage()["total"] == 0
 
 
 def test_a_restart_finishes_an_owed_purge_and_resumes_interrupted_tasks(world):
