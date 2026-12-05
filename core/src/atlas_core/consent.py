@@ -54,8 +54,8 @@ class ConsentService:
             raise _translate(error) from None
         return self.state()
 
-    def index_status(self) -> dict[str, Any]:
-        """Counts from the same grants that allowed each read, verified after all platform permission checks."""
+    def _permitted_coverage(self) -> dict[str, dict[str, Any]]:
+        """Keep a coverage report only if the grant that allowed the read is still current."""
         grants: dict[str, str] = {}
         reports: dict[str, dict[str, Any]] = {}
         for source_type, index in self._indexes.items():
@@ -63,15 +63,18 @@ class ConsentService:
             if grant is not None:
                 grants[source_type] = grant
                 reports[source_type] = index.coverage()
-        kept = self._access.retain_granted(grants)
+        return {source: reports[source] for source in sorted(self._access.retain_granted(grants))}
+
+    def index_status(self) -> dict[str, Any]:
+        """Summarize coverage from the sources the owner can still access."""
+        reports = self._permitted_coverage()
         indexed = total = 0
         failed: dict[str, int] = {}
         building = False
         space = False
         newest: float | None = None
         sources: list[dict[str, Any]] = []
-        for source_type in sorted(kept):
-            report = reports[source_type]
+        for source_type, report in reports.items():
             indexed += report["searched"]
             total += report["total"]
             seen = report.get("newest_ts")
