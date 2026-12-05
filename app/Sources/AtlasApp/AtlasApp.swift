@@ -247,7 +247,7 @@ final class AppModel: ObservableObject {
     private let historyGeneration = ResultGeneration()
     @Published var selectedCitation: CitationView?
     private var evidenceRequest: UUID?
-    @Published var evidence: EvidenceState?
+    @Published var evidence: LoadState<CitationInspection> = .idle
     // Activity and approvals
     @Published var activity: [ActivityItem] = []
     @Published var attention: [ActivityItem] = []
@@ -871,23 +871,18 @@ final class AppModel: ObservableObject {
         let request = UUID()
         evidenceRequest = request
         selectedCitation = citation
-        evidence = nil
-        await Guarded.run(  // a passage that returns after access changed, or after another citation was opened, is never written (MAC-20)
-            generation,
-            work: { try await Task.detached { try client.passage(id, index: citation.id) }.value },
-            deliver: { text in if evidenceRequest == request { evidence = EvidenceState.from(coreCode: nil, text: text) } },
-            failed: { error in
-                guard evidenceRequest == request else { return }
-                if case AtlasError.core(let code) = error { evidence = EvidenceState.from(coreCode: code, text: nil) } else { evidence = .unsupportedLocator }
-            },
-            stale: { if evidenceRequest == request { closeEvidence() } }  // closed, never left waiting
-        )
+        evidence = .loading
+        let access = generation.token()
+        let inspection = await CitationInspector.load(client: client, taskID: id, index: citation.id)
+        guard evidenceRequest == request else { return }
+        guard generation.isCurrent(access) else { closeEvidence(); return }
+        evidence = inspection
     }
 
     func closeEvidence() {
         evidenceRequest = nil
         selectedCitation = nil
-        evidence = nil
+        evidence = .idle
     }
 
     // MARK: approvals (exact action, exact payload; the owner decides)

@@ -419,3 +419,39 @@ def test_identifying_one_unreadable_file_requires_the_owner_and_current_document
     with pytest.raises(atlas_client.ClientError) as gone:
         client._json("GET", route)
     assert gone.value.code == "not_found"
+
+
+@pytest.mark.parametrize("identify", [False, True], ids=["list", "identify"])
+def test_unreadable_details_cannot_cross_a_replaced_documents_grant(world, monkeypatch, identify):
+    (world.docs / "broken.docx").write_bytes(b"not an Office document")
+    core = world.build()
+    core.start()
+    world.enable(core, "documents")
+    _wait_judged(core)
+    client = owner(world)
+    (item,) = client.unreadable_files()["files"]
+    file_id = item["file_id"]
+    index = core.indexes["documents"]
+    previous_grant = core.access.grant_id("documents")
+    lookup = "unreadable_path" if identify else "unreadable"
+    original = getattr(index, lookup)
+
+    def replace_grant_after_read(*args):
+        result = original(*args)
+        if identify:
+            assert result == "broken.docx"
+        else:
+            assert [row["file_id"] for row in result[0]] == [file_id]
+        assert core.designation.withdraw("documents", "withdraw-before-triage-delivery")
+        world.enable(core, "documents")
+        return result
+
+    monkeypatch.setattr(index, lookup, replace_grant_after_read)
+    if identify:
+        with pytest.raises(atlas_client.ClientError) as refused:
+            client._json("GET", f"/v1/index/unreadable/{file_id}")
+        assert refused.value.code == "not_found"
+    else:
+        assert client.unreadable_files() == {"files": [], "truncated": False}
+    fresh = core.access.grant_id("documents")
+    assert fresh is not None and fresh != previous_grant

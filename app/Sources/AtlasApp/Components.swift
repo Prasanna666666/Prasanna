@@ -82,10 +82,10 @@ struct CitationChip: View {
     }
 }
 
-/// The evidence inspector: the exact passage, its place in human words, and what is not known.
+/// The evidence inspector displays the passage, source version and the Core's explanation.
 struct EvidenceInspector: View {
     let citation: CitationView?
-    let state: EvidenceState?
+    let state: LoadState<CitationInspection>
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -97,15 +97,26 @@ struct EvidenceInspector: View {
                 Spacer()
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
             }
-            if let citation { Text(citation.label).font(TextStyle.secondary).foregroundStyle(theme.textSecondary) }
             switch state {
-            case .available(let text)?:
-                ScrollView { Text(text).font(TextStyle.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                    .padding(Space.md).background(theme.surface, in: RoundedRectangle(cornerRadius: Radius.small))
-            case let other?:
-                StateNotice(text: other.message ?? UnavailableReason.unknownState.message, style: .warning)
-            case nil:
+            case .loaded(let inspection):
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        Text("\(inspection.source) · \(inspection.place)").font(TextStyle.headline)
+                        Text(inspection.version).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
+                        Text(inspection.fingerprint).font(TextStyle.caption).foregroundStyle(theme.textSecondary)
+                        Text(inspection.text).font(TextStyle.body).textSelection(.enabled)
+                        Divider()
+                        Text("Why Atlas cited this").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
+                        Text(inspection.summary).font(TextStyle.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(Space.md).background(theme.surface, in: RoundedRectangle(cornerRadius: Radius.small))
+            case .loading:
+                if let citation { Text(citation.label).font(TextStyle.secondary).foregroundStyle(theme.textSecondary) }
                 StateNotice(text: "Loading the passage.", style: .loading)
+            default:
+                StateNotice(text: state.notice ?? UnavailableReason.unknownState.message, style: .warning)
             }
             Spacer(minLength: 0)
         }

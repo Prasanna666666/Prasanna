@@ -7,13 +7,15 @@ fixed taxonomy; the text of an exception never reaches a response.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, TypeVar
 
 from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
 from .documents import DocumentIndex, iso_utc
 from .errors import CoreError
+
+_Report = TypeVar("_Report")
 
 
 class ConsentService:
@@ -54,27 +56,28 @@ class ConsentService:
             raise _translate(error) from None
         return self.state()
 
-    def _permitted_coverage(self) -> dict[str, dict[str, Any]]:
-        """Keep a coverage report only if the grant that allowed the read is still current."""
+    def _read_permitted(self, indexes: Iterable[tuple[str, Any]], read: Callable[[Any], _Report]) -> dict[str, _Report]:
+        """Keep an index report only if the grant that allowed the read is still current."""
         grants: dict[str, str] = {}
-        reports: dict[str, dict[str, Any]] = {}
-        for source_type, index in self._indexes.items():
+        reports: dict[str, _Report] = {}
+        for source_type, index in indexes:
             grant = self._access.grant_id(source_type)
             if grant is not None:
                 grants[source_type] = grant
-                reports[source_type] = index.coverage()
-        return {source: reports[source] for source in sorted(self._access.retain_granted(grants))}
+                reports[source_type] = read(index)
+        kept = self._access.retain_granted(grants)
+        return {source: report for source, report in reports.items() if source in kept}
 
     def index_status(self) -> dict[str, Any]:
         """Summarize coverage from the sources the owner can still access."""
-        reports = self._permitted_coverage()
+        reports = self._read_permitted(self._indexes.items(), lambda index: index.coverage())
         indexed = total = 0
         failed: dict[str, int] = {}
         building = False
         space = False
         newest: float | None = None
         sources: list[dict[str, Any]] = []
-        for source_type, report in reports.items():
+        for source_type, report in sorted(reports.items()):
             indexed += report["searched"]
             total += report["total"]
             seen = report.get("newest_ts")
@@ -111,28 +114,26 @@ class ConsentService:
         }
 
     def unreadable_files(self) -> dict[str, Any]:
-        """UC-L04/UC-L06 triage: every file a permitted source could not read, with its reason code and no name or content. Read per source, then each source is checked
-        again at one final boundary (as for the index status), so a source withdrawn meanwhile contributes nothing."""
-        read = [
-            (source_type, index.unreadable())
-            for source_type, index in self._indexes.items()
-            if hasattr(index, "unreadable") and self._access.permitted(source_type)
-        ]
+        """UC-L04/UC-L06 triage: describe failed files under the grants that allowed their metadata to be read."""
+        indexes = ((source, index) for source, index in self._indexes.items() if hasattr(index, "unreadable"))
+        read = self._read_permitted(indexes, lambda index: index.unreadable())
         files: list[dict[str, Any]] = []
         truncated = False
-        for source_type, (items, more) in read:
-            if self._access.permitted(source_type):
-                files += [{"source_type": source_type, **item} for item in items]
-                truncated = truncated or more
+        for source_type, (items, more) in read.items():
+            files += [{"source_type": source_type, **item} for item in items]
+            truncated = truncated or more
         return {"files": files, "truncated": truncated}
 
     def unreadable_file(self, file_id: str) -> dict[str, Any]:
         """Identify a single failed Documents item under the current grant."""
         for source_type, index in self._indexes.items():
-            if not isinstance(index, DocumentIndex) or not self._access.permitted(source_type):
+            if not isinstance(index, DocumentIndex):
+                continue
+            grant = self._access.grant_id(source_type)
+            if grant is None:
                 continue
             relative = index.unreadable_path(file_id)
-            if relative is not None and self._access.permitted(source_type):
+            if relative is not None and self._access.retain_granted({source_type: grant}):
                 return {"file_id": file_id, "relative_path": relative}
         raise CoreError("not_found")
 
