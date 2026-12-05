@@ -6,8 +6,8 @@ The backup itself is `backup.create_backup` (verified before it is renamed into 
   is left to what the operating system reports through those checks; nothing here inspects it further. A destination that is missing at backup time (an unplugged disk) is reported, never created.
 * **Schedule.** Daily at an hour the owner chose (local time), persisted in the data folder and run by the Core's background tick. A day's backup is attempted once; when the destination is missing it
   is skipped and reported (`destination_missing`), and tried again on a later tick of the same day, so plugging the disk back in is enough.
-* **Retention.** After a backup, the newest `keep` backups that VERIFY are kept and older verified ones are removed. A backup that does not verify is never deleted (it is reported, not silently
-  removed), only folders named exactly as this module names them are ever considered, a link is never followed, and the newest verified backup is never deleted (`keep` is at least 1).
+* **Retention.** After a backup, the newest `keep` backups that verify under this installation's store keys are kept and older verified ones are removed. A backup that does not verify is never
+  deleted. Only folders named exactly as this module names them are ever considered, a link is never followed, and the newest verified backup is never deleted (`keep` is at least 1).
 * **Content-free state.** The settings file and the status hold codes, counts, times and the destination the owner chose; never a key, a passphrase or a row.
 
 The keys and the recovery passphrase are the `BackupEngine` seam (on the Mac, the Keychain); tests use synthetic keys.
@@ -78,7 +78,7 @@ class KeyedBackups:
         return create_backup(self.data_dir, destination, db_keys=self.db_keys, keys=self.keys, passphrase=self.passphrase(), clock=self.clock)
 
     def verify(self, folder: Path) -> VerifyResult:
-        return verify_backup(folder, self.passphrase())  # authenticated: the manifest MAC and every database with its recovered key
+        return verify_backup(folder, self.passphrase(), db_keys=self.db_keys)
 
 
 def destination_state(raw: str | None, data_dir: Path) -> str:  # noqa: PLR0911  (one return per reason, each a code)

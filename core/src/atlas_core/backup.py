@@ -257,7 +257,7 @@ def _entries_ok(files: dict[Any, Any]) -> bool:
             return False
         if not isinstance(digest, str) or len(digest) != SHA256_HEX_LENGTH or any(c not in "0123456789abcdef" for c in digest):
             return False
-    return True
+    return {"tasks.db", KEYS_FILE} <= files.keys()
 
 
 def _regular(path: Path) -> bool:
@@ -310,7 +310,7 @@ def verify_backup(folder: Path, passphrase: str | None = None, *, db_keys: Mappi
             bundle = recover_keys(folder, passphrase)
         except BackupError as error:
             return VerifyResult(False, (error.code,), False)
-        keys = dict(db_keys or {}) or {n: bundle.get(f"db:{n}", "") for n in DB_FILES}
+        keys = db_keys if db_keys is not None else {n: bundle.get(f"db:{n}", "") for n in DB_FILES}
         for name in DB_FILES:
             entry = manifest["files"].get(name)
             if entry is None:

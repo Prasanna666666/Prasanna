@@ -13,6 +13,7 @@ from conftest import KEY
 from kit.db import connect
 
 from atlas_core import backup_schedule
+from atlas_core.backup import verify_backup
 from atlas_core.backup_schedule import BackupSchedule, KeyedBackups
 from atlas_core.contracts import validate
 
@@ -193,6 +194,28 @@ def test_verify_now_reports_the_newest_backup_and_a_tampered_one_by_its_code(set
     assert checked(s.verify_now())["last_outcome"] == "hash_mismatch"
     clock.now += timedelta(minutes=1)
     assert s.backup_for_update() is True  # a fresh backup verifies again
+
+
+def test_retention_does_not_delete_another_installations_backup_with_the_same_passphrase(setup, tmp_path):
+    data, dest, clock, engine = setup
+    other_data = tmp_path / "other-data"
+    other_data.mkdir()
+    other_key = KEY + "x"
+    other = connect(other_data / "tasks.db", other_key)
+    other.execute("CREATE TABLE t (x TEXT)")
+    other.execute("INSERT INTO t VALUES ('other installation')")
+    other.commit()
+    other.close()
+    foreign = KeyedBackups(other_data, {"tasks.db": other_key}, {}, lambda: PASS, clock).make(dest)
+    assert verify_backup(foreign, PASS).ok
+    assert not engine.verify(foreign).ok
+
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "keep": 1})
+    clock.now += timedelta(minutes=1)
+    assert s.backup_now()["last_outcome"] == "backed_up"
+    assert checked(s.status())["verified_backups"] == 1
+    assert verify_backup(foreign, PASS).ok and len(backups_in(dest)) == 2
 
 
 def test_a_failed_backup_is_reported_and_is_not_a_pre_update_backup(setup):
