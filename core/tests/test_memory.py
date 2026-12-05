@@ -8,6 +8,7 @@ owner-only, strict, content-free in the log, and the memory survives a Core rest
 from __future__ import annotations
 
 from datetime import timedelta
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -313,7 +314,10 @@ def test_malformed_memory_requests_are_refused_by_the_strict_contract(mworld):
     assert [(m["text"], m["version"]) for m in owner.search_memory("")["items"]] == [(MARKER, 1)]
 
 
-def test_memory_text_and_search_words_never_reach_the_log(mworld):
+def test_memory_text_and_search_words_never_reach_the_log(mworld, monkeypatch):
+    # Keep incidental request metadata from containing the short numeric secrets by chance.
+    ids = count(1)
+    monkeypatch.setattr("atlas_core.api.new_id", lambda: f"{next(ids):032x}")
     owner = mworld.client()
     made = owner.remember(MARKER)
     owner.correct_memory(made["memory_id"], 1, FIXED)
