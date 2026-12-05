@@ -83,6 +83,18 @@ final class ConnectorProposalTests: XCTestCase {
         XCTAssertEqual(flow.state, .pending)
     }
 
+    func testAnApprovalThatIsNoLongerCurrentDoesNotSubmitAnAction() async throws {
+        let core = ScriptedGateway()
+        let change = ConnectorView.Change(title: "Update the title", approvalNote: "Always ask", asksFirst: true, name: "update_title")
+        let draft = ConnectorActionDraft(connectorID: "example", change: change, details: [.init(name: "title", value: "Example")])
+        guard case .needsApproval(var flow, let exact) = try await ProposalRunner.propose(client: core, draft: draft) else { return XCTFail("asks first") }
+        await ProposalRunner.approve(client: core, flow: &flow, exactPayload: exact) { false }
+        XCTAssertEqual(core.approvals, [flow.summary.approvalID])
+        XCTAssertEqual(core.acts.count, 1)
+        XCTAssertTrue(core.ran.isEmpty)
+        XCTAssertEqual(flow.state, .failed(ProposalRunner.changedMessage))
+    }
+
     func testAPayloadTheCoreDidNotApproveIsReportedAsChangedAndNothingRan() async throws {
         let core = ScriptedGateway()
         guard case .needsApproval(var flow, _) = try await ProposalRunner.propose(client: core, draft: try unlockDraft()) else { return XCTFail("asks first") }

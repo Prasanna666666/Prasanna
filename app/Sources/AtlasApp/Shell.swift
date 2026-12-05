@@ -19,9 +19,13 @@ struct RootView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Atlas")  // the audit found this outer container without a description
         .background(rootBackground)
-        .sheet(item: approvalBinding) { _ in
-            if let flow = model.approval {
-                ApprovalSheet(flow: flow, approve: { Task { await model.approveCurrent() } }, decline: { model.declineCurrent() })
+        .sheet(item: approvalBinding) { identity in
+            if let flow = model.approval, flow.summary.approvalID == identity.id {
+                ApprovalSheet(
+                    flow: flow,
+                    approve: { Task { await model.approveCurrent(identity.id) } },
+                    decline: { model.declineCurrent(identity.id) }
+                )
             }
         }
     }

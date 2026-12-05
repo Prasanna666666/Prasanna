@@ -89,12 +89,16 @@ public enum ProposalRunner {
 
     /// The owner approved: record the approval, then run exactly the payload that was previewed. An invalidated, declined or expired approval sends
     /// nothing. If the Core asks again (the payload it was given is not the one approved), it is reported as changed and nothing ran.
-    public static func approve(client: any ActionClient, flow: inout ApprovalFlow, exactPayload: [String: Any], now: Date = Date()) async {
+    public static func approve(
+        client: any ActionClient, flow: inout ApprovalFlow, exactPayload: [String: Any],
+        now: Date = Date(), isCurrent: () -> Bool = { true }
+    ) async {
         guard flow.approved(now: now) else { return }
         let approvalID = flow.summary.approvalID, action = flow.summary.action
         do {
             let granted = try await Task.detached { try client.approve(approvalID: approvalID) }.value
             guard granted else { flow.finished(success: false, message: "The approval could not be recorded."); return }
+            guard isCurrent() else { flow.finished(success: false, message: changedMessage); return }
             let outcome = try await Task.detached { try client.act(action, payload: exactPayload, approvalID: approvalID) }.value
             switch outcome["status"] as? String {
             case "done": flow.finished(success: true, message: "")

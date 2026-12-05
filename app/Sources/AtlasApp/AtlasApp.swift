@@ -932,14 +932,24 @@ final class AppModel: ObservableObject {
         approval = flow
     }
 
-    func approveCurrent() async {
-        guard let client, var flow = approval, flow.canApprove(now: Date()) else { return }
-        // AtlasKit runs exactly the payload the Core returned for the preview; an invalidated, declined or expired approval sends nothing (UC-L12)
-        await ProposalRunner.approve(client: client, flow: &flow, exactPayload: approvalPayload)
-        approval = flow
+    func approveCurrent(_ approvalID: String) async {
+        guard let client, var flow = approval, flow.summary.approvalID == approvalID else { return }
+        let exactPayload = approvalPayload
+        let now = Date()
+        var submitting = flow
+        guard submitting.approved(now: now) else { return }
+        approval = submitting
+        await ProposalRunner.approve(client: client, flow: &flow, exactPayload: exactPayload, now: now) {
+            self.approval == submitting
+        }
+        if approval == submitting { approval = flow }
     }
 
-    func declineCurrent() { if var flow = approval { flow.declined(); approval = flow } }
+    func declineCurrent(_ approvalID: String) {
+        guard var flow = approval, flow.summary.approvalID == approvalID else { return }
+        flow.declined()
+        approval = flow
+    }
     func dismissApproval() { approval = nil }
 
     // MARK: governed memory

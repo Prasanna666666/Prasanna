@@ -232,6 +232,16 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(summary.rows.map { $0.label }, ["Confirmed", "Count", "Id"])
         XCTAssertEqual(summary.rows.map { $0.value }, ["Yes", "3", "n1"])
     }
+
+    func testChangingTheJSONTypeInvalidatesAnApprovalEvenIfTheDisplayedValueMatches() throws {
+        let summary = try XCTUnwrap(ApprovalDescriber.describe(
+            approvalID: "x", action: "notes.erase", payload: ["count": 1], category: 3
+        ))
+        XCTAssertEqual(summary.rows.map { $0.value }, ["1"])
+        var flow = ApprovalFlow(summary: summary, expiresAt: Date().addingTimeInterval(60))
+        flow.payloadChanged(to: ["count": "1"])
+        XCTAssertEqual(flow.state, .invalidated)
+    }
 }
 
 final class ActivityTests: XCTestCase {

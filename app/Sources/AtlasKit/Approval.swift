@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// What the owner sees when an action needs approval (UI/UX specification 4.8; PRD 4.4). It shows the exact action and payload in plain words. A material change to the payload invalidates the
@@ -41,8 +42,11 @@ public enum ApprovalDescriber {
 
     static func render(_ value: Any) -> String {
         if let text = value as? String { return text }
-        if let flag = value as? Bool { return flag ? "Yes" : "No" }
-        if let number = value as? NSNumber { return number.stringValue }
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "Yes" : "No" }
+            return number.stringValue
+        }
+        if value is NSNull { return "None" }
         if JSONSerialization.isValidJSONObject(value), let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), let text = String(data: data, encoding: .utf8) { return text }
         return "\(value)"
     }
@@ -50,10 +54,17 @@ public enum ApprovalDescriber {
     /// Nil when the action or category is not one Atlas can describe in plain words: such an action is never shown for approval.
     /// `title` is the plain-words name the Core's connector catalogue gives a connector action (`ConnectorView.Change.title`); a built-in action uses its own.
     public static func describe(approvalID: String, action: String, payload: [String: Any], category: Int, title catalogueTitle: String? = nil) -> ApprovalSummary? {
-        guard let title = titles[action] ?? catalogueTitle.flatMap({ $0.isEmpty ? nil : $0 }), let consequence = consequences[category] else { return nil }
-        let rows = payload.keys.sorted().map { ApprovalRow(label: humanise($0), value: render(payload[$0] as Any)) }
-        let fingerprint = rows.map { "\($0.label)=\($0.value)" }.joined(separator: "\n")
+        guard let title = titles[action] ?? catalogueTitle.flatMap({ $0.isEmpty ? nil : $0 }),
+              let consequence = consequences[category],
+              let fingerprint = payloadFingerprint(payload) else { return nil }
+        let rows = payload.sorted { $0.key < $1.key }.map { ApprovalRow(label: humanise($0.key), value: render($0.value)) }
         return ApprovalSummary(approvalID: approvalID, action: action, title: title, rows: rows, consequence: consequence, category: category, fingerprint: fingerprint)
+    }
+
+    static func payloadFingerprint(_ payload: [String: Any]) -> String? {
+        guard JSONSerialization.isValidJSONObject(payload),
+              let encoded = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
+        return String(decoding: encoded, as: UTF8.self)
     }
 }
 
@@ -72,8 +83,7 @@ public struct ApprovalFlow: Equatable {
     /// If the payload shown is no longer the exact payload, the approval is invalid and a new one must be asked for.
     public mutating func payloadChanged(to payload: [String: Any]) {
         guard state == .pending || state == .approved else { return }
-        if let updated = ApprovalDescriber.describe(approvalID: summary.approvalID, action: summary.action, payload: payload, category: summary.category, title: summary.title),
-           updated.fingerprint != summary.fingerprint {
+        if ApprovalDescriber.payloadFingerprint(payload) != summary.fingerprint {
             state = .invalidated
         }
     }
