@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event, RLock
 
 import pytest
 from conftest import KEY
@@ -119,6 +121,32 @@ def test_a_missing_destination_is_skipped_and_reported_and_the_backup_runs_once_
     clock.now += timedelta(minutes=5)
     s.tick()
     assert checked(s.status())["last_outcome"] == "backed_up" and len(backups_in(dest)) == 1
+
+
+@pytest.mark.parametrize("new_hour", [None, 3])
+def test_a_tick_waiting_for_the_lock_uses_the_owners_updated_schedule(setup, new_hour):
+    data, dest, clock, engine = setup
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "daily_hour": 0})
+    mutex, waiting = RLock(), Event()
+
+    class ObservedLock:
+        def __enter__(self):
+            waiting.set()
+            return mutex.__enter__()
+
+        def __exit__(self, *exc):
+            return mutex.__exit__(*exc)
+
+    s._lock = ObservedLock()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with mutex:
+            tick = pool.submit(s.tick)
+            assert waiting.wait(timeout=5)
+            s.configure({"daily_hour": new_hour})
+        tick.result(timeout=5)
+    assert s.status()["last_outcome"] is None
+    assert backups_in(dest) == []
 
 
 def test_retention_keeps_the_newest_verified_backups_and_never_deletes_an_unverified_or_foreign_one(setup, tmp_path):

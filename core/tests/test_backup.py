@@ -15,6 +15,7 @@ from test_app import World
 from atlas_core.access import FakeOSPermissions
 from atlas_core.app import Core, CoreConfig
 from atlas_core.backup import BackupError, create_backup, recover_keys, restore_backup, verify_backup
+from atlas_core.backup_schedule import BackupSchedule, KeyedBackups
 from atlas_core.designation import InMemoryAnchor
 from atlas_core.models import ModelStore
 
@@ -185,6 +186,31 @@ def test_the_restore_drill_a_replacement_mac_gets_its_tasks_back_but_no_grant_an
     fresh = world.client()
     view = fresh.run_question(*world.question("en-total"))  # a new question is answered from the rebuilt index
     assert "1250.50" in view["text"] and (target / "documents.db").exists()
+
+
+def test_a_scheduled_backup_restores_the_task_but_does_not_restore_its_permission(world, tmp_path):
+    task_id, answer = a_core_with_a_finished_task(world)
+    destination = tmp_path / "scheduled"
+    destination.mkdir()
+    data = world.tmp / "core"
+    engine = KeyedBackups(data, DB_KEYS, BUNDLE, lambda: PASS, NOW)
+    schedule = BackupSchedule(data, engine, NOW, tz=UTC)
+    schedule.configure({"destination": str(destination), "daily_hour": 3})
+    BackupSchedule(data, engine, NOW, tz=UTC).tick()
+    status = BackupSchedule(data, engine, NOW, tz=UTC).status()
+    assert status["last_outcome"] == "backed_up" and status["verified_backups"] == 1
+    (folder,) = destination.glob("atlas-backup-*")
+
+    target = tmp_path / "restored"
+    provisioned: dict[str, str] = {}
+    report = restore_backup(folder, PASS, target, provision_keys=provisioned.update)
+    assert not report.grants_restored and report.rows["tasks.db"]["tasks"] == 1
+    core = restored_core(world, target, provisioned)
+    core.start()
+    assert core.service.get(task_id)["task_id"] == task_id
+    assert core.designation.lifecycle("documents") != "enabled"
+    withheld = json.dumps(core.service.answer(task_id), sort_keys=True)
+    assert "1250.50" not in withheld and withheld != answer
 
 
 def test_a_restore_goes_only_into_an_empty_place_and_a_failure_leaves_nothing_behind(world, tmp_path):

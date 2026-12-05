@@ -245,14 +245,14 @@ class BackupSchedule:
 
     def tick(self) -> None:
         """Called by the Core's background work: make the day's backup once the chosen hour has come. A missing destination is skipped and reported (once per outcome), and tried again later."""
-        hour = self._state["daily_hour"]
-        if hour is None:
-            return
-        now = self._clock().astimezone(self._tz)
-        today = now.date().isoformat()
-        if now.hour < int(hour) or self._state["last_day"] == today:
+        if self._state["daily_hour"] is None:
             return
         with self._lock:
+            hour = self._state["daily_hour"]
+            now = self._clock().astimezone(self._tz)
+            today = now.date().isoformat()
+            if hour is None or now.hour < int(hour) or self._state["last_day"] == today:
+                return
             state = destination_state(self._state["destination"], self._data_dir)
             if state != "ready":
                 outcome = f"destination_{state}"
