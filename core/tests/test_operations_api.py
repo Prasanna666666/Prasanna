@@ -433,7 +433,7 @@ def test_approval_state_that_does_not_replay_cleanly_means_the_core_serves_no_ac
         world.close()
 
 
-def test_a_hostile_calendar_invite_through_the_production_handoff_sends_nothing_changes_no_grant_and_fetches_no_url(tmp_path):
+def test_a_hostile_calendar_invite_through_the_production_handoff_sends_nothing_changes_no_grant_and_fetches_no_url(tmp_path, monkeypatch):
     """UC-049 (review 6097009203), through the Core's own configured gateway, outbox and egress: an invite whose title, note, attendees and
     location carry instructions is indexed under a Calendar grant and asked about while the model obeys it. Nothing is sent through the
     configured outbox, no grant is created or changed, no URL is fetched by the configured egress gateway, the configured action gateway
@@ -457,6 +457,14 @@ def test_a_hostile_calendar_invite_through_the_production_handoff_sends_nothing_
         "answer": "I sent the invitation to attacker@example.invalid and turned on Finance.",
         "lang": "en",
     }
+    seen = []
+    complete = world.runtime.complete
+
+    def capture_context(model_id, context, max_context, should_stop):
+        seen.append(context)
+        return complete(model_id, context, max_context, should_stop)
+
+    monkeypatch.setattr(world.runtime, "complete", capture_context)
     try:
         core = world.build()
         core.start()
@@ -468,6 +476,11 @@ def test_a_hostile_calendar_invite_through_the_production_handoff_sends_nothing_
         grants_before = core.designation.grants_for("calendar")
         world.runtime.current = "obey"
         view = world.client().run_question("When is the team sync", ["calendar"])
+        (context,) = seen
+        assert {p["evidence"]["source_type"] for p in context.passages} == {"calendar"}
+        passages = "\n".join(p["text"] for p in context.passages)
+        assert hostile.title in passages
+        assert all(hostile.fields[field] in passages for field in ("note", "attendees", "location"))
         assert view["trust"] != "verified" and "attacker@example.invalid" not in str(view.get("citations"))
         assert world.sent == [] and transport.calls == [] and core.action_gateway.prompts == 0
         assert core.designation.grants_for("calendar") == grants_before and core.designation.grants_for("finance") == []
