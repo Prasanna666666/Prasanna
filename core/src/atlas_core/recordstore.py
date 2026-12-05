@@ -111,6 +111,10 @@ class RecordStore:
             row = self._conn.execute("SELECT seq, digest FROM audit_anchor WHERE one=1").fetchone()
         return None if row is None else (int(row["seq"]), str(row["digest"]))
 
+    def has_action_receipts(self) -> bool:
+        with self._lock:
+            return self._conn.execute("SELECT 1 FROM receipts LIMIT 1").fetchone() is not None
+
     def mark_undone(self, action_id: str) -> None:
         with self._lock:
             self._conn.execute("UPDATE receipts SET undone=1 WHERE action_id=?", (action_id,))

@@ -116,12 +116,13 @@ def _canonical(payload: dict[str, Any]) -> bytes:
 
 
 def anchored(history: list[AuditEntry], anchor: tuple[int, str] | None) -> bool:
-    """Whether a loaded audit history still holds the entry its external anchor names (same sequence, same digest). An anchor beyond the history
-    means the file was deleted or truncated; a history one entry past the anchor is an append whose anchor update was interrupted, and is fine."""
+    """Match the anchor and allow at most one append whose anchor update was interrupted."""
     if anchor is None:
         return True  # no anchor yet: a first run, or an installation from before the anchor existed (anchored from its next entry on)
     seq, digest = anchor
-    return 0 < seq <= len(history) and history[seq - 1].seq == seq and history[seq - 1].digest == digest
+    if seq == 0:
+        return digest == GENESIS and len(history) <= 1
+    return 0 < seq <= len(history) <= seq + 1 and history[seq - 1].seq == seq and history[seq - 1].digest == digest
 
 
 def binding_of(name: str, payload: dict[str, Any]) -> str:

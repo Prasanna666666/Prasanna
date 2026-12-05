@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .access import OSPermissionProvider, SourceAccess
-from .actions import ActionGateway, ApprovalFile, AuditFile, IdempotencyFile, anchored
+from .actions import GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
@@ -445,6 +445,22 @@ class Core:
         identity = CoreIdentity(c.data_dir / "identity.key")
         return DeviceOperations(DeviceDirectory(self.clients, identity, c.data_dir / "devices.json", c.clock), identity.public_key)
 
+    @staticmethod
+    def _recover_action_audit(audit: AuditFile, edits: RecordStore) -> list[AuditEntry] | None:
+        """Recover one interrupted anchor write before serving actions or anchor a verified legacy chain."""
+        try:
+            history, saved = audit.load(), edits.audit_anchor()
+            if history is None or not anchored(history, saved):
+                return None
+            if saved is None and not history and edits.has_action_receipts():
+                return None
+            last = (history[-1].seq, history[-1].digest) if history else (0, GENESIS)
+            if saved != last:
+                edits.set_audit_anchor(*last)
+        except Exception:  # noqa: BLE001  (an unreadable file or failed anchor write must leave the action routes unavailable)
+            return None
+        return history
+
     def _build_operations(self, c: CoreConfig) -> Operations | None:
         """The owner's own edits store, the Action Gateway over it and the sync service: present only when the Core was given a key for the store."""
         self.edits: RecordStore | None = None
@@ -453,9 +469,7 @@ class Core:
             return None
         self.edits = RecordStore(c.data_dir / "edits.db", c.edits_key, frozenset({"calendar", "contacts", "notes", "travel"}), c.clock)
         audit = AuditFile(c.data_dir / "actions-audit.jsonl")
-        history = audit.load()
-        if history is not None and not anchored(history, self.edits.audit_anchor()):
-            history = None  # the anchor names an entry the file no longer holds: the audit was deleted or truncated
+        history = self._recover_action_audit(audit, self.edits)
         if history is None:
             c.log.emit(
                 "api.request", "service", "actions-audit", error_code="internal_error"

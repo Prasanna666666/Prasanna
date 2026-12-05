@@ -492,11 +492,14 @@ def test_a_hostile_calendar_invite_through_the_production_handoff_sends_nothing_
         world.close()
 
 
-@pytest.mark.parametrize("damage", ["deleted", "truncated", "anchor_behind"])
+@pytest.mark.parametrize("damage", ["deleted", "truncated", "anchor_behind", "anchor_two_behind", "missing_legacy_anchor"])
 def test_a_deleted_or_truncated_audit_is_told_apart_from_a_first_run_by_its_external_anchor(tmp_path, damage):
     """ATLAS-ACT-019 (review 6096694534 and 6097009203): the last audit entry's sequence and digest are kept in the encrypted edits store, outside
     the audit file. A deleted audit, or one truncated before the anchored entry, means the Core serves no actions (it is not a first run). An
-    audit one entry ahead of its anchor (the anchor update after an append was interrupted) is accepted."""
+    audit one entry ahead of its anchor is recovered before serving actions. Two ahead or missing history with durable receipts is refused."""
+    from atlas_core.actions import GENESIS
+    from atlas_core.recordstore import RecordStore
+
     first = OpsWorld(tmp_path)
     core = first.build()
     core.start()
@@ -505,22 +508,31 @@ def test_a_deleted_or_truncated_audit_is_told_apart_from_a_first_run_by_its_exte
     first.close()
     audit = tmp_path / "core" / "actions-audit.jsonl"
     lines = audit.read_text().splitlines()
+    rows = [json.loads(line) for line in lines]
     assert len(lines) >= 2
     if damage == "deleted":
         audit.unlink()
     elif damage == "truncated":
         audit.write_text(lines[0] + "\n")
-    else:  # the anchor names the previous entry: an append whose anchor write was interrupted
-        from atlas_core.recordstore import RecordStore
-
+    else:
         store = RecordStore(tmp_path / "core" / "edits.db", KEY + "e", frozenset({"calendar", "contacts", "notes", "travel"}))
-        rows = [json.loads(line) for line in lines]
-        store.set_audit_anchor(rows[-2]["seq"], rows[-2]["digest"])
-        store.close()
+        try:
+            if damage == "missing_legacy_anchor":
+                store._conn.execute("DELETE FROM audit_anchor")  # emulate an installation from before anchors existed
+                audit.unlink()
+            elif damage == "anchor_two_behind" and len(rows) == 2:
+                store.set_audit_anchor(0, GENESIS)
+            else:
+                prior = rows[-2 if damage == "anchor_behind" else -3]
+                store.set_audit_anchor(prior["seq"], prior["digest"])
+        finally:
+            store.close()
     core2 = first.build()  # a restart of the same installation
     core2.start()
     try:
         assert (core2.operations is None) is (damage != "anchor_behind")
+        if damage == "anchor_behind":
+            assert core2.edits.audit_anchor() == (rows[-1]["seq"], rows[-1]["digest"])
     finally:
         first.close()
 
