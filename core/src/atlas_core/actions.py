@@ -218,9 +218,15 @@ class IdempotencyFile:
                 name, key, digest, outcome, at = _strict_journal_row(json.loads(line))
             except (ValueError, KeyError, TypeError):
                 raise ValueError("idempotency_state_corrupt") from None
-            seen.pop((name, key), None)
-            if outcome.status != "forgotten":  # an intent whose handler proved it did nothing: the key may be tried again
-                seen[(name, key)] = (digest, outcome, at)
+            identity = (name, key)
+            before = seen.pop(identity, None)
+            if before is not None and (before[0] != digest or (before[1].status == "done" and before[1] != outcome)):
+                raise ValueError("idempotency_state_corrupt")
+            if outcome.status == "forgotten":
+                if before is None:  # only an outstanding intent can be cleared
+                    raise ValueError("idempotency_state_corrupt")
+            else:
+                seen[identity] = (digest, outcome, at)
         return seen
 
 
@@ -487,9 +493,9 @@ class ActionGateway:
         self._idem[(name, key)] = (digest, outcome, at)
 
     def _forget(self, name: str, key: str, digest: str) -> None:
-        self._idem.pop((name, key), None)
         if self._idem_file is not None:
             self._idem_file.append(name, key, digest, Outcome("forgotten"))
+        self._idem.pop((name, key), None)
 
     def _ambiguous(self, name: str, key: str, digest: str, approval_id: str | None) -> Outcome:
         """An external action failed without proof that it did nothing. It is recorded under its key, so a retry returns this answer instead of running the handler again; the owner reconciles with the provider."""

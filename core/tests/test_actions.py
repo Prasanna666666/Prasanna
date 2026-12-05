@@ -788,6 +788,49 @@ def test_a_damaged_journal_line_fails_closed_instead_of_forgetting_an_executed_a
     assert IdempotencyFile(tmp_path / "idem.jsonl").load()[("mail.send", "k0")][1].code == "outcome_unknown"
 
 
+@pytest.mark.parametrize("damage", ["changed_binding", "forgotten_completion", "forgotten_without_intent"])
+def test_validly_shaped_records_cannot_replace_an_action_binding_or_discard_a_completion(tmp_path, damage):
+    from atlas_core.actions import IdempotencyFile, Outcome
+
+    journal = IdempotencyFile(tmp_path / "idem.jsonl")
+    name, key, digest = "note.write", "key", "a" * 64
+    if damage == "changed_binding":
+        journal.append(name, key, digest, Outcome("failed", "outcome_unknown"))
+        journal.append(name, key, "b" * 64, Outcome("done", action_id="a" * 16))
+    else:
+        if damage == "forgotten_completion":
+            journal.append(name, key, digest, Outcome("done", action_id="a" * 16))
+        journal.append(name, key, digest, Outcome("forgotten"))
+    with pytest.raises(ValueError, match="idempotency_state_corrupt"):
+        journal.load()
+
+
+def test_a_failed_intent_clear_keeps_the_action_blocked_until_a_verified_replay(tmp_path, monkeypatch):
+    from atlas_core.actions import ActionNotPerformed, IdempotencyFile
+
+    journal = IdempotencyFile(tmp_path / "idem.jsonl")
+    append = journal.append
+    calls = []
+
+    def fail_clear(name, key, digest, outcome, at=None):
+        if outcome.status == "forgotten":
+            raise OSError("fixture could not persist the clear")
+        append(name, key, digest, outcome, at)
+
+    def refuse(payload):
+        calls.append(payload)
+        raise ActionNotPerformed()
+
+    monkeypatch.setattr(journal, "append", fail_clear)
+    gateway = ActionGateway(idempotency=journal)
+    gateway.register(ActionSpec("note.write", frozenset({"local_reversible"}), refuse, undo=lambda _p, _r: None))
+    with pytest.raises(OSError):
+        own(gateway, "note.write", {"value": "synthetic"}, "key")
+    assert own(gateway, "note.write", {"value": "synthetic"}, "key").code == "outcome_unknown"
+    assert len(calls) == 1
+    assert journal.load()[("note.write", "key")][1].code == "outcome_unknown"
+
+
 def test_a_local_refusal_clears_its_intent_durably_so_the_same_key_may_run_once_the_record_allows_it(tmp_path):
     """The intent never traps a local change the store refused before writing anything (a stale version): the refusal is reported with its code,
     the intent is cleared on disk, and after a restart the same key and payload run once the record is at that version."""
