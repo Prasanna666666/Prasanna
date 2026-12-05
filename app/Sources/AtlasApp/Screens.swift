@@ -914,6 +914,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 PageHeader(title: "Settings", subtitle: "What Atlas may read, and how it runs on this Mac.")
+                LoginItemSection()
                 section("Sources and access") {
                     if model.grants.isEmpty { Text("Nothing is enabled. Atlas reads nothing.").foregroundStyle(theme.textSecondary) }
                     ForEach(Array(model.grants.enumerated()), id: \.offset) { _, grant in

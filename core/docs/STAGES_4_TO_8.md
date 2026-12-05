@@ -68,7 +68,7 @@ Code: `updater.py`, `health.py`, `scripts/sign_and_notarize.sh`, `launchagent.py
 | Health checks and redacted diagnostics | MET-L | `test_health.py::test_health_names_each_check_and_reports_codes_not_content`, `::test_diagnostics_hold_no_question_passage_file_name_key_or_home_path`, `::test_redaction_is_a_second_line_of_defence_for_anything_that_slipped_in` | |
 | Permission reset | MET-L | `test_health.py::test_a_permission_reset_withdraws_every_grant_and_purges_what_was_derived` | |
 | Signing and notarisation | script and dry-run MET-L | `test_signing_script.py` | **DEFERRED-FINAL:** an Apple Developer ID and a real run; stapling and Gatekeeper on a real Mac |
-| Auto-start after login | MET-L (file) | `test_launchagent.py` | installation and `launchctl` are not done |
+| Auto-start after login | Software integration awaiting review | `test_launchagent.py` covers the per-user plist. Mac Settings uses `SMAppService.mainApp` to request or remove launch at sign-in. `LoginItemControlTests` covers confirmation, pending approval and refusal. | The packaged app's registration and relaunch during a real user login remain unverified. |
 | Target-Mac Keychain, FileVault, update-restart, performance, model isolation, crash recovery | **DEFERRED-FINAL** | | needs the target machine and the real model |
 
 ## Stage 8: iOS and secure worldwide access (Core side only)
