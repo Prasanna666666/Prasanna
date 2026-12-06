@@ -310,7 +310,8 @@ def verify_backup(folder: Path, passphrase: str | None = None, *, db_keys: Mappi
             bundle = recover_keys(folder, passphrase)
         except BackupError as error:
             return VerifyResult(False, (error.code,), False)
-        keys = db_keys if db_keys is not None else {n: bundle.get(f"db:{n}", "") for n in DB_FILES}
+        recovered = {name: bundle[f"db:{name}"] for name in DB_FILES if f"db:{name}" in bundle}
+        keys = recovered if db_keys is None else {name: key for name, key in recovered.items() if db_keys.get(name) == key}
         for name in DB_FILES:
             entry = manifest["files"].get(name)
             if entry is None:

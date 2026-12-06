@@ -12,7 +12,7 @@ import pytest
 from conftest import KEY
 from kit.db import connect
 
-from atlas_core import backup_schedule
+from atlas_core import backup, backup_schedule
 from atlas_core.backup import verify_backup
 from atlas_core.backup_schedule import BackupSchedule, KeyedBackups
 from atlas_core.contracts import validate
@@ -216,6 +216,19 @@ def test_retention_does_not_delete_another_installations_backup_with_the_same_pa
     assert s.backup_now()["last_outcome"] == "backed_up"
     assert checked(s.status())["verified_backups"] == 1
     assert verify_backup(foreign, PASS).ok and len(backups_in(dest)) == 2
+
+
+def test_verification_requires_the_recovered_store_key_to_match_the_live_key(setup, monkeypatch):
+    _data, dest, _clock, engine = setup
+    folder = engine.make(dest)
+    authenticate = backup.recover_keys
+
+    def wrong_recovered_key(path, phrase):
+        return {**authenticate(path, phrase), "db:tasks.db": KEY + "x"}
+
+    monkeypatch.setattr(backup, "recover_keys", wrong_recovered_key)
+    result = engine.verify(folder)
+    assert not result.authenticated and result.problems == ("db_unreadable",)
 
 
 def test_a_failed_backup_is_reported_and_is_not_a_pre_update_backup(setup):
