@@ -25,9 +25,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from typing import Protocol
-from urllib.parse import quote, unquote_plus, urljoin, urlsplit
+from urllib.parse import SplitResult, quote, unquote_plus, urljoin, urlsplit
 
 MAX_BYTES = 512 * 1024
+MAX_TEXT_CHARS = 200_000
 MAX_REDIRECTS = 3
 HTTP_OK = 200
 REDIRECTS = (301, 302, 303, 307, 308)
@@ -306,25 +307,18 @@ class EgressGateway:
     # -- the two typed operations ------------------------------------------------------------------------------------------------------------
     def search(self, query: str, taint: TaintSet, *, purpose: str = "public_research") -> WebDocument:
         """A public web search. The query must carry no private content; the result is untrusted data."""
-        self._check_text(query, taint, purpose, self._host(self._search_url))
-        return self._get(self._search_url.format(query=quote(query.strip(), safe="")), taint, purpose)
+        return self._get(self._search_url.format(query=quote(query.strip(), safe="")), taint, purpose, query=query)
 
     def fetch(self, url: str, taint: TaintSet, *, purpose: str = "public_research") -> WebDocument:
         """Retrieve one public page. The URL (path and query too) must carry no private content."""
-        self._check_text(self._url_text(url), taint, purpose, self._host(url))
         return self._get(url, taint, purpose)
 
     # -- the checks ----------------------------------------------------------------------------------------------------------------------------
     @staticmethod
-    def _url_text(url: str) -> str:
-        parts = urlsplit(url)
+    def _url_text(parts: SplitResult) -> str:
         return " ".join(
             [*(parts.hostname or "").split("."), parts.path, parts.query, parts.fragment]
         )  # host labels and fragment too: any part of the URL can carry content
-
-    @staticmethod
-    def _host(url: str) -> str:
-        return urlsplit(url).hostname or ""
 
     def _refuse(self, code: str, host: str, purpose: str) -> Denied:
         self._audit(AuditRecord(host, purpose, "none_sent", self._clock().isoformat(), f"denied:{code}", 0))  # the refusal is recorded; what was refused is not
@@ -340,11 +334,18 @@ class EgressGateway:
         if taint.leaks(text):
             raise self._refuse("private_content_in_request", host, purpose)
 
-    def _check_url(self, url: str, purpose: str) -> str:
-        parts = urlsplit(url)
+    def _destination(self, url: str, purpose: str) -> tuple[str, SplitResult]:
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            raise self._refuse("destination_not_allowed", "", purpose) from None
         host = parts.hostname or ""
-        if parts.scheme != "https" or not host or parts.username or parts.password or parts.port not in (None, 443):
+        if parts.scheme != "https" or not host or parts.username is not None or parts.password is not None or port not in (None, 443):
             raise self._refuse("destination_not_allowed", host, purpose)
+        return host, parts
+
+    def _check_address(self, host: str, purpose: str) -> None:
         try:
             addresses = list(self._resolve(host))
         except OSError:
@@ -353,20 +354,23 @@ class EgressGateway:
             ) from None  # the name could not be looked up at all (no network, no DNS): offline, not a private address
         if not public_address(host, lambda _h: addresses):
             raise self._refuse("destination_not_public", host, purpose)
-        return host
 
-    def _get(self, url: str, taint: TaintSet, purpose: str) -> WebDocument:
+    def _get(self, url: str, taint: TaintSet, purpose: str, *, query: str | None = None) -> WebDocument:
         current, host, size = url, "", 0
-        for _hop in range(MAX_REDIRECTS + 1):
-            host = self._check_url(current, purpose)
+        for hop in range(MAX_REDIRECTS + 1):
+            host, parts = self._destination(current, purpose)
+            self._check_text(query if hop == 0 and query is not None else self._url_text(parts), taint, purpose, host)
+            self._check_address(host, purpose)
             try:
                 response = self._transport.get(current, self._timeout, MAX_BYTES)
             except Exception:  # noqa: BLE001  (a network failure is a code, never text that could carry content)
                 raise self._refuse("unavailable", host, purpose) from None
             size += len(response.body)
             if response.status in REDIRECTS and response.location:
-                current = urljoin(current, response.location)
-                self._check_text(self._url_text(current), taint, purpose, urlsplit(current).hostname or "")
+                try:
+                    current = urljoin(current, response.location)
+                except ValueError:
+                    raise self._refuse("destination_not_allowed", "", purpose) from None
                 continue  # every hop is checked again as a new request
             break
         else:
@@ -381,8 +385,9 @@ class EgressGateway:
             extractor.feed(raw)
             raw = " ".join("".join(extractor.parts).split())
         flags = ("instruction_like_text",) if INSTRUCTION_LIKE.search(raw) else ()
+        truncated = truncated or len(raw) > MAX_TEXT_CHARS
         self._audit(AuditRecord(host, purpose, "public_query", self._clock().isoformat(), "ok", size))
-        return WebDocument(current, host, self._clock().isoformat(), hashlib.sha256(body).hexdigest(), raw[:200_000], truncated, flags)
+        return WebDocument(current, host, self._clock().isoformat(), hashlib.sha256(body).hexdigest(), raw[:MAX_TEXT_CHARS], truncated, flags)
 
 
 class UrllibTransport:

@@ -756,12 +756,16 @@ Evidence: `core/src/atlas_core/macos.py`, `EmlxMailbox._candidates()` and `_scan
 Evidence: `core/src/atlas_core/egress.py`, `_resolve()`, `public_address()` and `EgressGateway._check_url()` (blob `0aa66a988a73b027ac1aa762da00bf60d6d533ae`). The configured request timeout is passed to the transport, but the real resolver calls blocking `socket.getaddrinfo()` without a deadline before the transport is invoked (and resolves again inside `UrllibTransport`). A slow or stalled DNS lookup can therefore hold the task beyond the advertised timeout indefinitely. Use a bounded resolver/deadline and ensure the same total deadline covers DNS, connect, TLS and body reads; add a stalled-resolver test.
 
 ### ATLAS-EGRESS-078 — text truncation at 200,000 characters is not reflected in the truncation flag
-**Severity: P2 — OPEN.**
+**Severity: P2 — patch implemented, independent verification pending.**
+
+The response reports when the extracted-text cap is exceeded. `test_the_truncation_flag_reports_the_extracted_text_limit` checks HTML and plain text at and above the limit, below the byte cap.
 
 Evidence: `core/src/atlas_core/egress.py`, `EgressGateway._get()` (blob `0aa66a988a73b027ac1aa762da00bf60d6d533ae`). `truncated` is set only when the raw response body exceeds `MAX_BYTES` (512 KiB), but the returned `WebDocument.text` is independently sliced to 200,000 characters. A text/html or text/plain response whose body is under 512 KiB but whose extracted text exceeds 200,000 characters is silently truncated while `WebDocument.truncated` remains false. Set the flag when either byte or extracted-text cap truncates, and test a body in the 200k–512k range.
 
 ### ATLAS-EGRESS-079 — malformed URL ports escape as raw ValueError instead of a typed refusal
-**Severity: P2 — OPEN.**
+**Severity: P2 — patch implemented, independent verification pending.**
+
+`test_malformed_destinations_are_typed_refusals_before_dns` checks direct requests and redirects. A malformed destination produces a redacted typed refusal before DNS or a request to that destination.
 
 Evidence: `core/src/atlas_core/egress.py`, `EgressGateway._check_url()` (blob `0aa66a988a73b027ac1aa762da00bf60d6d533ae`). Accessing `urlsplit(url).port` raises `ValueError` for non-numeric or out-of-range ports. That exception is not converted to `Denied`, so a malformed model/owner-supplied URL bypasses the gateway's typed refusal contract and can fail the task through an unhandled exception. Catch URL parsing/port errors and return a content-free `destination_not_allowed` refusal; test non-numeric, negative and >65535 ports and malformed IPv6 brackets.
 
@@ -819,9 +823,11 @@ Evidence: `core/src/atlas_core/macos.py`, `EmlxMailbox._candidates()` and `_scan
 
 
 ### ATLAS-EGRESS-091 — stale saved passage text is omitted from the research taint set when its source changes
-**Severity: P1 — OPEN (private-content egress leak).**
+**Severity: P1 — patch implemented, independent verification pending.**
 
-Evidence: `core/src/atlas_core/service.py`, `TaskService.research()` (blob `cad7623e0be574dda9e683c95c7ca461a2c1c588`, inspected at PR head `a9cda6704be9740f28c5c19c0e88fe4352220515`), and `core/src/atlas_core/egress.py`, `TaintSet.add()`/`leaks()` (blob `0aa66a988a73b027ac1aa762da00bf60d6d533ae`). The task checkpoint stores each exact passage text in `passage["text"]`—the same text the model saw. `research()` instead calls `resolve(evidence, d.sources)` to re-read the current source and `continue`s when the source changed or disappeared. A changed source makes `resolve()` raise `CitationError`, so the old saved passage text is not fingerprinted at all. The owner can then submit a research query containing that old private passage, and the egress gate will not detect it (unless the query also matches the question or another saved passage). Fingerprint the saved passage text unconditionally, and separately revalidate the current source/grant; never discard taint because a citation no longer resolves. Add a test that changes a document after a task completes and proves a query repeating the original saved passage is refused before transport is called.
+The task store discards passage text at terminal state while preserving evidence references. Research now requires the original grant and exact passage version and refuses when either is unavailable. Integration tests in `test_research.py` cover edits, deletion, re-grant and withdrawal after the last passage read through the signed API with a synthetic transport.
+
+Original evidence: `core/src/atlas_core/service.py`, `TaskService.research()` (blob `cad7623e0be574dda9e683c95c7ca461a2c1c588`, inspected at PR head `a9cda6704be9740f28c5c19c0e88fe4352220515`), and `core/src/atlas_core/egress.py`, `TaintSet.add()`/`leaks()` (blob `0aa66a988a73b027ac1aa762da00bf60d6d533ae`). The task checkpoint stores each exact passage text in `passage["text"]`—the same text the model saw. `research()` instead calls `resolve(evidence, d.sources)` to re-read the current source and `continue`s when the source changed or disappeared. A changed source makes `resolve()` raise `CitationError`, so the old saved passage text is not fingerprinted at all. The owner can then submit a research query containing that old private passage, and the egress gate will not detect it (unless the query also matches the question or another saved passage). Fingerprint the saved passage text unconditionally, and separately revalidate the current source/grant; never discard taint because a citation no longer resolves. Add a test that changes a document after a task completes and proves a query repeating the original saved passage is refused before transport is called.
 
 ### ATLAS-CORE-092 — read endpoints do not revalidate permission after reading and before returning content
 **Severity: P1 — CLOSED** by MAC-11 (Library), MAC-12 (citation passage) and MAC-15 (Finance and Health summaries), each architect-passed; UC-L19 passed at `6c35e620517abfed7d45e42b2fd3b6c52afa50a3` (review 6096694534). Original finding below.

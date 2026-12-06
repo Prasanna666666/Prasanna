@@ -7,9 +7,10 @@ import json
 
 import pytest
 from conftest import KEY
-from test_app import World
+from test_app import World, atlas_client
 from test_egress import PUBLIC, FakeTransport
 
+from atlas_core import service
 from atlas_core.app import Core, CoreConfig
 from atlas_core.egress import EgressGateway
 from atlas_core.events import SafeLog
@@ -102,6 +103,63 @@ def test_a_query_that_repeats_the_tasks_private_context_is_refused_before_anythi
         assert getattr(e.value, "code", "") == "forbidden" and transport.calls == []
         denials = [(x["decision"], x["reason_code"]) for x in events if x["event"] == "egress.decision"]
         assert denials == [("deny", "leak_check")]
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize("change", ["edit", "delete", "regrant"])
+def test_research_refuses_when_the_original_passage_cannot_be_checked(tmp_path, change):
+    transport = FakeTransport()
+    world, client, task_id, events = make(tmp_path, transport, live=True)
+    query = "Payment due within 30 days"
+    try:
+        # This phrase is from the invoice, not the question. Confirm the original is screened before invalidating it.
+        with pytest.raises(atlas_client.ClientError) as original:
+            client.research(task_id, query)
+        assert original.value.code == "forbidden"
+
+        invoice = world.docs / "invoice_en.txt"
+        if change == "edit":
+            invoice.write_text("Replacement invoice with different terms.", encoding="utf-8")
+        elif change == "delete":
+            invoice.unlink()
+        else:
+            core = world.cores[0]
+            core.designation.withdraw("documents", "withdraw-before-research")
+            world.enable(core, "documents")
+            world.wait_indexed(core)
+
+        with pytest.raises(atlas_client.ClientError) as invalidated:
+            client.research(task_id, "Museum opening hours Amsterdam")
+        assert invalidated.value.code == "forbidden"
+        assert transport.calls == []
+        assert [(x["decision"], x["reason_code"]) for x in events if x["event"] == "egress.decision"] == [("deny", "leak_check")] * 2
+        assert "Payment due" not in json.dumps(events)
+    finally:
+        world.close()
+
+
+def test_research_rechecks_the_grant_after_resolving_the_last_passage(tmp_path, monkeypatch):
+    transport = FakeTransport()
+    world, client, task_id, events = make(tmp_path, transport, live=True)
+    resolve = service.resolve
+    passages_left = len(world.cores[0].tasks.checkpoint(task_id)[1]["passages"])
+
+    def resolve_then_withdraw(evidence, sources):
+        nonlocal passages_left
+        text = resolve(evidence, sources)
+        passages_left -= 1
+        if passages_left == 0:
+            world.cores[0].designation.withdraw("documents", "withdraw-after-final-passage")
+        return text
+
+    try:
+        monkeypatch.setattr(service, "resolve", resolve_then_withdraw)
+        with pytest.raises(atlas_client.ClientError) as error:
+            client.research(task_id, "Museum opening hours Amsterdam")
+        assert error.value.code == "forbidden"
+        assert passages_left == 0 and transport.calls == []
+        assert [x["reason_code"] for x in events if x["event"] == "egress.decision"] == ["leak_check"]
     finally:
         world.close()
 

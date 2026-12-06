@@ -120,6 +120,28 @@ def test_destinations_must_be_https_credential_free_and_public(url):
     assert e.value.code in ("destination_not_allowed", "destination_not_public") and transport.calls == []
 
 
+@pytest.mark.parametrize("authority", ["museum.example.invalid:word", "museum.example.invalid:-1", "museum.example.invalid:65536", "[2001:db8::1"])
+@pytest.mark.parametrize("redirect", [False, True])
+def test_malformed_destinations_are_typed_refusals_before_dns(authority, redirect):
+    original = "https://museum.example.invalid/start"
+    malformed = f"https://{authority}/private-path"
+    transport = FakeTransport({original: Response(302, "", b"", malformed)})
+    dns_calls: list[str] = []
+    audit: list[AuditRecord] = []
+
+    def resolve(host):
+        dns_calls.append(host)
+        return [PUBLIC]
+
+    with pytest.raises(Denied) as error:
+        EgressGateway(transport, resolve=resolve, audit=audit.append).fetch(original if redirect else malformed, TaintSet())
+    assert error.value.code == "destination_not_allowed"
+    assert dns_calls == (["museum.example.invalid"] if redirect else [])
+    assert transport.calls == ([original] if redirect else [])
+    assert [record.status for record in audit] == ["denied:destination_not_allowed"]
+    assert "private-path" not in repr(audit)
+
+
 def test_address_classification():
     resolve = lambda table: lambda host: table[host]  # noqa: E731
     assert public_address("a", resolve({"a": [PUBLIC]}))
@@ -162,6 +184,18 @@ def test_responses_are_text_only_bounded_and_instruction_like_text_is_flagged_ne
     doc = gateway(hostile).fetch(url, TaintSet())
     assert doc.injection_flags == ("instruction_like_text",) and (doc.trust, doc.authority) == ("untrusted", "none")
     assert hostile.calls == [url]  # the instruction was not followed: no further request was made
+
+
+@pytest.mark.parametrize("excess", [0, 1])
+@pytest.mark.parametrize("kind", ["text/html", "text/plain"])
+def test_the_truncation_flag_reports_the_extracted_text_limit(kind, excess):
+    url = "https://museum.example.invalid/x"
+    text = "é" * (200_000 + excess)
+    body = (f"<p>{text}</p>" if kind == "text/html" else text).encode()
+    assert len(body) < MAX_BYTES
+    doc = gateway(FakeTransport({url: Response(200, kind, body)})).fetch(url, TaintSet())
+    assert len(doc.text) == 200_000
+    assert doc.truncated is bool(excess)
 
 
 @pytest.mark.criterion(11)

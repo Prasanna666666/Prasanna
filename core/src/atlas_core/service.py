@@ -243,6 +243,7 @@ class ResearchGate:
 # the gateway's refusal codes, mapped to the closed vocabulary of the `egress.decision` event
 EGRESS_REASON = {
     "private_content_in_request": "leak_check",
+    "private_context_unavailable": "leak_check",
     "identifier_in_request": "leak_check",
     "restricted_context": "restricted_domain",
     "destination_not_allowed": "url_not_permitted",
@@ -478,8 +479,10 @@ class TaskService:
         ok = set()
         for source_type in token.permitted:
             same = source_type in bound and tuple(bound[source_type]) == token.grants[source_type]
+            if not same:
+                continue
             covered = all(token.allows_item(source_type, self._labels.of(p), now) for p in passages if p["evidence"]["source_type"] == source_type)
-            if same and covered:
+            if covered:
                 ok.add(source_type)
         return frozenset(ok)
 
@@ -652,20 +655,8 @@ class TaskService:
         if gate.gateway is None or not gate.enabled:
             d.log.emit("egress.decision", "egress", task_id, decision="deny", reason_code="provider_disabled", destination_class="search_provider")
             raise CoreError("forbidden", task_id)
-        d.store.record(task_id)  # an unknown task is not_found
-        rules = load_rules()
-        taint = TaintSet()
-        taint.add(d.store.objective(task_id), question=True)
-        taint.restricted_in_context = any(rules.is_restricted(t) for t in d.store.record(task_id)["source_scope"])
-        for passage in d.store.checkpoint(task_id)[1].get("passages", []):
-            evidence = passage["evidence"]
-            try:
-                text = resolve(evidence, d.sources)  # the exact private text the model saw
-            except CitationError:
-                continue  # the source changed or went: that text can no longer be sent anywhere from here
-            taint.add(text, restricted=rules.is_restricted(evidence["source_type"]))
         try:
-            doc = gate.gateway.search(query, taint)
+            doc = gate.gateway.search(query, self._research_taint(task_id))
         except Denied as refused:
             d.log.emit(
                 "egress.decision",
@@ -690,6 +681,37 @@ class TaskService:
             "trust": doc.trust,
             "authority": doc.authority,
         }
+
+    def _research_taint(self, task_id: str) -> TaintSet:
+        d = self._d
+        scope = d.store.record(task_id)["source_scope"]
+        _, saved = d.store.checkpoint(task_id)
+        passages: list[dict[str, Any]] = saved.get("passages", [])
+        used = {p["evidence"]["source_type"] for p in passages}
+        rules = load_rules()
+        taint = TaintSet(restricted_in_context=any(rules.is_restricted(t) for t in set(scope) | used))
+        if taint.restricted_in_context:
+            return taint
+        taint.add(d.store.objective(task_id), question=True)
+        if not passages:
+            return taint
+
+        now = d.clock()
+        _, token = d.policy.decide(sorted(used), now)
+        if token is None or not used <= self._valid_types(saved, token, now):
+            raise Denied("private_context_unavailable")
+        for passage in passages:
+            try:
+                # Finished tasks retain the evidence reference, so reconstruct only the exact version and span originally read.
+                taint.add(resolve(passage["evidence"], d.sources))
+            except CitationError:
+                raise Denied("private_context_unavailable") from None
+
+        now = d.clock()
+        still_permitted, _ = d.policy.revalidate(token, now)
+        if now >= token.expires_at or not used <= still_permitted:
+            raise Denied("private_context_unavailable")
+        return taint
 
     def library_search(self, query: str, scope: list[str]) -> dict[str, Any]:
         """Library (API 1.1): search what the owner enabled, through the same policy decision and the same gated retrieval a question uses, so nothing outside a current grant is read. Results are one entry per
