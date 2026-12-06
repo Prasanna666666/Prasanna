@@ -209,3 +209,8 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 - Behavior-bearing source/test snapshot: `35d41c800046ca3042991134f66bece7611191cc`. The only later source-path change is a backup.py module-docstring correction; no runtime logic/tests changed after the snapshot. Exact CI run `45577911258` is queued with all 16 jobs still queued; no pass is claimed.
 - This final handover update is documentation-only and advances the branch head. On resume, refresh PR #8 live before doing anything; do not assume this recorded SHA is still HEAD.
 - The active canonical docs, PRD matrix, all 85 use-case scenarios and the defect/review ledgers are now indexed. The remaining work is substantive: wait for CI, fix/triage failures, resolve four code/test threads only after evidence, keep three sandbox threads open until least-privilege risk is resolved, and continue the open Core/browser/Action Gateway/connector/mobile/owner-Mac gates. Full semantic review of every source/test path and owner acceptance are not complete.
+
+
+## Development execution protocol — 2026-12-06
+
+Owner directed finalisation of development throughput improvements. Follow [DELIVERY_PROTOCOL.md §11](DELIVERY_PROTOCOL.md#11-development-throughput-improvement--2026-12-06), finalised in `3e9df93b6b50998acf985340a51fe0edea8a9e4b`. On restart, refresh live PR/CI and criterion evidence before relying on older snapshots; reconcile status drift, then resume bounded work on outstanding acceptance blockers. Preserve the single shared PR and all existing acceptance gates. Record each session's exact checkpoint and next action. Process adoption and throughput gains are not yet verified.
