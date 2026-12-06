@@ -70,6 +70,10 @@ final class EndToEndTests: XCTestCase {
         launcher.forgetCode()
         XCTAssertNil(launcher.bootstrapCode)
         XCTAssertEqual((try owner.consent()["grants"] as? [Any])?.count, 0)  // signed, owner-only, over the real socket
+        XCTAssertEqual(try owner.calculate("0.1 + 0.2"), .exact("0.3"))  // no model or source grant
+        XCTAssertEqual(try owner.calculate("1 / 3"), .fraction("1/3", approximate: "0.333333"))
+        XCTAssertEqual(try owner.calculate("10 ^ 40 + 1"), .exact("1" + String(repeating: "0", count: 39) + "1"))
+        XCTAssertThrowsError(try owner.calculate("1 / 0"))
         XCTAssertEqual(try owner.mode(), "default")
         XCTAssertNil(try owner.latestBriefing())
         let schedule = try XCTUnwrap(BriefingSchedule(cadence: .weekly, hour: 8, minute: 15, weekday: 0))

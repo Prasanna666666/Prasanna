@@ -695,6 +695,11 @@ final class AppModel: ObservableObject {
 
     // MARK: conversation
 
+    func calculate(_ expression: String) async throws -> Calculation {
+        guard let client else { throw AtlasError.local("Atlas Core is unavailable.") }
+        return try await Task.detached { try client.calculate(expression) }.value
+    }
+
     func ask() async {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let client, !text.isEmpty, !scope.isEmpty, gate.begin() else { return }  // a second submission while one runs is ignored here, not just by the button

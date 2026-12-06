@@ -88,6 +88,7 @@ struct HomeView: View {
 struct AskView: View {
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    @State private var showingCalculator = false
 
     var body: some View {
         let theme = Theme(scheme)
@@ -95,7 +96,11 @@ struct AskView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.xl) {
-                        PageHeader(title: "Ask Atlas", subtitle: model.scopeLine)
+                        HStack(alignment: .top) {
+                            PageHeader(title: "Ask Atlas", subtitle: model.scopeLine)
+                            Spacer()
+                            Button("Calculator") { showingCalculator = true }
+                        }
                         HistorySection(model: model)
                         if model.turns.isEmpty {
                             StateNotice(text: model.scope.isEmpty
@@ -111,6 +116,7 @@ struct AskView: View {
             Divider()
             Composer(model: model).padding(Space.lg).readingColumn().background(theme.background)
         }
+        .sheet(isPresented: $showingCalculator) { CalculatorSheet(calculate: model.calculate) }
     }
 }
 
