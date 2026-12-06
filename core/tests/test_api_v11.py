@@ -185,3 +185,17 @@ def test_the_compute_route_is_1_1_only_exact_validated_and_leaks_nothing(h, capl
     assert "SECRET-EXPR-77" not in "\\n".join([*h.w.lines, *(r.getMessage() for r in caplog.records)])
     post({"kind": "arithmetic", "args": ["SECRET-EXPR-77"]})
     assert "SECRET-EXPR-77" not in "\\n".join([*h.w.lines, *(r.getMessage() for r in caplog.records)])
+
+
+@pytest.mark.parametrize(
+    ("kind", "args", "value", "approximate"),
+    [
+        ("arithmetic", ["10 ^ 40 / 3"], "1" + "0" * 40 + "/3", "3" * 40 + ".333333"),
+        ("arithmetic", ["-(10 ^ 40) / 3"], "-1" + "0" * 40 + "/3", "-" + "3" * 40 + ".333333"),
+        ("add_months", ["9999-11-30", "1"], "9999-12-30", None),
+    ],
+)
+def test_compute_through_the_signed_route_handles_large_rationals_and_the_last_calendar_month(h, kind, args, value, approximate):
+    result = h.call("POST", "/v1/compute", {"kind": kind, "args": args}, version="1.1", headers={H: "1.1"})
+    assert result.status == 200
+    assert json.loads(result.body) == {"kind": kind, "value": value, "approximate": approximate, "exact": approximate is None, "clamped": False}

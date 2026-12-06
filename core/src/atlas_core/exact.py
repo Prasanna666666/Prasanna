@@ -8,9 +8,9 @@ month says so. Unit conversion uses a fixed table of exact ratios and refuses un
 from __future__ import annotations
 
 import re
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
 from fractions import Fraction
 
 from kit.money import parse_amount
@@ -25,6 +25,15 @@ _TOKEN = re.compile(r"\s*(?:(\d[\d.,]*|\.\d+)|(\*\*|[-+*/()^]))")
 
 class ExactError(ValueError):
     """Anything that cannot be computed exactly: syntax, size, division by zero, unknown unit, bad date. The text is a short code, never an echo of the input."""
+
+
+def _scaled_decimal(value: int, places: int) -> str:
+    if places == 0:
+        return str(value)
+    digits = str(abs(value)).rjust(places + 1, "0")
+    whole, fraction = digits[:-places], digits[-places:].rstrip("0")
+    sign = "-" if value < 0 else ""
+    return sign + whole + ("." + fraction if fraction else "")
 
 
 @dataclass(frozen=True)
@@ -49,18 +58,12 @@ class Number:
         # Construct the finite decimal with integer arithmetic. Decimal division would
         # silently round values longer than the ambient Decimal context (normally 28).
         scale = max(twos, fives)
-        scaled = abs(self.value.numerator) * (2 ** (scale - twos)) * (5 ** (scale - fives))
-        digits = str(scaled).rjust(scale + 1, "0")
-        whole, fraction = digits[:-scale], digits[-scale:]
-        fraction = fraction.rstrip("0")
-        sign = "-" if self.value.numerator < 0 else ""
-        return sign + whole + ("." + fraction if fraction else "")
+        scaled = self.value.numerator * (2 ** (scale - twos)) * (5 ** (scale - fives))
+        return _scaled_decimal(scaled, scale)
 
     def rounded(self, digits: int = DISPLAY_DIGITS) -> str:
         """A labelled approximation; callers must show it as approximate when `exact_decimal` is None."""
-        quantum = Fraction(1, 10**digits)
-        scaled = (self.value / quantum).__round__()
-        return format(Decimal(scaled) / Decimal(10**digits), "f")
+        return _scaled_decimal(round(self.value * 10**digits), digits)
 
 
 def _check_size(x: Fraction) -> Fraction:
@@ -233,7 +236,7 @@ def add_months(start: str, months: int) -> tuple[str, bool]:
     month += 1
     if not 1 <= year <= 9999:  # noqa: PLR2004
         raise ExactError("bad_date")
-    last = (date(year + (month == MONTHS), month % MONTHS + 1, 1) - timedelta(days=1)).day
+    last = monthrange(year, month)[1]
     return date(year, month, min(d.day, last)).isoformat(), d.day > last
 
 
