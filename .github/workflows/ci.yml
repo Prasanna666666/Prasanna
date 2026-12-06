@@ -322,23 +322,12 @@ jobs:
           brew install sqlcipher
           scripts/package_mac.sh "$PWD/build/Atlas.app"
           ls -la build/Atlas.app/Contents/MacOS build/Atlas.app/Contents/Resources
-      - name: Launch the app, check it starts its Core and stops it on quit
+      - name: Verify the relocated app enrols one owner and retains it across restart
         run: |
-          support="$HOME/Library/Application Support/Atlas"
-          rm -rf "$support"
-          build/Atlas.app/Contents/MacOS/Atlas > /tmp/atlas-app.log 2>&1 &
-          app=$!
-          for i in $(seq 1 60); do [ -S "$support/run/core.sock" ] && break; sleep 1; done
-          [ -S "$support/run/core.sock" ] || { echo "the app did not start its Core"; exit 1; }
-          core=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['pid'])" "$support/run/core.pid")  # the pid file records the pid, start time, socket and data folder
-          echo "app pid $app, core pid $core"
-          sleep 4
-          screencapture -x /tmp/atlas-launch.png || echo "no screen to capture"
-          kill -0 "$core" || { echo "core not running"; exit 1; }
-          kill -TERM "$app"
-          for i in $(seq 1 20); do kill -0 "$core" 2>/dev/null || break; sleep 1; done
-          if kill -0 "$core" 2>/dev/null; then echo "the Core outlived the app"; exit 1; fi
-          echo "the app started its Core and the Core stopped with the app"
+          relocated="$(mktemp -d "$RUNNER_TEMP/atlas-app.XXXXXX")/Atlas.app"
+          mv build/Atlas.app "$relocated"
+          trap 'mv "$relocated" build/Atlas.app' EXIT
+          python3 scripts/check_packaged_mac.py "$relocated" /tmp/atlas-app.log /tmp/atlas-launch.png
       - name: Scan the launch log and screenshot before publication
         id: scan_launch
         if: always()
