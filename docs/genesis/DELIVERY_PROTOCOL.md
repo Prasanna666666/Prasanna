@@ -177,3 +177,38 @@ Claude owns implementation, regression tests, full-suite execution and the crite
 
 ### 10.5 Stage register is authoritative
 HANDOVER.md contains the current stage register. It must be updated whenever a stage or work package changes status. Historical snapshots remain labelled as historical. If any PR description, comment, handover paragraph or work-package note conflicts with the current register or this gate, the stage is NOT ACCEPTED until the conflict is reconciled. Never infer stage acceptance from green CI, a merged work package, the next stage being discussed, or a sequencing decision.
+
+
+## 11. Development throughput improvement — 2026-12-06
+
+**Status:** Process improvement proposal documented at owner request; no change to product scope, approval rights, stage gates or release criteria. Adopt routine efficiencies within existing authority; obtain owner approval for any change to reserved decisions.
+
+### 11.1 Evidence and diagnosis
+PR #8 at observed head `22e3915a9a4805652efc30532d754374a10766da` reports 938 commits, 383 changed files, 108,688 additions and 31 deletions. One shared PR is owner-directed; the problem is unbounded review batches, not the number of PRs. The PR body and HANDOVER retain November 25 snapshots; the criterion matrix already records criterion 8 as MET-L at a later reviewed commit while those summaries still call it PARTIAL. Reconcile from authoritative evidence, not stale summaries. Stage 4–8 code is present while Stage 3 remains unaccepted. These observations indicate review scope growth and status drift; actual cycle-time attribution requires measurement.
+
+### 11.2 Execution controls
+| ID | Control | Responsible | Verification |
+|---|---|---|---|
+| FLOW-01 | Keep PR #8; use bounded work packages and logical commits with explicit base/head and dependency list. One active implementation package per agent; parallelise independent work only. | Claude / ChatGPT | Each package has requirement IDs, acceptance tests, changed paths and review range. |
+| FLOW-02 | Resume from HANDOVER and existing defect/review ledgers, refreshing live head and CI first. Record last verified SHA, next unchecked path or criterion, outstanding defects, commands/results and next action before ending each session. | Both | Next session resumes without re-auditing unchanged evidence. |
+| FLOW-03 | Use incremental review: compare last reviewed SHA to current SHA; inspect changed code, affected callers, contracts and tests. Preserve prior evidence with its scope; invalidate on relevant changes. Retain mandatory full-stage exact-head review. | ChatGPT | Coverage ledger maps paths to reviewed SHA and impact; no unreviewed changes hidden. |
+| FLOW-04 | Consolidate remediation by root cause; use existing defect IDs, severity, reproduction, fix SHA, regression and independent closure. Do not reopen closed findings absent new evidence. | Both | Every finding has one canonical disposition. |
+| FLOW-05 | Fast local lint/type/unit/contract checks per patch; targeted integration checks per package; full required CI at acceptance head. Cache dependencies and cancel superseded non-acceptance runs only when evidence is preserved. Never suppress security checks or treat skipped jobs as passes. | Claude | Reproducible commands, run IDs and exact SHAs; investigate flaky/queued jobs. |
+| FLOW-06 | Generate status summaries from canonical evidence where practical. Update HANDOVER only for material changes; avoid duplicating counts/status across documents. PR body links to criterion matrix; historical snapshots dated. | ChatGPT | No conflicting current status claims; automated consistency check proposed. |
+| FLOW-07 | Freeze accepted contracts and product decisions unless a defect or approved change requires revision. Batch documentation edits with corresponding behavior changes. | Both | Traceable changes; no parallel specifications. |
+| FLOW-08 | Prioritise Stage 3 end-to-end usable workflow and remaining acceptance blockers; classify work as Mac-independent, hosted-Mac-verifiable or owner-Mac-only. Prepare one reproducible owner-machine verification runbook for outstanding gates. Continue authorised independent work without pretending device-only gates pass. | Both | Existing stage matrix records evidence and blockers; no gate waived. |
+| FLOW-09 | Use deterministic fixtures, contract tests, threat-model regression cases and scripted smoke tests to reduce repetitive manual review. Keep real-model quality, privacy, accessibility and target-device tests separate. | Claude | Test-to-requirement links and failure-path coverage. |
+| FLOW-10 | Use a repository-based agent handoff, not chat memory as project state. Each agent reads the current assignment, claims a bounded task, records results and next step. Do not claim autonomous continuation without an actual running agent/session. | Both | Handoff is restartable; owner is not a routine message relay. |
+
+### 11.3 Immediate recovery sequence
+1. Refresh PR head, exact-head CI and unresolved threads; reconcile criterion matrix, HANDOVER and PR summary (including criterion 8 discrepancy).
+2. Reconcile all existing Stage 3 findings against fix commits and tests; prioritise unresolved security/privacy, correctness and recovery blockers. Do not assume older findings remain open or closed without evidence.
+3. Finish Mac-independent acceptance work and prepare reproducible target-Mac verification covering model injection, quality/latency, sandbox/egress, Keychain, TCC/Mail, UI/accessibility, install/signing and recovery as applicable. Preserve local-only inference and default-off public research.
+4. Review already-present later-stage code in dependency-ordered bounded packages under the existing roadmap; do not expand scope while blockers remain. Final stage acceptance remains governed by §10 and owner-authorised Stage 3 split.
+5. Produce one consolidated owner decision/verification brief when genuinely required.
+
+### 11.4 Measurement and feedback
+Record baseline over the next five completed work packages: elapsed cycle time, review rounds, changed paths, CI queue/run time, reopened defects, accepted packages, and owner interventions. Compare subsequent five-package windows; target fewer repeated reviews and routine owner interventions (zero routine owner interventions is the goal), shorter cycle time and no increase in escaped high-severity defects. No numerical improvement is claimed before measurement. If throughput worsens, investigate the bottleneck rather than adding documentation or agents indiscriminately.
+
+### 11.5 Definition of success
+A new session can resume from repository state without owner repetition; review coverage is incremental and auditable; each package closes with evidence; independent work proceeds while device-only gates remain visible; and Atlas progresses toward a usable app without relaxing privacy, correctness, acceptance or release standards.
