@@ -237,3 +237,18 @@ def test_a_failed_backup_is_reported_and_is_not_a_pre_update_backup(setup):
     s = schedule(data, bad, clock)
     s.configure({"destination": str(dest)})
     assert s.backup_for_update() is False and checked(s.status())["last_outcome"] == "weak_passphrase" and backups_in(dest) == []
+
+
+def test_a_hash_only_check_never_reports_a_recoverable_backup_or_prunes_an_older_one(setup, monkeypatch):
+    data, dest, clock, engine = setup
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "keep": 1})
+    assert s.backup_for_update()
+    (existing,) = backups_in(dest)
+    clock.now += timedelta(minutes=1)
+    monkeypatch.setattr(engine, "verify", verify_backup)
+
+    assert not s.backup_for_update()
+    assert checked(s.status())["last_outcome"] == "verification_failed"
+    assert checked(s.verify_now())["last_outcome"] == "verification_failed"
+    assert len(backups_in(dest)) == 2 and (dest / existing).is_dir()

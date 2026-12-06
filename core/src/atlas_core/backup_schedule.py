@@ -58,7 +58,7 @@ OUTCOMES = frozenset(
 
 
 class BackupEngine(Protocol):
-    """Makes and verifies backups of one data folder (it holds the store keys and the recovery passphrase)."""
+    """Makes and authenticates backups of one data folder using its store keys and the recovery passphrase."""
 
     def make(self, destination: Path) -> Path: ...
     def verify(self, folder: Path) -> VerifyResult: ...
@@ -195,7 +195,11 @@ class BackupSchedule:
             return None  # the destination is unavailable; the storage report still works
 
     def _prune(self, destination: Path) -> None:
-        verified = [p for p in self._backups(destination) if self._engine.verify(p).ok]
+        verified = []
+        for folder in self._backups(destination):
+            result = self._engine.verify(folder)
+            if result.ok and result.authenticated:
+                verified.append(folder)
         for old in verified[max(1, int(self._state["keep"])) :]:  # the newest verified backup is never deleted
             shutil.rmtree(old)
         kept = verified[: max(1, int(self._state["keep"]))]
@@ -210,7 +214,7 @@ class BackupSchedule:
         try:
             folder = self._engine.make(destination)
             result = self._engine.verify(folder)
-            if not result.ok:
+            if not (result.ok and result.authenticated):
                 return result.problems[0] if result.problems else "verification_failed"
             self._prune(destination)
         except BackupError as error:
@@ -240,7 +244,7 @@ class BackupSchedule:
                 self._record("no_backup_yet")
                 return self.status()
             result = self._engine.verify(backups[0])
-            self._record("verified" if result.ok else (result.problems[0] if result.problems else "verification_failed"))
+            self._record("verified" if result.ok and result.authenticated else (result.problems[0] if result.problems else "verification_failed"))
             return self.status()
 
     def tick(self) -> None:
