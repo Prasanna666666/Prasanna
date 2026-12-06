@@ -21,15 +21,20 @@ import re
 import socket
 import unicodedata
 from collections.abc import Callable, Iterable
+from concurrent.futures import Future
+from contextlib import closing, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
+from threading import BoundedSemaphore, Thread, Timer
+from time import monotonic
 from typing import Protocol
 from urllib.parse import SplitResult, quote, unquote_plus, urljoin, urlsplit
 
 MAX_BYTES = 512 * 1024
 MAX_TEXT_CHARS = 200_000
 MAX_REDIRECTS = 3
+_RESOLVER_SLOTS = BoundedSemaphore(4)  # getaddrinfo cannot be cancelled, so limit the number that can outlive a request
 HTTP_OK = 200
 REDIRECTS = (301, 302, 303, 307, 308)
 MAX_QUERY_CHARS = 256
@@ -223,7 +228,7 @@ class Response:
 
 
 class Transport(Protocol):
-    def get(self, url: str, timeout: float, max_bytes: int) -> Response: ...
+    def get(self, url: str, max_bytes: int, *, address: str, deadline: float) -> Response: ...
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,38 @@ def _resolve(host: str) -> list[str]:
     return [str(info[4][0]) for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
 
 
+def _remaining(deadline: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    return remaining
+
+
+def _resolve_before(resolve: Callable[[str], Iterable[str]], host: str, deadline: float) -> list[str]:
+    _remaining(deadline)
+    if not _RESOLVER_SLOTS.acquire(blocking=False):
+        raise TimeoutError
+    result: Future[list[str]] = Future()
+
+    def lookup() -> None:
+        try:
+            _remaining(deadline)
+            addresses = list(resolve(host))
+        except Exception as error:  # noqa: BLE001 (deliver the failure to the caller rather than abandoning its future)
+            result.set_exception(error)
+        else:
+            result.set_result(addresses)
+        finally:
+            _RESOLVER_SLOTS.release()
+
+    try:
+        Thread(target=lookup, name="atlas-public-dns", daemon=True).start()
+    except RuntimeError as error:
+        _RESOLVER_SLOTS.release()
+        raise OSError from error
+    return result.result(timeout=_remaining(deadline))
+
+
 class EgressGateway:
     def __init__(
         self,
@@ -345,24 +382,26 @@ class EgressGateway:
             raise self._refuse("destination_not_allowed", host, purpose)
         return host, parts
 
-    def _check_address(self, host: str, purpose: str) -> None:
+    def _address(self, host: str, purpose: str, deadline: float) -> str:
         try:
-            addresses = list(self._resolve(host))
-        except OSError:
-            raise self._refuse(
-                "unavailable", host, purpose
-            ) from None  # the name could not be looked up at all (no network, no DNS): offline, not a private address
+            addresses = _resolve_before(self._resolve, host, deadline)
+        except Exception:  # noqa: BLE001 (resolver failures and timeouts are content-free errors)
+            raise self._refuse("unavailable", host, purpose) from None
         if not public_address(host, lambda _h: addresses):
             raise self._refuse("destination_not_public", host, purpose)
+        return addresses[0]
 
     def _get(self, url: str, taint: TaintSet, purpose: str, *, query: str | None = None) -> WebDocument:
         current, host, size = url, "", 0
+        deadline = monotonic() + self._timeout
         for hop in range(MAX_REDIRECTS + 1):
             host, parts = self._destination(current, purpose)
             self._check_text(query if hop == 0 and query is not None else self._url_text(parts), taint, purpose, host)
-            self._check_address(host, purpose)
+            address = self._address(host, purpose, deadline)
             try:
-                response = self._transport.get(current, self._timeout, MAX_BYTES)
+                _remaining(deadline)
+                response = self._transport.get(current, MAX_BYTES, address=address, deadline=deadline)
+                _remaining(deadline)
             except Exception:  # noqa: BLE001  (a network failure is a code, never text that could carry content)
                 raise self._refuse("unavailable", host, purpose) from None
             size += len(response.body)
@@ -393,27 +432,47 @@ class EgressGateway:
 class UrllibTransport:
     """The real transport: https GET, no cookies, no credentials, no redirects followed (the gateway checks and follows them), at most `max_bytes`. NOT run against the real Internet in CI."""
 
-    def get(self, url: str, timeout: float, max_bytes: int) -> Response:
+    def get(self, url: str, max_bytes: int, *, address: str, deadline: float) -> Response:
         import http.client
         import ssl
 
         parts = urlsplit(url)
         host = parts.hostname or ""
-        address = _resolve(host)[0]
         if not public_address(host, lambda _h: [address]):
             raise OSError("not public")
-        raw = socket.create_connection((address, 443), timeout=timeout)  # connect to the address that was checked, not to a second lookup of the name
-        tls = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-        connection = http.client.HTTPSConnection(host, timeout=timeout)
-        connection.sock = tls
-        try:
-            connection.request(
-                "GET",
-                (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
-                headers={"User-Agent": "Atlas-Core/1", "Accept": "text/html, text/plain, application/json"},
-            )
-            answer = connection.getresponse()
-            body = answer.read(max_bytes + 1)
-            return Response(answer.status, answer.getheader("Content-Type", ""), body, answer.getheader("Location"))
-        finally:
-            connection.close()
+        ip = ipaddress.ip_address(address.partition("%")[0])
+        endpoint: tuple[str, int] | tuple[str, int, int, int]
+        if isinstance(ip, ipaddress.IPv6Address):
+            family, endpoint = socket.AF_INET6, (str(ip), 443, 0, 0)
+        else:
+            family, endpoint = socket.AF_INET, (str(ip), 443)
+        context = ssl.create_default_context()
+        with socket.socket(family, socket.SOCK_STREAM) as raw:
+            raw.settimeout(_remaining(deadline))
+            raw.connect(endpoint)
+            with context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False) as tls:
+                tls.settimeout(_remaining(deadline))
+                # Socket timeouts alone reset at each read. Shutdown also interrupts a stream that keeps returning small pieces.
+                timer = Timer(_remaining(deadline), _interrupt, args=(tls,))
+                timer.daemon = True
+                timer.start()
+                try:
+                    tls.do_handshake()
+                    with closing(http.client.HTTPSConnection(host, port=443, context=context)) as connection:
+                        connection.sock = tls
+                        connection.request(
+                            "GET",
+                            (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
+                            headers={"User-Agent": "Atlas-Core/1", "Accept": "text/html, text/plain, application/json"},
+                        )
+                        with closing(connection.getresponse()) as answer:
+                            body = answer.read(max_bytes + 1)
+                            _remaining(deadline)
+                            return Response(answer.status, answer.getheader("Content-Type", ""), body, answer.getheader("Location"))
+                finally:
+                    timer.cancel()
+
+
+def _interrupt(sock: socket.socket) -> None:
+    with suppress(OSError):
+        sock.shutdown(socket.SHUT_RDWR)

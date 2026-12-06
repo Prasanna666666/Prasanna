@@ -751,7 +751,9 @@ Evidence: `core/src/atlas_core/macos.py`, `EmlxMailbox._candidates()` and `_scan
 
 
 ### ATLAS-EGRESS-077 — DNS resolution is outside the egress timeout
-**Severity: P2 — OPEN.**
+**Severity: P2 — patch implemented, independent verification pending.**
+
+One deadline covers every hop. DNS timeouts return a redacted unavailable result, and a fixed resolver limit caps outstanding system calls. The transport connects directly to the validated IP, verifies TLS for the original hostname and aborts the socket at the deadline. The synthetic tests cover stalled DNS, remaining redirect time and interruption at TLS, headers and body. No real Internet evidence is claimed.
 
 Evidence: `core/src/atlas_core/egress.py`, `_resolve()`, `public_address()` and `EgressGateway._check_url()` (blob `0aa66a988a73b027ac1aa762da00bf60d6d533ae`). The configured request timeout is passed to the transport, but the real resolver calls blocking `socket.getaddrinfo()` without a deadline before the transport is invoked (and resolves again inside `UrllibTransport`). A slow or stalled DNS lookup can therefore hold the task beyond the advertised timeout indefinitely. Use a bounded resolver/deadline and ensure the same total deadline covers DNS, connect, TLS and body reads; add a stalled-resolver test.
 

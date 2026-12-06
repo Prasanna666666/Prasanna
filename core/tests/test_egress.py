@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
+import ssl
+from threading import Event, Timer
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from conftest import SENTINEL_DOC, SENTINEL_EMAIL, SENTINEL_FIN
 
-from atlas_core.egress import MAX_BYTES, AuditRecord, Denied, EgressGateway, Response, TaintSet, public_address
+from atlas_core import egress
+from atlas_core.egress import MAX_BYTES, AuditRecord, Denied, EgressGateway, Response, TaintSet, UrllibTransport, public_address
 
 PUBLIC = "93.184.216.34"
 PAGE = b"<html><head><style>x{}</style><script>alert(1)</script></head><body><h1>Opening hours</h1><p>The museum opens at nine.</p></body></html>"
@@ -17,7 +22,7 @@ class FakeTransport:
     def __init__(self, responses: dict[str, Response] | None = None, fail: bool = False) -> None:
         self.responses, self.calls, self.fail = responses or {}, [], fail
 
-    def get(self, url, timeout, max_bytes):
+    def get(self, url, max_bytes, *, address, deadline):
         self.calls.append(url)
         if self.fail:
             raise OSError("connection reset: SECRET-DETAIL")
@@ -204,6 +209,91 @@ def test_a_network_failure_is_a_code_without_the_error_text():
     with pytest.raises(Denied) as e:
         gateway(FakeTransport(fail=True), audit=audit.append).search("museum opening hours", TaintSet())
     assert e.value.code == "unavailable" and "SECRET-DETAIL" not in repr(e.value) + repr(audit)
+
+
+def test_stalled_dns_expires_without_sending_a_request():
+    release = Event()
+    rescue = Timer(2.0, release.set)
+    rescue.start()
+    transport = FakeTransport()
+
+    def resolve(host):
+        release.wait()
+        return [PUBLIC]
+
+    try:
+        with pytest.raises(Denied) as error:
+            EgressGateway(transport, resolve=resolve, timeout=0.05).search("Museum opening hours", TaintSet())
+        assert error.value.code == "unavailable"
+        assert not release.is_set() and transport.calls == []
+    finally:
+        release.set()
+        rescue.cancel()
+        rescue.join()
+
+
+def test_redirect_spends_the_remaining_budget_and_pins_the_validated_address(monkeypatch):
+    first_url = "https://museum.example.invalid/first"
+    second_url = "https://museum.example.invalid/second"
+    now = 0.0
+    lookups = []
+    requests = []
+
+    def resolve(host):
+        lookups.append(host)
+        return [PUBLIC]
+
+    class RedirectTransport:
+        def get(self, url, max_bytes, *, address, deadline):
+            nonlocal now
+            requests.append((url, deadline - now, address))
+            if url == first_url:
+                now += 0.8
+                return Response(302, "", b"", second_url)
+            return Response(200, "text/plain", b"Opening hours")
+
+    monkeypatch.setattr(egress, "monotonic", lambda: now)
+    gateway = EgressGateway(RedirectTransport(), resolve=resolve, timeout=1.0)
+    assert gateway.fetch(first_url, TaintSet()).url == second_url
+    assert lookups == ["museum.example.invalid"] * 2
+    assert [url for url, _, _ in requests] == [first_url, second_url]
+    assert [timeout for _, timeout, _ in requests] == pytest.approx([1.0, 0.2])
+    assert [address for _, _, address in requests] == [PUBLIC, PUBLIC]
+
+
+@pytest.mark.parametrize("phase", ["handshake", "headers", "body"])
+def test_transport_closes_a_connection_when_the_total_deadline_expires(monkeypatch, phase):
+    interrupted = Event()
+    raw, tls = MagicMock(), MagicMock()
+    raw.__enter__.return_value = raw
+    tls.__enter__.return_value = tls
+    tls.shutdown.side_effect = lambda _: interrupted.set()
+    context = Mock()
+    context.wrap_socket.return_value = tls
+    connection = Mock()
+    answer = connection.getresponse.return_value
+
+    def wait_for_shutdown(*args, **kwargs):
+        assert interrupted.wait(2.0)
+        raise OSError
+
+    operations = {"handshake": tls.do_handshake, "headers": connection.getresponse, "body": answer.read}
+    operations[phase].side_effect = wait_for_shutdown
+    monkeypatch.setattr(egress.socket, "socket", Mock(return_value=raw))
+    monkeypatch.setattr(ssl, "create_default_context", Mock(return_value=context))
+    monkeypatch.setattr(http.client, "HTTPSConnection", Mock(return_value=connection))
+
+    with pytest.raises(OSError):
+        UrllibTransport().get("https://museum.example.invalid/hours", MAX_BYTES, address=PUBLIC, deadline=egress.monotonic() + 0.25)
+
+    raw.connect.assert_called_once_with((PUBLIC, 443))
+    context.wrap_socket.assert_called_once_with(raw, server_hostname="museum.example.invalid", do_handshake_on_connect=False)
+    tls.shutdown.assert_called_once_with(egress.socket.SHUT_RDWR)
+    tls.__exit__.assert_called_once()
+    if phase != "handshake":
+        connection.close.assert_called_once_with()
+    if phase == "body":
+        answer.close.assert_called_once_with()
 
 
 @pytest.mark.criterion(11)
