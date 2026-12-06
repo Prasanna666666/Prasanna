@@ -181,7 +181,7 @@ HANDOVER.md contains the current stage register. It must be updated whenever a s
 
 ## 11. Development throughput improvement — 2026-12-06
 
-**Status:** Process improvement proposal documented at owner request; no change to product scope, approval rights, stage gates or release criteria. Adopt routine efficiencies within existing authority; obtain owner approval for any change to reserved decisions.
+**Status:** Finalised at owner direction on 2026-12-06. FLOW-01–10 are the operating protocol for all subsequent authorised Atlas development and review. No change to product scope, approval rights, stage gates or release criteria. Obtain owner approval for any change to reserved decisions. Implementation of the controls and measured effectiveness remain separately verifiable.
 
 ### 11.1 Evidence and diagnosis
 PR #8 at observed head `22e3915a9a4805652efc30532d754374a10766da` reports 938 commits, 383 changed files, 108,688 additions and 31 deletions. One shared PR is owner-directed; the problem is unbounded review batches, not the number of PRs. The PR body and HANDOVER retain November 25 snapshots; the criterion matrix already records criterion 8 as MET-L at a later reviewed commit while those summaries still call it PARTIAL. Reconcile from authoritative evidence, not stale summaries. Stage 4–8 code is present while Stage 3 remains unaccepted. These observations indicate review scope growth and status drift; actual cycle-time attribution requires measurement.
