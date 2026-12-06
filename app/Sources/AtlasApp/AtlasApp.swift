@@ -991,6 +991,7 @@ final class AppModel: ObservableObject {
             await loadMemories(query: query)
             return true
         } catch {
+            if case .delete = change { await loadMemories(query: query) }
             memoryMessage = MemoryOutcome.errorMessage(error)
             return false
         }

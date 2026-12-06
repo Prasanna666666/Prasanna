@@ -22,7 +22,7 @@ public enum Calculation: Equatable, Sendable {
 extension CoreClient {
     public func calculate(_ expression: String) throws -> Calculation {
         guard let result = Calculation(try compute(kind: "arithmetic", args: [expression])) else {
-            throw AtlasError.local("Atlas could not read this calculation result.")
+            throw AtlasError.core(code: "internal_error")
         }
         return result
     }

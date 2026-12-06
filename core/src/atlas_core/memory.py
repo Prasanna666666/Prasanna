@@ -80,6 +80,7 @@ class MemoryStore:
         self._known_source = known_source or (lambda _source_id: False)  # no evidence store: a memory cannot cite a source
         self._conn = connect(path, key)
         self._conn.isolation_level = None
+        self._cleanup_pending = True  # a previous process may have committed a deletion before it could truncate the WAL
         with self._lock:
             if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:  # refuse BEFORE any DDL: an older app must not alter a newer store
                 self._conn.close()
@@ -238,11 +239,15 @@ class MemoryStore:
             return self._visible_view(self._current(memory_id))
 
     def delete(self, memory_ids: Iterable[str], reason: str = "owner_request") -> dict[str, Any]:
-        """Delete these memories for good: the row and every prior version, in one transaction, then the log is truncated. An id that does not exist (or has
-        expired and been swept) is reported as not found; nothing else is said about it."""
+        """Delete these memories and their history in one transaction. Return a receipt only after SQLite confirms WAL cleanup. Report an absent ID
+        as not found."""
         with self._lock:
             self._sweep()
-            return self._remove(list(dict.fromkeys(memory_ids)), reason)
+            receipt = self._remove(list(dict.fromkeys(memory_ids)), reason)
+            self._compact_deleted_pages()
+            if self._cleanup_pending:
+                raise CoreError("timeout")  # the row is gone, but SQLite has not yet confirmed the local WAL copy is gone
+            return {**receipt, "residual_copies": "none"}
 
     def _remove(self, memory_ids: list[str], reason: str) -> dict[str, Any]:
         at = self._clock().isoformat()
@@ -265,8 +270,19 @@ class MemoryStore:
             self._conn.execute("ROLLBACK")
             raise
         if deleted:
-            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the log's copies of the deleted pages go too
-        return {"deleted": deleted, "not_found": missing, "deleted_at": at, "versions_removed": versions, "residual_copies": "none"}
+            self._cleanup_pending = True
+        return {"deleted": deleted, "not_found": missing, "deleted_at": at, "versions_removed": versions}
+
+    def _compact_deleted_pages(self) -> None:
+        if not self._cleanup_pending:
+            return
+        timeout = self._conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        try:
+            self._conn.execute("PRAGMA busy_timeout = 0")  # a reader must not stall the Core's maintenance thread
+            busy, _, _ = self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            self._cleanup_pending = bool(busy)
+        finally:
+            self._conn.execute(f"PRAGMA busy_timeout = {timeout:d}")
 
     def _sweep(self) -> list[str]:
         """Delete every memory whose expiry has passed (with its history), each with an `expired` receipt."""
@@ -278,6 +294,7 @@ class MemoryStore:
         ]
         if due:
             self._remove(due, "expired")
+        self._compact_deleted_pages()
         return due
 
     def purge_expired(self) -> list[str]:

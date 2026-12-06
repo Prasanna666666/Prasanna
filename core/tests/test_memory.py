@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import timedelta
 from itertools import count
 from pathlib import Path
+from sqlite3 import connect as open_reader
 
 import pytest
 from conftest import KEY, Clock
@@ -103,6 +104,32 @@ def test_deleting_a_memory_removes_it_and_every_prior_version_from_the_file_with
         assert [m["memory_id"] for m in s.search()["items"]] == [keep["memory_id"]]
     finally:
         s.close()
+
+
+def test_deletion_reports_timeout_until_a_held_reader_stops_retaining_the_old_memory(tmp_path):
+    path = tmp_path / "memory.db"
+    store = MemoryStore(path, None, Clock())
+    reader = open_reader(path)
+    try:
+        memory_id = store.remember(MARKER)["memory_id"]
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT text FROM memories").fetchone() == (MARKER,)
+        with pytest.raises(CoreError) as error:
+            store.delete([memory_id])
+        assert error.value.code == "timeout"
+        assert reader.execute("SELECT text FROM memories").fetchone() == (MARKER,)
+        assert store.search()["items"] == []
+        assert b"Zorblax" in _bytes_of(path)
+
+        reader.rollback()
+        store.purge_expired()
+        assert b"Zorblax" not in _bytes_of(path)
+        receipt = store.delete([memory_id])
+        assert receipt["deleted"] == [] and receipt["not_found"] == [memory_id] and receipt["residual_copies"] == "none"
+        assert len(store.deletions()["items"]) == 1
+    finally:
+        reader.close()
+        store.close()
 
 
 def test_an_expired_memory_is_never_returned_and_is_deleted_for_good_with_an_expired_receipt(store):
