@@ -8,6 +8,7 @@ import json
 import os
 from collections.abc import Iterable
 from functools import cache, lru_cache
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from jsonschema.exceptions import SchemaError
 
 ENV_DIR = "ATLAS_CONTRACTS_DIR"
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "contracts"
+INSTALLED_DIR = Path("share/atlas/contracts")
 SCHEMA_FILE = "atlas-contracts.schema.json"
 DELTA_FILE = "atlas-contracts.1.1.delta.schema.json"
 VERSIONS = ("1.0", "1.1")  # the contracts that exist; the versions the Core serves are `SUPPORTED_VERSIONS` in the package, and 1.1 is not among them yet
@@ -30,7 +32,22 @@ class ContractError(ValueError):
 
 
 def contracts_dir() -> Path:
-    return Path(os.environ.get(ENV_DIR) or DEFAULT_DIR)
+    if override := os.environ.get(ENV_DIR):
+        return Path(override)
+    if (DEFAULT_DIR / SCHEMA_FILE).is_file():
+        return DEFAULT_DIR
+    try:
+        installed = distribution("atlas-core")
+    except PackageNotFoundError:
+        return DEFAULT_DIR
+    expected = (*INSTALLED_DIR.parts, SCHEMA_FILE)
+    for file in installed.files or ():
+        if file.parts[-len(expected) :] == expected:
+            path = Path(str(file.locate()))
+            if path.is_file():
+                return path.parent
+    # A --target install puts data files next to the installed package.
+    return Path(str(installed.locate_file(INSTALLED_DIR)))
 
 
 class ContractBuildError(ValueError):

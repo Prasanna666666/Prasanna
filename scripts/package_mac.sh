@@ -22,6 +22,8 @@ if [ "$(uname -s)" = "Darwin" ]; then  # sqlcipher3-binary has no macOS wheel: b
 else
   "$py/pip" install --quiet "$here/kit[secure]" "$here/core"
 fi
+# Exercise the installed contract assets without resolving imports through the checkout.
+env -u ATLAS_CONTRACTS_DIR "$py/python" -I -c 'from atlas_core.contracts import type_names; type_names("1.0"); type_names("1.1")'
 if [ "${ATLAS_BUNDLE_BROWSER:-0}" = "1" ]; then  # the browser travels inside the app so nothing is downloaded when the owner uses it
   PLAYWRIGHT_BROWSERS_PATH="$out/Contents/Resources/browsers" "$py/python" -m playwright install chromium
 fi

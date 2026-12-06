@@ -93,7 +93,8 @@ def launch(
 ) -> tuple[tuple[str, str], set[str], int]:
     registry = support / "core" / "clients.json"
     ledger = registry.with_suffix(".nonces")
-    env = {key: value for key, value in os.environ.items() if key not in {"ATLAS_CI_PYTHON", "PYTHONHOME", "PYTHONPATH"}}
+    overrides = {"ATLAS_CI_PYTHON", "ATLAS_CONTRACTS_DIR", "PYTHONHOME", "PYTHONPATH"}
+    env = {key: value for key, value in os.environ.items() if key not in overrides}
     with (
         log.open("ab") as output,
         subprocess.Popen([executable], env=env, stdout=output, stderr=subprocess.STDOUT) as app,  # noqa: S603 (locally built Atlas app)

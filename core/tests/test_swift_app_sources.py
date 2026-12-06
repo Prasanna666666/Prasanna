@@ -26,8 +26,10 @@ def test_the_swift_signing_vectors_are_the_ones_in_the_specification_and_the_pyt
 def test_the_app_claims_only_what_ci_proves_it_builds_launches_in_ci_and_has_had_no_ui_walkthrough():
     readme, package = (APP / "README.md").read_text(), (APP / "Package.swift").read_text()
     workflow = (APP.parent / ".github" / "workflows" / "ci.yml").read_text()
+    smoke_test = (APP.parent / "scripts" / "check_packaged_mac.py").read_text()
     assert "no person has walked through" in readme and "no person has walked through" in package  # nobody has used it as an app
-    assert "launched in hosted CI" in readme and "app:" in workflow and "Contents/MacOS/Atlas" in workflow  # the launch claim has a job behind it
+    assert "launched in hosted CI" in readme and "app:" in workflow
+    assert "scripts/check_packaged_mac.py" in workflow and "Contents/MacOS/Atlas" in smoke_test  # CI invokes the packaged executable via the launch harness
 
 
 def test_the_app_never_names_a_remote_host_or_cloud_service():
