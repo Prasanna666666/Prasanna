@@ -441,36 +441,32 @@ class UrllibTransport:
         if not public_address(host, lambda _h: [address]):
             raise OSError("not public")
         ip = ipaddress.ip_address(address.partition("%")[0])
-        endpoint: tuple[str, int] | tuple[str, int, int, int]
-        if isinstance(ip, ipaddress.IPv6Address):
-            family, endpoint = socket.AF_INET6, (str(ip), 443, 0, 0)
-        else:
-            family, endpoint = socket.AF_INET, (str(ip), 443)
         context = ssl.create_default_context()
-        with socket.socket(family, socket.SOCK_STREAM) as raw:
-            raw.settimeout(_remaining(deadline))
-            raw.connect(endpoint)
-            with context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False) as tls:
-                tls.settimeout(_remaining(deadline))
-                # Socket timeouts alone reset at each read. Shutdown also interrupts a stream that keeps returning small pieces.
-                timer = Timer(_remaining(deadline), _interrupt, args=(tls,))
-                timer.daemon = True
-                timer.start()
-                try:
-                    tls.do_handshake()
-                    with closing(http.client.HTTPSConnection(host, port=443, context=context)) as connection:
-                        connection.sock = tls
-                        connection.request(
-                            "GET",
-                            (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
-                            headers={"User-Agent": "Atlas-Core/1", "Accept": "text/html, text/plain, application/json"},
-                        )
-                        with closing(connection.getresponse()) as answer:
-                            body = answer.read(max_bytes + 1)
-                            _remaining(deadline)
-                            return Response(answer.status, answer.getheader("Content-Type", ""), body, answer.getheader("Location"))
-                finally:
-                    timer.cancel()
+        # Connect to the checked numeric address. Only TLS and the HTTP Host field use the hostname.
+        with (
+            socket.create_connection((str(ip), 443), timeout=_remaining(deadline)) as raw,
+            context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False) as tls,
+        ):
+            tls.settimeout(_remaining(deadline))
+            # Socket timeouts alone reset at each read. Shutdown also interrupts a stream that keeps returning small pieces.
+            timer = Timer(_remaining(deadline), _interrupt, args=(tls,))
+            timer.daemon = True
+            timer.start()
+            try:
+                tls.do_handshake()
+                with closing(http.client.HTTPSConnection(host, port=443, context=context)) as connection:
+                    connection.sock = tls
+                    connection.request(
+                        "GET",
+                        (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
+                        headers={"User-Agent": "Atlas-Core/1", "Accept": "text/html, text/plain, application/json"},
+                    )
+                    with closing(connection.getresponse()) as answer:
+                        body = answer.read(max_bytes + 1)
+                        _remaining(deadline)
+                        return Response(answer.status, answer.getheader("Content-Type", ""), body, answer.getheader("Location"))
+            finally:
+                timer.cancel()
 
 
 def _interrupt(sock: socket.socket) -> None:

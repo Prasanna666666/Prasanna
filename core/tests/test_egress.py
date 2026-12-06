@@ -279,14 +279,17 @@ def test_transport_closes_a_connection_when_the_total_deadline_expires(monkeypat
 
     operations = {"handshake": tls.do_handshake, "headers": connection.getresponse, "body": answer.read}
     operations[phase].side_effect = wait_for_shutdown
-    monkeypatch.setattr(egress.socket, "socket", Mock(return_value=raw))
+    connect = Mock(return_value=raw)
+    monkeypatch.setattr(egress.socket, "create_connection", connect)
     monkeypatch.setattr(ssl, "create_default_context", Mock(return_value=context))
     monkeypatch.setattr(http.client, "HTTPSConnection", Mock(return_value=connection))
 
     with pytest.raises(OSError):
         UrllibTransport().get("https://museum.example.invalid/hours", MAX_BYTES, address=PUBLIC, deadline=egress.monotonic() + 0.25)
 
-    raw.connect.assert_called_once_with((PUBLIC, 443))
+    connect.assert_called_once()
+    assert connect.call_args.args == ((PUBLIC, 443),)
+    assert 0 < connect.call_args.kwargs["timeout"] <= 0.25
     context.wrap_socket.assert_called_once_with(raw, server_hostname="museum.example.invalid", do_handshake_on_connect=False)
     tls.shutdown.assert_called_once_with(egress.socket.SHUT_RDWR)
     tls.__exit__.assert_called_once()
