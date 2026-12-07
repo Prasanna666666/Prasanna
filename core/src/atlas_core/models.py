@@ -19,12 +19,15 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Iterable
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from .state_file import save_json_state
 
 MANIFEST_VERSION = 1
 ROLES = ("primary", "text_fallback", "multimodal_fallback", "deep")
@@ -256,7 +259,7 @@ class ModelStore:
 
     Every path is opened one component at a time without following a link (a symlinked parent directory cannot redirect a manifest path out of the model folder) and every digest is
     computed from the open descriptor, so what is hashed is exactly what that descriptor holds. `import_model` hashes each file against the signed manifest, makes it read-only and
-    records an HMAC-protected identity. `verify_for_load` re-checks the record and identities and re-hashes any file whose identity changed. `stage` then builds the directory the
+    records HMAC-protected identities and the signed entry's fingerprint. `verify_for_load` re-hashes files if their identities or the approved entry changed. `stage` builds the directory the
     runtime loads from: only manifest files, hard-linked (same inode, so a later rename or replacement of the original name cannot change what was verified) and confirmed to be the
     inode that was hashed, or, where links are impossible, copied while hashing. `still_verified` detects an in-place change after loading. Threat model: other processes and
     accidents; a process running as the same user that deliberately rewrites a read-only file and its timestamps is not defended against here.
@@ -276,9 +279,18 @@ class ModelStore:
     def _record_path(self, entry: ManifestEntry) -> Path:
         return self.root / f"{entry.model_id}.import.json"
 
-    def _mac(self, entry: ManifestEntry, identities: list[list[Any]]) -> str:
-        body = json.dumps({"model_id": entry.model_id, "files": identities}, sort_keys=True, separators=(",", ":")).encode()
+    @staticmethod
+    def _entry_fingerprint(entry: ManifestEntry) -> str:
+        body = json.dumps(asdict(entry), sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(body).hexdigest()
+
+    def _mac(self, record: dict[str, Any]) -> str:
+        body = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         return hmac.new(self._key, body, hashlib.sha256).hexdigest()
+
+    def _write_import_record(self, entry: ManifestEntry, identities: list[tuple[str, tuple[int, ...]]]) -> None:
+        record = {"model_id": entry.model_id, "files": identities, "manifest_entry_sha256": self._entry_fingerprint(entry)}
+        save_json_state(self._record_path(entry), {**record, "mac": self._mac(record)})
 
     def _model_fd(self, entry: ManifestEntry) -> int:
         """The model's own folder, opened below the (trusted) store root without following a link."""
@@ -296,7 +308,7 @@ class ModelStore:
     def import_model(self, model_id: str) -> VerifiedModel:
         """Full digest of every file against the signed manifest; on success the files become read-only and the import is recorded."""
         entry = self._manifest.get(model_id)
-        identities: list[list[Any]] = []
+        identities: list[tuple[str, tuple[int, ...]]] = []
         model = self._model_fd(entry)
         try:
             for item in entry.files:
@@ -306,41 +318,39 @@ class ModelStore:
                     if os.fstat(fd).st_size != item.size or _hash_fd(fd) != item.sha256:
                         raise ModelRejected("digest_mismatch")
                     os.fchmod(fd, 0o444)
-                    identities.append([item.path, _identity_of(os.fstat(fd))])
+                    identities.append((item.path, tuple(_identity_of(os.fstat(fd)))))
                 finally:
                     os.close(fd)
         finally:
             os.close(model)
-        record = {"model_id": entry.model_id, "files": identities, "mac": self._mac(entry, identities)}
-        temporary = self._record_path(entry).with_suffix(".tmp")
-        temporary.write_text(json.dumps(record))
-        temporary.replace(self._record_path(entry))
-        return VerifiedModel(entry, self.root / entry.model_id, tuple((p, tuple(i)) for p, i in identities))
+        self._write_import_record(entry, identities)
+        return VerifiedModel(entry, self.root / entry.model_id, tuple(identities))
 
-    def _recorded(self, entry: ManifestEntry) -> dict[str, tuple[int, ...]]:
+    def _recorded(self, entry: ManifestEntry) -> tuple[dict[str, tuple[int, ...]], bool]:
         try:
             record = json.loads(self._record_path(entry).read_text())
         except (OSError, ValueError):
             raise ModelRejected("not_imported") from None
         if not (isinstance(record, dict) and record.get("model_id") == entry.model_id and isinstance(record.get("files"), list)):
             raise ModelRejected("record_tampered")
-        recorded = record["files"]
-        if not hmac.compare_digest(str(record.get("mac")), self._mac(entry, recorded)):
+        mac = record.pop("mac", None)
+        if not (isinstance(mac, str) and _HEX.fullmatch(mac) and hmac.compare_digest(mac, self._mac(record))):
             raise ModelRejected("record_tampered")
-        return {p: tuple(i) for p, i in recorded}
+        matches_entry = record.get("manifest_entry_sha256") == self._entry_fingerprint(entry)
+        return {p: tuple(i) for p, i in record["files"]}, matches_entry
 
     def is_imported(self, model_id: str) -> bool:
-        """Whether the model was imported against the signed manifest and its import record still verifies (a cheap check: no file is hashed)."""
+        """Whether an authenticated record binds the model to the current signed entry, without hashing any model files."""
         try:
-            self._recorded(self._manifest.get(model_id))
+            _, matches_entry = self._recorded(self._manifest.get(model_id))
         except ModelRejected:
             return False
-        return True
+        return matches_entry
 
     def verify_for_load(self, model_id: str) -> VerifiedModel:
         """Check the model in the store against the signed manifest and the import record (no staging yet)."""
         entry = self._manifest.get(model_id)
-        known = self._recorded(entry)
+        known, matches_entry = self._recorded(entry)
         identities: list[tuple[str, tuple[int, ...]]] = []
         model = self._model_fd(entry)
         try:
@@ -350,17 +360,23 @@ class ModelStore:
                     st = os.fstat(fd)
                     if st.st_size != item.size:
                         raise ModelRejected("digest_mismatch")
-                    if known.get(item.path) != tuple(_identity_of(st)) or not _read_only_mode(st):
-                        self.full_hashes += 1  # the identity changed or the file became writable: metadata is no proof, so hash the whole file again
+                    identity = tuple(_identity_of(st))
+                    read_only = _read_only_mode(st)
+                    if not matches_entry or known.get(item.path) != identity or not read_only:
+                        self.full_hashes += 1
                         if _hash_fd(fd) != item.sha256:
                             raise ModelRejected("digest_mismatch")
-                        if not _read_only_mode(st):
+                        if not read_only:
                             raise ModelRejected("not_read_only")  # correct bytes, but not protected from being replaced during use
-                    identities.append((item.path, tuple(_identity_of(st))))
+                    identities.append((item.path, identity))
                 finally:
                     os.close(fd)
         finally:
             os.close(model)
+        if not matches_entry:
+            # A legacy record or a changed signed entry is safe to cache only after a full recheck.
+            with suppress(OSError):
+                self._write_import_record(entry, identities)
         return VerifiedModel(entry, self.root / entry.model_id, tuple(identities))
 
     def stage(self, verified: VerifiedModel) -> VerifiedModel:

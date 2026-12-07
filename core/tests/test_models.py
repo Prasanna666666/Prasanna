@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -114,6 +115,49 @@ def test_load_without_import_is_refused(tmp_path):
     assert reason(lambda: s.verify_for_load("primary-1")) == "not_imported"
 
 
+def test_new_signed_manifest_rejects_old_weights_with_the_same_identity(tmp_path):
+    s, _ = store(tmp_path, {"w.safetensors": b"weights"})
+    s.import_model("primary-1")
+    updated = signed([entry_dict(files={"w.safetensors": b"updated"}, upstream_revision="r2")])
+    reopened = ModelStore(tmp_path, updated, RECORD_KEY)
+    assert reason(lambda: reopened.verify_for_load("primary-1")) == "digest_mismatch"
+    assert not reopened.is_imported("primary-1")
+
+
+def test_updated_signed_entry_rechecks_and_records_unchanged_weights(tmp_path):
+    s, _ = store(tmp_path)
+    s.import_model("primary-1")
+    reopened = ModelStore(tmp_path, signed([entry_dict(upstream_revision="r2")]), RECORD_KEY)
+    assert not reopened.is_imported("primary-1")
+    assert reopened.verify_for_load("primary-1").entry.upstream_revision == "r2"
+    assert reopened.is_imported("primary-1")
+    assert reopened.full_hashes == 2
+    reopened.verify_for_load("primary-1")
+    assert reopened.full_hashes == 2
+
+
+@pytest.mark.parametrize("weights", [b"weights", b"updated"])
+def test_legacy_record_rechecks_the_current_signed_digests(tmp_path, weights):
+    s, _ = store(tmp_path, {"w.safetensors": b"weights"})
+    s.import_model("primary-1")
+    path = tmp_path / "primary-1.import.json"
+    record = json.loads(path.read_text())
+    legacy = {key: record[key] for key in ("model_id", "files")}
+    body = json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
+    path.write_text(json.dumps({**legacy, "mac": hmac.digest(RECORD_KEY, body, "sha256").hex()}))
+
+    reopened = ModelStore(tmp_path, signed([entry_dict(files={"w.safetensors": weights})]), RECORD_KEY)
+    assert not reopened.is_imported("primary-1")
+    if weights == b"weights":
+        reopened.verify_for_load("primary-1")
+        assert reopened.is_imported("primary-1")
+        reopened.verify_for_load("primary-1")
+    else:
+        assert reason(lambda: reopened.verify_for_load("primary-1")) == "digest_mismatch"
+        assert not reopened.is_imported("primary-1")
+    assert reopened.full_hashes == 1
+
+
 def test_import_refuses_wrong_bytes_and_missing_files(tmp_path):
     s, d = store(tmp_path)
     (d / "w.safetensors").write_bytes(b"WEIGHTS")  # same size, different bytes
@@ -155,6 +199,11 @@ def test_a_tampered_import_record_is_refused(tmp_path):
     rec = tmp_path / "primary-1.import.json"
     data = json.loads(rec.read_text())
     data["files"][0][1][0] += 1
+    rec.write_text(json.dumps(data))
+    assert reason(lambda: s.verify_for_load("primary-1")) == "record_tampered"
+    s.import_model("primary-1")
+    data = json.loads(rec.read_text())
+    data.pop("manifest_entry_sha256")
     rec.write_text(json.dumps(data))
     assert reason(lambda: s.verify_for_load("primary-1")) == "record_tampered"
     rec.write_text("not json")
