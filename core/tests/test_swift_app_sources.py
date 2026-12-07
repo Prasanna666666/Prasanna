@@ -87,3 +87,19 @@ def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machi
     assert sorted(p.name for p in lib.iterdir()) == ["libcrypto.dylib", "libsqlcipher.dylib"]
     assert (extension, ("-change", str(sqlcipher), "@loader_path/../../lib/libsqlcipher.dylib")) in commands
     assert (lib / sqlcipher.name, ("-change", str(crypto), "@loader_path/libcrypto.dylib", "-id", "@rpath/libsqlcipher.dylib")) in commands
+
+
+def test_mac_bundling_removes_only_the_selected_xcodes_swift_search_path(tmp_path, monkeypatch):
+    import runpy
+
+    mac = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
+    build_dir = tmp_path / "Xcode.app/Contents/Developer"
+    swift = str(build_dir / "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx")
+    unknown = str(tmp_path / "other-build-input")
+    executable = tmp_path / "Atlas"
+    edit = mac["remove_swift_build_paths"]
+    monkeypatch.setitem(edit.__globals__, "load_commands", lambda path: {("LC_RPATH", path) for path in (swift, "/usr/lib/swift", unknown)})
+    changes = []
+    monkeypatch.setitem(edit.__globals__, "edit", lambda path, *values: changes.append((path, values)))
+    edit(executable, build_dir)
+    assert changes == [(executable, ("-delete_rpath", swift))]

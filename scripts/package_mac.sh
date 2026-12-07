@@ -54,7 +54,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
   <key>NSAppleEventsUsageDescription</key><string>Atlas reads your Notes on this Mac, only while you have them turned on, so it can answer questions about them. They never leave your Mac.</string>
 </dict></plist>
 PLIST
-python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$cellar"
+python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$cellar" "$(xcode-select -p)"
 codesign --force --deep --sign - "$bundle"  # ad-hoc only: NOT a release signature
 python3 -I "$here/scripts/check_packaged_mac.py" --runtime-only "$bundle"
 if [ -e "$out" ] || [ -L "$out" ]; then

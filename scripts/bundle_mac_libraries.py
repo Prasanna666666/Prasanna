@@ -34,6 +34,18 @@ def edit(binary: Path, *changes: str) -> None:
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", binary], check=True)  # noqa: S603 (locally built bundle)
 
 
+def remove_swift_build_paths(executable: Path, developer_dir: Path) -> None:
+    # SwiftPM can add the selected Xcode's Swift libraries as a development fallback.
+    # The bundle targets macOS 14+, where the Swift runtime comes from the OS.
+    changes: list[str] = []
+    for command, reference in sorted(load_commands(executable)):
+        path = Path(reference)
+        if command == "LC_RPATH" and path.parts[-4:] == ("usr", "lib", "swift", "macosx") and path.resolve().is_relative_to(developer_dir):
+            changes.extend(("-delete_rpath", reference))
+    if changes:
+        edit(executable, *changes)
+
+
 def embed(extension: Path, lib: Path, cellar: Path) -> None:
     """Copy only the installed libraries the SQLCipher extension links, including their dependencies."""
     sources: dict[Path, Path] = {}
@@ -96,11 +108,12 @@ def validate(bundle: Path) -> None:
 
 def main(argv: list[str]) -> int:
     try:
-        bundle, extension, cellar = (Path(arg).resolve(strict=True) for arg in argv)
+        bundle, extension, cellar, developer_dir = (Path(arg).resolve(strict=True) for arg in argv)
         lib = bundle / "Contents/Resources/python/lib"
         if not extension.is_relative_to(lib) or not lib.is_dir():
             raise ValueError("the SQLCipher extension must be inside the app's Python runtime")
         embed(extension, lib, cellar)
+        remove_swift_build_paths(bundle / "Contents/MacOS/Atlas", developer_dir)
         validate(bundle)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Native dependency check failed: {error}", file=sys.stderr)
