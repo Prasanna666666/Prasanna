@@ -41,16 +41,49 @@ def test_the_app_never_names_a_remote_host_or_cloud_service():
             assert "URLSession" not in text, path.name
 
 
-def test_the_packaging_script_parses_says_it_is_only_ad_hoc_signed_and_fetches_nothing_but_the_local_packages():
+def test_the_packaging_scripts_parse_and_verify_the_runtime_before_installing_it():
     import subprocess
 
-    script = APP.parent / "scripts" / "package_mac.sh"
-    assert subprocess.run(["bash", "-n", str(script)], check=False).returncode == 0
-    text = script.read_text()
+    scripts = APP.parent / "scripts"
+    for script in ("package_mac.sh", "install_mac_python.sh"):
+        assert subprocess.run(["bash", "-n", scripts / script], check=False).returncode == 0
+    text = (scripts / "package_mac.sh").read_text()
     assert (
-        "smoke-tested" in text
+        "check_packaged_mac.py" in text
         and "NOT a release signature" in text
         and "notaris" in text
         and "curl" not in text
         and "http" not in text.replace("http://www.apple.com", "")
     )
+    assert "install_mac_python.sh" in text and "bundle_mac_libraries.py" in text
+    runtime = (scripts / "install_mac_python.sh").read_text()
+    assert len(set(re.findall(r"sha=([a-f0-9]{64})", runtime))) == 2
+    assert runtime.index("shasum -a 256 --check") < runtime.index("tar -xzf")
+
+
+def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machine(tmp_path, monkeypatch):
+    import runpy
+
+    mac = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
+    extension = tmp_path / "app" / "python" / "sqlcipher3" / "_sqlite3.so"
+    lib = tmp_path / "app" / "lib"
+    cellar = tmp_path / "cellar"
+    sqlcipher = cellar / "sqlcipher" / "libsqlcipher.dylib"
+    crypto = cellar / "openssl" / "libcrypto.dylib"
+    lib.mkdir(parents=True)
+    for path in (extension, sqlcipher, crypto):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"library fixture")
+    load = "LC_LOAD_DYLIB"
+    links = {
+        extension.name: {(load, str(sqlcipher))},
+        sqlcipher.name: {(load, str(crypto))},
+        crypto.name: {(load, "/usr/lib/libSystem.B.dylib")},
+    }
+    commands = []
+    monkeypatch.setitem(mac["embed"].__globals__, "load_commands", lambda path: links[path.name])
+    monkeypatch.setitem(mac["embed"].__globals__, "edit", lambda path, *changes: commands.append((path, changes)))
+    mac["embed"](extension, lib, cellar)
+    assert sorted(p.name for p in lib.iterdir()) == ["libcrypto.dylib", "libsqlcipher.dylib"]
+    assert (extension, ("-change", str(sqlcipher), "@loader_path/../../lib/libsqlcipher.dylib")) in commands
+    assert (lib / sqlcipher.name, ("-change", str(crypto), "@loader_path/libcrypto.dylib", "-id", "@rpath/libsqlcipher.dylib")) in commands

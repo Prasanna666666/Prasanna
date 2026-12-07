@@ -1,33 +1,43 @@
 #!/usr/bin/env bash
-# Build Atlas.app: the Swift app plus a private Python environment with the Core inside it. Built and smoke-tested by the CI `app` job on a macOS runner (the app launches, starts its Core and stops it on quit).
-# The bundled environment is a venv: it still uses the Python 3.11+ it was made from (a standalone, relocatable Python is not bundled yet), and needs SQLCipher (`brew install sqlcipher`).
+# Build Atlas.app with a relocatable CPython runtime, the Core and its native database libraries.
+# The hosted macOS app job builds and smoke-tests the relocated bundle. Homebrew SQLCipher is a build input.
 # Not done here: Developer ID signing with the hardened runtime, notarisation, the update channel, the model manifest/key installation (G-O12).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$here/build/Atlas.app}"
+[ "$(uname -s)" = Darwin ] || { echo "Atlas.app must be built on a Mac." >&2; exit 1; }
+prefix="$(brew --prefix sqlcipher)"
+cellar="$(brew --cellar)"
 (cd "$here/app" && swift build -c release)
-rm -rf "$out"
-mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
-cp "$here/app/.build/release/AtlasApp" "$out/Contents/MacOS/Atlas"
+mkdir -p "$(dirname "$out")"
+staging="$(mktemp -d "$(dirname "$out")/.atlas-build.XXXXXX")"
+bundle="$staging/Atlas.app"
+previous="$staging/previous.app"
+cleanup() {
+  if { [ -e "$previous" ] || [ -L "$previous" ]; } && [ ! -e "$out" ] && [ ! -L "$out" ]; then
+    mv -- "$previous" "$out" || return
+  fi
+  rm -rf -- "$staging"
+}
+trap cleanup EXIT
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+cp "$here/app/.build/release/AtlasApp" "$bundle/Contents/MacOS/Atlas"
 # SwiftPM resources (the UX catalogue) live in a bundle next to the executable; `Bundle.module` finds it in Contents/Resources of the app. Without it the app traps on its first lookup.
-for resources in "$here"/app/.build/release/*.bundle; do cp -R "$resources" "$out/Contents/Resources/"; done
+for resources in "$here"/app/.build/release/*.bundle; do cp -R "$resources" "$bundle/Contents/Resources/"; done
 # SwiftPM names the bundle <package>_<target>.bundle; the package is "Atlas", so this is Atlas_AtlasKit.bundle
-compgen -G "$out/Contents/Resources/*_AtlasKit.bundle" >/dev/null || { echo "the AtlasKit resource bundle is missing from the app" >&2; exit 1; }
-python3 -m venv "$out/Contents/Resources/python"
-py="$out/Contents/Resources/python/bin"
-if [ "$(uname -s)" = "Darwin" ]; then  # sqlcipher3-binary has no macOS wheel: build the binding against Homebrew's SQLCipher
-  prefix="$(brew --prefix sqlcipher)"
-  CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher" LDFLAGS="-L$prefix/lib" "$py/pip" install --quiet sqlcipher3
-  "$py/pip" install --quiet "$here/kit" "$here/core[macos,browser]"  # [macos]: the Calendar, Contacts and Photos frameworks; [browser]: the isolated browser
-else
-  "$py/pip" install --quiet "$here/kit[secure]" "$here/core"
-fi
-# Exercise the installed contract assets without resolving imports through the checkout.
-env -u ATLAS_CONTRACTS_DIR "$py/python" -I -c 'from atlas_core.contracts import type_names; type_names("1.0"); type_names("1.1")'
+compgen -G "$bundle/Contents/Resources/*_AtlasKit.bundle" >/dev/null || { echo "the AtlasKit resource bundle is missing from the app" >&2; exit 1; }
+runtime="$bundle/Contents/Resources/python"
+bash "$here/scripts/install_mac_python.sh" "$runtime"
+py="$runtime/bin/python3"
+# Build the binding against the runner's SQLCipher, then move its native dependencies inside the app.
+CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher" LDFLAGS="-L$prefix/lib -Wl,-headerpad_max_install_names" \
+  "$py" -I -m pip install --quiet --no-binary sqlcipher3 sqlcipher3
+"$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser]"
+extension="$("$py" -I -c 'import sqlcipher3._sqlite3 as binding; print(binding.__file__)')"
 if [ "${ATLAS_BUNDLE_BROWSER:-0}" = "1" ]; then  # the browser travels inside the app so nothing is downloaded when the owner uses it
-  PLAYWRIGHT_BROWSERS_PATH="$out/Contents/Resources/browsers" "$py/python" -m playwright install chromium
+  PLAYWRIGHT_BROWSERS_PATH="$bundle/Contents/Resources/browsers" "$py" -I -m playwright install chromium
 fi
-cat > "$out/Contents/Info.plist" <<'PLIST'
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -44,5 +54,11 @@ cat > "$out/Contents/Info.plist" <<'PLIST'
   <key>NSAppleEventsUsageDescription</key><string>Atlas reads your Notes on this Mac, only while you have them turned on, so it can answer questions about them. They never leave your Mac.</string>
 </dict></plist>
 PLIST
-codesign --force --deep --sign - "$out"  # ad-hoc only: NOT a release signature
+python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$cellar"
+codesign --force --deep --sign - "$bundle"  # ad-hoc only: NOT a release signature
+python3 -I "$here/scripts/check_packaged_mac.py" --runtime-only "$bundle"
+if [ -e "$out" ] || [ -L "$out" ]; then
+  mv -- "$out" "$previous"
+fi
+mv -- "$bundle" "$out"
 echo "built $out (ad-hoc signed, not notarised)"

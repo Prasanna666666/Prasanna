@@ -18,6 +18,38 @@ class LaunchCheckError(RuntimeError):
     pass
 
 
+def launch_environment() -> dict[str, str]:
+    overrides = {"ATLAS_CI_PYTHON", "ATLAS_CONTRACTS_DIR", "PYTHONHOME", "PYTHONPATH"}
+    env = {key: value for key, value in os.environ.items() if key not in overrides and not key.startswith("DYLD_")}
+    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    return env
+
+
+def check_runtime(bundle: Path) -> None:
+    runtime = bundle / "Contents/Resources/python"
+    python = runtime / "bin/python3"
+    if not os.access(python, os.X_OK) or not python.resolve().is_relative_to(runtime.resolve()):
+        raise LaunchCheckError("The relocated bundle is missing its own Python executable.")
+    check = """
+import sys
+from contextlib import closing
+from pathlib import Path
+from atlas_core.contracts import type_names
+from sqlcipher3 import dbapi2
+
+assert Path(sys.prefix).resolve() == Path(sys.argv[1]).resolve()
+assert Path(sys.base_prefix).resolve() == Path(sys.prefix).resolve()
+assert "TaskRecord" in type_names("1.0")
+assert "EnrolRequest" in type_names("1.1")
+with closing(dbapi2.connect(":memory:")) as connection:
+    assert connection.execute("PRAGMA cipher_version").fetchone()[0]
+"""
+    try:
+        subprocess.run([python, "-I", "-c", check, runtime], env=launch_environment(), check=True, timeout=30)  # noqa: S603 (locally built Atlas runtime)
+    except (OSError, subprocess.SubprocessError):
+        raise LaunchCheckError("The relocated app could not load its own Python, contracts and SQLCipher.") from None
+
+
 def wait_for(check: Callable[[], T | None], message: str, app: subprocess.Popen[bytes], *, timeout: float = 65) -> T:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -93,11 +125,9 @@ def launch(
 ) -> tuple[tuple[str, str], set[str], int]:
     registry = support / "core" / "clients.json"
     ledger = registry.with_suffix(".nonces")
-    overrides = {"ATLAS_CI_PYTHON", "ATLAS_CONTRACTS_DIR", "PYTHONHOME", "PYTHONPATH"}
-    env = {key: value for key, value in os.environ.items() if key not in overrides}
     with (
         log.open("ab") as output,
-        subprocess.Popen([executable], env=env, stdout=output, stderr=subprocess.STDOUT) as app,  # noqa: S603 (locally built Atlas app)
+        subprocess.Popen([executable], env=launch_environment(), stdout=output, stderr=subprocess.STDOUT) as app,  # noqa: S603 (locally built Atlas app)
     ):
         try:
             pid = wait_for(lambda: core_pid(support), "The packaged app did not start its Core.", app)
@@ -134,16 +164,17 @@ def launch(
 
 def main(argv: list[str]) -> int:
     try:
+        if argv[:1] == ["--runtime-only"]:
+            (path,) = argv[1:]
+            check_runtime(Path(path))
+            print("The app bundle loaded its own Python, contracts and SQLCipher.")
+            return 0
         bundle, log, screenshot = map(Path, argv)
-    except ValueError:
-        print("Usage: python3 scripts/check_packaged_mac.py APP LOG SCREENSHOT", file=sys.stderr)
-        return 2
-    support = Path.home() / "Library" / "Application Support" / "Atlas"
-    try:
+        support = Path.home() / "Library" / "Application Support" / "Atlas"
         if support.exists() or support.is_symlink():
             raise LaunchCheckError("The packaged launch check needs a clean Atlas profile.")
-        if not os.access(bundle / "Contents/Resources/python/bin/python3", os.X_OK):
-            raise LaunchCheckError("The relocated bundle is missing its Python executable.")
+        check_runtime(bundle)
+        print("The relocated app loaded its own Python, contracts and SQLCipher.")
         executable = bundle / "Contents/MacOS/Atlas"
         first = launch(executable, support, log, screenshot=screenshot)
         print("The packaged app enrolled one owner, authenticated and stopped the Core on quit.")

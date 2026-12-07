@@ -113,8 +113,7 @@ enum KeyStore {
 }
 
 /// The app owns its Core: it starts it with `CoreLauncher`, which generates a one-time bootstrap code, hands it to the Core over the child's standard input and keeps it in memory
-/// here. A Core started any other way has no code and refuses to start on a fresh data folder. Where the Core executable comes from (packaging) is NOT built: `coreExecutable` points
-/// at a Python with the `atlas_core` package, for development.
+/// here. A Core started any other way has no code and refuses to start on a fresh data folder.
 enum Launcher {
     private static let home = FileManager.default.homeDirectoryForCurrentUser
     /// The folders the owner designates: Documents and Apple Mail's own folder (the Core only reads them once the owner enabled the source AND macOS lets it list them), and the
@@ -137,9 +136,12 @@ enum Launcher {
     }
     static let shared: CoreLauncher = {
         prepareBrowser()
+        let bundled = bundledPython.flatMap { FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil }
+        let python = developmentPython ?? bundled ?? URL(fileURLWithPath: "/usr/bin/python3")
+        let flags = developmentPython == nil && bundled != nil ? ["-I"] : []
         return CoreLauncher(
-        executable: developmentPython ?? bundledPython.flatMap { FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil } ?? URL(fileURLWithPath: "/usr/bin/python3"),
-        arguments: ["-m", "atlas_core.serve",
+        executable: python,
+        arguments: flags + ["-m", "atlas_core.serve",
                     "--documents-source", "documents=" + home.appendingPathComponent("Documents").path,
                     "--mail-source", "mail=" + home.appendingPathComponent("Library/Mail").path,
                     "--manifest-pubkey", support.appendingPathComponent("models/manifest.pub").path] + updateArguments + relayArguments)
