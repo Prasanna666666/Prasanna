@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import shutil
 import stat
 import subprocess
@@ -12,7 +13,9 @@ from pathlib import Path
 
 SYSTEM = ("/usr/lib/", "/System/Library/", "/Library/Apple/System/Library/")
 DYLIB_COMMANDS = {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"}
+VERSION_FIELDS = {"LC_BUILD_VERSION": "minos", "LC_VERSION_MIN_MACOSX": "version"}
 MACH_MAGIC = {bytes.fromhex(n) for n in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
+SWIFT_BUILD_PATHS = {("usr", "lib", "swift", "macosx"), ("usr", "lib", "swift-6.2", "macosx")}
 
 
 def load_commands(binary: Path) -> set[tuple[str, str]]:
@@ -25,6 +28,8 @@ def load_commands(binary: Path) -> set[tuple[str, str]]:
             command = value
         elif (field == "name" and command in DYLIB_COMMANDS) or (field == "path" and command == "LC_RPATH"):
             commands.add((command, value.rsplit(" (offset ", 1)[0]))
+        elif field == VERSION_FIELDS.get(command):
+            commands.add((command, value))
     return commands
 
 
@@ -34,19 +39,37 @@ def edit(binary: Path, *changes: str) -> None:
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", binary], check=True)  # noqa: S603 (locally built bundle)
 
 
-def remove_swift_build_paths(executable: Path, developer_dir: Path) -> None:
-    # SwiftPM can add the selected Xcode's Swift libraries as a development fallback.
-    # The bundle targets macOS 14+, where the Swift runtime comes from the OS.
+def relocate_swift_build_paths(executable: Path, developer_dir: Path) -> None:
+    # macOS supplies the Swift runtime. SwiftPM also adds Xcode's Span back-deployment library path for targets below macOS 26.
+    commands = load_commands(executable)
+    frameworks = executable.parent.parent / "Frameworks"
+    framework_path = "@loader_path/../Frameworks"
+    has_framework_path = ("LC_RPATH", framework_path) in commands
+    dylibs = [Path(reference.removeprefix("@rpath/")) for command, reference in commands if command in DYLIB_COMMANDS and reference.startswith("@rpath/")]
     changes: list[str] = []
-    for command, reference in sorted(load_commands(executable)):
+    for command, reference in sorted(commands):
         path = Path(reference)
-        if command == "LC_RPATH" and path.parts[-4:] == ("usr", "lib", "swift", "macosx") and path.resolve().is_relative_to(developer_dir):
+        if command != "LC_RPATH" or path.parts[-4:] not in SWIFT_BUILD_PATHS or not path.resolve().is_relative_to(developer_dir):
+            continue
+        compatibility_libraries = []
+        if path.parent.name == "swift-6.2":
+            compatibility_libraries = [name for name in sorted(dylibs) if (path / name).is_file()]
+        for name in compatibility_libraries:
+            source = (path / name).resolve()
+            if not source.is_relative_to(path.resolve()) or len(name.parts) != 1:
+                raise ValueError(f"invalid Swift compatibility library: {name.name}")
+            frameworks.mkdir(exist_ok=True)
+            shutil.copy2(source, frameworks / name)
+        if compatibility_libraries and not has_framework_path:
+            changes.extend(("-rpath", reference, framework_path))
+            has_framework_path = True
+        else:
             changes.extend(("-delete_rpath", reference))
     if changes:
         edit(executable, *changes)
 
 
-def embed(extension: Path, lib: Path, cellar: Path) -> None:
+def embed(extension: Path, lib: Path, library_root: Path) -> None:
     """Copy only the installed libraries the SQLCipher extension links, including their dependencies."""
     sources: dict[Path, Path] = {}
     pending = [extension]
@@ -58,7 +81,7 @@ def embed(extension: Path, lib: Path, cellar: Path) -> None:
             if not reference.startswith("/") or reference.startswith(SYSTEM):
                 continue
             source = Path(reference).resolve()
-            if not source.is_relative_to(cellar):
+            if not source.is_relative_to(library_root):
                 raise ValueError(f"{binary.name} has an unexpected build-machine link to {Path(reference).name}")
             if command == "LC_RPATH":
                 changes.extend(("-delete_rpath", reference))
@@ -91,9 +114,19 @@ def binaries(bundle: Path) -> Iterator[Path]:
                     yield path
 
 
-def validate(bundle: Path) -> None:
+def macos_version(value: str) -> tuple[int, ...]:
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
+
+
+def validate(bundle: Path, minimum_macos: str) -> None:
+    minimum = macos_version(minimum_macos)
     for binary in binaries(bundle):
         for command, reference in sorted(load_commands(binary)):
+            if command in VERSION_FIELDS:
+                if macos_version(reference) > minimum:
+                    raise ValueError(f"{binary.name} requires macOS {reference}, above the app's macOS {minimum_macos} minimum")
+                continue
             if reference.startswith(SYSTEM):
                 continue
             if command == "LC_RPATH" and reference in {"@loader_path", "@executable_path"}:
@@ -103,18 +136,22 @@ def validate(bundle: Path) -> None:
                 if not target.is_relative_to(bundle) or (command != "LC_RPATH" and not target.is_file()):
                     raise ValueError(f"{binary.name} has an invalid bundle-relative link to {target.name}")
             elif not reference.startswith(("@rpath/", "@executable_path/")):
-                raise ValueError(f"{binary.name} links outside the bundle and macOS: {Path(reference).name}")
+                raise ValueError(f"{binary.name} has an external {command} reference: {reference!r}")
 
 
 def main(argv: list[str]) -> int:
     try:
-        bundle, extension, cellar, developer_dir = (Path(arg).resolve(strict=True) for arg in argv)
+        bundle, extension, library_root, developer_dir = (Path(arg).resolve(strict=True) for arg in argv)
         lib = bundle / "Contents/Resources/python/lib"
         if not extension.is_relative_to(lib) or not lib.is_dir():
             raise ValueError("the SQLCipher extension must be inside the app's Python runtime")
-        embed(extension, lib, cellar)
-        remove_swift_build_paths(bundle / "Contents/MacOS/Atlas", developer_dir)
-        validate(bundle)
+        with (bundle / "Contents/Info.plist").open("rb") as handle:
+            minimum_macos = plistlib.load(handle).get("LSMinimumSystemVersion")
+        if not isinstance(minimum_macos, str) or not minimum_macos:
+            raise ValueError("the app bundle has no minimum macOS version")
+        embed(extension, lib, library_root)
+        relocate_swift_build_paths(bundle / "Contents/MacOS/Atlas", developer_dir)
+        validate(bundle, minimum_macos)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Native dependency check failed: {error}", file=sys.stderr)
         return 1

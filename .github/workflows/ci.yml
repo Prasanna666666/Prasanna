@@ -319,7 +319,6 @@ jobs:
           python-version: "3.13"
       - name: Build Atlas.app (Swift app plus a private Python with the Core inside it)
         run: |
-          brew install sqlcipher
           scripts/package_mac.sh "$PWD/build/Atlas.app"
           ls -la build/Atlas.app/Contents/MacOS build/Atlas.app/Contents/Resources
       - name: Verify the relocated app enrols one owner and retains it across restart

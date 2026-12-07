@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # Build Atlas.app with a relocatable CPython runtime, the Core and its native database libraries.
-# The hosted macOS app job builds and smoke-tests the relocated bundle. Homebrew SQLCipher is a build input.
+# The hosted macOS app job builds and smoke-tests the relocated bundle.
 # Not done here: Developer ID signing with the hardened runtime, notarisation, the update channel, the model manifest/key installation (G-O12).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$here/build/Atlas.app}"
 [ "$(uname -s)" = Darwin ] || { echo "Atlas.app must be built on a Mac." >&2; exit 1; }
-prefix="$(brew --prefix sqlcipher)"
-cellar="$(brew --cellar)"
+export MACOSX_DEPLOYMENT_TARGET=14.0
 (cd "$here/app" && swift build -c release)
 mkdir -p "$(dirname "$out")"
 staging="$(mktemp -d "$(dirname "$out")/.atlas-build.XXXXXX")"
 bundle="$staging/Atlas.app"
 previous="$staging/previous.app"
+native_build=""
 cleanup() {
+  if [ -n "$native_build" ]; then rm -rf -- "$native_build"; fi
   if { [ -e "$previous" ] || [ -L "$previous" ]; } && [ ! -e "$out" ] && [ ! -L "$out" ]; then
     mv -- "$previous" "$out" || return
   fi
@@ -29,15 +30,21 @@ compgen -G "$bundle/Contents/Resources/*_AtlasKit.bundle" >/dev/null || { echo "
 runtime="$bundle/Contents/Resources/python"
 bash "$here/scripts/install_mac_python.sh" "$runtime"
 py="$runtime/bin/python3"
-# Build the binding against the runner's SQLCipher, then move its native dependencies inside the app.
-CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher" LDFLAGS="-L$prefix/lib -Wl,-headerpad_max_install_names" \
+# Build SQLCipher for the app's deployment target, then move it inside the app.
+native_build="$(mktemp -d /tmp/atlas-sqlcipher.XXXXXX)"
+bash "$here/scripts/build_mac_sqlcipher.sh" "$native_build"
+prefix="$native_build/install"
+mkdir -p "$bundle/Contents/Resources/Licenses"
+cp "$native_build/source/LICENSE.md" "$bundle/Contents/Resources/Licenses/SQLCipher.txt"
+CFLAGS="-I$prefix/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
+  LDFLAGS="-L$prefix/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -Wl,-headerpad_max_install_names" \
   "$py" -I -m pip install --quiet --no-binary sqlcipher3 sqlcipher3
 "$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser]"
 extension="$("$py" -I -c 'import sqlcipher3._sqlite3 as binding; print(binding.__file__)')"
 if [ "${ATLAS_BUNDLE_BROWSER:-0}" = "1" ]; then  # the browser travels inside the app so nothing is downloaded when the owner uses it
   PLAYWRIGHT_BROWSERS_PATH="$bundle/Contents/Resources/browsers" "$py" -I -m playwright install chromium
 fi
-cat > "$bundle/Contents/Info.plist" <<'PLIST'
+cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -45,7 +52,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>invalid.atlas.app</string>
   <key>CFBundleExecutable</key><string>Atlas</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Atlas reads your calendar on this Mac, only while you have it turned on, so it can answer questions about your events. It never leaves your Mac.</string>
   <key>NSContactsUsageDescription</key><string>Atlas reads your contacts on this Mac, only while you have them turned on, so it can answer questions about people. It never leaves your Mac.</string>
   <key>NSPhotoLibraryUsageDescription</key><string>Atlas reads the dates and kinds of your photos on this Mac, never the pictures themselves, only while you have them turned on.</string>
@@ -54,7 +61,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
   <key>NSAppleEventsUsageDescription</key><string>Atlas reads your Notes on this Mac, only while you have them turned on, so it can answer questions about them. They never leave your Mac.</string>
 </dict></plist>
 PLIST
-python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$cellar" "$(xcode-select -p)"
+python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$prefix" "$(xcode-select -p)"
 codesign --force --deep --sign - "$bundle"  # ad-hoc only: NOT a release signature
 python3 -I "$here/scripts/check_packaged_mac.py" --runtime-only "$bundle"
 if [ -e "$out" ] || [ -L "$out" ]; then

@@ -43,6 +43,8 @@ assert "TaskRecord" in type_names("1.0")
 assert "EnrolRequest" in type_names("1.1")
 with closing(dbapi2.connect(":memory:")) as connection:
     assert connection.execute("PRAGMA cipher_version").fetchone()[0]
+    connection.execute("PRAGMA key = 'synthetic package check'")
+    assert connection.execute("PRAGMA cipher_provider").fetchone() == ("commoncrypto",)
 """
     try:
         subprocess.run([python, "-I", "-c", check, runtime], env=launch_environment(), check=True, timeout=30)  # noqa: S603 (locally built Atlas runtime)

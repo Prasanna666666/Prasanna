@@ -45,7 +45,7 @@ def test_the_packaging_scripts_parse_and_verify_the_runtime_before_installing_it
     import subprocess
 
     scripts = APP.parent / "scripts"
-    for script in ("package_mac.sh", "install_mac_python.sh"):
+    for script in ("package_mac.sh", "install_mac_python.sh", "build_mac_sqlcipher.sh"):
         assert subprocess.run(["bash", "-n", scripts / script], check=False).returncode == 0
     text = (scripts / "package_mac.sh").read_text()
     assert (
@@ -59,6 +59,11 @@ def test_the_packaging_scripts_parse_and_verify_the_runtime_before_installing_it
     runtime = (scripts / "install_mac_python.sh").read_text()
     assert len(set(re.findall(r"sha=([a-f0-9]{64})", runtime))) == 2
     assert runtime.index("shasum -a 256 --check") < runtime.index("tar -xzf")
+    sqlcipher = (scripts / "build_mac_sqlcipher.sh").read_text()
+    assert re.search(r"sha=[a-f0-9]{64}", sqlcipher)
+    assert sqlcipher.index("shasum -a 256 --check") < sqlcipher.index("tar -xzf")
+    assert "-DSQLCIPHER_CRYPTO_CC" in sqlcipher and "MACOSX_DEPLOYMENT_TARGET=14.0" in text
+    assert "build_mac_sqlcipher.sh" in text and "brew" not in text
 
 
 def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machine(tmp_path, monkeypatch):
@@ -95,11 +100,67 @@ def test_mac_bundling_removes_only_the_selected_xcodes_swift_search_path(tmp_pat
     mac = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
     build_dir = tmp_path / "Xcode.app/Contents/Developer"
     swift = str(build_dir / "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx")
+    span = str(build_dir / "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx")
     unknown = str(tmp_path / "other-build-input")
     executable = tmp_path / "Atlas"
-    edit = mac["remove_swift_build_paths"]
-    monkeypatch.setitem(edit.__globals__, "load_commands", lambda path: {("LC_RPATH", path) for path in (swift, "/usr/lib/swift", unknown)})
+    edit = mac["relocate_swift_build_paths"]
+    monkeypatch.setitem(edit.__globals__, "load_commands", lambda path: {("LC_RPATH", path) for path in (swift, span, "/usr/lib/swift", unknown)})
     changes = []
     monkeypatch.setitem(edit.__globals__, "edit", lambda path, *values: changes.append((path, values)))
     edit(executable, build_dir)
-    assert changes == [(executable, ("-delete_rpath", swift))]
+    assert changes == [(executable, ("-delete_rpath", span, "-delete_rpath", swift))]
+
+
+def test_linked_swift_compatibility_library_moves_with_the_app(tmp_path, monkeypatch):
+    import runpy
+
+    mac = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
+    developer = tmp_path / "Xcode.app/Contents/Developer"
+    compatibility = developer / "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx"
+    compatibility.mkdir(parents=True)
+    library = compatibility / "libswiftSpan.dylib"
+    library.write_bytes(b"Swift compatibility fixture")
+    (compatibility / "unlinked.dylib").write_bytes(b"unused fixture")
+    executable = tmp_path / "Atlas.app/Contents/MacOS/Atlas"
+    executable.parent.mkdir(parents=True)
+    relocate = mac["relocate_swift_build_paths"]
+    commands = {("LC_RPATH", str(compatibility)), ("LC_LOAD_DYLIB", "@rpath/libswiftSpan.dylib")}
+    monkeypatch.setitem(relocate.__globals__, "load_commands", lambda path: commands)
+    edits = []
+    monkeypatch.setitem(relocate.__globals__, "edit", lambda path, *values: edits.append((path, values)))
+    relocate(executable, developer)
+    frameworks = executable.parent.parent / "Frameworks"
+    assert sorted(p.name for p in frameworks.iterdir()) == [library.name]
+    assert (frameworks / library.name).read_bytes() == library.read_bytes()
+    assert edits == [(executable, ("-rpath", str(compatibility), "@loader_path/../Frameworks"))]
+
+
+def test_native_audit_enforces_the_bundles_minimum_os_for_each_binary(tmp_path, monkeypatch):
+    import runpy
+    from types import SimpleNamespace
+
+    import pytest
+
+    mac = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
+    binary = tmp_path / "libsqlcipher.dylib"
+    binary.write_bytes(bytes.fromhex("cffaedfe"))
+    otool = """
+Load command 1
+       cmd LC_VERSION_MIN_MACOSX
+   cmdsize 16
+   version 13.0
+       sdk 27.1
+Load command 2
+       cmd LC_BUILD_VERSION
+   cmdsize 32
+  platform MACOS
+     minos 14.0.0
+       sdk 27.1
+"""
+    monkeypatch.setattr(mac["subprocess"], "run", lambda *a, **k: SimpleNamespace(stdout=otool))
+    validate = mac["validate"]
+    assert mac["load_commands"](binary) == {("LC_VERSION_MIN_MACOSX", "13.0"), ("LC_BUILD_VERSION", "14.0.0")}
+    validate(tmp_path, "14.0")
+    otool = otool.replace("minos 14.0.0", "minos 26.0")
+    with pytest.raises(ValueError, match=r"libsqlcipher.dylib requires macOS 26.0"):
+        validate(tmp_path, "14.0")
