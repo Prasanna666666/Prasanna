@@ -34,8 +34,6 @@ from .models import Manifest, ModelRejected
 from .recordstore import RecordStore, StoredRecords
 from .updater import Installer, UpdateOperations
 
-MANIFEST_FILE, SIGNATURE_FILE = "manifest.json", "manifest.sig"
-
 
 class HostUnavailable(RuntimeError):
     """This machine cannot provide the real platform parts."""
@@ -86,9 +84,10 @@ class OwnStorePermissions:
 def load_manifest(models_dir: Path, pubkey: Path | None) -> Manifest:
     """The signed manifest installed next to the models, or an EMPTY manifest (no model: answers say the local model is unavailable while typed functions continue). A manifest that
     is missing, unsigned or fails its signature gives no models, never a crash and never an unsigned model."""
+    if pubkey is None:
+        return Manifest([])
     try:
-        key = Ed25519PublicKey.from_public_bytes((pubkey or Path("/nonexistent")).read_bytes())
-        return Manifest.from_signed((models_dir / MANIFEST_FILE).read_bytes(), (models_dir / SIGNATURE_FILE).read_bytes(), key)
+        return Manifest.from_files(models_dir, pubkey)
     except (OSError, ValueError, ModelRejected):
         return Manifest([])
 

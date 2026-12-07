@@ -115,6 +115,7 @@ def parse_entry(raw: Any) -> ManifestEntry:
     ok = (
         isinstance(model_id, str)
         and bool(_ID.match(model_id))
+        and model_id not in {".", ".."}
         and raw["role"] in ROLES
         and raw["runtime"] in RUNTIMES
         and isinstance(capabilities, list)
@@ -171,6 +172,11 @@ class Manifest:
         if len({e.model_id for e in entries}) != len(entries):
             raise ModelRejected("bad_manifest")
         return cls(entries)
+
+    @classmethod
+    def from_files(cls, root: Path, public_key: Path) -> Manifest:
+        key = Ed25519PublicKey.from_public_bytes(public_key.read_bytes())
+        return cls.from_signed((root / "manifest.json").read_bytes(), (root / "manifest.sig").read_bytes(), key)
 
     def get(self, model_id: str) -> ManifestEntry:
         entry = self._entries.get(model_id)

@@ -10,6 +10,20 @@ Most of this is verified on Linux with fake engines and stubs. On a GitHub-hoste
 - Threat model: other processes and accidents. A process of the same user that deliberately rewrites a read-only file and its timestamps is not defended against.
 - Tests: `tests/test_models.py` (parent symlink, deeper component, folder as link, extra files, rename after verify, in-place change, swap between verify and link, copy fallback, crash leftovers).
 
+## Registering an approved model offline
+
+Use the model manifest and public key approved for the candidate. Start Atlas once so the installation owns its Keychain items, then quit it. Place `manifest.json` and `manifest.sig` in the Core data directory's `models` folder, and place the model files under `models/<model-id>` with the relative names in the manifest. Use the same public key configured for the app. In the current Mac launcher that key is `~/Library/Application Support/Atlas/models/manifest.pub`.
+
+Run the import using the Python inside the candidate bundle. Set `approved_model_id` to the signed entry's ID and adjust the app path if the bundle lives outside Applications.
+
+```bash
+"/Applications/Atlas.app/Contents/Resources/python/bin/python3" -I -m atlas_core.maintenance \
+  import-model "$HOME/Library/Application Support/Atlas/core" "$approved_model_id" \
+  "$HOME/Library/Application Support/Atlas/models/manifest.pub"
+```
+
+The command takes the same folder lock as Core, uses the installation's existing Keychain key, and verifies the signed manifest and every file digest before saving a record. Restart Atlas after `import-model: ok`. This command runs offline. Model distribution, a release trust key and the target-Mac verification remain part of the release process.
+
 ## Yielding and bounded waits (`intelligence.py`)
 - Runtimes poll `should_stop` between pieces of output. Interactive requests never yield. A **background** inference stops (the caller gets `ModelUnavailable("preempted")` and may retry) when an interactive request is waiting for a different model or when memory pressure holds background work (`stop_background`, `pause_background`).
 - An interactive request that needs another model waits at most `SWITCH_WAIT_SECONDS`, then `busy`; the scheduler admits one interactive plus one background inference.

@@ -111,6 +111,7 @@ def test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_
 
     from atlas_client import AtlasClient
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from test_macos import signed_manifest
 
     from atlas_core.launcher import CoreProcess
 
@@ -120,6 +121,11 @@ def test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_
     (docs / "invoice.txt").write_text("Invoice ACME-2041: the total due is 1250.50 euro.")
     sock = short / "run" / "core.sock"
     data = tmp_path / "core-data"
+    model_key = tmp_path / "manifest.pub"
+    model_folder = data / "models/primary-1"
+    model_folder.mkdir(parents=True)
+    (model_folder / "w.safetensors").write_bytes(b"w")
+    signed_manifest(data / "models", model_key)
     signer, owner_id = Ed25519PrivateKey.generate(), "owner-native-0001"
     items = KeychainItems()
     # Mirror the production host inventory exactly; adding a store to KEY_NAMES
@@ -130,7 +136,7 @@ def test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_
     cores: list[CoreProcess] = []
 
     def launch() -> CoreProcess:
-        core = CoreProcess(data, sock, extra_args=("--documents-source", f"documents={docs}"))
+        core = CoreProcess(data, sock, extra_args=("--documents-source", f"documents={docs}", "--manifest-pubkey", str(model_key)))
         cores.append(core)
         core.start()
         return core
@@ -139,6 +145,8 @@ def test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_
         first = launch()
         client = AtlasClient(str(sock), signer, owner_id)
         assert client.enrol_self(bootstrap_code=first.bootstrap_code)["role"] == "owner"
+        uninstalled = {"kind": "model", "id": "primary-1", "state": "not_installed", "asks_first": False}
+        assert uninstalled in client._json("GET", "/v1/capabilities")["capabilities"]
         grant = client.enable(["documents"])["grants"][0]["grant_id"]
         for _ in range(300):
             if client.index_status()["state"] == "idle":
@@ -147,8 +155,18 @@ def test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_
         assert client.index_status()["state"] == "idle"
         first.stop()
         assert first.process.returncode == 0  # a clean shutdown on SIGTERM
+        imported = subprocess.run(
+            [sys.executable, "-m", "atlas_core.maintenance", "import-model", str(data), "primary-1", str(model_key)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert (imported.returncode, imported.stdout) == (0, "import-model: ok\n"), imported.stderr
         second = launch()  # restart: no code is needed, the owner and the consent are still there, the Keychain keys open the encrypted stores
         again = AtlasClient(str(sock), signer, owner_id)
+        assert {**uninstalled, "state": "available"} in again._json("GET", "/v1/capabilities")["capabilities"]
         state = again.consent()
         assert [g["source_type"] for g in state["grants"]] == ["documents"] and state["grants"][0]["revoked"] is False
         assert again.withdraw(grant)["grants"][0]["revoked"] is True

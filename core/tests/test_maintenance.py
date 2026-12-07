@@ -6,13 +6,19 @@ import io
 import json
 import os
 import time
+from functools import partial
 from pathlib import Path
 
 import pytest
 from conftest import KEY
+from test_models import KEY as MANIFEST_KEY
+from test_models import entry_dict
 from test_operations_api import NOTE, OpsWorld
 
-from atlas_core.maintenance import BUNDLE_ITEMS, KEY_ITEMS, run
+from atlas_core import keyrestore
+from atlas_core.host import load_manifest
+from atlas_core.maintenance import BUNDLE_ITEMS, KEY_ITEMS, import_installed_model, run
+from atlas_core.models import MANIFEST_VERSION, ModelStore, canonical
 
 pytestmark = pytest.mark.criterion(15)
 PASS = "correct horse battery staple"
@@ -199,6 +205,72 @@ class _Items:
 
     def live(self):
         return {k: v for k, v in self.store.items() if not k.startswith("atlas-staged-") and k != "atlas-restore-journal"}
+
+
+@pytest.fixture
+def signed_model_installation(tmp_path):
+    data = tmp_path / "core"
+    models = data / "models"
+    folder = models / "primary-1"
+    folder.mkdir(parents=True)
+    weights = folder / "w.safetensors"
+    weights.write_bytes(b"weights")
+    document = canonical({"manifest_version": MANIFEST_VERSION, "entries": [entry_dict(files={weights.name: b"weights"})]})
+    (models / "manifest.json").write_bytes(document)
+    (models / "manifest.sig").write_bytes(MANIFEST_KEY.sign(document))
+    public_key = tmp_path / "manifest.pub"
+    public_key.write_bytes(MANIFEST_KEY.public_key().public_bytes_raw())
+    items = _Items({keyrestore.OWNER_ITEM: str(data.resolve()), "atlas-model-record": ITEM_KEYS["model-record"]})
+    return data, weights, public_key, items
+
+
+def model_import_cli(data, public_key, items):
+    source, output = io.StringIO("unused"), io.StringIO()
+    code = run(
+        ["import-model", str(data), "primary-1", str(public_key)],
+        stdin=source,
+        out=output,
+        read_key=ITEM_KEYS.__getitem__,
+        write_keys=lambda bundle: pytest.fail("model import must use the existing key"),
+        model_import=partial(import_installed_model, items=items, lock=data.parent / "keys.lock"),
+    )
+    assert source.tell() == 0
+    return code, output.getvalue()
+
+
+def test_offline_import_registers_a_model_the_production_host_can_load(signed_model_installation):
+    data, weights, public_key, items = signed_model_installation
+    assert model_import_cli(data, public_key, items) == (0, "import-model: ok\n")
+    manifest = load_manifest(data / "models", public_key)
+    reopened = ModelStore(data / "models", manifest, bytes.fromhex(ITEM_KEYS["model-record"]))
+    assert reopened.is_imported("primary-1")
+    verified = reopened.verify_for_load("primary-1")
+    assert verified.root == weights.parent and reopened.full_hashes == 0
+    assert weights.read_bytes() == b"weights" and weights.stat().st_mode & 0o222 == 0
+    assert items.writes == 0
+
+
+@pytest.mark.parametrize("reason", ["bad_signature", "digest_mismatch", "not_owner", "model_key_unavailable", "target_in_use"])
+def test_offline_import_refuses_invalid_or_busy_installations(signed_model_installation, reason):
+    data, weights, public_key, items = signed_model_installation
+    if reason == "bad_signature":
+        (data / "models/manifest.sig").write_bytes(bytes(64))
+    elif reason == "digest_mismatch":
+        weights.write_bytes(b"updated")
+    elif reason == "not_owner":
+        items.store[keyrestore.OWNER_ITEM] = str(data.parent / "another")
+    elif reason == "model_key_unavailable":
+        del items.store["atlas-model-record"]
+
+    reservation = keyrestore.reserve(data) if reason == "target_in_use" else None
+    try:
+        assert model_import_cli(data, public_key, items) == (1, f"import-model: refused {reason}\n")
+    finally:
+        if reservation is not None:
+            os.close(reservation)
+    assert not (data / "models/primary-1.import.json").exists()
+    assert weights.stat().st_mode & 0o222
+    assert items.writes == 0
 
 
 GONE = "/nonexistent/atlas-old-installation"  # the previous installation's folder, no longer on disk: replacing its keys orphans nothing

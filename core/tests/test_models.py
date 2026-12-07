@@ -70,7 +70,8 @@ def test_a_wrong_signature_or_altered_document_is_refused():
     ("over", "code"),
     [
         ({"developer_jurisdiction": "cn"}, "lineage_excluded"), ({"lineage_disclosure": " "}, "bad_manifest"), ({"role": "coder"}, "bad_manifest"),
-        ({"capabilities": ["image"]}, "bad_manifest"), ({"model_id": "../x"}, "bad_manifest"), ({"context_tokens": 0}, "bad_manifest"),
+        ({"capabilities": ["image"]}, "bad_manifest"), ({"model_id": "../x"}, "bad_manifest"), ({"model_id": "."}, "bad_manifest"),
+        ({"model_id": ".."}, "bad_manifest"), ({"context_tokens": 0}, "bad_manifest"),
         ({"licence_sha256": "zz"}, "bad_manifest"), ({"runtime": "torch"}, "bad_manifest"),
     ],
 )  # fmt: skip
