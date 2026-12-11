@@ -34,6 +34,7 @@ def check_runtime(bundle: Path) -> None:
 import sys
 from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from atlas_core.contracts import type_names
 from sqlcipher3 import dbapi2
 
@@ -41,10 +42,23 @@ assert Path(sys.prefix).resolve() == Path(sys.argv[1]).resolve()
 assert Path(sys.base_prefix).resolve() == Path(sys.prefix).resolve()
 assert "TaskRecord" in type_names("1.0")
 assert "EnrolRequest" in type_names("1.1")
-with closing(dbapi2.connect(":memory:")) as connection:
-    assert connection.execute("PRAGMA cipher_version").fetchone()[0]
-    connection.execute("PRAGMA key = 'synthetic package check'")
-    assert connection.execute("PRAGMA cipher_provider").fetchone() == ("commoncrypto",)
+with TemporaryDirectory(prefix="atlas-cipher-check-") as temporary:
+    database = Path(temporary) / "probe.db"
+    key = "PRAGMA key = 'synthetic package check'"
+    with closing(dbapi2.connect(str(database))) as connection:
+        connection.execute(key)
+        assert connection.execute("PRAGMA cipher_version").fetchone()[0]
+        provider = connection.execute("PRAGMA cipher_provider").fetchone()
+        if provider != ("commoncrypto",):
+            raise RuntimeError(f"Expected the CommonCrypto codec, got {provider!r}.")
+        connection.execute("CREATE TABLE smoke (value INTEGER)")
+        connection.execute("INSERT INTO smoke VALUES (1)")
+        connection.commit()
+    with database.open("rb") as handle:
+        assert handle.read(16) != b"SQLite format 3\\x00"
+    with closing(dbapi2.connect(str(database))) as connection:
+        connection.execute(key)
+        assert connection.execute("SELECT value FROM smoke").fetchone() == (1,)
 """
     try:
         subprocess.run([python, "-I", "-c", check, runtime], env=launch_environment(), check=True, timeout=30)  # noqa: S603 (locally built Atlas runtime)

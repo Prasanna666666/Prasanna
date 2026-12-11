@@ -64,6 +64,8 @@ def test_the_packaging_scripts_parse_and_verify_the_runtime_before_installing_it
     assert sqlcipher.index("shasum -a 256 --check") < sqlcipher.index("tar -xzf")
     assert "-DSQLCIPHER_CRYPTO_CC" in sqlcipher and "MACOSX_DEPLOYMENT_TARGET=14.0" in text
     assert "build_mac_sqlcipher.sh" in text and "brew" not in text
+    assert re.search(r"sqlcipher3-0\.5\.4\.tar\.gz'\s+\\\s+'[a-f0-9]{64}'", sqlcipher)
+    assert '"$native_build/sqlcipher3.tar.gz"' in text
 
 
 def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machine(tmp_path, monkeypatch):
@@ -92,6 +94,24 @@ def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machi
     assert sorted(p.name for p in lib.iterdir()) == ["libcrypto.dylib", "libsqlcipher.dylib"]
     assert (extension, ("-change", str(sqlcipher), "@loader_path/../../lib/libsqlcipher.dylib")) in commands
     assert (lib / sqlcipher.name, ("-change", str(crypto), "@loader_path/libcrypto.dylib", "-id", "@rpath/libsqlcipher.dylib")) in commands
+
+
+def test_native_audit_requires_the_python_extension_to_link_to_the_pinned_sqlcipher(tmp_path, monkeypatch):
+    import runpy
+
+    import pytest
+
+    mac = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
+    library = tmp_path / "libsqlcipher.dylib"
+    library.touch()
+    binding = tmp_path / "_sqlite3.so"
+    require_link = mac["require_sqlcipher_link"]
+    commands = {("LC_LOAD_DYLIB", "/usr/lib/libSystem.B.dylib")}
+    monkeypatch.setitem(require_link.__globals__, "load_commands", lambda path: commands)
+    with pytest.raises(ValueError, match="does not link to the SQLCipher library built for Atlas"):
+        require_link(binding, library)
+    commands.add(("LC_LOAD_DYLIB", str(library)))
+    require_link(binding, library)
 
 
 def test_mac_bundling_removes_only_the_selected_xcodes_swift_search_path(tmp_path, monkeypatch):

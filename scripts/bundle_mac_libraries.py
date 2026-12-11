@@ -103,6 +103,12 @@ def embed(extension: Path, lib: Path, library_root: Path) -> None:
             edit(binary, *changes)
 
 
+def require_sqlcipher_link(extension: Path, library: Path) -> None:
+    expected = library.resolve(strict=True)
+    if not any(command in DYLIB_COMMANDS and link.startswith("/") and Path(link).resolve() == expected for command, link in load_commands(extension)):
+        raise ValueError("the Python binding does not link to the SQLCipher library built for Atlas")
+
+
 def binaries(bundle: Path) -> Iterator[Path]:
     for path in bundle.rglob("*"):
         if path.is_symlink():
@@ -149,6 +155,7 @@ def main(argv: list[str]) -> int:
             minimum_macos = plistlib.load(handle).get("LSMinimumSystemVersion")
         if not isinstance(minimum_macos, str) or not minimum_macos:
             raise ValueError("the app bundle has no minimum macOS version")
+        require_sqlcipher_link(extension, library_root / "lib/libsqlcipher.dylib")
         embed(extension, lib, library_root)
         relocate_swift_build_paths(bundle / "Contents/MacOS/Atlas", developer_dir)
         validate(bundle, minimum_macos)

@@ -38,7 +38,7 @@ mkdir -p "$bundle/Contents/Resources/Licenses"
 cp "$native_build/source/LICENSE.md" "$bundle/Contents/Resources/Licenses/SQLCipher.txt"
 CFLAGS="-I$prefix/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
   LDFLAGS="-L$prefix/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -Wl,-headerpad_max_install_names" \
-  "$py" -I -m pip install --quiet --no-binary sqlcipher3 sqlcipher3
+  "$py" -I -m pip install --quiet --no-deps "$native_build/sqlcipher3.tar.gz"
 "$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser]"
 extension="$("$py" -I -c 'import sqlcipher3._sqlite3 as binding; print(binding.__file__)')"
 if [ "${ATLAS_BUNDLE_BROWSER:-0}" = "1" ]; then  # the browser travels inside the app so nothing is downloaded when the owner uses it
