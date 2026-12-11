@@ -41,6 +41,14 @@ CPPFLAGS="-I$prefix/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
   LDFLAGS="-L$prefix/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -Wl,-headerpad_max_install_names" \
   "$py" -I -m pip install --quiet --no-deps "$native_build/sqlcipher3.tar.gz"
 "$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser]"
+if [ "$(uname -m)" = "arm64" ]; then
+  mlx_wheels="$native_build/mlx-wheels"
+  mlx_requirements=("mlx==0.32.5" "mlx-lm==0.32.2")
+  # Resolve wheels against the app's macOS minimum even when the build Mac is newer.
+  "$py" -I -m pip download --quiet --only-binary=:all: --platform "macosx_${MACOSX_DEPLOYMENT_TARGET//./_}_arm64" \
+    --dest "$mlx_wheels" "${mlx_requirements[@]}"
+  "$py" -I -m pip install --quiet --no-index --find-links "$mlx_wheels" "${mlx_requirements[@]}"
+fi
 extension="$("$py" -I -c 'import sqlcipher3._sqlite3 as binding; print(binding.__file__)')"
 if [ "${ATLAS_BUNDLE_BROWSER:-0}" = "1" ]; then  # the browser travels inside the app so nothing is downloaded when the owner uses it
   PLAYWRIGHT_BROWSERS_PATH="$bundle/Contents/Resources/browsers" "$py" -I -m playwright install chromium

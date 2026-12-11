@@ -327,6 +327,34 @@ jobs:
           mv build/Atlas.app "$relocated"
           trap 'mv "$relocated" build/Atlas.app' EXIT
           python3 scripts/check_packaged_mac.py "$relocated" /tmp/atlas-app.log /tmp/atlas-launch.png
+          if [ "$(uname -m)" = "arm64" ]; then
+            model="$(mktemp -d "$RUNNER_TEMP/atlas-model.XXXXXX")"
+            runtime="$relocated/Contents/Resources/python/bin/python3"
+            "$runtime" -I - "$model" <<'PY'
+          import sys
+          from huggingface_hub import snapshot_download
+
+          snapshot_download(
+              "mlx-community/SmolLM-135M-Instruct-4bit",
+              revision="642e06afe3fab57fd6cc518637c471af0a569e1e",
+              local_dir=sys.argv[1],
+              allow_patterns=["*.json", "*.txt", "*.safetensors"],
+          )
+          PY
+            "$runtime" -I - "$model" <<'PY'
+          import sys
+          from atlas_core.isolated import IsolatedEngine
+
+          engine = IsolatedEngine("mlx")
+          try:
+              engine.load(sys.argv[1])
+              assert engine.network_denied == "launcher"
+              assert "".join(engine.stream("The capital of France is", 12)).strip()
+          finally:
+              engine.close()
+          print("The relocated app ran the public MLX test model in the isolated worker.")
+          PY
+          fi
       - name: Scan the launch log and screenshot before publication
         id: scan_launch
         if: always()

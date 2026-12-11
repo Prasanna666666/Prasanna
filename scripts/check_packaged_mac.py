@@ -34,6 +34,7 @@ def check_runtime(bundle: Path) -> None:
 import sys
 from contextlib import closing
 from pathlib import Path
+from platform import machine
 from tempfile import TemporaryDirectory
 from atlas_core.contracts import type_names
 from sqlcipher3 import dbapi2
@@ -59,11 +60,17 @@ with TemporaryDirectory(prefix="atlas-cipher-check-") as temporary:
     with closing(dbapi2.connect(str(database))) as connection:
         connection.execute(key)
         assert connection.execute("SELECT value FROM smoke").fetchone() == (1,)
+if machine() == "arm64":
+    import mlx.core
+    import mlx_lm
+
+    for module in (mlx.core, mlx_lm):
+        assert Path(module.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
 """
     try:
         subprocess.run([python, "-I", "-c", check, runtime], env=launch_environment(), check=True, timeout=30)  # noqa: S603 (locally built Atlas runtime)
     except (OSError, subprocess.SubprocessError):
-        raise LaunchCheckError("The relocated app could not load its own Python, contracts and SQLCipher.") from None
+        raise LaunchCheckError("The app bundle failed its runtime check.") from None
 
 
 def wait_for(check: Callable[[], T | None], message: str, app: subprocess.Popen[bytes], *, timeout: float = 65) -> T:

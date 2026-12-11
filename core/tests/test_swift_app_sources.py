@@ -69,6 +69,18 @@ def test_the_packaging_scripts_parse_and_verify_the_runtime_before_installing_it
     assert 'CPPFLAGS="-I$prefix/include' in text
 
 
+def test_mac_packaging_checks_the_bundled_mlx_runtime_after_relocation():
+    package = (APP.parent / "scripts/package_mac.sh").read_text()
+    assert 'if [ "$(uname -m)" = "arm64" ]' in package
+    assert '--platform "macosx_${MACOSX_DEPLOYMENT_TARGET//./_}_arm64"' in package
+    assert '--no-index --find-links "$mlx_wheels"' in package
+    workflow = (APP.parent / ".github/workflows/ci.yml").read_text()
+    job = workflow.split("\n  app:\n", 1)[1].split("\n  security:\n", 1)[0]
+    assert 'runtime="$relocated/Contents/Resources/python/bin/python3"' in job
+    assert 'engine.network_denied == "launcher"' in job and "engine.stream(" in job
+    assert job.index("engine.stream(") < job.index("Scan the unpacked app before packaging")
+
+
 def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machine(tmp_path, monkeypatch):
     import runpy
 

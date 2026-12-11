@@ -13,6 +13,8 @@ The hosted `app` job moves the built bundle out of the build directory before ex
 
 `scripts/package_mac.sh` builds an ad-hoc-signed development bundle with Xcode and a build Python. It verifies the pinned CPython and SQLCipher archives, builds SQLCipher for macOS 14 with Apple's CommonCrypto, and checks the resulting Mach-O links and deployment versions. The first release also needs an approved model install, Developer ID signing, notarisation and validation on the target Mac.
 
+Apple Silicon builds include the MLX runtime wheels for the app's macOS minimum. The build downloads runtime dependencies. Approved model files are installed separately using the [offline model registration procedure](../core/docs/MODEL_RUNTIME.md#registering-an-approved-model-offline). The hosted app job uses a small public model outside the bundle to verify inference through the packaged worker after relocation.
+
 ## Known gaps
 No person has completed the owner UI walkthrough; real TCC prompts and Apple Mail-store access remain unverified; signing/notarisation and a self-contained packaged Python runtime/model install remain incomplete; localisation, global search, source-preview/open-in-source, persistent conversation history, and SSE streaming are not implemented (the app polls task state every 0.3 s). The approval sheet is present but no live proposed-action path reaches it. Stop-before-task-ID and failed-Undo handling have source/helper-test fixes in the current branch, pending exact-head CI.
 
