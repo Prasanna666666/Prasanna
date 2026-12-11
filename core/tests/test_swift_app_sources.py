@@ -66,6 +66,7 @@ def test_the_packaging_scripts_parse_and_verify_the_runtime_before_installing_it
     assert "build_mac_sqlcipher.sh" in text and "brew" not in text
     assert re.search(r"sqlcipher3-0\.5\.4\.tar\.gz'\s+\\\s+'[a-f0-9]{64}'", sqlcipher)
     assert '"$native_build/sqlcipher3.tar.gz"' in text
+    assert 'CPPFLAGS="-I$prefix/include' in text
 
 
 def test_mac_bundling_rewrites_transitive_links_instead_of_using_the_build_machine(tmp_path, monkeypatch):

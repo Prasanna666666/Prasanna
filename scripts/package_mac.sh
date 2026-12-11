@@ -36,7 +36,8 @@ bash "$here/scripts/build_mac_sqlcipher.sh" "$native_build"
 prefix="$native_build/install"
 mkdir -p "$bundle/Contents/Resources/Licenses"
 cp "$native_build/source/LICENSE.md" "$bundle/Contents/Resources/Licenses/SQLCipher.txt"
-CFLAGS="-I$prefix/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
+# The binding's macOS build replaces CFLAGS. Set the header path separately.
+CPPFLAGS="-I$prefix/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
   LDFLAGS="-L$prefix/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -Wl,-headerpad_max_install_names" \
   "$py" -I -m pip install --quiet --no-deps "$native_build/sqlcipher3.tar.gz"
 "$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser]"
