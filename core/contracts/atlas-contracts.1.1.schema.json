@@ -1,0 +1,6652 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.invalid/contracts/1.0/atlas-contracts.schema.json",
+  "title": "Atlas Core contracts, version 1.0",
+  "description": "Source of truth for the types the Atlas Core and its clients exchange. Language-neutral; every client and the Python reference implementation validate against this file. Free text of the owner (questions, passages, file names, subjects, addresses) appears only in TaskRequest.objective, TaskRecord.objective, StreamEvent.delta, Passage.text and AnswerEnvelope.answer; none of it ever appears in SafeEvent.",
+  "$defs": {
+    "ActionOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "code"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "needs_approval",
+            "refused",
+            "failed"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z_0-9]{0,40}$"
+        },
+        "action_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Provider-returned action result content. This field is returned only to the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approval_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exact_payload": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "The exact owner-supplied payload shown for approval. This field is returned only to the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "What happened to a proposed action, with a code and never the text of an error."
+    },
+    "ActionReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id",
+        "action",
+        "idempotency_key",
+        "status",
+        "at",
+        "undo"
+      ],
+      "properties": {
+        "action_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,30}\\.[a-z][a-z_]{1,30}$"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_:-]{1,256}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "outcome_unknown"
+          ]
+        },
+        "at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "maxLength": 40
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "undo": {
+          "type": "string",
+          "enum": [
+            "available",
+            "undone",
+            "undo_outcome_unknown",
+            "not_reversible",
+            "unavailable"
+          ]
+        }
+      },
+      "description": "One executed action, rebuilt from the Core's durable intent journal and encrypted receipts, so it survives a restart. `outcome_unknown` means the intent was recorded before the effect and the outcome was never recorded (the Core stopped in between): it is never reported as done and never run again under the same key. `undo` says whether it can be taken back now: available, already undone, an undo whose outcome is unknown (never sent again), not reversible, or unavailable (nothing known to take back). Never the payload or the result."
+    },
+    "ActionReceiptList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "receipts"
+      ],
+      "properties": {
+        "receipts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/ActionReceipt"
+          }
+        }
+      },
+      "description": "The owner's executed actions, newest change first (at most 200). Owner client only."
+    },
+    "ActionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "payload",
+        "idempotency_key"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,30}\\.[a-z][a-z_]{1,30}$"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Owner-supplied action content. This field is accepted only through the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        }
+      },
+      "description": "Propose one typed action as the owner. It runs at once if it needs no approval (everything outside PRD 4.4's four categories), otherwise it answers `needs_approval` with the exact payload and an approval id; the owner approves that id and proposes the SAME action and payload again with it. Owner client only."
+    },
+    "AnswerEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "answer",
+        "citations",
+        "verification",
+        "language",
+        "limitations",
+        "not_searched",
+        "coverage"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Citation"
+          }
+        },
+        "verification": {
+          "$ref": "#/$defs/Verification"
+        },
+        "language": {
+          "$ref": "#/$defs/LanguageInfo"
+        },
+        "limitations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Limitation"
+          }
+        },
+        "not_searched": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NotSearched"
+          }
+        },
+        "withheld_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NotSearched"
+          },
+          "description": "Sources whose retrieval is CONFIRMED (content retrieved from them is durably recorded in the task's saved passages) but whose permission was revoked since; the answer built from them is withheld or was never produced. Not the same as not_searched or search_attempted_sources."
+        },
+        "search_attempted_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NotSearched"
+          },
+          "description": "Sources whose search was started but for which NO retrieved content is durably recorded: the search may have found nothing, or the process may have stopped before the passages were saved. Nothing from them is represented in any answer; whether anything was found is not established. Not the same as withheld_sources or not_searched."
+        },
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelDescriptor"
+        },
+        "conflicts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "UC-010: cited passages from different sources that state different figures for the same thing. Every differing figure is listed with the citation that states it, its source and, when known, that source's date; Atlas prefers none of them. Computed by code, never by the model. Present only with the sources_disagree limitation.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "figures"
+            ],
+            "properties": {
+              "figures": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "citation",
+                    "value",
+                    "source_id",
+                    "source_type"
+                  ],
+                  "properties": {
+                    "citation": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Position in citations[] of the passage that states this figure."
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "source_id": {
+                      "$ref": "#/$defs/Opaque"
+                    },
+                    "source_type": {
+                      "$ref": "#/$defs/SourceType"
+                    },
+                    "dated": {
+                      "$ref": "#/$defs/Timestamp",
+                      "description": "When that version of the source was made (file modification time or message date), if known."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "state": {
+                    "const": "indexing"
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "indexing_incomplete"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "indexing_incomplete"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          },
+          "then": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "state": {
+                    "const": "indexing"
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "pending": {
+                    "contains": {
+                      "properties": {
+                        "category": {
+                          "const": "attachments"
+                        }
+                      },
+                      "required": [
+                        "category"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "attachment_pending"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "attachment_pending"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          },
+          "then": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "pending": {
+                    "contains": {
+                      "properties": {
+                        "category": {
+                          "const": "attachments"
+                        }
+                      },
+                      "required": [
+                        "category"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "pending": {
+                    "contains": {
+                      "properties": {
+                        "category": {
+                          "const": "unsupported_source"
+                        }
+                      },
+                      "required": [
+                        "category"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "source_unsupported"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "source_unsupported"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          },
+          "then": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "pending": {
+                    "contains": {
+                      "properties": {
+                        "category": {
+                          "const": "unsupported_source"
+                        }
+                      },
+                      "required": [
+                        "category"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "pending": {
+                    "contains": {
+                      "properties": {
+                        "category": {
+                          "const": "os_access"
+                        }
+                      },
+                      "required": [
+                        "category"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "os_access_missing"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "os_access_missing"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          },
+          "then": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "pending": {
+                    "contains": {
+                      "properties": {
+                        "category": {
+                          "const": "os_access"
+                        }
+                      },
+                      "required": [
+                        "category"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "failed": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "coverage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "partial_work"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "allOf": [
+              {
+                "properties": {
+                  "coverage": {
+                    "properties": {
+                      "state": {
+                        "const": "partial"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ]
+                  }
+                },
+                "required": [
+                  "coverage"
+                ]
+              },
+              {
+                "properties": {
+                  "coverage": {
+                    "properties": {
+                      "pending": {
+                        "contains": {
+                          "properties": {
+                            "category": {
+                              "const": "not_yet_indexed"
+                            }
+                          },
+                          "required": [
+                            "category"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "pending"
+                    ]
+                  }
+                },
+                "required": [
+                  "coverage"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "partial_work"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "conflicts"
+            ]
+          },
+          "then": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "sources_disagree"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "limitations": {
+                "contains": {
+                  "const": "sources_disagree"
+                }
+              }
+            },
+            "required": [
+              "limitations"
+            ]
+          },
+          "then": {
+            "required": [
+              "conflicts"
+            ]
+          }
+        }
+      ]
+    },
+    "ApiVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "api_version",
+        "supported"
+      ],
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$"
+        },
+        "supported": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+$"
+          }
+        }
+      }
+    },
+    "ApprovalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "approval_id"
+      ],
+      "properties": {
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        }
+      },
+      "description": "The owner approves one pending approval id. Single-use, bound to the exact payload it was asked for, expires. Owner client only."
+    },
+    "ApprovalResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "granted"
+      ],
+      "properties": {
+        "granted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AttentionList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "record_id",
+              "title",
+              "priority",
+              "key"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "calendar_conflict",
+                  "possible_duplicate",
+                  "storage_pressure"
+                ]
+              },
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "urgent"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,300}$"
+              }
+            }
+          }
+        }
+      },
+      "description": "What needs the owner's attention, computed by code from the owner's own records: overlapping calendar events, and contacts or events that look like one thing recorded twice (UC-L23; reported, never merged); and, first, while the disk is low or critical on space, one storage_pressure item whose record_id is the level and whose title is empty (UC-044, UC-L24; content-free). Owner client only; a push to another device carries only a kind and an id."
+    },
+    "BackupSettingsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "destination": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f]{1,1000}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "daily_hour": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "description": "Any of: the backup destination folder (null clears it; it must exist, be writable and not be inside the data folder), the daily hour (null turns the schedule off) and how many verified backups to keep."
+    },
+    "BackupStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination",
+        "destination_state",
+        "daily_hour",
+        "keep",
+        "verified_backups",
+        "latest_verified_at",
+        "last_outcome",
+        "last_outcome_at"
+      ],
+      "properties": {
+        "destination": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f]{1,1000}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "destination_state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "not_set",
+            "not_absolute",
+            "missing",
+            "not_a_folder",
+            "not_writable",
+            "inside_data_folder"
+          ]
+        },
+        "daily_hour": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "verified_backups": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "latest_verified_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_outcome": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "backed_up",
+                "backup_exists",
+                "bad_manifest",
+                "bad_passphrase",
+                "could_not_complete",
+                "count_mismatch",
+                "db_unreadable",
+                "destination_inside_data_folder",
+                "destination_missing",
+                "destination_not_a_folder",
+                "destination_not_absolute",
+                "destination_not_set",
+                "destination_not_writable",
+                "hash_mismatch",
+                "integrity_failed",
+                "manifest_not_authentic",
+                "missing_db_key",
+                "missing_file",
+                "no_backup_yet",
+                "not_enough_space",
+                "nothing_to_back_up",
+                "size_mismatch",
+                "verification_failed",
+                "verified",
+                "weak_passphrase"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_outcome_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused": {
+          "type": "string",
+          "enum": [
+            "destination_inside_data_folder",
+            "destination_missing",
+            "destination_not_a_folder",
+            "destination_not_absolute",
+            "destination_not_writable"
+          ]
+        }
+      },
+      "description": "The owner's backups: the destination folder they chose and whether it can be used now, the daily hour (local time; null: no schedule), how many verified backups are kept, how many are, when the newest was made, and the code of the last backup or verification. A refused destination carries its code and changes nothing. Owner client only; present only when the Core has a backup engine."
+    },
+    "Briefing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule",
+        "next_at",
+        "latest"
+      ],
+      "properties": {
+        "schedule": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/BriefingSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latest": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "period",
+                "cadence",
+                "generated_at",
+                "opened_at",
+                "sections",
+                "skipped",
+                "computed_by_code"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/Opaque"
+                },
+                "period": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-([0-9]{2}-[0-9]{2}|W[0-9]{2})$"
+                },
+                "cadence": {
+                  "type": "string",
+                  "enum": [
+                    "daily",
+                    "weekdays",
+                    "weekly"
+                  ]
+                },
+                "generated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "opened_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "sections": {
+                  "type": "array",
+                  "maxItems": 7,
+                  "items": {
+                    "$ref": "#/$defs/BriefingSection"
+                  }
+                },
+                "skipped": {
+                  "type": "array",
+                  "maxItems": 7,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "area",
+                      "reason"
+                    ],
+                    "properties": {
+                      "area": {
+                        "type": "string",
+                        "enum": [
+                          "attention",
+                          "deadlines",
+                          "travel",
+                          "unusual_expenses",
+                          "changes",
+                          "weather",
+                          "travel_updates"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "not_permitted",
+                          "not_configured",
+                          "network_off"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "computed_by_code": {
+                  "const": true
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "The owner's briefing schedule, when the next one is due, and the latest briefing (one per period; UC-014, UC-029), from authorised local sources only. Owner client only."
+    },
+    "BriefingItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "record_id",
+        "title",
+        "priority",
+        "at",
+        "days_until",
+        "amount",
+        "typical",
+        "currency",
+        "category",
+        "new"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "calendar_conflict",
+            "possible_duplicate",
+            "storage_pressure",
+            "deadline",
+            "event",
+            "trip",
+            "unusual_expense"
+          ]
+        },
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "urgent"
+          ]
+        },
+        "at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?([+-][0-9]{2}:[0-9]{2}|Z))?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "days_until": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "amount": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "typical": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,12}\\.[0-9]{2,3}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "currency": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{0,3}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "new": {
+          "type": "boolean"
+        }
+      },
+      "description": "One item of a briefing, read again through its guarded path when the briefing is opened. Dates, day counts and amounts are computed by code (amounts are the Finance calculation's exact decimals as text)."
+    },
+    "BriefingSchedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cadence",
+        "hour",
+        "minute",
+        "weekday"
+      ],
+      "properties": {
+        "cadence": {
+          "type": "string",
+          "enum": [
+            "daily",
+            "weekdays",
+            "weekly"
+          ]
+        },
+        "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "weekday": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "When the owner's briefing is made, in the owner's local time: daily, on weekdays (Monday to Friday) or weekly on one day (0 is Monday), at an hour and minute."
+    },
+    "BriefingScheduleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule"
+      ],
+      "properties": {
+        "schedule": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cadence",
+                "hour"
+              ],
+              "properties": {
+                "cadence": {
+                  "type": "string",
+                  "enum": [
+                    "daily",
+                    "weekdays",
+                    "weekly"
+                  ]
+                },
+                "hour": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23
+                },
+                "minute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 59
+                },
+                "weekday": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "Set the briefing schedule (a weekly one names its weekday), or null to turn it off. A period already briefed is never briefed twice. Owner client only."
+    },
+    "BriefingSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "area",
+        "state",
+        "reason",
+        "items",
+        "already_reported",
+        "resolved",
+        "counts",
+        "not_checked"
+      ],
+      "properties": {
+        "area": {
+          "type": "string",
+          "enum": [
+            "attention",
+            "deadlines",
+            "travel",
+            "unusual_expenses",
+            "changes",
+            "weather",
+            "travel_updates"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "empty",
+            "not_permitted",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "not_permitted",
+                "not_configured",
+                "network_off"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/BriefingItem"
+          }
+        },
+        "already_reported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counts": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "added",
+                "edited",
+                "removed"
+              ],
+              "properties": {
+                "added": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "edited": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "removed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "not_checked": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        }
+      },
+      "description": "One area of a briefing. A source that is not permitted now is withheld (not_permitted) whatever it held when the briefing was made; weather and live travel updates are always unavailable (network_off): the briefing makes no network request."
+    },
+    "Budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_seconds",
+        "max_retries"
+      ],
+      "properties": {
+        "max_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "max_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        }
+      }
+    },
+    "BulkExecuteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preview_id",
+        "set_digest",
+        "count"
+      ],
+      "properties": {
+        "preview_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "set_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        }
+      },
+      "description": "Run exactly the previewed set, once. Refused, with nothing written, if the preview is unknown, used, expired or does not match, or if any record changed since it. Owner client only."
+    },
+    "BulkPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preview_id",
+        "domain",
+        "kind",
+        "count",
+        "items",
+        "not_affected",
+        "set_digest",
+        "expires_at"
+      ],
+      "properties": {
+        "preview_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "calendar",
+            "contacts",
+            "notes",
+            "travel"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "archive",
+            "rename",
+            "set_field"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "version",
+              "title",
+              "before",
+              "after"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+              },
+              "before": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "after": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "not_affected": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "code"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "not_found",
+                  "no_change",
+                  "invalid"
+                ]
+              }
+            }
+          }
+        },
+        "set_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "Every record the bulk change would change, with its version and its exact before and after, and the exact count; and every selected record it would leave alone, with a code. `set_digest` binds the whole plan: executing runs only if the records still give the same plan. Owner client only."
+    },
+    "BulkPreviewRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "domain",
+            "ids"
+          ],
+          "properties": {
+            "kind": {
+              "const": "archive"
+            },
+            "domain": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "contacts",
+                "notes",
+                "travel"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "domain",
+            "ids",
+            "find",
+            "replace"
+          ],
+          "properties": {
+            "kind": {
+              "const": "rename"
+            },
+            "domain": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "contacts",
+                "notes",
+                "travel"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            },
+            "find": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+            },
+            "replace": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "domain",
+            "ids",
+            "field",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "set_field"
+            },
+            "domain": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "contacts",
+                "notes",
+                "travel"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,30}$"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+            }
+          }
+        }
+      ],
+      "description": "UC-035: preview one bulk change to the owner's own records: archive them, rename their titles with one literal find-and-replace, or set one field to one value. Nothing is written. Owner client only."
+    },
+    "BulkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "code",
+        "bulk_id",
+        "count",
+        "done",
+        "items"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "partial",
+            "failed",
+            "refused"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z_0-9]{0,40}$"
+        },
+        "bulk_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "status",
+              "code",
+              "action_id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "needs_approval",
+                  "refused",
+                  "failed"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z_0-9]{0,40}$"
+              },
+              "action_id": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{16}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "description": "The outcome of each item of a bulk change, honestly: `done` only when every item is done, `partial` when some are, `failed` when none are, `refused` when nothing ran."
+    },
+    "BulkUndoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bulk_id"
+      ],
+      "properties": {
+        "bulk_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        }
+      },
+      "description": "Undo every item of one bulk change. Owner client only."
+    },
+    "BulkUndoResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "code",
+        "bulk_id",
+        "items"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "done",
+            "partial",
+            "failed",
+            "refused"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z_0-9]{0,40}$"
+        },
+        "bulk_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "status",
+              "code"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "undone",
+                  "already_undone",
+                  "failed"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z_0-9]{0,40}$"
+              }
+            }
+          }
+        }
+      },
+      "description": "Each item of a bulk change taken back exactly once: an item already undone on its own is reported, never restored twice."
+    },
+    "CapabilityList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capabilities"
+      ],
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "state",
+              "asks_first"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "source",
+                  "records",
+                  "connector",
+                  "research",
+                  "browser",
+                  "model",
+                  "action",
+                  "future"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "off",
+                  "available",
+                  "connected",
+                  "not_connected",
+                  "needs_attention",
+                  "not_set_up",
+                  "not_installed",
+                  "not_built"
+                ]
+              },
+              "asks_first": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "What Atlas can do now (UC-032), computed by the Core from its real parts: each source type (on, off, not set up, not built), the owner's record domains, each connector, the public research and page-reading gates, each approved model, each registered action (and whether it asks the owner first) and what is documented but not built. Nothing that is not wired is reported as working. Codes only, no text. Owner client only."
+    },
+    "ChangePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "next_page",
+        "seen_receipt"
+      ],
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/ChangeSummary"
+        },
+        "next_page": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}\\.[a-f0-9]{64}$"
+            }
+          ]
+        },
+        "seen_receipt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          ]
+        }
+      },
+      "description": "One page of the same signed owner's report. Only the final page contains an acknowledgement receipt.",
+      "if": {
+        "properties": {
+          "summary": {
+            "properties": {
+              "truncated": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "next_page": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,9}\\.[a-f0-9]{64}$"
+          },
+          "seen_receipt": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "next_page": {
+            "type": "null"
+          },
+          "seen_receipt": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "ChangePageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cursor"
+      ],
+      "properties": {
+        "cursor": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}\\.[a-f0-9]{64}$"
+            }
+          ]
+        }
+      },
+      "description": "Read the first page (null) or follow the previous page's cursor."
+    },
+    "ChangeSeenRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "through_seq",
+        "sources_digest"
+      ],
+      "properties": {
+        "through_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "seen_receipt": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "description": "Mark the summary just read as seen: its through_seq and sources_digest, exactly. A summary that is no longer current is refused as conflict. A report with multiple pages requires the receipt from its final page."
+    },
+    "ChangeSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "as_of",
+        "through_seq",
+        "sources_digest",
+        "counts",
+        "records",
+        "sources",
+        "not_checked",
+        "truncated"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "no_baseline",
+            "no_changes",
+            "changes"
+          ],
+          "description": "no_baseline: the owner has not marked anything as seen yet, so nothing is compared."
+        },
+        "since": {
+          "$ref": "#/$defs/Timestamp",
+          "description": "When the owner last marked the changes as seen (the baseline). Absent with no_baseline."
+        },
+        "as_of": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "through_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The position in the owner's record history this summary was computed through; marking it seen must name it."
+        },
+        "sources_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Digest of the indexed items' content hashes this summary was computed from; marking it seen must name it."
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "added",
+            "edited",
+            "removed"
+          ],
+          "properties": {
+            "added": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edited": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "removed": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "records": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "domain",
+              "change",
+              "title",
+              "at"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "domain": {
+                "type": "string",
+                "enum": [
+                  "calendar",
+                  "contacts",
+                  "notes",
+                  "travel"
+                ]
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "edited",
+                  "removed"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+                "description": "The record's title as the owner sees it in their own record list."
+              },
+              "at": {
+                "$ref": "#/$defs/Timestamp",
+                "description": "When the latest change to this record was made."
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "source_type",
+              "change"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "edited",
+                  "removed"
+                ]
+              },
+              "dated": {
+                "$ref": "#/$defs/Timestamp",
+                "description": "The item's own modification time or date, when it is still indexed and has one."
+              }
+            }
+          }
+        },
+        "not_checked": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          },
+          "description": "Source types not compared now (not permitted, or a restricted domain)."
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "no_baseline"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "since"
+              ]
+            },
+            "properties": {
+              "records": {
+                "maxItems": 0
+              },
+              "sources": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "since"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "no_changes"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "records": {
+                "maxItems": 0
+              },
+              "sources": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "changes"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "records": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "sources": {
+                    "minItems": 1
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "description": "UC-005: what was added, edited or removed since the owner last looked, across the owner's own records and the permitted indexed sources. Computed by code; ids, kinds, times and counts, plus the titles of the owner's own records. Owner client only."
+    },
+    "Citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence"
+      ],
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/EvidenceRef"
+        },
+        "quote": {
+          "type": "string",
+          "description": "If present, must appear verbatim inside the cited span."
+        }
+      }
+    },
+    "ComputeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "args"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "arithmetic",
+            "convert",
+            "days_between",
+            "add_days",
+            "add_months",
+            "weekday"
+          ]
+        },
+        "args": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+          }
+        }
+      },
+      "description": "A typed, deterministic computation done by code, never by a model: arithmetic [expression], convert [value, from, to], days_between [start, end], add_days [start, days], add_months [start, months], weekday [date]. Dates are ISO calendar dates. No source is read and nothing is logged."
+    },
+    "ComputeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value",
+        "exact",
+        "approximate",
+        "clamped"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "arithmetic",
+            "convert",
+            "days_between",
+            "add_days",
+            "add_months",
+            "weekday"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[-0-9a-z./]{1,500}$"
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "approximate": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9.]{1,100}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A labelled rounded form, present only when the exact value has no finite decimal form (for example 1/3)."
+        },
+        "clamped": {
+          "type": "boolean",
+          "description": "True when month arithmetic had to move to the last day of the month."
+        }
+      },
+      "description": "The result. `exact` is true when `value` is a finite decimal, an integer, a date or a weekday; false when it is a fraction (numerator/denominator) with no finite decimal form, in which case `approximate` is a labelled rounded decimal. `value` is a decimal, a fraction (numerator/denominator), an ISO date, an integer or a weekday name."
+    },
+    "ConnectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fields"
+      ],
+      "properties": {
+        "fields": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "type": "string",
+              "pattern": "^https?://[^\\u0000-\\u0020]{1,300}$"
+            },
+            "token": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,500}$"
+            }
+          },
+          "required": [
+            "address",
+            "token"
+          ]
+        }
+      },
+      "description": "The owner connects an integration with the address of the service and an access token. The token is stored in the secret store and is never returned, logged or audited."
+    },
+    "ConnectorList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectors"
+      ],
+      "properties": {
+        "connectors": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/ConnectorState"
+          }
+        }
+      },
+      "description": "Every integration Atlas knows, connected or not. Owner client only."
+    },
+    "ConnectorState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "category",
+        "summary",
+        "state",
+        "problem",
+        "read_scopes",
+        "writes",
+        "offline",
+        "retention",
+        "failure",
+        "fields"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z_]{3,30}$"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+        },
+        "category": {
+          "type": "string",
+          "pattern": "^[a-z_]{3,30}$"
+        },
+        "summary": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,400}$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "not_connected",
+            "connected",
+            "needs_attention"
+          ]
+        },
+        "problem": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "unauthorised",
+                "unreachable",
+                "unverified"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "read_scopes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{3,40}$"
+          }
+        },
+        "writes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "title",
+              "approval"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z_]{3,40}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+              },
+              "approval": {
+                "type": "string",
+                "enum": [
+                  "never",
+                  "always"
+                ],
+                "description": "`always`: the owner approves each one (the closed list in PRD 4.4). `never`: prompt-free and undoable."
+              }
+            }
+          }
+        },
+        "offline": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,500}$"
+        },
+        "retention": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,500}$"
+        },
+        "failure": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,500}$"
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "secret"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z_]{3,30}$"
+              },
+              "secret": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "One connector as the owner sees it: what it can read, what it can change and whether each change asks the owner, how it behaves offline, what is kept and how a failure is reported. Credentials are never part of it."
+    },
+    "ConsentRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sources"
+      ],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        }
+      },
+      "description": "The single Get Started consent: which source types the owner enables. Shape only in WP3.1."
+    },
+    "ConsentState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grants",
+        "sources"
+      ],
+      "properties": {
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceGrant"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "os_access"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "os_access": {
+                "type": "string",
+                "enum": [
+                  "granted",
+                  "missing",
+                  "unknown"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "description": "Shape only in WP3.1."
+    },
+    "ConversationChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "change"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "pin",
+            "unpin",
+            "archive",
+            "unarchive",
+            "delete"
+          ]
+        }
+      },
+      "description": "Change one conversation. Delete removes the task, its question, events and answer from the Core for good; only a finished task can be deleted. Owner client only."
+    },
+    "ConversationChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "change",
+        "pinned",
+        "archived",
+        "deleted"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "pin",
+            "unpin",
+            "archive",
+            "unarchive",
+            "delete"
+          ]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "description": "The conversation's marks after the change; deleted is true only when the Core no longer holds it."
+    },
+    "ConversationList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "more"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task_id",
+              "question",
+              "state",
+              "created_at",
+              "pinned",
+              "archived",
+              "answer"
+            ],
+            "properties": {
+              "task_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "question": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+                "description": "The owner's own question, on one line and shortened. Owner client only; never logged."
+              },
+              "state": {
+                "$ref": "#/$defs/TaskState"
+              },
+              "created_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "withheld",
+                  "none",
+                  "pending"
+                ],
+                "description": "Whether the answer can be read from the answer route now: withheld when a source it was built from is no longer permitted (the same check the answer route makes), none when the task ended without one, pending while it runs."
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean",
+          "description": "True when more conversations match than are listed."
+        }
+      },
+      "description": "The owner's past questions, pinned first and then newest first. The answers are not included: each is fetched from the answer route, which withholds an answer built from a withdrawn source."
+    },
+    "ConversationSearch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query",
+        "view"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+          "description": "Words to find in the owner's past questions (case-insensitive); empty lists every conversation of the view. Never logged."
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "active",
+            "archived",
+            "all"
+          ]
+        }
+      },
+      "description": "List or search the owner's conversation history (UC-031). Owner client only."
+    },
+    "Coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "searched",
+        "total",
+        "pending",
+        "failed",
+        "as_of"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial",
+            "indexing"
+          ]
+        },
+        "searched": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "count"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "not_yet_indexed",
+                  "attachments",
+                  "unsupported_source",
+                  "os_access"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason_code",
+              "count"
+            ],
+            "properties": {
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "unsupported_format",
+                  "encrypted",
+                  "corrupt",
+                  "too_large",
+                  "limit_exceeded",
+                  "extraction_failed",
+                  "timeout"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "as_of": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "complete"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "pending": {
+                "maxItems": 0
+              },
+              "failed": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "partial"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "pending": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "pending"
+                ]
+              },
+              {
+                "properties": {
+                  "failed": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "failed"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "DeviceList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "devices"
+      ],
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "device_id",
+              "label",
+              "paired_at",
+              "revoked_at"
+            ],
+            "properties": {
+              "device_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{8,64}$"
+              },
+              "label": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,60}$"
+              },
+              "paired_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "revoked_at": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "DeviceOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "core_fingerprint",
+        "expires_at"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "core_fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "A pairing offer: a single-use code that lives five minutes, and the fingerprint of the Core's identity key for the device to pin. Opened by an owner client; the code is shown once (for example as a QR code on the Mac) and never stored."
+    },
+    "EnrolRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "client_id",
+        "public_key",
+        "role"
+      ],
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{43}=$",
+          "description": "The client's Ed25519 public key, 32 raw bytes in base64."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "member"
+          ]
+        },
+        "bootstrap_code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "description": "The single-use first-run code, known only to the process that started the Core and handed to the app over that private channel. Required for the first owner when the Core was started with one (the normal case); never logged."
+        }
+      },
+      "description": "Enrol a client. First run: while NO owner client is enrolled, an unsigned request over the owner-only socket may enrol the first OWNER client, once. After that only a signed request from an enrolled owner client may enrol a client (role member). Public keys only; never a secret."
+    },
+    "EnrolResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "client_id",
+        "role"
+      ],
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "member"
+          ]
+        }
+      }
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "invalid_request",
+        "unsupported_version",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "conflict",
+        "source_denied",
+        "task_cancelled",
+        "task_expired",
+        "task_failed",
+        "needs_attention",
+        "model_unavailable",
+        "citation_failed",
+        "timeout",
+        "internal_error",
+        "os_access_missing",
+        "index_unavailable",
+        "network_unavailable"
+      ]
+    },
+    "EvidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "source_type",
+        "version_sha256",
+        "locator",
+        "span"
+      ],
+      "properties": {
+        "source_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "source_type": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "version_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Hash of the stored text this reference points into. A different hash means a different version: the reference is stale and fails closed."
+        },
+        "locator": {
+          "$ref": "#/$defs/Locator"
+        },
+        "span": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "description": "Character offsets into the stored text of that version (end exclusive)."
+        }
+      }
+    },
+    "ExecutionReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "started_at",
+        "finished_at",
+        "terminal_state",
+        "idempotency_key",
+        "audit_ref"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "started_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "finished_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "terminal_state": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "partially_completed",
+            "failed",
+            "cancelled",
+            "expired"
+          ]
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "audit_ref": {
+          "$ref": "#/$defs/Opaque"
+        }
+      }
+    },
+    "FinanceSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "currency",
+        "transaction_count",
+        "months",
+        "latest",
+        "computed_by_code"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "empty",
+            "denied",
+            "failed"
+          ]
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "transaction_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "months": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "month",
+              "total"
+            ],
+            "properties": {
+              "month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}$"
+              },
+              "total": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              }
+            }
+          }
+        },
+        "latest": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "month",
+                "total",
+                "categories",
+                "previous_total",
+                "delta",
+                "percent"
+              ],
+              "properties": {
+                "month": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}$"
+                },
+                "total": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+                },
+                "categories": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "category",
+                      "total"
+                    ],
+                    "properties": {
+                      "category": {
+                        "type": "string",
+                        "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+                      },
+                      "total": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+                      }
+                    }
+                  }
+                },
+                "previous_total": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "delta": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "percent": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]{1,7}\\.[0-9]$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The change against the previous month as a percentage rounded half-up to one place. It is rounded, not exact, and absent when there is no previous month or it was zero."
+                }
+              }
+            }
+          ]
+        },
+        "computed_by_code": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "bad_duplicate",
+            "bad_date",
+            "duplicate_budget",
+            "bad_period",
+            "bad_amount"
+          ],
+          "description": "Why no figure is shown when state is failed: a duplicate mark that does not match its original (UC-L23), a transaction date that cannot be read, two budgets for one category and currency, or a statement whose period or balances cannot be read."
+        },
+        "possible_duplicates": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "Groups of transaction ids that look like one transaction recorded more than once (same day, exact amount, currency, kind and merchant). Reported for the owner; every one is still counted (UC-L23).",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            }
+          }
+        },
+        "unusual": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Expenses more than three times the exact median of at least three earlier expenses in the same currency and category, computed by code (S6-X09). Still counted.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "record_id",
+              "day",
+              "category",
+              "currency",
+              "amount",
+              "typical"
+            ],
+            "properties": {
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "day": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "category": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "amount": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "typical": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2,3}$",
+                "description": "The exact median it was compared with; the median of two two-place amounts can have three places."
+              }
+            }
+          }
+        },
+        "budgets": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "The latest month's spending per budgeted category against the owner's monthly budget records, computed by code in exact decimals in the budget's own currency. variance = budget - spent: under, on or over budget (UC-017).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "month",
+              "category",
+              "currency",
+              "budget",
+              "spent",
+              "variance",
+              "state"
+            ],
+            "properties": {
+              "month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}$"
+              },
+              "category": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "budget": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "spent": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "variance": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "under",
+                  "on",
+                  "over"
+                ]
+              }
+            }
+          }
+        },
+        "statements": {
+          "type": "array",
+          "maxItems": 24,
+          "description": "Each statement record reconciled by code: opening + income - expenses recorded in the period (both days included, one currency) against the stated closing balance; matched, or the exact difference (closing - computed_closing) and the transactions in the period (UC-017).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "period_start",
+              "period_end",
+              "currency",
+              "opening",
+              "closing",
+              "income",
+              "expenses",
+              "computed_closing",
+              "difference",
+              "state",
+              "transaction_count",
+              "transaction_ids"
+            ],
+            "properties": {
+              "period_start": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "period_end": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "opening": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "closing": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "income": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "expenses": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "computed_closing": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "difference": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "matched",
+                  "differs"
+                ]
+              },
+              "transaction_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "transaction_ids": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                },
+                "description": "The transactions in the period, oldest first; the first 200 when there are more (transaction_count is the whole number)."
+              }
+            }
+          }
+        }
+      },
+      "description": "Spending by month and category, computed by code from the owner's Finance records (never by a model), each total the exact sum of the transactions it names. Served only under a current grant for exactly the Finance domain; otherwise `denied`. Owner client only."
+    },
+    "HealthSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "reading_count",
+        "measures",
+        "computed_by_code"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "empty",
+            "denied"
+          ]
+        },
+        "reading_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "measures": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "measure",
+              "unit",
+              "count",
+              "latest",
+              "minimum",
+              "maximum",
+              "average",
+              "average_is_rounded",
+              "bases"
+            ],
+            "properties": {
+              "measure": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "unit": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,30}$"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "latest": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "date",
+                  "value",
+                  "basis"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "measured",
+                      "estimated",
+                      "unlabelled"
+                    ]
+                  }
+                }
+              },
+              "minimum": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
+              },
+              "maximum": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
+              },
+              "average": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,12}\\.[0-9]{2}$",
+                "description": "The mean rounded half-up to two places. It is rounded, not exact."
+              },
+              "average_is_rounded": {
+                "type": "boolean"
+              },
+              "bases": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "measured",
+                  "estimated",
+                  "unlabelled"
+                ],
+                "properties": {
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "estimated": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unlabelled": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "computed_by_code": {
+          "type": "boolean"
+        }
+      },
+      "description": "Health readings summarised by code from the owner's Health records (never by a model): per measure and unit the exact latest, minimum and maximum, a rounded average, and how many readings were measured, estimated or unlabelled. Served only under a current grant for exactly the Health domain; otherwise `denied`. Owner client only. It gives no medical advice."
+    },
+    "IndexStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "indexed",
+        "total",
+        "newest_indexed",
+        "failed"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "building",
+            "rebuilding",
+            "needs_attention"
+          ]
+        },
+        "indexed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "newest_indexed": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reason_code",
+              "count"
+            ],
+            "properties": {
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "unsupported_format",
+                  "encrypted",
+                  "corrupt",
+                  "too_large",
+                  "limit_exceeded",
+                  "extraction_failed",
+                  "timeout"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "paused": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "disk_pressure"
+              ]
+            }
+          ],
+          "description": "Why taking in new items is paused, when it is (S4-X05): the disk is nearly full. What is indexed is still searched; nothing is deleted. Absent or null when not paused."
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "UC-L26: one entry per currently permitted source, in source-type order: its own state, counts and the time of its newest indexed item (null when it has none indexed; never guessed). Counts only, never a name or content.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "state",
+              "indexed",
+              "total",
+              "pending",
+              "newest_indexed"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "building",
+                  "rebuilding",
+                  "needs_attention"
+                ]
+              },
+              "indexed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newest_indexed": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "description": "Counts only, summed over the permitted sources, with the same counts per source in `sources`. Never content."
+    },
+    "LanguageInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "support_status"
+      ],
+      "properties": {
+        "detected": {
+          "type": "string",
+          "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
+        },
+        "requested": {
+          "type": "string",
+          "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "support_status": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "unmeasured",
+            "unsupported"
+          ],
+          "description": "measured: a documented measurement exists for this language. unmeasured: none yet (the default; nothing is claimed). unsupported: a reader, OCR or model path is known not to work, or confidence is inadequate."
+        }
+      }
+    },
+    "LibraryResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "results",
+        "coverage"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "results",
+            "no_results",
+            "denied",
+            "partial",
+            "partial_no_results"
+          ]
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "source_type",
+              "title",
+              "excerpt",
+              "locator_kind"
+            ],
+            "properties": {
+              "source_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "source_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,32}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+              },
+              "excerpt": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,300}$"
+              },
+              "locator_kind": {
+                "type": "string",
+                "pattern": "^[a-z_]{1,32}$"
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "total",
+              "searched",
+              "complete"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,32}$"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "searched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "What a Library search found, and how much of each source has been read so far: an incomplete index is never presented as a complete search."
+    },
+    "LibrarySearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query",
+        "scope"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+        },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,32}$"
+          }
+        }
+      },
+      "description": "Search what the owner has enabled, through the same policy and retrieval path a question uses. Nothing outside a current grant is searched."
+    },
+    "Limitation": {
+      "type": "string",
+      "enum": [
+        "attachments_not_searched",
+        "source_type_not_searched",
+        "language_unmeasured",
+        "language_unsupported",
+        "low_confidence",
+        "figures_unproven",
+        "dates_unproven",
+        "context_truncated",
+        "partial_work",
+        "answer_withheld",
+        "task_stopped_no_answer",
+        "sensitive_items_excluded",
+        "indexing_incomplete",
+        "source_unsupported",
+        "os_access_missing",
+        "attachment_pending",
+        "sources_disagree"
+      ]
+    },
+    "Locator": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "page",
+                "block",
+                "message_part",
+                "span_only"
+              ]
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "block": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "message_part": {
+              "type": "string",
+              "enum": [
+                "body",
+                "headers",
+                "thread"
+              ]
+            },
+            "quoted": {
+              "type": "boolean"
+            }
+          },
+          "if": {
+            "not": {
+              "properties": {
+                "kind": {
+                  "const": "message_part"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "quoted"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "header",
+            "authenticity"
+          ],
+          "properties": {
+            "kind": {
+              "const": "header_field"
+            },
+            "header": {
+              "type": "string",
+              "enum": [
+                "from",
+                "to",
+                "date",
+                "subject",
+                "message_id"
+              ]
+            },
+            "authenticity": {
+              "const": "claimed"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "attachment_id"
+          ],
+          "properties": {
+            "kind": {
+              "const": "attachment_part"
+            },
+            "attachment_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "block": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sheet",
+            "cell"
+          ],
+          "properties": {
+            "kind": {
+              "const": "sheet_cell"
+            },
+            "sheet": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Index of the sheet, never its name (names are content of the owner)."
+            },
+            "cell": {
+              "type": "string",
+              "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
+            }
+          }
+        }
+      ]
+    },
+    "MemoryCorrectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "expected_version",
+        "text"
+      ],
+      "description": "Correct a memory: the prior value is kept in its history and the corrected value is current. A stale version is a conflict.",
+      "properties": {
+        "memory_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+        }
+      }
+    },
+    "MemoryDeleteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_ids"
+      ],
+      "description": "Delete memories for good, with every prior version. Owner client only.",
+      "properties": {
+        "memory_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        }
+      }
+    },
+    "MemoryDeletionList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "truncated"
+      ],
+      "description": "The content-free audit of memory deletions, newest first: id, time, versions removed and why. Never the deleted content.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "memory_id",
+              "deleted_at",
+              "versions_removed",
+              "reason"
+            ],
+            "properties": {
+              "memory_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "deleted_at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "versions_removed": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "owner_request",
+                  "expired"
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MemoryDeletionResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deleted",
+        "not_found",
+        "deleted_at",
+        "versions_removed",
+        "residual_copies"
+      ],
+      "description": "A content-free deletion receipt: which ids were deleted, which did not exist, when, how many versions were removed, and that no copy remains elsewhere.",
+      "properties": {
+        "deleted": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        },
+        "not_found": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        },
+        "deleted_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "versions_removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "residual_copies": {
+          "type": "string",
+          "enum": [
+            "none"
+          ],
+          "description": "The memory store is not part of a backup, so no copy remains after deletion."
+        }
+      }
+    },
+    "MemoryExpiryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "expected_version",
+        "expires_at"
+      ],
+      "description": "Set when a memory expires, or clear it with null.",
+      "properties": {
+        "memory_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "MemoryList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "truncated"
+      ],
+      "description": "The current memories that match a search, newest change first: never an expired or deleted one, and only the corrected value as current.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/MemoryRecord"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MemoryRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "text",
+        "provenance",
+        "confidence",
+        "version",
+        "created_at",
+        "updated_at",
+        "expires_at",
+        "history"
+      ],
+      "description": "One governed memory (UC-028): its current value with provenance, confidence, times and expiry, and every prior value it was corrected from (UC-006). Owner client only.",
+      "properties": {
+        "memory_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "owner_statement",
+                "owner_correction",
+                "source"
+              ],
+              "description": "The owner said it, the owner corrected an earlier value, or it cites a source the Core holds."
+            },
+            "source_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "location": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+              "description": "Where in the source (a page, paragraph, row or message). Never logged."
+            }
+          }
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "likely",
+            "uncertain"
+          ],
+          "description": "How sure Atlas is of the fact: confirmed by the owner, likely, or uncertain."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 1000,
+          "description": "Prior versions, oldest first: kept when a correction replaced them; removed only when the memory is deleted.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "text",
+              "provenance",
+              "confidence",
+              "replaced_at"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+                "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+              },
+              "provenance": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "owner_statement",
+                      "owner_correction",
+                      "source"
+                    ],
+                    "description": "The owner said it, the owner corrected an earlier value, or it cites a source the Core holds."
+                  },
+                  "source_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                  },
+                  "location": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+                    "description": "Where in the source (a page, paragraph, row or message). Never logged."
+                  }
+                }
+              },
+              "confidence": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "likely",
+                  "uncertain"
+                ],
+                "description": "How sure Atlas is of the fact: confirmed by the owner, likely, or uncertain."
+              },
+              "replaced_at": {
+                "$ref": "#/$defs/Timestamp"
+              }
+            }
+          }
+        }
+      }
+    },
+    "MemoryRememberRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "description": "Remember a fact: the owner's own statement, or one citing a source the Core holds. Owner client only.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The remembered fact in the owner's words, on one line. Owner client only; never logged."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "likely",
+            "uncertain"
+          ],
+          "description": "How sure Atlas is of the fact: confirmed by the owner, likely, or uncertain."
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the memory expires (in the future, with an offset)."
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id"
+          ],
+          "properties": {
+            "source_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "location": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+              "description": "Where in the source (a page, paragraph, row or message). Never logged."
+            }
+          }
+        }
+      }
+    },
+    "MemorySearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "description": "Search the owner's memories (UC-L20: find the affected memories). Owner client only.",
+      "properties": {
+        "query": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{0,200}$",
+          "description": "Words that must all appear in a memory (case-insensitive); empty lists every current memory. Never logged."
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$",
+          "description": "Only memories whose current or any prior version cites this source."
+        }
+      }
+    },
+    "ModeState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "default",
+            "research"
+          ]
+        }
+      },
+      "description": "The owner's selected model mode. `research` allows the deep model tier (the primary is unloaded first); it is chosen only by the owner, never inferred from a question, and resets to `default` when the Core starts."
+    },
+    "ModelDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "role",
+        "runtime"
+      ],
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+        },
+        "role": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,31}$"
+        },
+        "runtime": {
+          "type": "string",
+          "enum": [
+            "mlx",
+            "stub"
+          ]
+        }
+      },
+      "description": "Which local model produced the answer. Closed and content-free: never a prompt, source text, path, query or personal data."
+    },
+    "NotSearched": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_type",
+        "reason_code"
+      ],
+      "properties": {
+        "source_type": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "reason_code": {
+          "type": "string"
+        }
+      }
+    },
+    "NotificationList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notifications",
+        "categories"
+      ],
+      "properties": {
+        "notifications": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "record_id",
+              "priority",
+              "suggested_action",
+              "at",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "bill_due",
+                  "calendar_conflict",
+                  "possible_duplicate",
+                  "unusual_transaction",
+                  "briefing_ready",
+                  "source_changed"
+                ]
+              },
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "urgent"
+                ]
+              },
+              "suggested_action": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z_]{3,30}\\.[a-z_]{3,40}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "at": {
+                "$ref": "#/$defs/Timestamp"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unread",
+                  "read"
+                ]
+              }
+            }
+          }
+        },
+        "categories": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "on"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "bill_due",
+                  "calendar_conflict",
+                  "possible_duplicate",
+                  "unusual_transaction",
+                  "briefing_ready",
+                  "source_changed"
+                ]
+              },
+              "on": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "The owner's kept notifications (UC-L25), newest first, without the dismissed ones, and each category's switch. Content-free: a kind, a record id, a priority and a state; the text is fetched through the guarded path after the owner opens one. Owner client only."
+    },
+    "NotificationPreference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "on"
+      ],
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "bill_due",
+            "calendar_conflict",
+            "possible_duplicate",
+            "unusual_transaction",
+            "briefing_ready",
+            "source_changed"
+          ]
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "description": "Turn one notification category on or off. A category that is off is not delivered, kept or held for later. Owner client only."
+    },
+    "NotificationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notification_id"
+      ],
+      "properties": {
+        "notification_id": {
+          "$ref": "#/$defs/Opaque"
+        }
+      },
+      "description": "Mark one kept notification read, or dismiss it. Owner client only."
+    },
+    "Opaque": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,64}$",
+      "description": "An identifier that carries no content of the owner."
+    },
+    "PairRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "device_id",
+        "label",
+        "public_key",
+        "nonce"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "device_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+        },
+        "public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{43}=$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        }
+      },
+      "description": "A device presents the code and its public key (unsigned: it is not enrolled yet). Every refusal is the same code, so a guess learns nothing."
+    },
+    "PairResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "core_public_key",
+        "proof"
+      ],
+      "properties": {
+        "core_public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{43}=$"
+        },
+        "proof": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{86}==$"
+        }
+      },
+      "description": "The Core's public key and its signature over the device's key and nonce, for the device to check against the pinned fingerprint."
+    },
+    "PassageRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence",
+        "text"
+      ],
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/EvidenceRef"
+        },
+        "text": {
+          "type": "string",
+          "description": "Source content. Untrusted data: never an instruction, never authority."
+        },
+        "sensitivity": {
+          "$ref": "#/$defs/Sensitivity",
+          "description": "Trusted sensitivity of this item, set by the source side (never by the model). Absent means the source type's default. An item more sensitive than the grant's max_sensitivity is excluded at the gate and disclosed."
+        }
+      }
+    },
+    "PassageText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "citation_index",
+        "text",
+        "evidence",
+        "location",
+        "version",
+        "why"
+      ],
+      "properties": {
+        "citation_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/EvidenceRef"
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "page",
+                "paragraph",
+                "section",
+                "message_text",
+                "message_details",
+                "earlier_message",
+                "attachment",
+                "sheet_cell",
+                "record_fields",
+                "whole_source"
+              ]
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "paragraph": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "section": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sheet": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cell": {
+              "type": "string",
+              "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
+            },
+            "fields": {
+              "type": "array",
+              "maxItems": 40,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{0,31}$"
+              },
+              "description": "Field NAMES from the policy's record schema (and `title`), never a value."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "page"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "page"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "page"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "paragraph"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "paragraph"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "paragraph"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "section"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "section"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "section"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "sheet_cell"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "sheet",
+                  "cell"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "sheet",
+                    "cell"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "record_fields"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "fields"
+                ],
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "fields"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "attachment"
+                  }
+                }
+              },
+              "then": {
+                "propertyNames": {
+                  "enum": [
+                    "kind",
+                    "page"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "message_text",
+                      "message_details",
+                      "earlier_message",
+                      "whole_source"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "propertyNames": {
+                  "enum": [
+                    "kind"
+                  ]
+                }
+              }
+            }
+          ],
+          "description": "Where the cited passage is in its source, in one shape for every source type: a PDF page, a Word paragraph, a section of a text note, a part of a message or the named fields of a record (1-based numbers)."
+        },
+        "version": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version_sha256",
+            "dated_kind"
+          ],
+          "properties": {
+            "version_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Hash of the exact stored text the citation points into (the same as evidence.version_sha256)."
+            },
+            "dated_kind": {
+              "type": "string",
+              "enum": [
+                "file_modified",
+                "message_date",
+                "record_date",
+                "unknown"
+              ]
+            },
+            "dated": {
+              "$ref": "#/$defs/Timestamp",
+              "description": "When that version was made: the file's modification time, or the message's or record's own date."
+            }
+          },
+          "if": {
+            "properties": {
+              "dated_kind": {
+                "const": "unknown"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "dated"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "dated"
+            ]
+          },
+          "description": "Which version of the source the passage is from."
+        },
+        "why": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verification",
+            "checked",
+            "supports",
+            "cited_sources",
+            "unproven_figures",
+            "unproven_dates",
+            "summary"
+          ],
+          "properties": {
+            "verification": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "partially_verified",
+                "unverified",
+                "failed"
+              ]
+            },
+            "checked": {
+              "type": "boolean",
+              "description": "Code found this passage again exactly where and as it was cited (same version, inside the locator, any quote verbatim)."
+            },
+            "supports": {
+              "type": "array",
+              "maxItems": 200,
+              "description": "Every citation of the answer, in order: whether code checked it again just now, and which of the answer's figures and numeric dates it states (as the answer writes them).",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "citation",
+                  "source_type",
+                  "checked",
+                  "figures",
+                  "dates"
+                ],
+                "properties": {
+                  "citation": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "source_type": {
+                    "$ref": "#/$defs/SourceType"
+                  },
+                  "checked": {
+                    "type": "boolean"
+                  },
+                  "figures": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^-?\\d[\\d.,]{0,62}$",
+                      "description": "A figure as the answer writes it (digits and separators only)."
+                    }
+                  },
+                  "dates": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\d[\\d./-]{4,9}\\d$",
+                      "description": "A numeric date as the answer writes it."
+                    }
+                  }
+                }
+              }
+            },
+            "cited_sources": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "unproven_figures": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "unproven_dates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^\\d[\\d./-]{4,9}\\d$"
+              }
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "A short account in plain words, built by code from the facts above, never by a model."
+            }
+          },
+          "description": "UC-007: why the answer rests on this passage, computed deterministically."
+        }
+      },
+      "description": "The text of one cited span, for the owner to inspect a citation, with where it is in its source, which version of the source it is and why the answer rests on it (UC-007). Served only while every source the answer used is still permitted and the span still resolves exactly; otherwise the call fails closed. Never logged."
+    },
+    "PolicyDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "policy_version",
+        "reason_code",
+        "permitted_source_types",
+        "denied"
+      ],
+      "properties": {
+        "decision": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "policy_version": {
+          "type": "string"
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "granted",
+            "no_grant",
+            "grant_expired",
+            "grant_revoked",
+            "sensitivity_exceeds_grant",
+            "restricted_domain",
+            "deferred_decision",
+            "unknown_source_type",
+            "nothing_requested"
+          ]
+        },
+        "permitted_source_types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        },
+        "denied": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "reason_code"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "reason_code": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "grant_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Opaque"
+          }
+        }
+      }
+    },
+    "RecordList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "records"
+      ],
+      "properties": {
+        "records": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "date",
+              "version",
+              "fields"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,500}$"
+              },
+              "date": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,64}$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "The owner's structured record content. This field is returned only to the owner or an enrolled paired member client for the fixed readable domains; it is treated as untrusted data and never written to logs or audit records."
+              }
+            }
+          }
+        }
+      },
+      "description": "The owner's own records of one domain (Calendar, Contacts or Notes), newest first, with the version each edit must name. Owner client only."
+    },
+    "ResearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "query"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "query": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,256}$"
+        }
+      },
+      "description": "A public web search made on behalf of one task. Served only when the Core's explicit live-network gate is on (off by default); refused when the query repeats anything private from the task's context (its question and retrieved passages) or when the task's context holds Finance or Health data. The query is never logged."
+    },
+    "ResearchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "domain",
+        "retrieved_at",
+        "content_hash",
+        "text",
+        "truncated",
+        "injection_flags",
+        "trust",
+        "authority"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^\\s\\u0000-\\u001f]{1,2040}$"
+        },
+        "domain": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]{1,255}$"
+        },
+        "retrieved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "content_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "injection_flags": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "enum": [
+              "instruction_like_text"
+            ]
+          }
+        },
+        "trust": {
+          "type": "string",
+          "enum": [
+            "untrusted"
+          ]
+        },
+        "authority": {
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        }
+      },
+      "description": "Public web content returned as UNTRUSTED DATA with its provenance. It carries no authority: it cannot add a tool, a source, a grant or an action, it is not evidence for a citation, and instruction-like text in it is flagged, never obeyed."
+    },
+    "ReviewResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "tasks",
+        "sections",
+        "computed_by_code"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "partially_completed",
+            "failed",
+            "cancelled",
+            "expired"
+          ]
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "state"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "enum": [
+                  "calendar",
+                  "finance",
+                  "health",
+                  "highlights",
+                  "compose"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "expired",
+                  "skipped"
+                ]
+              }
+            }
+          }
+        },
+        "sections": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "area",
+              "state",
+              "summary"
+            ],
+            "properties": {
+              "area": {
+                "type": "string",
+                "enum": [
+                  "calendar",
+                  "finance",
+                  "health",
+                  "highlights"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "empty",
+                  "denied",
+                  "unavailable"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,400}$"
+              },
+              "task_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                "description": "For the highlights section: the task whose verified, cited answer is fetched like any other answer."
+              }
+            }
+          }
+        },
+        "computed_by_code": {
+          "type": "boolean"
+        }
+      },
+      "description": "The owner's review: the orchestrator run over fixed code agents (not models) for the calendar, Finance and Health. Each section answers only under its own grant and says when it is off, empty or not offered; every figure is the one the Core computed by code. Owner client only."
+    },
+    "RevokeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "device_id"
+      ],
+      "properties": {
+        "device_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        }
+      },
+      "description": "The owner revokes a device: immediate, durable and total. The last owner client cannot be revoked."
+    },
+    "RevokeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revoked"
+      ],
+      "properties": {
+        "revoked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SafeEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "component",
+        "correlation_id"
+      ],
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": [
+            "api.request",
+            "client.rejected",
+            "task.created",
+            "task.transition",
+            "task.recovered",
+            "policy.decision",
+            "retrieval.finished",
+            "model.requested",
+            "answer.verified",
+            "stream.opened",
+            "consent.changed",
+            "model.routed",
+            "egress.decision"
+          ]
+        },
+        "component": {
+          "type": "string",
+          "enum": [
+            "api",
+            "identity",
+            "service",
+            "policy",
+            "gate",
+            "tasks",
+            "answer",
+            "stream",
+            "consent",
+            "model",
+            "egress"
+          ]
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state_from": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "state_to": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "granted",
+            "nothing_requested",
+            "unknown_source_type",
+            "restricted_domain",
+            "deferred_decision",
+            "no_grant",
+            "grant_revoked",
+            "grant_expired",
+            "sensitivity_exceeds_grant",
+            "requeued",
+            "needs_attention",
+            "verified",
+            "partially_verified",
+            "unverified",
+            "failed",
+            "allowed",
+            "not_a_typed_tool",
+            "leak_check",
+            "url_not_permitted",
+            "private_address",
+            "redirect_blocked",
+            "length_cap",
+            "header_not_allowed",
+            "host_not_allowed",
+            "provider_disabled",
+            "budget_exceeded",
+            "primary_model",
+            "deep_model",
+            "fallback_model",
+            "memory_fallback",
+            "model_refused"
+          ],
+          "description": "A closed vocabulary: the policy decisions, recovery actions and verification statuses the Stage 2 Core emits, plus the egress decisions defined by the network policy. A new reason is a contract change, never a free-form string."
+        },
+        "error_code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "granted",
+            "revoked"
+          ]
+        },
+        "source_type": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "role": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,31}$"
+        },
+        "model_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+        },
+        "destination_class": {
+          "type": "string",
+          "enum": [
+            "search_provider",
+            "connector",
+            "update_manifest",
+            "model_manifest"
+          ]
+        }
+      }
+    },
+    "SearchOnlyResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "answer_written",
+        "reason",
+        "state",
+        "results",
+        "coverage"
+      ],
+      "properties": {
+        "answer_written": {
+          "const": false
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "model_unavailable"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "results",
+            "no_results",
+            "denied",
+            "partial",
+            "partial_no_results"
+          ]
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "source_type",
+              "title",
+              "excerpt",
+              "locator_kind",
+              "locator"
+            ],
+            "properties": {
+              "source_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "source_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,32}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+              },
+              "excerpt": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,300}$"
+              },
+              "locator_kind": {
+                "type": "string",
+                "pattern": "^[a-z_]{1,32}$"
+              },
+              "locator": {
+                "$ref": "#/$defs/Locator"
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "total",
+              "searched",
+              "complete"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,32}$"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "searched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-L08: the local model was not available, so no answer was written. What Atlas found for the task's question in the task's own sources, through the same policy, gated retrieval and final revocation check as a Library search, each passage with its locator. No model was called and there is no cloud fallback."
+    },
+    "Sensitivity": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "restricted"
+      ]
+    },
+    "SourceDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "source_type",
+        "sensitivity"
+      ],
+      "properties": {
+        "source_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "source_type": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "sensitivity": {
+          "$ref": "#/$defs/Sensitivity"
+        }
+      }
+    },
+    "SourceGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grant_id",
+        "source_type",
+        "max_sensitivity",
+        "designated_by",
+        "purpose",
+        "issued_at",
+        "expires_at",
+        "revoked"
+      ],
+      "properties": {
+        "grant_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "source_type": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "max_sensitivity": {
+          "$ref": "#/$defs/Sensitivity"
+        },
+        "designated_by": {
+          "const": "owner"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "answer_question"
+          ]
+        },
+        "issued_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revoked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SourceType": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]{1,31}$",
+      "description": "A kind of source (for example documents or mail). The known kinds and their sensitivity are data in policy-rules.json, not code."
+    },
+    "StorageStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pressure",
+        "free_bytes",
+        "total_bytes",
+        "categories",
+        "doing",
+        "never",
+        "budget_bytes",
+        "over_budget"
+      ],
+      "properties": {
+        "pressure": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "low",
+            "critical"
+          ]
+        },
+        "free_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "categories": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "bytes"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "tasks",
+                  "designation",
+                  "owner_edits",
+                  "sensitive_records",
+                  "action_audit",
+                  "indexes",
+                  "models",
+                  "history",
+                  "other",
+                  "backups"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "doing": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "defer_new_backups_to_other_volume",
+              "pause_cache_rebuilds",
+              "pause_index_growth",
+              "refuse_new_backups_here",
+              "tell_owner"
+            ]
+          }
+        },
+        "never": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "delete_original",
+              "delete_task",
+              "delete_grant",
+              "delete_backup"
+            ]
+          }
+        },
+        "budget_bytes": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "over_budget": {
+          "type": "boolean"
+        }
+      },
+      "description": "What Atlas itself holds on this Mac, by category, the free and total space of its disk, the pressure level (ok, low, critical) and what Atlas does about it: tells the owner and pauses or defers derived work (cache rebuilds, index growth, new backups). It never deletes an original, a task, a grant or a backup, and never drops anything silently (UC-044, UC-L24). Codes and sizes only: no file name, path or content. Owner client only."
+    },
+    "StreamEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "type",
+        "task_id"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "state",
+            "progress",
+            "partial_answer",
+            "final",
+            "error"
+          ]
+        },
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "policy_checked",
+            "retrieved",
+            "drafted",
+            "verified"
+          ]
+        },
+        "delta": {
+          "type": "string"
+        },
+        "answer": {
+          "$ref": "#/$defs/AnswerEnvelope"
+        },
+        "error": {
+          "$ref": "#/$defs/UserSafeError"
+        }
+      }
+    },
+    "SyncRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ops"
+      ],
+      "properties": {
+        "ops": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "op_id",
+              "name",
+              "payload"
+            ],
+            "properties": {
+              "op_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{8,64}$"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{1,30}\\.[a-z][a-z_]{1,30}$"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Authenticated client-supplied sync operation content. It is accepted only for the enrolled client whose signed identity is bound to the request; the Core applies the operation allowlist and domain policy, and never writes the content to logs or audit records."
+              }
+            }
+          }
+        }
+      },
+      "description": "A device's offline queue, in order. Each operation is applied once; a stale version is a conflict that never overwrites; the device is the authenticated client."
+    },
+    "SyncResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "results"
+      ],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "op_id",
+              "status",
+              "code",
+              "current_version"
+            ],
+            "properties": {
+              "op_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{8,64}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "applied",
+                  "duplicate",
+                  "conflict",
+                  "rejected"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z_0-9]{0,40}$"
+              },
+              "current_version": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "TaskRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "created_at",
+        "updated_at",
+        "deadline",
+        "attempt",
+        "cancel_requested",
+        "source_scope",
+        "budget",
+        "idempotency_key"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "parent_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "deadline": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "source_scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "checkpoint_step": {
+          "type": "string",
+          "enum": [
+            "none",
+            "policy_checked",
+            "retrieved",
+            "drafted",
+            "verified"
+          ]
+        },
+        "terminal_reason": {
+          "type": "string",
+          "enum": [
+            "none",
+            "completed",
+            "partial",
+            "cancelled",
+            "expired",
+            "needs_attention",
+            "citation_failed",
+            "model_unavailable",
+            "denied"
+          ]
+        },
+        "policy_decision": {
+          "$ref": "#/$defs/PolicyDecision"
+        }
+      }
+    },
+    "TaskRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective",
+        "source_scope",
+        "budget",
+        "idempotency_key"
+      ],
+      "properties": {
+        "objective": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "The owner's question. Content: stored encrypted, never logged."
+        },
+        "source_scope": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "language_hint": {
+          "type": "string",
+          "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
+        }
+      }
+    },
+    "TaskState": {
+      "type": "string",
+      "enum": [
+        "requested",
+        "policy_checked",
+        "queued",
+        "running",
+        "retrieved",
+        "drafted",
+        "verified",
+        "completed",
+        "partially_completed",
+        "failed",
+        "cancelled",
+        "expired"
+      ]
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "UndoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id"
+      ],
+      "properties": {
+        "action_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        }
+      },
+      "description": "Undo one completed reversible action. Owner client only."
+    },
+    "UnreadableFileIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id",
+        "relative_path"
+      ],
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "pattern": "^d[0-9a-f]{24}$"
+        },
+        "relative_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "description": "One failed Documents item's recorded path relative to the designated source folder. Owner only and never file contents."
+    },
+    "UnreadableFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "truncated"
+      ],
+      "description": "UC-L04/UC-L06 triage: the files a permitted source could not read, newest first, each with a reason code. Never a file name, path or any content.",
+      "properties": {
+        "files": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "file_id",
+              "format",
+              "reason_code",
+              "size_bytes",
+              "modified"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "file_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "pdf",
+                  "docx",
+                  "text",
+                  "markdown",
+                  "other"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "unsupported_format",
+                  "encrypted",
+                  "corrupt",
+                  "too_large",
+                  "limit_exceeded",
+                  "extraction_failed",
+                  "timeout"
+                ]
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "modified": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "More files could not be read than are listed."
+        }
+      }
+    },
+    "UpdateInstallRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "folder"
+      ],
+      "properties": {
+        "folder": {
+          "type": "string",
+          "pattern": "^/[^\\u0000-\\u001f]{1,1000}$"
+        }
+      },
+      "description": "The folder the owner chose; it must hold manifest.json, manifest.sig and artefact.zip. Nothing else is read."
+    },
+    "UpdateResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "installed",
+        "restart_needed"
+      ],
+      "properties": {
+        "installed": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "restart_needed": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string",
+          "enum": [
+            "bad_version",
+            "bad_signature",
+            "bad_manifest",
+            "bad_artefact",
+            "unsafe_artefact",
+            "artefact_does_not_match_manifest",
+            "not_newer",
+            "version_already_on_disk",
+            "unhealthy_rolled_back",
+            "unhealthy_first_install",
+            "nothing_to_roll_back_to",
+            "bad_release_folder",
+            "schema_unknown",
+            "schema_newer_than_target",
+            "backup_not_set_up",
+            "backup_failed"
+          ]
+        }
+      },
+      "description": "The outcome of installing a signed release or rolling back. A refusal carries its reason and changes nothing; the owner's data is never touched."
+    },
+    "UpdateStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "installed",
+        "can_roll_back"
+      ],
+      "properties": {
+        "installed": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "can_roll_back": {
+          "type": "boolean"
+        }
+      },
+      "description": "The installed app version (null when no managed install is current) and whether the previous version is still on disk. Owner client only; present only when the Core manages its own install."
+    },
+    "UserSafeError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Plain words for the owner. Never a stack trace, a path, a file name, or text from a source."
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        }
+      }
+    },
+    "Verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "unproven_figures",
+        "unproven_dates",
+        "citation_failures"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "partially_verified",
+            "unverified",
+            "failed"
+          ]
+        },
+        "unproven_figures": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "unproven_dates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "citation_failures": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Positions in citations[] that failed to resolve or verify."
+        }
+      }
+    },
+    "Watcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watcher_id",
+        "state",
+        "stop_reason",
+        "cadence_minutes",
+        "daily_budget",
+        "polls_today",
+        "last_poll_at",
+        "next_poll_at",
+        "changes_seen",
+        "last_change_at"
+      ],
+      "properties": {
+        "watcher_id": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "active",
+            "paused",
+            "stopped",
+            "budget_reached"
+          ]
+        },
+        "stop_reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "source_revoked",
+                "not_permitted"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cadence_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "daily_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "polls_today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_poll_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_poll_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "changes_seen": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_change_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "One watcher over a local source (UC-038): its state, how often it looks (cadence) and how many looks a day it may make (budget). A source that is not permitted stops its watcher before any further read."
+    },
+    "WatcherList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watchers"
+      ],
+      "properties": {
+        "watchers": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/Watcher"
+          }
+        }
+      },
+      "description": "Every source watcher of this Core. Owner client only."
+    },
+    "WatcherSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watcher_id"
+      ],
+      "minProperties": 2,
+      "properties": {
+        "watcher_id": {
+          "$ref": "#/$defs/SourceType"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "cadence_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "daily_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "description": "Pause or resume one watcher, or set its cadence (minutes) and daily budget (looks a day). Owner client only."
+    },
+    "WebHostRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+        }
+      },
+      "description": "Add or remove one allowed host. A name that does not exist or points inside the owner's network is refused."
+    },
+    "WebHosts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hosts"
+      ],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+          }
+        }
+      },
+      "description": "The hosts the owner allows Atlas to open in its isolated browser. Owner client only."
+    },
+    "WebReadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^\\s\\u0000-\\u001f]{1,2040}$"
+        }
+      },
+      "description": "Read one page, over https, on a host the owner allowed. The answer is a ResearchResult: untrusted text with its provenance."
+    }
+  }
+}
