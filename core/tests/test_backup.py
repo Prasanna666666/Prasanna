@@ -106,6 +106,25 @@ def test_the_keys_come_back_only_with_the_recovery_passphrase(world, tmp_path):
         assert e.value.code == "bad_passphrase" and str(e.value) == "bad_passphrase"  # the same code every time, no hint
 
 
+def test_backup_refuses_invalid_kdf_metadata_with_a_typed_error(world, tmp_path):
+    world.build().close()  # initialise encrypted stores; these checks do not need a running Core
+    folder = make_backup(world, tmp_path)
+    path = folder / "manifest.json"
+    original = json.loads(path.read_text(encoding="utf-8"))
+    for field, malformed in (("salt", []), ("salt", "AAAA"), ("n", 1), ("p", True)):
+        payload = {**original, "kdf": {**original["kdf"], field: malformed}}
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        assert verify_backup(folder, PASS).problems == ("bad_manifest",)
+
+
+@pytest.mark.parametrize("decoded", [b"[]", b'{"db:tasks.db": []}', b'{"db:tasks.db": ""}'])
+def test_backup_refuses_wrong_decrypted_key_bundle_shape(world, tmp_path, monkeypatch, decoded):
+    world.build().close()  # initialise encrypted stores; these checks do not need a running Core
+    folder = make_backup(world, tmp_path)
+    monkeypatch.setattr("atlas_core.backup.AESGCM.decrypt", lambda *_args: decoded)
+    assert verify_backup(folder, PASS).problems == ("bad_passphrase",)
+
+
 def test_a_weak_passphrase_a_full_disk_or_nothing_to_back_up_is_refused_before_anything_is_written(world, tmp_path, monkeypatch):
     a_core_with_a_finished_task(world)
     with pytest.raises(BackupError) as e:
@@ -288,6 +307,27 @@ def test_a_restore_drill_proves_a_backup_and_only_then_may_the_restricted_domain
         assert drill_passed(core.config.data_dir, now) is False
     finally:
         world.close()
+
+
+def test_restore_drill_preserves_an_owner_supplied_directory_and_refuses_a_nonempty_one(world, tmp_path):
+    from atlas_core.backup import DRILL_FILE, run_restore_drill
+
+    world.build().close()  # initialise encrypted stores; these checks do not need a running Core
+    folder = make_backup(world, tmp_path)
+    scratch = tmp_path / "owner-scratch"
+    scratch.mkdir(mode=0o750)
+    identity = scratch.stat()
+    data_dir = world.tmp / "core"
+    assert run_restore_drill(folder, PASS, scratch, data_dir).ok
+    assert scratch.is_dir() and not list(scratch.iterdir())
+    assert (scratch.stat().st_ino, scratch.stat().st_mode) == (identity.st_ino, identity.st_mode)
+    marker = data_dir / DRILL_FILE
+    before = marker.read_bytes()
+    existing = scratch / "keep.txt"
+    existing.write_text("owner file", encoding="utf-8")
+    assert run_restore_drill(folder, PASS, scratch, data_dir).code == "target_not_empty"
+    assert existing.read_text(encoding="utf-8") == "owner file"
+    assert marker.read_bytes() == before
 
 
 def test_the_owners_own_edits_and_the_action_audit_are_backed_up_and_come_back_intact(tmp_path):

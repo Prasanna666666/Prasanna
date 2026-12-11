@@ -44,6 +44,7 @@ from .keyrestore import FOLDER_LOCK, KeyCommitIncomplete, KeyRestoreError, reser
 FORMAT = 1
 MIN_PASSPHRASE = 12
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 1
+SCRYPT_SALT_BYTES = 16
 SPACE_MARGIN = 1.5  # free space required, as a multiple of what is copied
 MANIFEST, KEYS_FILE = "manifest.json", "keys.enc"
 DB_FILES = (
@@ -170,7 +171,7 @@ def _copy_files(data_dir: Path, temp: Path, present: list[str], db_keys: Mapping
 
 def _seal_keys(temp: Path, bundle: Mapping[str, str], passphrase: str) -> tuple[bytes, bytes, dict[str, Any]]:
     """Write `keys.enc` (the bundle wrapped under the passphrase) and return the salt, the manifest MAC key and the file's manifest entry."""
-    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+    salt, nonce = secrets.token_bytes(SCRYPT_SALT_BYTES), secrets.token_bytes(12)
     wrap_key, mac_key = _derive(passphrase, salt)
     sealed = AESGCM(wrap_key).encrypt(nonce, json.dumps(dict(bundle), sort_keys=True).encode("utf-8"), KEYS_FILE.encode())
     (temp / KEYS_FILE).write_bytes(nonce + sealed)
@@ -238,11 +239,28 @@ def _load_manifest(folder: Path) -> dict[str, Any] | None:
         return None
     if not (isinstance(data, dict) and data.get("format") == FORMAT and isinstance(data.get("files"), dict) and isinstance(data.get("kdf"), dict)):
         return None
-    return data if _entries_ok(data["files"]) else None
+    return data if _entries_ok(data["files"]) and _kdf_ok(data["kdf"]) else None
 
 
 SHA256_HEX_LENGTH = 64
 MAX_BACKUP_FILE_BYTES = 64 << 30  # a hard ceiling on one recorded size; a manifest claiming more is refused before anything is hashed
+
+
+def _kdf_ok(kdf: dict[str, Any]) -> bool:
+    """Format 1 has one KDF and parameter set, with a 16-byte binary salt."""
+    if kdf.get("name") != "scrypt":
+        return False
+    for field_name, expected in (("n", SCRYPT_N), ("r", SCRYPT_R), ("p", SCRYPT_P)):
+        value = kdf.get(field_name)
+        if type(value) is not int or value != expected:
+            return False
+    salt = kdf.get("salt")
+    if not isinstance(salt, str):
+        return False
+    try:
+        return len(_unb64(salt)) == SCRYPT_SALT_BYTES
+    except ValueError:
+        return False
 
 
 def _entries_ok(files: dict[Any, Any]) -> bool:
@@ -285,7 +303,9 @@ def recover_keys(folder: Path, passphrase: str) -> dict[str, str]:
         bundle = json.loads(plain)
     except ValueError:
         raise BackupError("bad_passphrase") from None
-    return {str(k): str(v) for k, v in bundle.items()}
+    if not isinstance(bundle, dict) or any(not name or not isinstance(value, str) or not value for name, value in bundle.items()):
+        raise BackupError("bad_passphrase")
+    return bundle
 
 
 def verify_backup(folder: Path, passphrase: str | None = None, *, db_keys: Mapping[str, str] | None = None) -> VerifyResult:
@@ -480,10 +500,18 @@ def run_restore_drill(folder: Path, passphrase: str, scratch: Path, data_dir: Pa
     """Prove a backup can really be restored: restore it into `scratch` (a place that must not exist or be empty), check the copy, then remove what the drill created. On success the live data folder gets a
     small marker (the manifest's hash and the time) that the Core reads to allow sensitive domains. Nothing in the live data folder other than that marker is touched."""
     try:
-        report = restore_backup(folder, passphrase, scratch, provision_keys=lambda keys: None)
+        if scratch.is_symlink() or (scratch.exists() and (not scratch.is_dir() or any(scratch.iterdir()))):
+            return DrillResult(False, "target_not_empty")
+        # Give the drill an owned directory. Even an empty directory supplied by the
+        # owner is not ours to delete, and a normal restore's lock must stay in place.
+        parent = scratch if scratch.is_dir() else scratch.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".atlas-restore-drill-", dir=parent) as owned:
+            restore_backup(folder, passphrase, Path(owned) / "restored", provision_keys=lambda keys: None)
     except BackupError as error:
         return DrillResult(False, error.code)
-    shutil.rmtree(report.target, ignore_errors=True)
+    except OSError:
+        return DrillResult(False, "drill_io_failed")
     manifest_hash = hashlib.sha256((folder / MANIFEST).read_bytes()).hexdigest()
     marker = data_dir / DRILL_FILE
     marker.write_text(json.dumps({"manifest_sha256": manifest_hash, "at": clock().isoformat()}), encoding="utf-8")
