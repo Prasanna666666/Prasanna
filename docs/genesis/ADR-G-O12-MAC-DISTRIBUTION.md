@@ -8,7 +8,7 @@ Distribute `Atlas.app` directly as a ZIP with a stapled Developer ID notarisatio
 
 The app starts and owns a single Core child. The bundle carries CPython, the API contracts and SQLCipher. Apple Silicon builds also carry the MLX runtime. The build checks native library references and macOS deployment versions. The hosted app job is configured to move the bundle, check encryption using its packaged database library, enrol one owner, check a fresh authenticated request after restart and run a public test model inside the worker. The inference worker remains behind the Core's existing policy and confinement. Qualifying the selected model and its isolation remains release work. [Mac build](../../app/README.md) · [Model runtime](../../core/docs/MODEL_RUNTIME.md)
 
-Use the existing signing script as the basis for signing nested code and the outer app. Verify the hardened runtime with suitable entitlements for each process, staple the ticket to the app, then create the distribution ZIP. Test Gatekeeper and offline launch from the resulting download on a clean Mac. The development bundle uses ad-hoc signing. [Signing script](../../scripts/sign_and_notarize.sh)
+Use the signing script to sign nested code and the outer app, submit a temporary archive, then staple the ticket to the app. It verifies the ticket and Gatekeeper assessment before creating the distribution ZIP from the stapled app. Qualify the hardened-runtime entitlements for each process and verify offline launch from the resulting download on a clean Mac. The development bundle uses ad-hoc signing. [Signing script](../../scripts/sign_and_notarize.sh)
 
 ## Proposed update boundary
 

@@ -39,11 +39,57 @@ def test_the_dry_run_lists_every_step_in_order_and_prints_no_secret():
         "ditto -c -k --keepParent",
         "xcrun notarytool submit",
         "xcrun stapler staple",
+        "xcrun stapler validate",
         "spctl --assess",
+        "ditto -c -k --keepParent Atlas.app ./.atlas-notary-preview/distribution.zip",
+        "mv -f --",
     ]
     positions = [next(i for i, line in enumerate(lines) if line.startswith(step)) for step in order]
     assert positions == sorted(positions) and len(set(positions)) == len(order)  # nested code is signed before the app, and notarisation comes before stapling
     assert "--keychain-profile atlas-notary" in done.stdout and "password" not in done.stdout.lower() and "--options runtime" in done.stdout
+
+
+@pytest.mark.parametrize("gatekeeper", ["accept", "reject"])
+def test_distribution_archive_is_replaced_only_after_the_ticket_passes_gatekeeper(tmp_path, gatekeeper):
+    app = tmp_path / "Atlas test.app"
+    contents = app / "Contents"
+    contents.mkdir(parents=True)
+    ticket = contents / "ticket"
+    ticket.write_text("unsigned")
+    output = tmp_path / "Atlas test-notarize.zip"
+    output.write_text("previous distribution")
+
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    shim = commands / "codesign"
+    shim.write_text("""#!/bin/bash
+set -euo pipefail
+case "${0##*/}" in
+  ditto) cp "$4/Contents/ticket" "$5" ;;
+  xcrun)
+    case "$1 $2" in
+      "notarytool submit") test "$(cat "$3")" = unsigned ;;
+      "stapler staple") printf %s stapled > "$3/Contents/ticket" ;;
+      "stapler validate") test "$(cat "$3/Contents/ticket")" = stapled ;;
+    esac ;;
+  spctl) test "$ATLAS_TEST_GATEKEEPER" = accept ;;
+esac
+""")
+    shim.chmod(0o755)
+    for name in ("ditto", "xcrun", "spctl"):
+        (commands / name).symlink_to(shim)
+    result = run(
+        str(app),
+        DEVELOPER_ID="Developer ID Application: Test (ABCDE12345)",
+        NOTARY_PROFILE="atlas-notary",
+        ATLAS_TEST_GATEKEEPER=gatekeeper,
+        PATH=f"{commands}:{ENV['PATH']}",
+    )
+    if gatekeeper == "accept":
+        assert result.returncode == 0 and output.read_text() == "stapled"
+    else:
+        assert result.returncode != 0 and output.read_text() == "previous distribution"
+    assert not list(tmp_path.glob(".atlas-notary.*"))
 
 
 def test_the_script_takes_no_password_or_key_argument():
