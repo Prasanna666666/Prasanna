@@ -477,16 +477,136 @@ def new_string_fields(node, path="", out=None):
     return out
 
 
-# The two explicitly modeled free-text response fields of the 1.1 additions: the cited span the owner asked to inspect, and public web text returned as untrusted data (it is public, carries no authority and
-# is not evidence). The five generic owner-content maps are separately enumerated in ALLOWED_OWNER_OBJECT_MAPS below; they are not treated as model evidence or audit content.
-# PassageText.why.summary (UC-007) is built by code from a fixed template and the facts beside it (place, date, the answer's own figures); no model writes it, and it is served with the span.
-# UnreadableFileIdentity.relative_path is sent only for the owner's explicit lookup under the current Documents grant. The list and logs still omit paths.
+# These route payloads explicitly carry the requested cited span, public research text, a fixed-template explanation or an owner-granted relative path.
+# News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
+# None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    "GoalPreviewRequest/properties/photo_text",  # owner-confirmed local photo transcription
+    "GoalPreviewRequest/properties/document_text",  # reviewed document on owner-only read path
+    "ProviderDomainQuestion/properties/document_text",  # exact reviewed file, local owner socket only
+    "ProviderDomainEvidence/properties/document_quotes/items",  # verified excerpts from that file
+    # These are signed owner-only local messages; they cannot be logged or sent over the paired-device relay.
+    "DirectMailSearch/properties/query",
+    "DirectMailQuestion/properties/question",
+    "DirectMailEvidence/properties/quotes/items",
+    "DirectMailCompare/properties/text",
+    "DirectMailCompare/properties/question",
+    "DirectMailPairedEvidence/properties/document_quotes/items",
+    "DirectMailPairedEvidence/properties/mail_quotes/items",
+    "PickedTextQuestion/properties/text",
+    "PickedTextQuestion/properties/question",
+    "ProviderDomainQuestion/properties/question",
+    "ProviderDomainEvidence/properties/mail_quotes/items",
+    "ProviderDomainEvidence/properties/domain_citations/items/properties/quote",
+    "OfflineSampleEvidence/properties/quotes/items",
+    "PickedDomainQuestion/properties/text",
+    "PickedDomainQuestion/properties/question",
+    "PickedDomainEvidence/properties/file_quotes/items",
+    "PickedDomainEvidence/properties/domain_citations/items/properties/quote",
+    "DirectMailOriginal/properties/text",
+    "DirectMailOriginal/properties/subject",  # inert label from the one selected original, owner only
+    # Bounded label or text from a single selected attachment, only on the owner socket.
+    "DirectMailAttachmentResult/oneOf/0/properties/choices/items/properties/name",
+    "DirectMailAttachmentResult/oneOf/1/properties/name",
+    "DirectMailAttachmentResult/oneOf/1/properties/text",
+    "DirectMailAttachmentResult/oneOf/2/properties/name",
+    "DirectMailAttachmentResult/oneOf/3/properties/name",
+    "WikipediaSearchRequest/properties/query",  # exact, explicitly entered public form text; owner only, no journaling
+    "LocalCalendarTargets/properties/calendars/items/properties/label",  # private authorised local calendar display label
+    "XLiveResult/properties/posts/items/properties/text",  # requested bounded untrusted provider text, never logged
+    "DocumentOCRDrafts/properties/drafts/items/properties/excerpt",  # private OCR excerpt from an explicit local-owner search only
+    "UnreadableScanInput/properties/automatic_draft/items/properties/text",  # private, local owner, exact selected page only; never logs or Ask
+    "AttachmentReviewChoices/properties/choices/items/properties/name",  # owner-only inert label from the exact selected message
+    "AttachmentReviewPreview/properties/name",  # same owner and selected part, never logged
+    "AttachmentReviewPreview/properties/text",  # bounded selected attachment preview, not ordinary Mail or model context
+    "AttachmentSearchRequest/properties/query",  # signed active owner, memory-only, limited to checked parts; never echoed or logged
+    "AttachmentSearchResult/properties/parts/items/properties/name",  # inert checked attachment name
+    "AttachmentSearchResult/properties/parts/items/properties/matches/items/properties/text",  # bounded literal preview excerpts, never Ask or Mail index
+    "MailboxAttachmentQuestion/properties/question",  # private one-attachment prompt, no task/history or egress
+    "MailboxAttachmentSearchBegin/properties/query",  # explicit local owner indexed-mailbox review; never Ask, stored or logged
+    "MailboxAttachmentSearchPage/properties/query",  # repeat the explicit query; the server retains only a temporary digest
+    "MailboxAttachmentSearchResults/properties/messages/items/properties/subject",  # private current-grant result only
+    "MailboxAttachmentSearchResults/properties/messages/items/properties/parts/items/properties/name",  # private matching attachment name
+    "MailboxAttachmentSearchResults/properties/messages/items/properties/parts/items/properties/matches/items/properties/text",  # bounded private match only
+    "MailboxAttachmentSearchResults/properties/messages/items/properties/scans/items/properties/name",  # private scan candidate
+    "MailboxAttachmentSearchResults/properties/messages/items/properties/scans/items/properties/matches/items/properties/text",
+    "SpaceItem/properties/title",  # private scoped record or question title
+    "SpaceItems/properties/discovery/properties/items/items/properties/title",  # selected owner-only discovery
+    "SpaceRecordPreview/properties/title",
+    "SpaceRecordValue",
+    "GitHubIssueReport/properties/issues/items/properties/title",  # bounded active-owner provider metadata, never model or logs
+    # Only a signed owner can request this exact bounded span from independently authorized local evidence.
+    "GoalPreviewResult/properties/conflicts/items/properties/figures/items/properties/excerpt",
+    # Owner-only exact, current authorized spans; not model-generated text or telemetry.
+    "GoalPreviewResult/properties/source_refs/items/properties/excerpt",
+    "GoalPreviewRequest/properties/goal",  # owner-only planning input, not logged, saved or sent
+    "ConnectedWorkProjects/properties/projects/items/properties/title",  # selected work link, signed owner display only
+    "ConnectedWorkProjects/properties/projects/items/properties/deliverable",
+    "ConnectedWorkProjects/properties/projects/items/properties/blocker",
+    "PreparationWorkflowRequest/properties/title",  # explicit owner local record title, not logged or echoed
+    "PreparationWorkflowRequest/properties/note",  # explicit owner local note, not logged or echoed
+    "SportsCentreRequest/properties/question",
+    "SportsCentreSource/properties/publisher",
+    "SportsCentreMatch/properties/competition",
+    "SportsCentreMatch/properties/home",
+    "SportsCentreMatch/properties/away",
+    "SportsCentreMatch/properties/score_context/oneOf/0",
+    "SportsCentreStanding/properties/competition",
+    "SportsCentreStanding/properties/team",
+    "SportsCentreStat/properties/competition",
+    "SportsCentreStat/properties/subject",
+    "SportsCentreComparison/properties/first_team",
+    "SportsCentreComparison/properties/second_team",
+    "TravelWorkflowCalendar/properties/title",
+    "TripPackingImportRequest/properties/place",  # private trip selector, never echoed
+    "TripPackingImportRequest/properties/key",  # signed local owner-only request, write-only and never logged or stored
+    "TripPackingImportRequest/properties/vault_passphrase",  # signed local owner-only vault unlock, write-only and never logged or stored
+    "TripPackingImportPreview/properties/checklist",  # exactly one selected offline list, returned only to an active owner
+    "TravelWorkflowPreview/properties/note",
+    "TravelWorkflowApply/properties/note",
+    "FinanceSummary/properties/historical_holdings/items/properties/label",  # signed owner-only historical Finance source label
+    "FinanceArchivePage/oneOf/0/properties/rows/items/properties/label",  # private signed owner-only archive title
+    "FinanceSummary/properties/historical_documents/items/properties/label",  # bounded private signed owner-only archived label
+    "FinanceSummary/properties/planned_bills/items/properties/matching_expense_merchant",  # private, signed owner read only
+    "FinanceSummary/properties/planned_bills/items/properties/matching_expense_category",  # private, signed owner read only
+    "FinanceMonthEvidence/oneOf/0/properties/rows/items/properties/payee",  # private, signed owner read only
+    "FinanceMonthEvidence/oneOf/0/properties/rows/items/properties/category",  # private, signed owner read only
+    "FinanceSummary/properties/planned_bills/items/properties/description",  # private, signed owner read only
+    "FinanceSummary/properties/recurring_charges/items/properties/merchant",  # private, signed owner read only
+    "OwnerWellnessPlan/properties/meals",  # private, bounded owner text, not logged or indexed
+    "OwnerWellnessPlan/properties/fitness",
+    # Bounded place labels from the owner's chosen local snapshot; only on the signed owner read.
+    "CricketStatsResponse/oneOf/1/properties/series/properties/label",
+    "CricketStatsResponse/oneOf/2/properties/rows/items/properties/venue",
+    "CricketStatsResponse/oneOf/2/properties/rows/items/properties/city",
+    "TravelWorkflowOffer/properties/itinerary",  # exact selected vendor offer display, never in logs
+    "MemorySourcePreview/properties/text",  # exact bounded owner-only source passage
     "PassageText/properties/text",
+    "PassageText/properties/context/properties/before",  # bounded active-owner preview, ephemeral and never logged
+    "PassageText/properties/context/properties/after",
     "ResearchResult/properties/text",
     "PassageText/properties/why/properties/summary",
+    "NewsBriefingResponse/properties/stories/items/properties/title",
+    "NewsFileRequest/properties/feed",  # bounded signed owner input; parsed without external entities, never logged
+    "HandoffList/properties/handoffs/items/properties/question",  # displayed only to the explicitly selected active paired device
+    "NewsFilePreview/properties/headlines/items/properties/publisher_excerpt",  # signed owner-selected feed claims, not task context or logs
+    "NewsFilePreview/properties/headlines/items/properties/title",  # imported text labelled unverified, never executed or logged
+    "IngredientCheckRequest/properties/label",
+    "OwnerAppleHealthExport/properties/path",  # selected local file path, signed owner input only; receipt is counts
+    "OwnerHealthCSV/properties/csv",  # bounded signed owner input only; the receipt contains counts, never readings
+    "NewsBriefingResponse/properties/stories/items/properties/changed",
+    "NewsBriefingResponse/properties/stories/items/properties/matters",
+    "NewsBriefingResponse/properties/stories/items/properties/sources/items/properties/publisher",
     "UnreadableFileIdentity/properties/relative_path",
 }
+
+
+def test_trip_packing_vault_phrase_is_a_bounded_write_only_request_secret():
+    request = DELTA["$defs"]["TripPackingImportRequest"]
+    field = request["properties"]["vault_passphrase"]
+    assert field == {"type": "string", "writeOnly": True, "minLength": 1, "maxLength": 512}
+    assert request["not"] == {"required": ["key", "vault_passphrase"]}
+    assert "vault_passphrase" not in DELTA["$defs"]["TripPackingImportPreview"]["properties"]
 
 
 def open_object_maps(node, path="", out=None):
@@ -512,12 +632,24 @@ ALLOWED_OWNER_OBJECT_MAPS = {
 }
 
 
+BOUNDED_PORTFOLIO_MAPS = {
+    "PortfolioPreviewRequest/properties/target_bps",
+    "PortfolioPreviewResponse/properties/totals_by_currency",
+    "ConnectedPortfolio/oneOf/1/properties/totals_by_currency",
+}
+
+
 def test_open_object_maps_are_explicitly_scoped_and_unlogged_allowlist():
     found = []
     for name in DELTA["x-additions"]:
         found.extend(open_object_maps(DELTA["$defs"][name], name))
-    assert {path for path, _schema in found} == ALLOWED_OWNER_OBJECT_MAPS
+    assert {path for path, _schema in found} == ALLOWED_OWNER_OBJECT_MAPS | BOUNDED_PORTFOLIO_MAPS
     for path, schema in found:
+        if path in BOUNDED_PORTFOLIO_MAPS:
+            expected_limit = 12 if path.startswith("ConnectedPortfolio/") else 1000
+            assert schema["maxProperties"] == expected_limit and schema["propertyNames"]["pattern"].startswith("^"), path
+            assert schema["additionalProperties"]["type"] == "integer" and schema["additionalProperties"]["maximum"] > 0, path
+            continue
         assert schema.get("additionalProperties") is True, path
         description = schema.get("description", "").lower()
         assert "never" in description and "logs" in description, path
@@ -551,13 +683,87 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/provider-mail/{provider}/status",
+    "/v1/provider-mail/{provider}/begin",
+    "/v1/provider-mail/{provider}/disconnect",
+    "/v1/provider-mail/{provider}/search",
+    "/v1/provider-mail/{provider}/preview",
+    "/v1/provider-mail/{provider}/ask",
+    "/v1/provider-mail/{provider}/ask-with-domain",
+    "/v1/provider-mail/{provider}/compare",
+    "/v1/provider-mail/{provider}/attachments",
+    "/v1/picked-text/ask",
+    "/v1/ask/offline-sample",
+    "/v1/picked-text/ask-with-domain",
+    "/v1/web/wikipedia/search",
+    "/v1/web/wikipedia/stop",
+    "/v1/calendar/local-targets",
+    "/v1/interests/x-live/preview",
+    "/v1/interests/x-live/read",
+    "/v1/ask/specialists",
+    "/v1/tasks/{task_id}/specialists",
+    "/v1/actions/workflow/preparation",
+    "/v1/actions/workflow/preparation/stop",
+    "/v1/actions/workflow/travel/preview",
+    "/v1/actions/workflow/travel/apply",
     "/v1/consent",
+    "/v1/consent/history",
+    "/v1/consent/account-review",
+    "/v1/settings/public-research",
+    "/v1/web/search",
     "/v1/consent/{grant_id}",
     "/v1/index/status",
     "/v1/index/unreadable",
+    "/v1/index/unreadable/page",
+    "/v1/index/document-budget",
+    "/v1/index/unreadable/retry",
     "/v1/index/unreadable/{file_id}",
     "/v1/tasks/{task_id}/citations/{index}",
     "/v1/compute",
+    "/v1/interests/cricket-history",
+    "/v1/interests/sports-schedule/preview",
+    "/v1/interests/test-stats",
+    "/v1/interests/test-stats/import",
+    "/v1/shopping/purchase-preview",
+    "/v1/finance/portfolio/preview",
+    "/v1/finance/statement-reconcile",
+    "/v1/travel/compare",
+    "/v1/travel/booking-preview",
+    "/v1/diagnostics",
+    "/v1/app/host-pressure",
+    "/v1/health/readings",
+    "/v1/health/wellness-plan",
+    "/v1/health/medication-log",
+    "/v1/health/medication-log/remove",
+    "/v1/health/import-csv",
+    "/v1/health/import/apple-export",
+    "/v1/health/ingredient-check",
+    "/v1/calendar/resolve-local-time",
+    "/v1/interests/news",
+    "/v1/interests/news-file",
+    "/v1/home/energy",
+    "/v1/home/devices",
+    "/v1/home/heating-schedule",
+    "/v1/home/heating-schedule/stop",
+    "/v1/work/projects",
+    "/v1/work/github-issues",
+    "/v1/spaces/items",
+    "/v1/spaces/open",
+    "/v1/spaces/record",
+    "/v1/spaces/remove",
+    "/v1/mail/attachments/review",
+    "/v1/mail/attachments/preview",
+    "/v1/mail/attachments/search-preview",
+    "/v1/mail/attachments/mailbox-search/begin",
+    "/v1/mail/attachments/mailbox-search/page",
+    "/v1/mail/attachments/mailbox-search/preview",
+    "/v1/mail/attachments/mailbox-search/scan-input",
+    "/v1/mail/attachments/mailbox-search/ask",
+    "/v1/mail/attachments/mailbox-search/close",
+    "/v1/mail/attachments/close",
+    "/v1/goals/preview",
+    "/v1/calendar/windows/preview",
+    "/v1/evidence/reveal-file",
     "/v1/enrol",
     "/v1/mode",
     "/v1/tasks/{task_id}/research",
@@ -567,8 +773,16 @@ NEW_PATHS = {
     "/v1/actions/undo",
     "/v1/actions/bulk/preview",
     "/v1/actions/bulk/execute",
+    "/v1/actions/bulk/status",
     "/v1/actions/bulk/undo",
     "/v1/actions/receipts",
+    "/v1/actions/receipts/page",
+    "/v1/actions/pending",
+    "/v1/actions/pending/review",
+    "/v1/actions/decisions",
+    "/v1/investments/connected",
+    "/v1/interests/sports-centre",
+    "/v1/actions/policy",
     "/v1/sync",
     "/v1/devices",
     "/v1/devices/offer",
@@ -577,23 +791,42 @@ NEW_PATHS = {
     "/v1/library/search",
     "/v1/attention",
     "/v1/storage",
+    "/v1/photos/timeline",
+    "/v1/handoffs",
+    "/v1/handoffs/share",
+    "/v1/handoffs/revoke",
+    "/v1/handoffs/read",
+    "/v1/storage/rebuild-index",
     "/v1/changes",
     "/v1/changes/page",
     "/v1/changes/seen",
     "/v1/records/{domain}",
     "/v1/finance/summary",
+    "/v1/finance/month-evidence",
+    "/v1/finance/archive",
+    "/v1/travel/packing-import/preview",
+    "/v1/finance/portfolio/saved",
+    "/v1/finance/portfolio/saved/clear",
+    "/v1/finance/bill-payment",
+    "/v1/finance/entry",
+    "/v1/finance/entry/remove",
     "/v1/health/summary",
     "/v1/review",
     "/v1/connectors",
+    "/v1/connectors/protect",
+    "/v1/connectors/inspect-protected",
+    "/v1/connectors/reconnect-protected",
     "/v1/web/hosts",
     "/v1/web/hosts/remove",
     "/v1/web/read",
+    "/v1/web/feed",
     "/v1/connectors/{connector_id}/connect",
     "/v1/connectors/{connector_id}/check",
     "/v1/connectors/{connector_id}/disconnect",
     "/v1/app/updates",
     "/v1/app/updates/install",
     "/v1/app/updates/rollback",
+    "/v1/app/updates/locate",
     "/v1/notifications",
     "/v1/notifications/read",
     "/v1/notifications/dismiss",
@@ -607,13 +840,16 @@ NEW_PATHS = {
     "/v1/backup/verify",
     "/v1/briefing",
     "/v1/briefing/schedule",
+    "/v1/briefing/priority-mail",
     "/v1/watchers",
     "/v1/watchers/settings",
     "/v1/memory/remember",
+    "/v1/memory/source",
     "/v1/memory/search",
     "/v1/memory/correct",
     "/v1/memory/expiry",
     "/v1/memory/delete",
+    "/v1/memory/privacy-preview",
     "/v1/memory/deletions",
 }
 OPS = ("get", "post", "put", "patch", "delete")
@@ -811,3 +1047,9 @@ def test_every_event_the_running_core_emits_fits_the_1_1_safe_event(tmp_path):
     for record in events:
         ok("SafeEvent", record)
     assert {e["reason_code"] for e in events if "reason_code" in e} >= {"granted", "no_grant", "verified"}
+
+
+def test_optional_model_route_explanation_is_a_closed_field():
+    descriptor = {"model_id": "tfb", "role": "text_fallback", "runtime": "mlx"}
+    ok("ModelDescriptor", {**descriptor, "route_reason": "memory_fallback"})
+    bad("ModelDescriptor", {**descriptor, "route_reason": "a raw exception containing paths"})

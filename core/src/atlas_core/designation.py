@@ -226,6 +226,7 @@ class DesignationStore:
     def __init__(self, path: Path, key: str | None, clock: Callable[[], datetime] = _now, rules: Rules | None = None, *, anchor: RollbackAnchor) -> None:
         self._rules, self._clock, self._anchor = rules or load_rules(), clock, anchor
         self._adapters: frozenset[str] = frozenset()
+        self._configured_sources: frozenset[str] | None = None
         self._lock = threading.RLock()
         self._purges: dict[str, Callable[[], None]] = {}
         self.hook: Callable[[str], None] | None = None  # tests: called inside a transaction; an exception rolls it back (a simulated crash)
@@ -249,11 +250,19 @@ class DesignationStore:
         return sorted(
             t
             for t, entry in types.items()
-            if self._rules.deferred_to(t) is None
+            if self.source_configured(t)
+            and self._rules.deferred_to(t) is None
             and (
                 (not self._rules.is_restricted(t) and not entry.get("requires_adapter")) or t in built
             )  # a type with no adapter in this Core is not offered; a restricted domain only when its adapter is configured
         )
+
+    def source_configured(self, source_type: str) -> bool:
+        return self._configured_sources is None or source_type in self._configured_sources
+
+    def allow_configured_sources(self, source_types: Iterable[str]) -> None:
+        """A composed Core offers only sources whose readers exist."""
+        self._configured_sources = frozenset(source_types)
 
     def allow_adapter_types(self, source_types: Iterable[str]) -> None:
         """The composition root names the source types it has a real adapter for (Finance, Health, Calendar, Contacts, Notes). Only those can be designated, and a restricted domain among them is still
@@ -531,7 +540,7 @@ class DesignationStore:
         self._audit(source_type, state, "declined", grant_id, "owner_declined")
         return True
 
-    def withdraw(self, source_type: str, request_id: str) -> bool:
+    def withdraw(self, source_type: str, request_id: str, *, expected_grant: str | None = None) -> bool:
         """The owner withdraws access. Consuming the request id, revoking the grant, the audit row and the purge marker are ONE transaction (a crash leaves either all of it or
         none, so a failed withdrawal can be retried with the same request id); the purge runs only after that commit."""
         if not 8 <= len(request_id) <= 64:  # noqa: PLR2004
@@ -541,6 +550,8 @@ class DesignationStore:
             if self._conn.execute("SELECT 1 FROM requests WHERE request_id=?", (request_id,)).fetchone():
                 raise DesignationError("replayed")
             self._conn.execute("INSERT INTO requests (request_id) VALUES (?)", (request_id,))
+            if expected_grant is not None and self._state_of(source_type) != ("enabled", expected_grant):
+                return False  # an older signed action cannot revoke a replacement grant
             return self._revoke(source_type, "owner_withdrawn")
 
         revoked = bool(self._transaction(body, Intent(source_type, "owner_withdrawn", request_id)))
@@ -663,6 +674,14 @@ class DesignationStore:
             rows = self._conn.execute("SELECT source_type, grant_id, expires_at FROM grants WHERE revoked=0").fetchall()
             return {r["source_type"]: r["grant_id"] for r in rows if r["expires_at"] is None or now < datetime.fromisoformat(r["expires_at"])}
 
+    def commit_if_current(self, source_type: str, grant: str, commit: Callable[[], None]) -> bool:
+        """Serialize a local commit against explicit withdrawal and grant replacement."""
+        with self._lock:
+            if self.active_grant_ids(self._clock()).get(source_type) != grant:
+                return False
+            commit()
+            return True
+
     @staticmethod
     def _as_grant(row: Any) -> dict[str, Any]:
         return {
@@ -682,6 +701,25 @@ class DesignationStore:
             self.verify()
             rows = self._conn.execute("SELECT seq, at, source_type, from_state, to_state, grant_id, reason FROM audit ORDER BY seq").fetchall()
         return [dict(r) for r in rows]
+
+    def recent_access_changes(self) -> dict[str, Any]:
+        """A bounded owner view of verified source-access events; no grant identities or audit internals."""
+        public = {
+            "owner_enabled": "enabled",
+            "owner_declined": "declined",
+            "owner_withdrawn": "withdrawn",
+            "os_permission_lost": "system_withdrawal",
+            "grant_expired": "expired",
+            "purge_completed": "cache_cleared",
+        }
+        marks = ",".join("?" for _ in public)
+        with self._lock:
+            self.verify()
+            rows = self._conn.execute(
+                f"SELECT seq, at, source_type, reason FROM audit WHERE reason IN ({marks}) ORDER BY seq DESC LIMIT 31", tuple(public)
+            ).fetchall()
+        entries = [{"id": row["seq"], "at": row["at"], "source_type": row["source_type"], "event": public[row["reason"]]} for row in rows[:30]]
+        return {"entries": entries, "has_earlier": len(rows) > 30}  # noqa: PLR2004 - fixed response size
 
     def latest_grants(self, source_types: Iterable[str]) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []

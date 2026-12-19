@@ -23,6 +23,27 @@ public enum NotificationPlanner {
         }
         return out
     }
+
+    public static func banners(for items: [KeptNotification], categories: [NotificationCategorySwitch],
+                               alreadyNotified: Set<String>, enabled: Bool, now: Date, since: Date,
+                               calendar: Calendar = .current) -> [NotificationPlan] {
+        guard enabled else { return [] }
+        let hour = calendar.component(.hour, from: now)
+        let quiet = hour >= 22 || hour < 7
+        let enabledKinds = Set(categories.filter(\.on).map(\.id))
+        let material: Set<String> = ["bill_due", "calendar_conflict", "unusual_transaction", "storage_pressure", "briefing_ready"]
+        var seen = alreadyNotified
+        var output: [NotificationPlan] = []
+        for notification in items where notification.unread && enabledKinds.contains(notification.kind) {
+            guard notification.date >= since, (0...86_400).contains(now.timeIntervalSince(notification.date)),
+                  notification.urgent || (!quiet && material.contains(notification.kind)),
+                  seen.insert(notification.id).inserted else { continue }
+            output.append(.init(id: notification.id, title: "Atlas", body: genericBody))
+            if output.count == maxPerRound { break }
+        }
+        return output
+    }
+
 }
 
 /// One notification the Core keeps (UC-L25): it survives a restart, is never delivered twice, and stays read or dismissed. The Core sends codes only; the words come from here.
@@ -43,11 +64,24 @@ public struct KeptNotification: Equatable, Identifiable {
         case "unusual_transaction": return "An unusual expense"
         case "briefing_ready": return "Your briefing is ready"
         case "source_changed": return "Something changed in a source you watch"
+        case "storage_pressure": return "Atlas is running low on storage"
         default: return nil
         }
     }
 
     public var title: String { Self.title(kind) ?? "" }
+
+    /// Open an existing area; an alert can never authorize or execute an action.
+    public var reviewDestination: Destination? {
+        switch kind {
+        case "bill_due", "unusual_transaction": return .lifeArea("Finance")
+        case "calendar_conflict": return .lifeArea("Calendar")
+        case "source_changed": return .library
+        case "storage_pressure": return .settings
+        default: return nil
+        }
+    }
+
     public var stateLine: String { (urgent ? "Urgent. " : "") + (unread ? "Not read yet" : "Read") }
 
     /// For the Activity feed: a kept notification appears once, under its own key; only an unread one needs attention.
@@ -69,6 +103,7 @@ public struct NotificationCategorySwitch: Equatable, Identifiable {
         case "unusual_transaction": return "Unusual expenses"
         case "briefing_ready": return "Your scheduled briefing"
         case "source_changed": return "Changes in the sources you watch"
+        case "storage_pressure": return "Low disk space"
         default: return ""
         }
     }

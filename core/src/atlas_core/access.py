@@ -78,17 +78,29 @@ class SourceAccess:
         clock: Callable[[], datetime] | None = None,
         rules: Rules | None = None,
         max_age: timedelta = MAX_EVIDENCE_AGE,
+        *,
+        account_review_pending: Callable[[], bool] = lambda: False,
     ) -> None:
         self._designations, self._provider, self._max_age = designations, provider, max_age
         self._clock = clock or (lambda: datetime.now(UTC))
-        self._policy = PolicyEngine(self, rules or load_rules())
+        resolved_rules = rules or load_rules()
+        self._policy = PolicyEngine(self, resolved_rules)
+        self._account_sources = resolved_rules.account_bound_sources
+        self._account_review_pending = account_review_pending
+
+    def account_held(self, source: str) -> bool:
+        return source in self._account_sources and self._account_review_pending()
 
     # -- the OS side ------------------------------------------------------------------------------------------------------------------------------
     def os_access(self, source_type: str) -> str:
         """granted only on fresh, positive evidence for exactly this source type. An error, stale or future-dated evidence, or evidence about another type is 'unknown'."""
+        if self.account_held(source_type):
+            return UNKNOWN
         try:
             evidence = self._provider.current(source_type)
         except Exception:  # noqa: BLE001  (any provider failure is simply 'no evidence': fail closed)
+            return UNKNOWN
+        if self.account_held(source_type):
             return UNKNOWN
         age = self._clock() - evidence.observed_at
         if evidence.source_type != source_type or age > self._max_age or age < -self._max_age:
@@ -104,6 +116,8 @@ class SourceAccess:
 
     def _grants_for(self, source_type: str) -> list[dict[str, Any]]:
         self._designations.sweep(self._clock())  # an expired grant is revoked, and its data purged, before anything else is judged
+        if not self._designations.source_configured(source_type):
+            return []  # the old grant is recorded but cannot authorize a removed reader
         grants = self._designations.grants_for(source_type)
         if all(g["revoked"] for g in grants):
             return grants
@@ -131,7 +145,7 @@ class SourceAccess:
         if not checked:
             return set()
         active = self._designations.active_grant_ids(self._clock())
-        return {source for source, grant in checked.items() if active.get(source) == grant}
+        return {source for source, grant in checked.items() if active.get(source) == grant and not self.account_held(source)}
 
     def require(self, source_type: str) -> None:
         if not self.permitted(source_type):
@@ -140,7 +154,16 @@ class SourceAccess:
     # -- the owner-facing state (the 1.1 ConsentState shape; not served) ------------------------------------------------------------------------------------
     def consent_state(self) -> dict[str, Any]:
         types = self._designations.designable()
-        return {
-            "grants": self._designations.latest_grants(types),
-            "sources": [{"source_type": t, "os_access": self.os_access(t)} for t in types],
-        }
+        # Observe losses during a status read without invoking an operating-system prompt.
+        for source_type in types:
+            self.grants_for(source_type)
+        grants = self._designations.latest_grants(types)
+        lost = {row["grant_id"] for row in self._designations.audit_log() if row["reason"] == "os_permission_lost"}
+        latest = {row["source_type"]: row["grant_id"] for row in grants if row["revoked"] and row["grant_id"] in lost}
+        sources = []
+        for source_type in types:
+            row = {"source_type": source_type, "os_access": self.os_access(source_type)}
+            if source_type in latest:
+                row["system_revocation_id"] = latest[source_type]
+            sources.append(row)
+        return {"grants": grants, "sources": sources}

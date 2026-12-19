@@ -68,4 +68,15 @@ final class StorageTests: XCTestCase {
         let plans = NotificationPlanner.plans(for: [item], alreadyNotified: [], enabled: true)
         XCTAssertEqual(plans, [NotificationPlan(id: "storage_pressure:critical:2026-11-02", title: "Atlas", body: NotificationPlanner.genericBody)])
     }
+    func testRebuildShowsTheDerivedSizeAndCannotBeQueuedTwice() throws {
+        var raw = report("low", free: 500_000_000, doing: [])
+        raw["index_rebuilds"] = [["source_type": "mail", "state": "queued", "bytes": 300_000_000]]
+        let view = try XCTUnwrap(StorageSummary.view(raw))
+        let mail = try XCTUnwrap(view.rebuilds.first)
+        XCTAssertEqual(mail.id, "mail")
+        XCTAssertEqual(mail.size, "300 MB")
+        XCTAssertFalse(mail.canQueue)
+        XCTAssertTrue(mail.line.contains("waits"))
+    }
+
 }

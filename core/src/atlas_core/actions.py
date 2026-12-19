@@ -22,12 +22,17 @@ import json
 import os
 import re
 import secrets
+import stat
 import threading
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
+
+from .errors import CoreError
 
 EFFECTS = frozenset({"read", "local_reversible", "local_irreversible", "external_send", "spend", "physical_security"})
 CATEGORY = {
@@ -38,6 +43,8 @@ CATEGORY = {
 }  # PRD 4.4, exhaustive: a new category is an owner decision, not a code change here
 ORIGINS = frozenset({"owner_request", "owner_policy", "untrusted_content"})
 APPROVAL_TTL = timedelta(minutes=10)
+APPROVAL_SCHEMA_VERSION = 2  # version 2 may durably record an explicit declined state
+_WriteResult = TypeVar("_WriteResult")
 GENESIS = "0" * 64
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
@@ -46,7 +53,22 @@ Undo = Callable[[dict[str, Any], dict[str, Any]], None]
 
 # The codes a local record store refuses a change with BEFORE writing anything (records.py, recordstore.py). They name no content, so an Atlas-only
 # action reports them as `refused` with the code instead of a bare `handler_failed`, and the owner can see why (e.g. a time without its offset).
-LOCAL_REFUSALS = frozenset({"ambiguous_time", "bad_time", "bad_time_range", "conflict", "exists", "invalid", "not_found", "wrong_domain"})
+LOCAL_REFUSALS = frozenset(
+    {
+        "ambiguous_time",
+        "bad_date",
+        "bad_time",
+        "bad_time_range",
+        "conflict",
+        "exists",
+        "invalid",
+        "not_found",
+        "wrong_domain",
+        "dependency_cycle",
+        "dependency_missing",
+        "dependency_open",
+    }
+)
 
 
 class ActionNotPerformed(Exception):
@@ -63,6 +85,8 @@ class ActionSpec:
     connector: str | None = None
     # an undo that also marks its durable receipt undone in the same transaction as the effect (UC-L14); used whenever receipts are kept
     atomic_undo: Callable[[dict[str, Any], dict[str, Any], str], None] | None = None
+    undo_available: Callable[[dict[str, Any]], bool] | None = None
+    outside_store: bool = False  # a reversible local OS effect still needs the durable uncertainty fence
 
     def __post_init__(self) -> None:
         if not self.effects or not self.effects <= EFFECTS:
@@ -86,6 +110,7 @@ class Outcome:
     approval_id: str | None = None
     category: int | None = None
     exact_payload: dict[str, Any] | None = None  # what the owner is shown for approval, exactly as it will run
+    approval_expires_at: str | None = None
 
 
 @dataclass
@@ -96,6 +121,7 @@ class Approval:
     expires_at: datetime
     granted: bool = False
     used: bool = False
+    declined: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +155,22 @@ def binding_of(name: str, payload: dict[str, Any]) -> str:
     return hashlib.sha256(name.encode() + b"\n" + _canonical(payload)).hexdigest()
 
 
+def _owned_journal(fd: int) -> None:
+    node = os.fstat(fd)
+    if not stat.S_ISREG(node.st_mode) or node.st_uid != os.getuid() or node.st_nlink != 1:
+        raise ValueError("action_journal_not_private")
+
+
+def _raw_journal(path: Path) -> bytes:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            _owned_journal(handle.fileno())
+            return handle.read()
+    except FileNotFoundError:
+        return b""
+
+
 class AuditFile:
     """The audit chain on disk: one JSON line per entry, appended and flushed before the outcome is returned, readable only by the owner (mode 0600). `load` returns None for a file whose chain does not verify
     (a missing, reordered, edited or truncated line): the caller must then refuse to run actions rather than continue a history it cannot vouch for."""
@@ -137,18 +179,17 @@ class AuditFile:
         self._path = path
 
     def append(self, entry: AuditEntry) -> None:
-        fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         with os.fdopen(fd, "a") as handle:
+            _owned_journal(handle.fileno())
             handle.write(json.dumps(asdict(entry), sort_keys=True) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
 
     def load(self) -> list[AuditEntry] | None:
-        if not self._path.exists():
-            return []
         try:
-            entries = [AuditEntry(**json.loads(line)) for line in self._path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        except (ValueError, TypeError):
+            entries = [AuditEntry(**json.loads(line)) for line in _raw_journal(self._path).decode("utf-8").splitlines() if line.strip()]
+        except (ValueError, TypeError, OSError):
             return None
         return entries if _chain_ok(entries) else None
 
@@ -175,7 +216,67 @@ class _Done:
     undo_unknown: bool = False  # a remote compensation was attempted and its outcome cannot be confirmed: it is never sent again
 
 
-class IdempotencyFile:
+class _ProtectedJournal:
+    """Verify a journal's exact durable prefix against its encrypted external anchor."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        read_anchor: Callable[[], tuple[int, str] | None] | None = None,
+        save_anchor: Callable[[int, str], None] | None = None,
+        prior_actions: bool = False,
+    ) -> None:
+        if (read_anchor is None) != (save_anchor is None):
+            raise ValueError("incomplete action journal anchor")
+        self._path, self._read_anchor, self._save_anchor, self._prior_actions = path, read_anchor, save_anchor, prior_actions
+
+    def _trusted_prefix(self, data: bytes) -> bytes:
+        prior = self._read_anchor() if self._read_anchor is not None else None
+        if prior is None:
+            prefix = data[: data.rfind(b"\n") + 1]
+            if not prefix and self._prior_actions:
+                raise ValueError("idempotency_state_corrupt")
+            return prefix
+        size, digest = prior
+        prefix = data[:size]
+        if size < 0 or len(prefix) != size or (prefix and not prefix.endswith(b"\n")) or hashlib.sha256(prefix).hexdigest() != digest:
+            raise ValueError("idempotency_state_corrupt")
+        # A suffix not committed to the encrypted anchor cannot authorize a
+        # replay or upgrade an unknown effect to success.
+        return prefix
+
+    def _append_frame(self, row: dict[str, Any]) -> None:
+        encoded = (json.dumps(row, sort_keys=True) + "\n").encode("utf-8")
+        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "r+b") as handle:
+            _owned_journal(handle.fileno())
+            data = handle.read()
+            prefix = self._trusted_prefix(data)
+            if len(prefix) != len(data):
+                handle.truncate(len(prefix))
+            handle.seek(len(prefix))
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+            if self._save_anchor is not None and not prefix:
+                parent = os.open(self._path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(parent)
+                finally:
+                    os.close(parent)
+            if self._save_anchor is not None:
+                self._save_anchor(len(prefix) + len(encoded), hashlib.sha256(prefix + encoded).hexdigest())
+
+    def _load_prefix(self) -> bytes:
+        return self._trusted_prefix(_raw_journal(self._path))
+
+    def _remember_loaded(self, complete: bytes) -> None:
+        if self._save_anchor is not None and self._read_anchor is not None and self._read_anchor() is None:
+            self._save_anchor(len(complete), hashlib.sha256(complete).hexdigest())
+
+
+class IdempotencyFile(_ProtectedJournal):
     """The durable intent and outcome journal of executed actions (ATLAS-ACT-019), kept across a restart: one JSON line per (action, idempotency key)
     change with the payload HASH, the outcome status and code, the action id and the time. Never the payload or the result (those can hold personal
     content), so a replay after a restart answers `done` or `outcome_unknown` without running anything again. Owner-only (0600), appended and fsynced
@@ -185,30 +286,16 @@ class IdempotencyFile:
     next record, and is ignored on replay. Any other line that is not exactly a journal record makes the journal untrusted (ValueError): the Core then
     serves no actions rather than forget an action it already ran."""
 
-    def __init__(self, path: Path) -> None:
-        self._path = path
-
     def append(self, name: str, key: str, digest: str, outcome: Outcome, at: str | None = None) -> None:
         row: dict[str, Any] = {"name": name, "key": key, "digest": digest, "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id}
         if at is not None:
             row["at"] = at
-        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(fd, "r+b") as handle:
-            data = handle.read()
-            if data and not data.endswith(b"\n"):
-                handle.truncate(data.rfind(b"\n") + 1)  # the interrupted write before this one: cut off, never joined to this record
-            handle.seek(0, os.SEEK_END)
-            handle.write((json.dumps(row, sort_keys=True) + "\n").encode("utf-8"))
-            handle.flush()
-            os.fsync(handle.fileno())
+        self._append_frame(row)
 
     def load(self) -> dict[tuple[str, str], tuple[str, Outcome, str | None]]:
-        """(action, key) -> (payload hash, outcome, time), in the order of their latest change (oldest first)."""
+        """Only anchored intent state may authorize replay, including after a crash."""
         seen: dict[tuple[str, str], tuple[str, Outcome, str | None]] = {}
-        if not self._path.exists():
-            return seen
-        data = self._path.read_bytes()
-        complete = data if data.endswith(b"\n") else data[: data.rfind(b"\n") + 1]
+        complete = self._load_prefix()
         try:
             lines = complete.decode("utf-8").splitlines()
         except UnicodeDecodeError:
@@ -219,6 +306,10 @@ class IdempotencyFile:
             except (ValueError, KeyError, TypeError):
                 raise ValueError("idempotency_state_corrupt") from None
             identity = (name, key)
+            if name == _WORKFLOW_CANCEL:
+                plan = seen.get((_WORKFLOW_MARKER, key))
+                if plan is None or plan[0] != digest:
+                    raise ValueError("idempotency_state_corrupt")
             before = seen.pop(identity, None)
             if before is not None and (before[0] != digest or (before[1].status == "done" and before[1] != outcome)):
                 raise ValueError("idempotency_state_corrupt")
@@ -227,12 +318,23 @@ class IdempotencyFile:
                     raise ValueError("idempotency_state_corrupt")
             else:
                 seen[identity] = (digest, outcome, at)
+        self._remember_loaded(complete)
         return seen
 
 
 _MAX_NAME, _MAX_KEY = 64, 256
+_WORKFLOW_MARKER = "@workflow"
+_WORKFLOW_CANCEL = "@workflow_cancel"
+_WORKFLOW_MARKERS = frozenset({_WORKFLOW_MARKER, _WORKFLOW_CANCEL})
+_WORKFLOW_KEY_PREFIX = "@workflow:"
+RECEIPT_PAGE_SIZE = 100
+_RECEIPT_CURSOR = re.compile(r"(0|[1-9][0-9]{0,8}):([a-f0-9]{20})\Z")
+_MAX_WORKFLOW_STEPS = 16
+_MAX_WORKFLOW_BYTES = 64 * 1024
+_MAX_WORKFLOW_KEY = 128
+_WORKFLOW_STEP_FIELDS = 2
 _JOURNAL_BASE = frozenset({"name", "key", "digest", "status", "code", "action_id"})
-_JOURNAL_STATES = frozenset({("done", ""), ("failed", "outcome_unknown"), ("forgotten", "")})
+_JOURNAL_STATES = frozenset({("done", ""), ("failed", "outcome_unknown"), ("forgotten", ""), ("workflow_binding", "")})
 
 
 def _strict_journal_row(row: Any) -> tuple[str, str, str, Outcome, str | None]:
@@ -244,6 +346,8 @@ def _strict_journal_row(row: Any) -> tuple[str, str, str, Outcome, str | None]:
         raise ValueError("types")
     if not _HEX64.fullmatch(digest) or (status, code) not in _JOURNAL_STATES:
         raise ValueError("state")
+    if (name in _WORKFLOW_MARKERS) != (status == "workflow_binding"):
+        raise ValueError("workflow_binding")
     names_action = isinstance(action_id, str) and _HEX16.fullmatch(action_id) is not None
     if (status == "done") != names_action or (status != "done" and action_id is not None):
         raise ValueError("action_id")  # a done record names its action; no other record names one
@@ -253,14 +357,11 @@ def _strict_journal_row(row: Any) -> tuple[str, str, str, Outcome, str | None]:
     return name, key, digest, Outcome(status, code, action_id), at
 
 
-class ApprovalFile:
+class ApprovalFile(_ProtectedJournal):
     """Pending and granted approvals, kept across a restart (ATLAS-ACT-019): one JSON line per change with the approval id, the binding HASH, the
-    category, the expiry and whether it was granted or used. Never the payload. Owner-only (0600), appended and fsynced: `used` is on disk before
+    category, the expiry and whether it was granted, used or declined. Never the payload. Owner-only (0600), appended and fsynced: `used` is on disk before
     the approved action runs, so a restart can never let one approval run twice. The last line for an id wins; a torn last line is cut off
     before the next append and ignored on replay; any other bad line makes the state untrusted."""
-
-    def __init__(self, path: Path) -> None:
-        self._path = path
 
     def append(self, approval: Approval) -> None:
         row = {
@@ -271,24 +372,15 @@ class ApprovalFile:
             "granted": approval.granted,
             "used": approval.used,
         }
-        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(fd, "r+b") as handle:  # framed: a torn last line is cut off first, so this record starts on its own line
-            data = handle.read()
-            if data and not data.endswith(b"\n"):
-                handle.truncate(data.rfind(b"\n") + 1)
-            handle.seek(0, os.SEEK_END)
-            handle.write((json.dumps(row, sort_keys=True) + "\n").encode("utf-8"))
-            handle.flush()
-            os.fsync(handle.fileno())
+        if approval.declined:
+            row["declined"] = True
+        self._append_frame(row)
 
     def load(self) -> dict[str, Approval]:
         """Strict replay: every complete line must be a valid record (otherwise ValueError, and the Core serves no actions); only a torn last line,
         one without its newline, is ignored as the interrupted write it is."""
         found: dict[str, Approval] = {}
-        if not self._path.exists():
-            return found
-        data = self._path.read_bytes()
-        complete = data if data.endswith(b"\n") else data[: data.rfind(b"\n") + 1]
+        complete = self._load_prefix()
         for line in complete.decode("utf-8").splitlines():
             try:
                 approval = _strict_approval(json.loads(line))
@@ -298,6 +390,7 @@ class ApprovalFile:
             if before is not None and not _allowed_transition(before, approval):
                 raise ValueError("approval_state_corrupt")  # a record that changes what was approved, or un-grants or un-uses it
             found[approval.approval_id] = approval
+        self._remember_loaded(complete)
         return found
 
 
@@ -306,7 +399,8 @@ _HEX16, _HEX64 = re.compile(r"[0-9a-f]{16}"), re.compile(r"[0-9a-f]{64}")
 
 def _strict_approval(row: Any) -> Approval:
     """One journal record, taken only if every field has exactly its own type and form: nothing is coerced (a string "false" is not False)."""
-    if not isinstance(row, dict) or set(row) != {"id", "binding", "category", "expires_at", "granted", "used"}:
+    fields = {"id", "binding", "category", "expires_at", "granted", "used"}
+    if not isinstance(row, dict) or set(row) not in (fields, fields | {"declined"}):
         raise ValueError("fields")
     approval_id, binding, category, expires, granted, used = (row[k] for k in ("id", "binding", "category", "expires_at", "granted", "used"))
     if not (isinstance(approval_id, str) and _HEX16.fullmatch(approval_id) and isinstance(binding, str) and _HEX64.fullmatch(binding)):
@@ -314,20 +408,27 @@ def _strict_approval(row: Any) -> Approval:
     if type(category) is not int or category not in CATEGORY.values() or type(granted) is not bool or type(used) is not bool:
         raise ValueError("types")
     at = datetime.fromisoformat(expires) if isinstance(expires, str) else None
-    if at is None or at.utcoffset() is None or (used and not granted):
+    declined = row.get("declined", False)
+    if type(declined) is not bool or at is None or at.utcoffset() is None or (used and (not granted or declined)):
         raise ValueError("expiry_or_state")
-    return Approval(approval_id, binding, category, at, granted, used)
+    return Approval(approval_id, binding, category, at, granted, used, declined)
 
 
 def _allowed_transition(before: Approval, after: Approval) -> bool:
     """A later record for the same approval may only move it forward (pending, granted, used) and never change what it binds."""
     same = (before.binding, before.category, before.expires_at) == (after.binding, after.category, after.expires_at)
+    if before.declined:
+        return same and after.declined and before.granted == after.granted and not after.used
+    if after.declined:
+        return same and not before.used and before.granted == after.granted
     return same and (after.granted or not before.granted) and (after.used or not before.used)
 
 
 class ReceiptBook(Protocol):
     """Durable, encrypted action receipts: what an executed action's undo needs (its name, payload and result), so undo works after a restart."""
 
+    def bind_action_approval(self, name: str, key: str, digest: str, approval_id: str, category: int) -> None: ...
+    def action_approval(self, name: str, key: str, digest: str) -> tuple[str, int] | None: ...
     def put_receipt(self, action_id: str, name: str, payload: dict[str, Any], result: dict[str, Any]) -> None: ...
     def receipt(self, action_id: str) -> tuple[str, dict[str, Any], dict[str, Any], bool] | None: ...
     def mark_undone(self, action_id: str) -> None: ...
@@ -350,7 +451,18 @@ class ActionGateway:
         self._anchor = anchor
         self._clock, self._lock, self._audit_file, self._idem_file, self._receipts = clock, threading.RLock(), audit_file, idempotency, receipts
         self._specs: dict[str, ActionSpec] = {}
+        self._dispatch_guard: ContextVar[Callable[[], bool] | None] = ContextVar("atlas_current_action_dispatch", default=None)
+        self._registry_sealed = False
+        self._read_reversible: Callable[[], bool] = lambda: True
+        self._save_reversible: Callable[[bool], None] | None = None
         self._approval_file = approvals
+        self._approval_uncertain = False
+        self._durability_uncertain = False
+        self._workflow_binding_uncertain = False
+        self._workflow_control = threading.Lock()
+        self._workflow_stop_signals: set[str] = set()
+        self._running_workflows: set[str] = set()
+        self._receipt_session = secrets.token_hex(16)
         self._approvals: dict[str, Approval] = approvals.load() if approvals is not None else {}
         self._done: dict[str, _Done] = {}
         # (action, key) -> (payload hash, outcome, time), oldest change first: the intents and outcomes of executed actions (ATLAS-ACT-019)
@@ -359,11 +471,45 @@ class ActionGateway:
         self.audit: list[AuditEntry] = list(history or [])  # a history loaded from disk continues the same chain
         self.prompts = 0  # approvals asked of the owner; reversible local work never moves it
 
+    def configure_reversible_policy(self, read: Callable[[], bool], save: Callable[[bool], None]) -> None:
+        with self._lock:
+            if self._registry_sealed:
+                raise ValueError("action registry is sealed")
+            self._read_reversible, self._save_reversible = read, save
+
+    def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]:
+        with self._lock:
+            if allowed is not None:
+                if self._save_reversible is None:
+                    raise CoreError("not_found")
+                try:
+                    self._save_reversible(allowed)
+                except Exception:  # noqa: BLE001 - persistence failure cannot confirm a new policy
+                    raise CoreError("internal_error") from None
+            try:
+                return {"allow_reversible_writes": self._read_reversible()}
+            except Exception as error:
+                raise CoreError("internal_error") from error
+
+    def _owner_allows_reversible(self) -> bool:
+        try:
+            return self._read_reversible() is True
+        except Exception:  # noqa: BLE001 - missing/unreadable policy must not authorize a new write
+            return False
+
     # -- registry ---------------------------------------------------------------------------------------------------------------------------
     def register(self, spec: ActionSpec) -> None:
-        if spec.name in self._specs:
-            raise ValueError("duplicate action")
-        self._specs[spec.name] = spec
+        with self._lock:
+            if self._registry_sealed:
+                raise ValueError("action registry is sealed")
+            if spec.name.startswith("app.") or spec.name in _WORKFLOW_MARKERS or spec.name in self._specs:
+                raise ValueError("reserved or duplicate action")
+            self._specs[spec.name] = spec
+
+    def seal_registry(self) -> None:
+        """Only trusted startup wiring may add action capabilities; prompts and plugins cannot widen them at runtime."""
+        with self._lock:
+            self._registry_sealed = True
 
     @property
     def clock(self) -> Callable[[], datetime]:
@@ -382,92 +528,307 @@ class ActionGateway:
             self._revoked.discard(connector)
 
     # -- audit ------------------------------------------------------------------------------------------------------------------------------
+    def _durable(self, write: Callable[[], _WriteResult]) -> _WriteResult:
+        try:
+            return write()
+        except Exception:
+            self._durability_uncertain = True  # another new effect cannot be started on uncertain durable state
+            raise
+
     def _log(self, action: str, outcome: str, code: str, payload_hash: str, approval_id: str | None) -> None:
         prev = self.audit[-1].digest if self.audit else GENESIS
         seq, at = len(self.audit) + 1, self._clock().isoformat()
         entry = AuditEntry(seq, at, action, outcome, code, payload_hash, approval_id, prev, "")
         entry = AuditEntry(seq, at, action, outcome, code, payload_hash, approval_id, prev, _digest_of(prev, entry))
-        if self._audit_file is not None:
-            self._audit_file.append(entry)  # on disk before the outcome is returned
+        if (journal := self._audit_file) is not None:
+            self._durable(lambda: journal.append(entry))
         self.audit.append(entry)
-        if self._anchor is not None:
-            self._anchor(entry.seq, entry.digest)  # outside the audit file: a later deletion or truncation of the file is detected
+        if (anchor := self._anchor) is not None:
+            self._durable(lambda: anchor(entry.seq, entry.digest))  # outside the audit file: a later deletion or truncation of the file is detected
+
+    def log_public_lookup(self, fingerprint: str, outcome: str) -> None:
+        """A narrow read receipt. Neither low-entropy query contents nor a hash of them enter the journal."""
+        with self._lock:
+            if self._durability_uncertain:
+                raise OSError("action_state_unavailable")
+            self._log("web.wikipedia_search", outcome, "", fingerprint, None)
 
     def verify_audit(self) -> bool:
         return _chain_ok(self.audit)
 
     # -- approvals: the owner-facing half ---------------------------------------------------------------------------------------------------
-    def grant(self, approval_id: str, *, by_owner: bool) -> bool:
+    def grant(self, approval_id: str, *, by_owner: bool, owner_active: Callable[[], bool] = lambda: True) -> bool:
         """Called only by the code path that serves an enrolled owner client. `by_owner=False` (any other caller, any content) grants nothing."""
         with self._lock:
             approval = self._approvals.get(approval_id)
-            if not by_owner or approval is None or approval.used or approval.expires_at < self._clock():
+            if (
+                self._durability_uncertain
+                or self._approval_uncertain
+                or not by_owner
+                or approval is None
+                or approval.used
+                or approval.declined
+                or approval.expires_at <= self._clock()
+            ):
                 return False
-            approval.granted = True
-            self._keep(approval)
-            return True
+            if not owner_active():
+                return False
+            return approval.granted or self._keep(replace(approval, granted=True))
 
-    def _keep(self, approval: Approval) -> None:
-        if self._approval_file is not None:
-            self._approval_file.append(approval)
+    def decline(self, approval_id: str, *, by_owner: bool) -> bool:
+        """Invalidate an unconsumed approval before acknowledging it; replays of the same decline are safe."""
+        with self._lock:
+            approval = self._approvals.get(approval_id)
+            if self._durability_uncertain or self._approval_uncertain or not by_owner or approval is None or approval.used:
+                return False
+            if approval.declined:
+                return True
+            return self._keep(replace(approval, declined=True))
+
+    def pending_approval(self, approval_id: str) -> Approval | None:
+        """An unconsumed exact preview, including one whose grant reply was interrupted."""
+        with self._lock:
+            approval = self._approvals.get(approval_id)
+            if self._approval_uncertain or approval is None or approval.used or approval.declined or approval.expires_at <= self._clock():
+                return None
+            return approval
+
+    def _keep(self, approval: Approval) -> bool:
+        if self._approval_uncertain:
+            return False
+        try:
+            if self._approval_file is not None:
+                self._approval_file.append(approval)
+        except OSError:
+            # The write or its sync may have reached disk. Do not retry from an unverified in-memory state.
+            self._approval_uncertain = True
+            return False
+        self._approvals[approval.approval_id] = approval
+        return True
 
     def _consume(self, approval_id: str | None, binding: str, now: datetime) -> bool:
         approval = self._approvals.get(approval_id or "")
-        if approval is None or not approval.granted or approval.used or approval.expires_at < now or approval.binding != binding:
+        if approval is None or not approval.granted or approval.used or approval.declined or approval.expires_at <= now or approval.binding != binding:
             return False
-        approval.used = True  # single-use: gone before the action runs
-        self._keep(approval)  # and on disk before it runs, so a restart cannot use it again
-        return True
+        return self._keep(replace(approval, used=True))  # durable before any side effect
 
-    # -- the one door -----------------------------------------------------------------------------------------------------------------------
-    def propose(self, name: str, payload: dict[str, Any], *, origin: str, idempotency_key: str, approval_id: str | None = None) -> Outcome:  # noqa: PLR0911 (one outcome per refusal reason is the point)
-        spec, now = self._specs.get(name), self._clock()
+    def bind_workflow(self, key: str, plan: bytes) -> str:
+        """Reserve an exact ordered plan before any step runs; the journal keeps only a digest."""
+        digest = hashlib.sha256(plan).hexdigest()
+        with self._lock:
+            if self._workflow_binding_uncertain:
+                return "workflow_state_unavailable"
+            previous = self._idem.get((_WORKFLOW_MARKER, key))
+            if previous is not None:
+                return "" if previous[0] == digest else "workflow_plan_changed"
+            try:
+                self._remember(_WORKFLOW_MARKER, key, digest, Outcome("workflow_binding"))
+            except OSError:
+                self._workflow_binding_uncertain = True  # uncertain fsync: do not run any plan from this process
+                return "workflow_state_unavailable"
+            return ""
+
+    def reserve_external_charge(self, action: str, supplier: str, quote_id: str) -> bool:
+        """Reserve a supplier quote permanently before its first possible external charge."""
+        binding = binding_of(action, {"supplier": supplier, "quote_id": quote_id})
+        key = hashlib.sha256(("external-charge:" + binding).encode()).hexdigest()
+        with self._lock:
+            if self._workflow_binding_uncertain or (_WORKFLOW_MARKER, key) in self._idem:
+                return False
+            try:
+                self._remember(_WORKFLOW_MARKER, key, binding, Outcome("workflow_binding"))
+            except OSError:
+                self._workflow_binding_uncertain = True
+                return False
+            return True
+
+    def workflow_cancelling(self, key: str) -> bool:
+        with self._lock:
+            return (_WORKFLOW_CANCEL, key) in self._idem
+
+    def request_workflow_cancel(self, key: str, *, owner_active: Callable[[], bool] = lambda: True) -> bool:
+        """Save Stop intent before compensating any effect. A later wake must not continue the plan."""
+        with self._lock:
+            if self._workflow_binding_uncertain or not owner_active():
+                return False
+            if self.workflow_cancelling(key):
+                return True
+            plan = self._idem.get((_WORKFLOW_MARKER, key))
+            if plan is None:
+                return False
+            try:
+                self._remember(_WORKFLOW_CANCEL, key, plan[0], Outcome("workflow_binding"))
+            except OSError:
+                self._workflow_binding_uncertain = True
+                return False
+            return True
+
+    def workflow_stop_signalled(self, key: str) -> bool:
+        with self._workflow_control:
+            return key in self._workflow_stop_signals
+
+    def stop_running_workflow(self, key: str, *, owner_active: Callable[[], bool]) -> str:
+        # Signal before waiting for a currently active handler's gateway lock.
+        with self._workflow_control:
+            if not owner_active():
+                return "unconfirmed"
+            if key not in self._running_workflows:
+                return "not_running"
+            self._workflow_stop_signals.add(key)
+        return "requested" if self.request_workflow_cancel(key, owner_active=owner_active) else "unconfirmed"
+
+    def workflow_recorded_step(self, name: str, key: str, payload: dict[str, Any]) -> Outcome | None:
+        """Look up a matching prior attempt without executing it or asking for approval."""
         digest = hashlib.sha256(_canonical(payload)).hexdigest()
         with self._lock:
+            seen = self._idem.get((name, key))
+            if seen is None:
+                return None
+            return seen[1] if seen[0] == digest else Outcome("failed", "outcome_unknown")
+
+    def confirmed_workflow_result(self, outcome: Outcome, name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Read only the encrypted receipt for this exact already-completed step."""
+        if outcome.status != "done" or outcome.action_id is None:
+            return None
+        with self._lock:
+            done = self._done.get(outcome.action_id) or self._from_receipt(outcome.action_id)
+            if done is None or done.undone or done.undo_unknown or done.spec.name != name or _canonical(done.payload) != _canonical(payload):
+                return None
+            return dict(done.result)
+
+    def start_workflow(self, key: str) -> bool:
+        with self._workflow_control:
+            if key in self._running_workflows:
+                return False
+            self._running_workflows.add(key)
+            return True
+
+    def finish_workflow(self, key: str) -> None:
+        with self._workflow_control:
+            self._running_workflows.discard(key)
+            self._workflow_stop_signals.discard(key)
+
+    # -- the one door -----------------------------------------------------------------------------------------------------------------------
+    def propose(  # noqa: PLR0911, PLR0912 - distinct outcome for each refusal
+        self,
+        name: str,
+        payload: dict[str, Any],
+        *,
+        origin: str,
+        idempotency_key: str,
+        approval_id: str | None = None,
+        _workflow_step: bool = False,
+        precondition: Callable[[], bool] | None = None,
+        _preview: bool = False,
+        dispatch_condition: Callable[[], bool] | None = None,
+    ) -> Outcome:
+        spec = self._specs.get(name)
+        digest = hashlib.sha256(_canonical(payload)).hexdigest()
+        with self._lock:
+            now = self._clock()
             if spec is None:
                 return Outcome("refused", "unknown_action")
             if origin not in ORIGINS:
                 return self._refuse(name, "unknown_origin", digest)
             if origin == "untrusted_content":
                 return self._refuse(name, "untrusted_origin", digest)  # content cannot propose, and cannot approve
+            if idempotency_key.startswith(_WORKFLOW_KEY_PREFIX) != _workflow_step:
+                return self._refuse(name, "invalid", digest)
             if spec.connector in self._revoked:
                 return self._refuse(name, "connector_revoked", digest)
             seen = self._idem.get((name, idempotency_key))
             if seen is not None:
                 return seen[1] if seen[0] == digest else self._refuse(name, "idempotency_conflict", digest)
+            if self._durability_uncertain:
+                return Outcome("failed", "action_state_unavailable")
+            if precondition is not None and not precondition():
+                return self._refuse(name, "approval_state_changed", digest)
+            if "local_reversible" in spec.effects and not self._owner_allows_reversible():
+                return self._refuse(name, "reversible_changes_off", digest)
             category, binding = spec.category, binding_of(name, payload)
-            if category is not None and not self._consume(approval_id, binding, now):
+            if _workflow_step:
+                binding = binding_of(_WORKFLOW_MARKER, {"step": idempotency_key, "action_binding": binding})
+            if _preview and category is None:
+                return self._refuse(name, "approval_not_required", digest)
+            if category is not None and (_preview or not self._consume(approval_id, binding, now)):
                 pending = Approval(secrets.token_hex(8), binding, category, now + APPROVAL_TTL)
-                self._approvals[pending.approval_id] = pending
-                self._keep(pending)
+                if not self._keep(pending):
+                    return Outcome("failed", "approval_state_unavailable")
                 self.prompts += 1
                 self._log(name, "needs_approval", f"category_{category}", digest, pending.approval_id)
-                return Outcome("needs_approval", f"category_{category}", approval_id=pending.approval_id, category=category, exact_payload=dict(payload))
-            external = spec.connector is not None or category is not None  # an effect outside Atlas's own transactional stores
-            changes = spec.effects != frozenset({"read"})
+                return Outcome(
+                    "needs_approval",
+                    f"category_{category}",
+                    approval_id=pending.approval_id,
+                    category=category,
+                    exact_payload=dict(payload),
+                    approval_expires_at=pending.expires_at.isoformat(),
+                )
+            return self._invoke_authorized_action(spec, payload, idempotency_key, digest, approval_id, dispatch_condition)
+
+    def _invoke_authorized_action(
+        self,
+        spec: ActionSpec,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        digest: str,
+        approval_id: str | None,
+        dispatch_condition: Callable[[], bool] | None,
+    ) -> Outcome:
+        name, category = spec.name, spec.category
+        external = spec.outside_store or spec.connector is not None or category is not None  # an effect outside Atlas's own transactional stores
+        changes = spec.effects != frozenset({"read"})
+        if changes:
+            self._write_intent(spec, idempotency_key, digest, approval_id)
+        if not self._dispatch_allowed(category, approval_id, dispatch_condition):
+            # The intent is durable, but nothing was invoked. A consumed approval
+            # stays consumed; trying again must use a fresh, current approval.
             if changes:
-                # ATLAS-ACT-019: the intent is on disk BEFORE the effect (local or external), so a crash between the effect and its outcome is
-                # answered `outcome_unknown` on a retry with the same key after the restart, is listed as such, and the effect never runs twice
-                self._remember(name, idempotency_key, digest, Outcome("failed", "outcome_unknown"))
-            try:
-                result = spec.handler(dict(payload))
-            except Exception as error:  # noqa: BLE001  (a handler's failure is a code; its text could carry content)
-                return self._handler_failed(name, idempotency_key, digest, approval_id, error, external=external, changes=changes)
-            action_id = secrets.token_hex(8)
-            self._done[action_id] = _Done(spec, dict(payload), dict(result))
-            if self._receipts is not None:
-                self._receipts.put_receipt(action_id, name, dict(payload), dict(result))  # durable before the outcome is returned
-            outcome = Outcome("done", action_id=action_id, result=dict(result))
-            self._remember(name, idempotency_key, digest, outcome)
-            self._log(name, "done", "", digest, approval_id if category is not None else None)
-            return outcome
+                self._forget(name, idempotency_key, digest)
+            return self._refuse(name, "approval_state_changed", digest)
+        guard = self._dispatch_guard.set(lambda: self._dispatch_allowed(category, approval_id, dispatch_condition))
+        try:
+            result = spec.handler(dict(payload))
+        except Exception as error:  # noqa: BLE001  (a handler's failure is a code; its text could carry content)
+            return self._handler_failed(name, idempotency_key, digest, approval_id, error, external=external, changes=changes)
+        finally:
+            self._dispatch_guard.reset(guard)
+        action_id = secrets.token_hex(8)
+        self._done[action_id] = _Done(spec, dict(payload), dict(result))
+        if (receipts := self._receipts) is not None:
+            self._durable(lambda: receipts.put_receipt(action_id, name, dict(payload), dict(result)))  # durable before the outcome is returned
+        outcome = Outcome("done", action_id=action_id, result=dict(result))
+        self._remember(name, idempotency_key, digest, outcome)
+        self._log(name, "done", "", digest, approval_id if category is not None else None)
+        return outcome
+
+    def current_dispatch_authorized(self) -> bool:
+        """Only for the synchronous handler of an approved action, after any extra provider read."""
+        guard = self._dispatch_guard.get()
+        return guard is not None and guard()
+
+    def _dispatch_allowed(self, category: int | None, approval_id: str | None, precondition: Callable[[], bool] | None) -> bool:
+        if precondition is not None and not precondition():
+            return False
+        if category is None:
+            return True
+        approved = self._approvals.get(approval_id or "")
+        return approved is not None and approved.used and not approved.declined and self._clock() < approved.expires_at
+
+    def _write_intent(self, spec: ActionSpec, key: str, digest: str, approval_id: str | None) -> None:
+        category = spec.category
+        if category is not None and approval_id is not None and (receipts := self._receipts) is not None:
+            self._durable(lambda: receipts.bind_action_approval(spec.name, key, digest, approval_id, category))
+        # Store the intent before the effect so a restart will not repeat an unconfirmed attempt.
+        self._remember(spec.name, key, digest, Outcome("failed", "outcome_unknown"))
 
     def _handler_failed(self, name: str, key: str, digest: str, approval_id: str | None, error: Exception, *, external: bool, changes: bool) -> Outcome:
         if isinstance(error, ActionNotPerformed):
             if changes:
                 self._forget(name, key, digest)
-            self._log(name, "failed", "handler_failed", digest, approval_id)
-            return Outcome("failed", "handler_failed")  # proven to have done nothing: the same key may be tried again
+            code = "quote_already_attempted" if error.args == ("quote_already_attempted",) else "handler_failed"
+            self._log(name, "failed", code, digest, approval_id)
+            return Outcome("failed", code)  # proven this attempt made no external call
         if external:
             return self._ambiguous(name, key, digest, approval_id)
         if changes:
@@ -487,14 +848,14 @@ class ActionGateway:
     def _remember(self, name: str, key: str, digest: str, outcome: Outcome) -> None:
         now = self._clock()
         at = now.isoformat() if now.utcoffset() is not None else None  # a moment is kept only with its offset, never guessed
-        if self._idem_file is not None:
-            self._idem_file.append(name, key, digest, outcome, at)  # on disk first: memory never holds a state a restart would lose
+        if (journal := self._idem_file) is not None:
+            self._durable(lambda: journal.append(name, key, digest, outcome, at))  # on disk first: memory never holds a state a restart would lose
         self._idem.pop((name, key), None)
         self._idem[(name, key)] = (digest, outcome, at)
 
     def _forget(self, name: str, key: str, digest: str) -> None:
-        if self._idem_file is not None:
-            self._idem_file.append(name, key, digest, Outcome("forgotten"))
+        if (journal := self._idem_file) is not None:
+            self._durable(lambda: journal.append(name, key, digest, Outcome("forgotten")))
         self._idem.pop((name, key), None)
 
     def _ambiguous(self, name: str, key: str, digest: str, approval_id: str | None) -> Outcome:
@@ -518,27 +879,54 @@ class ActionGateway:
         self._done[action_id] = done
         return done
 
-    def undo(self, action_id: str) -> Outcome:
+    def workflow_step_state(self, action_id: str) -> str:
+        """Check that the receipt still represents a completed effect before relying on an idempotent reply."""
         with self._lock:
+            done = self._done.get(action_id) or self._from_receipt(action_id)
+            if done is None or done.undo_unknown:
+                return "outcome_unknown"
+            return "already_undone" if done.undone else "done"
+
+    def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> Outcome:
+        with self._lock:
+            if self._durability_uncertain:
+                return Outcome("failed", "action_state_unavailable")
+            if not owner_active():
+                return Outcome("refused", "approval_state_changed")
             done = self._done.get(action_id) or self._from_receipt(action_id)
             refused = self._undo_refusal(done)
             if refused is not None:
                 return Outcome("refused", refused)
             assert done is not None
             digest = hashlib.sha256(_canonical(done.payload)).hexdigest()
-            atomic = done.spec.atomic_undo is not None and self._receipts is not None
-            remote = done.spec.connector is not None and not atomic  # a compensation outside Atlas's transactional stores
-            if remote and self._receipts is not None and not self._receipts.begin_undo(action_id):
-                return Outcome("refused", "undo_outcome_unknown")  # the durable receipt is no longer eligible
+            can_undo = done.spec.undo_available
+            if done.spec.connector in self._revoked or (can_undo is not None and not can_undo(done.result)):
+                return self._refuse(done.spec.name, "undo_conflict", digest)
+            if not owner_active():
+                return self._refuse(done.spec.name, "approval_state_changed", digest)
+            return self._perform_undo(done, action_id, digest, owner_active)
+
+    def _perform_undo(self, done: _Done, action_id: str, digest: str, owner_active: Callable[[], bool]) -> Outcome:
+        atomic = done.spec.atomic_undo is not None and self._receipts is not None
+        remote = (done.spec.outside_store or done.spec.connector is not None) and not atomic  # a compensation outside Atlas's transactional stores
+        receipts = self._receipts
+        if remote and receipts is not None and not self._durable(partial(receipts.begin_undo, action_id)):
+            return Outcome("refused", "undo_outcome_unknown")  # the durable receipt is no longer eligible
+        if not owner_active():
+            return self._refuse(done.spec.name, "approval_state_changed", digest)
+        guard = self._dispatch_guard.set(owner_active)
+        try:
             failed = self._compensate(done, action_id, atomic=atomic, remote=remote)
-            if failed is not None:
-                self._log(done.spec.name, "failed", "undo_failed", digest, None)
-                return Outcome("failed", failed)
-            done.undone = True
-            if self._receipts is not None and not atomic:
-                self._receipts.mark_undone(action_id)
-            self._log(done.spec.name, "done", "undone", digest, None)
-            return Outcome("done", "undone", action_id=action_id)
+        finally:
+            self._dispatch_guard.reset(guard)
+        if failed is not None:
+            self._log(done.spec.name, "failed", "undo_failed", digest, None)
+            return Outcome("failed", failed)
+        done.undone = True
+        if not atomic and (undo_receipts := self._receipts) is not None:
+            self._durable(lambda: undo_receipts.mark_undone(action_id))
+        self._log(done.spec.name, "done", "undone", digest, None)
+        return Outcome("done", "undone", action_id=action_id)
 
     # -- receipts: what the owner can see and take back (UC-015, UC-L13) ---------------------------------------------------------------------
     def receipts(self, limit: int = 200) -> list[dict[str, Any]]:
@@ -546,18 +934,89 @@ class ActionGateway:
         time and whether it can be undone now. Rebuilt from the durable journal and receipts after a restart; never the payload or the result.
         An intent whose outcome is unknown (the process stopped between the effect and its outcome) is listed as `outcome_unknown`, never as done."""
         with self._lock:
-            rows = list(self._idem.items())[::-1][: max(0, limit)]
-            return [
-                {
-                    "action_id": outcome.action_id,
-                    "action": name,
-                    "idempotency_key": key,
-                    "status": "done" if outcome.status == "done" else "outcome_unknown",
-                    "at": at,
-                    "undo": self._undo_state(name, outcome),
-                }
-                for (name, key), (_digest, outcome, at) in rows
+            rows = [item for item in reversed(self._idem.items()) if item[0][0] not in _WORKFLOW_MARKERS][: max(0, limit)]
+            return [self._receipt_row(name, key, digest, outcome, at) for (name, key), (digest, outcome, at) in rows]
+
+    def receipt_page(self, cursor: str | None = None, action_id: str | None = None) -> dict[str, Any]:
+        """Every receipt can be reviewed without loading a whole unbounded journal into the client."""
+        with self._lock:
+            rows = [
+                (name, key, digest, outcome, at)
+                for (name, key), (digest, outcome, at) in reversed(self._idem.items())
+                if name not in _WORKFLOW_MARKERS and (action_id is None or outcome.action_id == action_id)
             ]
+            size = RECEIPT_PAGE_SIZE
+            identity = {
+                "session": self._receipt_session,
+                "audit": len(self.audit),
+                "entries": len(self._idem),
+                "revoked": sorted(self._revoked),
+                "uncertain": self._durability_uncertain,
+            }
+            snapshot = hashlib.sha256(_canonical(identity)).hexdigest()[:20]
+            offset = 0
+            if cursor is not None:
+                match = _RECEIPT_CURSOR.fullmatch(cursor)
+                if match is None or action_id is not None:
+                    raise CoreError("invalid_request")
+                offset = int(match[1])
+                if match[2] != snapshot or offset >= len(rows) or offset % size:
+                    raise CoreError("conflict")
+            window = rows[offset : offset + size]
+            return {
+                "receipts": [self._receipt_row(*row) for row in window],
+                "total": len(rows),
+                "offset": offset,
+                "next": f"{offset + size}:{snapshot}" if offset + size < len(rows) else None,
+                "previous": f"{offset - size}:{snapshot}" if offset else None,
+            }
+
+    def approval_history(self, query: str, *, limit: int = 50) -> dict[str, Any]:
+        """Search roles and states from durable decision metadata, not request payloads."""
+        needles = query.casefold().replace(".", " ").replace("_", " ").split()
+        rows = []
+        with self._lock:
+            now = self._clock()
+            for item in reversed(self.audit):
+                if item.outcome != "needs_approval" or item.approval_id is None:
+                    continue
+                approval = self._approvals.get(item.approval_id)
+                if approval is None:
+                    continue
+                state = self._approval_status(approval, now)
+                label = f"{item.action} {item.approval_id} {state}".casefold().replace(".", " ").replace("_", " ")
+                if not all(word in label for word in needles):
+                    continue
+                rows.append({"approval_id": item.approval_id, "action": item.action, "category": approval.category, "requested_at": item.at, "state": state})
+                if len(rows) > limit:
+                    break
+        return {"items": rows[:limit], "truncated": len(rows) > limit}
+
+    @staticmethod
+    def _approval_status(approval: Approval, now: datetime) -> str:
+        if approval.used:
+            return "used"
+        if approval.declined:
+            return "withdrawn"
+        if approval.expires_at <= now:
+            return "expired"
+        return "approved_not_used" if approval.granted else "awaiting_review"
+
+    def _receipt_row(self, name: str, key: str, digest: str, outcome: Outcome, at: str | None) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "action_id": outcome.action_id,
+            "action": name,
+            "idempotency_key": key,
+            "status": "done" if outcome.status == "done" else "outcome_unknown",
+            "at": at,
+            "undo": self._undo_state(name, outcome),
+        }
+        link = self._receipts.action_approval(name, key, digest) if self._receipts is not None else None
+        if link is not None:
+            approval = self._approvals.get(link[0])
+            if approval is not None and approval.used and approval.granted and not approval.declined and approval.category == link[1]:
+                row["approval"] = {"reference": link[0], "category": link[1]}
+        return row
 
     def _undo_state(self, name: str, outcome: Outcome) -> str:
         if outcome.status != "done" or outcome.action_id is None:
@@ -570,7 +1029,11 @@ class ActionGateway:
             return "unavailable"  # no durable receipt, or its action is not registered in this run
         if done.undone:
             return "undone"
-        return "undo_outcome_unknown" if done.undo_unknown else "available"
+        if done.undo_unknown:
+            return "undo_outcome_unknown"
+        can_undo = done.spec.undo_available
+        allowed = done.spec.connector not in self._revoked and (can_undo is None or can_undo(done.result))
+        return "available" if allowed else "unavailable"
 
     @staticmethod
     def _undo_refusal(done: _Done | None) -> str | None:
@@ -606,6 +1069,12 @@ class ActionGateway:
         return None
 
 
+@dataclass(frozen=True)
+class WorkflowApproval:
+    step_index: int
+    outcome: Outcome  # contains the gateway's exact payload, expiry, category and prompt ID
+
+
 @dataclass
 class WorkflowReport:
     status: str  # completed | cancelled | failed_rolled_back | failed_partial
@@ -613,6 +1082,61 @@ class WorkflowReport:
     compensated: list[str] = field(default_factory=list)
     stuck: list[str] = field(default_factory=list)  # steps whose effect could not be taken back
     detail: str = ""
+    uncertain: list[str] = field(default_factory=list)  # effects the provider has neither confirmed nor ruled out
+    approval: WorkflowApproval | None = None  # handed back to the caller, never approved by the runner
+
+
+def _freeze_workflow(gateway: ActionGateway, key: str, steps: list[tuple[str, dict[str, Any]]]) -> tuple[str, str, list[list[Any]]]:
+    if not isinstance(key, str) or not 1 <= len(key) <= _MAX_WORKFLOW_KEY or not 1 <= len(steps) <= _MAX_WORKFLOW_STEPS:
+        return "invalid_workflow", "", []
+    try:
+        frozen = json.dumps(steps, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    except (ValueError, TypeError, RecursionError):
+        return "invalid_workflow", "", []
+    if len(frozen) > _MAX_WORKFLOW_BYTES:  # protect the local journal and action intake
+        return "invalid_workflow", "", []
+    exact = json.loads(frozen)
+    if any(not isinstance(s, list) or len(s) != _WORKFLOW_STEP_FIELDS or not isinstance(s[0], str) or not isinstance(s[1], dict) for s in exact):
+        return "invalid_workflow", "", []
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    return gateway.bind_workflow(key_hash, frozen), key_hash, exact
+
+
+def preview_workflow_approval(
+    gateway: ActionGateway,
+    steps: list[tuple[str, dict[str, Any]]],
+    *,
+    key: str,
+    precondition: Callable[[], bool],
+) -> Outcome:
+    """Bind the plan and prepare only its first, consequential step. Never execute it."""
+    refusal, key_hash, exact = _freeze_workflow(gateway, key, steps)
+    if refusal:
+        return Outcome("refused", refusal)
+    name, payload = exact[0]
+    return gateway.propose(
+        name,
+        payload,
+        origin="owner_request",
+        idempotency_key=f"{_WORKFLOW_KEY_PREFIX}{key_hash}:0",
+        _workflow_step=True,
+        precondition=precondition,
+        _preview=True,
+    )
+
+
+def workflow_first_outcome(gateway: ActionGateway, key: str, name: str, payload: dict[str, Any]) -> Outcome | None:
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    return gateway.workflow_recorded_step(name, f"{_WORKFLOW_KEY_PREFIX}{key_hash}:0", payload)
+
+
+def workflow_approval_matches(gateway: ActionGateway, key: str, name: str, payload: dict[str, Any], approval_id: str) -> bool:
+    pending = gateway.pending_approval(approval_id)
+    if pending is None:
+        return False
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    expected = binding_of(_WORKFLOW_MARKER, {"step": f"{_WORKFLOW_KEY_PREFIX}{key_hash}:0", "action_binding": binding_of(name, payload)})
+    return pending.binding == expected
 
 
 def run_workflow(
@@ -622,27 +1146,169 @@ def run_workflow(
     key: str,
     cancelled: Callable[[], bool] = lambda: False,
     approvals: dict[int, str] | None = None,
+    first_precondition: Callable[[], bool] | None = None,
+    owner_active: Callable[[], bool] = lambda: True,
 ) -> WorkflowReport:
     """Run steps in order, each through the gateway as the owner's own request. A step that needs approval stops the workflow (`needs_approval`, nothing after it runs); a failure or a cancel takes back the
-    completed steps in reverse order. A step that cannot be taken back is reported as stuck: the report says `failed_partial`, never that all is well."""
+    completed effectful steps in reverse order. Unconfirmed effects are not undone blindly or reported as rolled back. Read-only steps have no effect to undo."""
+    if not owner_active():
+        return WorkflowReport("refused", detail="workflow_owner_unavailable")
+    refusal, key_hash, exact = _freeze_workflow(gateway, key, steps)
+    if refusal:
+        return WorkflowReport("refused", detail=refusal)
+    if not gateway.start_workflow(key_hash):
+        return WorkflowReport("refused", detail="workflow_running")
+    try:
+        return _run_bound_workflow(gateway, exact, key_hash, cancelled, approvals or {}, first_precondition, owner_active)
+    finally:
+        gateway.finish_workflow(key_hash)
+
+
+def _has_undone_workflow_step(gateway: ActionGateway, exact: list[list[Any]], key_hash: str, read_only: set[str]) -> bool:
+    """A normal replay must not compensate unrelated completed records after an individual undo."""
+    for index, (name, payload) in enumerate(exact):
+        if name in read_only:
+            continue
+        recorded = gateway.workflow_recorded_step(name, f"{_WORKFLOW_KEY_PREFIX}{key_hash}:{index}", payload)
+        if recorded is not None and recorded.status == "done" and gateway.workflow_step_state(recorded.action_id or "") == "already_undone":
+            return True
+    return False
+
+
+def _live_owner_step(owner_active: Callable[[], bool], check: Callable[[], bool] | None) -> Callable[[], bool]:
+    def allowed() -> bool:
+        return owner_active() and (check is None or check())
+
+    return allowed
+
+
+def _dispatch_checked_step(
+    gateway: ActionGateway,
+    name: str,
+    payload: dict[str, Any],
+    step_key: str,
+    approval_id: str | None,
+    check: Callable[[], bool] | None,
+    active: Callable[[], bool],
+) -> Outcome:
+    return gateway.propose(
+        name,
+        payload,
+        origin="owner_request",
+        idempotency_key=step_key,
+        approval_id=approval_id,
+        _workflow_step=True,
+        precondition=check,
+        dispatch_condition=_live_owner_step(active, check),
+    )
+
+
+def _run_bound_workflow(  # noqa: PLR0911 - each return reports a distinct authority, stop or replay outcome
+    gateway: ActionGateway,
+    exact: list[list[Any]],
+    key_hash: str,
+    cancelled: Callable[[], bool],
+    approvals: dict[int, str],
+    first_precondition: Callable[[], bool] | None,
+    owner_active: Callable[[], bool],
+) -> WorkflowReport:
     report = WorkflowReport("completed")
     done: list[tuple[str, str]] = []
-    for index, (name, payload) in enumerate(steps):
-        if cancelled():
-            report.status = "cancelled"
-            break
-        outcome = gateway.propose(name, payload, origin="owner_request", idempotency_key=f"{key}-{index}", approval_id=(approvals or {}).get(index))
+    read_only = {spec.name for spec in gateway.specs() if spec.effects == frozenset({"read"})}
+
+    def stopped() -> bool:
+        return gateway.workflow_stop_signalled(key_hash) or gateway.workflow_cancelling(key_hash) or cancelled()
+
+    for index, (name, payload) in enumerate(exact):
+        if not owner_active():
+            return WorkflowReport("refused", completed=report.completed, detail="workflow_owner_unavailable")
+        if stopped():
+            return _cancel_bound_workflow(gateway, exact, key_hash, read_only, owner_active)
+        if index == 0 and _has_undone_workflow_step(gateway, exact, key_hash, read_only):
+            return WorkflowReport("refused", detail="workflow_step_undone")
+        step_check = first_precondition if index == 0 else None
+        outcome = _dispatch_checked_step(
+            gateway,
+            name,
+            payload,
+            f"{_WORKFLOW_KEY_PREFIX}{key_hash}:{index}",
+            approvals.get(index),
+            step_check,
+            lambda: owner_active() and not stopped(),
+        )
+        if not owner_active():
+            # Do not compensate under a lost owner either: that can itself be another action.
+            completed = [*report.completed, name] if outcome.status == "done" else report.completed
+            return WorkflowReport("refused", completed=completed, detail="workflow_owner_unavailable")
+        if stopped():
+            return _cancel_bound_workflow(gateway, exact, key_hash, read_only, owner_active)
         if outcome.status != "done":
             report.status, report.detail = ("needs_approval" if outcome.status == "needs_approval" else "failed_rolled_back"), outcome.code
+            report.approval = WorkflowApproval(index, outcome) if outcome.status == "needs_approval" else None
+            report.uncertain.extend([name] if outcome.code == "outcome_unknown" and name not in read_only else [])
             break
-        done.append((name, outcome.action_id or ""))
+        if name not in read_only:
+            action_id = outcome.action_id or ""
+            state = gateway.workflow_step_state(action_id)
+            if state == "already_undone":
+                return WorkflowReport("failed_partial", completed=report.completed, detail="workflow_step_undone")
+            if state != "done":
+                report.status, report.detail = "failed_rolled_back", state
+                if state == "outcome_unknown":
+                    report.uncertain.append(name)
+                break
+            done.append((name, action_id))
         report.completed.append(name)
-    if report.status in ("cancelled", "failed_rolled_back"):
-        for name, action_id in reversed(done):
-            if gateway.undo(action_id).status == "done":
-                report.compensated.append(name)
-            else:
-                report.stuck.append(name)
-        if report.stuck:
-            report.status = "failed_partial"
+    if report.status == "failed_rolled_back":
+        _compensate_workflow(gateway, report, done, owner_active)
     return report
+
+
+def _cancel_bound_workflow(
+    gateway: ActionGateway,
+    exact: list[list[Any]],
+    key_hash: str,
+    read_only: set[str],
+    owner_active: Callable[[], bool],
+) -> WorkflowReport:
+    report = WorkflowReport("cancelled")
+    to_undo = []
+    fully_done = True
+    for index, (name, payload) in enumerate(exact):
+        outcome = gateway.workflow_recorded_step(name, f"{_WORKFLOW_KEY_PREFIX}{key_hash}:{index}", payload)
+        if outcome is None:
+            fully_done = False
+            continue
+        if outcome.status != "done":
+            fully_done = False
+            if name not in read_only:
+                report.uncertain.append(name)
+            continue
+        report.completed.append(name)
+        if name not in read_only:
+            action_id = outcome.action_id or ""
+            state = gateway.workflow_step_state(action_id)
+            fully_done &= state == "done"
+            to_undo.append((name, action_id))
+    if fully_done:  # a Stop racing with the last completed effect is not an implicit Undo
+        return WorkflowReport("completed", completed=report.completed)
+    if not gateway.request_workflow_cancel(key_hash, owner_active=owner_active):
+        return WorkflowReport("failed_partial", completed=report.completed, detail="workflow_state_unavailable")
+    _compensate_workflow(gateway, report, to_undo, owner_active)
+    return report
+
+
+def _compensate_workflow(
+    gateway: ActionGateway,
+    report: WorkflowReport,
+    done: list[tuple[str, str]],
+    owner_active: Callable[[], bool],
+) -> None:
+    for name, action_id in reversed(done):
+        outcome = gateway.undo(action_id, owner_active=owner_active)
+        if outcome.status == "done" or outcome.code == "already_undone":
+            report.compensated.append(name)
+        else:
+            report.stuck.append(name)
+    if report.stuck or report.uncertain:
+        report.status = "failed_partial"

@@ -50,6 +50,7 @@ public enum ConnectionsOutcome {
     public static func from(_ response: [String: Any]) -> LoadState<[ConnectorView]> {
         guard let rows = response["connectors"] as? [[String: Any]] else { return .unavailable(.unknownState) }
         let views = rows.compactMap { view(from: $0) }
+        guard views.count == rows.count, Set(views.map(\.id)).count == views.count else { return .unavailable(.unknownState) }
         return views.isEmpty ? .empty : .loaded(views)
     }
 
@@ -59,7 +60,8 @@ public enum ConnectionsOutcome {
         switch state {
         case "connected": parsed = .connected
         case "needs_attention": parsed = .needsAttention(problem(row["problem"] as? String))
-        default: parsed = .notConnected
+        case "not_connected": parsed = .notConnected
+        default: return nil
         }
         let reads = (row["read_scopes"] as? [String] ?? []).map(scopeWords).joined(separator: ", ")
         let changes = (row["writes"] as? [[String: Any]] ?? []).compactMap { write -> ConnectorView.Change? in
@@ -94,6 +96,19 @@ public struct ConnectDraft: Equatable {
         return nil
     }
 
+    public func problem(for connector: String) -> String? {
+        guard connector == "github_work" else { return problem() }
+        let repo = fields["address"] ?? ""
+        guard let address = URLComponents(string: repo), address.scheme == "https", address.host != nil,
+              address.user == nil, address.password == nil, address.port == nil,
+              address.query == nil, address.fragment == nil,
+              address.path.split(separator: "/").count == 2
+        else { return "Enter the exact GitHub repository address, without an issue number or a query." }
+        guard fields["token"]?.range(of: #"\Agithub_pat_[A-Za-z0-9_]{20,300}\z"#, options: .regularExpression) != nil
+        else { return "Use a fine-grained GitHub token for this repository." }
+        return nil
+    }
+
     /// Loopback, private ranges, the shared VPN range and `.local` and VPN names: where plain http is allowed (the Core enforces the same rule).
     static func isHomeNetwork(_ host: String) -> Bool {
         if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".ts.net") { return true }  // .ts.net: a VPN's own names, which resolve inside the encrypted private network
@@ -103,4 +118,29 @@ public struct ConnectDraft: Equatable {
     }
 
     public var fields: [String: String] { ["address": address.trimmingCharacters(in: .whitespacesAndNewlines), "token": token.trimmingCharacters(in: .whitespacesAndNewlines)] }
+}
+
+
+public struct ProtectedConnectionPreview: Equatable, Sendable {
+    public let connector: String
+    public let host: String?
+    public let review: String
+
+    public static func parse(_ result: [String: Any], inspection: Bool) -> Self? {
+        guard result["connected"] as? Bool == false,
+              let id = result["connector"] as? String,
+              id.range(of: #"\A[a-z][a-z0-9_]{0,40}\z"#, options: .regularExpression) != nil,
+              let review = result["review_sha256"] as? String, LegacyCatalogueSet.acceptsDigest(review) else { return nil }
+        let host = result["host"] as? String
+        guard inspection == (host != nil), host.map({
+            $0.range(of: #"\A[a-z0-9.:-]{1,255}\z"#, options: .regularExpression) != nil
+        }) ?? true else { return nil }
+        return ProtectedConnectionPreview(connector: id, host: host, review: review)
+    }
+
+    public func acceptsEnteredAddress(_ address: String) -> Bool {
+        guard let host, let url = URLComponents(string: address), url.scheme == "https",
+              url.host?.lowercased() == host, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
+        return address.utf8.count <= 300 && address == address.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }

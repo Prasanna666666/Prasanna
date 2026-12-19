@@ -75,3 +75,12 @@ final class SubmissionCancellationTests: XCTestCase {
         XCTAssertFalse(UndoConfirmation.isRetryable(["status": "refused", "code": "already_undone"]))
     }
 }
+
+extension SubmissionGateTests {
+    func testAnUndoBlockedByALaterChangeExplainsWhatToDo() {
+        let response: [String: Any] = ["status": "refused", "code": "undo_conflict"]
+        XCTAssertFalse(UndoConfirmation.isConfirmed(response))
+        XCTAssertFalse(UndoConfirmation.isRetryable(response))
+        XCTAssertTrue(UndoConfirmation.failureMessage(response).contains("later change"))
+    }
+}

@@ -62,6 +62,7 @@ def test_the_owner_lists_past_questions_newest_first_with_their_text_and_answer_
         and top["answer"] == "ready"
     )
     assert top["pinned"] is False and top["archived"] is False
+    assert top["source_scope"] == ["documents"]
 
 
 def test_search_matches_the_question_text_case_insensitively_and_nothing_else(h):
@@ -119,6 +120,7 @@ def test_an_answer_built_from_a_withdrawn_source_is_reported_and_served_as_withh
     assert search(h)["items"][0]["answer"] == "ready"
     h.w.grants._grants[:] = []  # the owner withdraws Documents
     assert search(h)["items"][0]["answer"] == "withheld"
+    assert search(h)["items"][0]["source_scope"] == ["documents"]
     _, envelope = h.json("GET", f"/v1/tasks/{tid}/answer", version=V)
     assert "answer_withheld" in envelope["limitations"] and envelope["citations"] == []
 
@@ -205,6 +207,8 @@ def test_the_contract_types_are_strict_and_carry_no_free_text_beyond_the_one_lin
         {"items": [{**good, "question": "two\nlines"}], "more": False},
         {"items": [{**good, "question": "x" * 201}], "more": False},
         {"items": [{**good, "answer": "maybe"}], "more": False},
+        {"items": [{**good, "source_scope": ["documents", "documents"]}], "more": False},
+        {"items": [{**good, "source_scope": ["grant-identifier"]}], "more": False},
         {"items": [good]},
     ):
         with pytest.raises(ContractError):
@@ -237,6 +241,7 @@ def test_history_and_marks_survive_a_restart_of_the_service(h):
     restarted = Harness(h.w)  # a new API over the new service on the same encrypted store
     item = search(restarted)["items"][0]
     assert (item["task_id"], item["question"], item["pinned"], item["answer"]) == (tid, "Synthetic question before the restart", True, "ready")
+    assert item["source_scope"] == ["documents"]
 
 
 # ---- end to end: a real Core on the owner-only socket, driven by the reference client, restarted -------------------------------------------------------------

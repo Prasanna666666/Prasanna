@@ -101,6 +101,24 @@ def test_an_extra_or_missing_field_or_duplicate_id_is_refused():
     assert reason(lambda: signed([entry_dict(), entry_dict()])) == "bad_manifest"
 
 
+@pytest.mark.parametrize("version", [True, 1.0, "1", None])
+def test_manifest_version_must_be_the_exact_integer_even_with_a_valid_signature(version):
+    document = canonical({"manifest_version": version, "entries": [entry_dict()]})
+    assert reason(lambda: Manifest.from_signed(document, KEY.sign(document), KEY.public_key())) == "bad_manifest"
+
+
+@pytest.mark.parametrize("capabilities", [["text", {}], ["text", []], ["text", "text"], ["text", True]])
+def test_invalid_signed_model_capabilities_are_refused_instead_of_crashing(capabilities):
+    assert reason(lambda: signed([entry_dict(capabilities=capabilities)])) == "bad_manifest"
+
+
+@pytest.mark.parametrize("alias", ["dir/w.safetensors", "dir//w.safetensors", "dir/./w.safetensors"])
+def test_duplicate_or_noncanonical_model_paths_are_refused_in_the_manifest(alias):
+    raw = entry_dict(files={"dir/w.safetensors": b"weights"})
+    raw["files"].append({"path": alias, "sha256": sha(b"other"), "size": 5})
+    assert reason(lambda: signed([raw])) == "bad_manifest"
+
+
 def test_import_then_load_computes_no_new_digest_and_files_become_read_only(tmp_path):
     s, d = store(tmp_path)
     s.import_model("primary-1")
@@ -356,3 +374,17 @@ def test_staging_left_by_a_crash_is_removed_when_the_store_opens(tmp_path):
     assert any((tmp_path / ".load").iterdir())
     ModelStore(tmp_path, s._manifest, RECORD_KEY)
     assert not (tmp_path / ".load").exists()
+
+
+def test_available_model_requires_unchanged_files_without_hashing_for_status(tmp_path):
+    models, path = store(tmp_path)
+    assert not models.is_available("primary-1")
+    models.import_model("primary-1")
+    before = models.full_hashes
+    assert models.is_available("primary-1")
+    weight = path / "w.safetensors"
+    weight.chmod(0o600)
+    assert not models.is_available("primary-1")
+    weight.unlink()
+    assert not models.is_available("primary-1")
+    assert models.full_hashes == before

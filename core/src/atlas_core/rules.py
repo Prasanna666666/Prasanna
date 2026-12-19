@@ -27,6 +27,26 @@ class Rules:
         entry = self.raw["source_types"].get(source_type)
         return None if entry is None else str(entry["sensitivity"])
 
+    @property
+    def mail_index_source(self) -> str:
+        return str(self.raw["mail_index_source"])
+
+    @property
+    def document_index_source(self) -> str:
+        return str(self.raw["document_index_source"])
+
+    @property
+    def account_bound_sources(self) -> frozenset[str]:
+        return frozenset(self.raw.get("account_bound_sources", ()))
+
+    @property
+    def photo_timeline_source(self) -> str:
+        return str(self.raw["photo_timeline_source"])
+
+    @property
+    def cache_rebuild_sources(self) -> frozenset[str]:
+        return frozenset(self.raw.get("cache_rebuild_sources", ()))
+
     def is_restricted(self, source_type: str) -> bool:
         return source_type in self.raw["restricted_domains"]
 

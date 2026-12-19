@@ -22,6 +22,20 @@ final class DesignSystemTests: XCTestCase {
         }
     }
 
+    func testIncreasedContrastImprovesTextAndMakesControlsAndSeparatorsPerceivable() {
+        for appearance in Appearance.allCases {
+            let standard = Tokens.colors(appearance), increased = Tokens.colors(appearance, increasedContrast: true)
+            for surface in [increased.background, increased.surface] {
+                for foreground in increased.textColours + increased.signalColours {
+                    XCTAssertGreaterThanOrEqual(RGB.contrast(foreground, surface), 7)
+                }
+                XCTAssertGreaterThanOrEqual(RGB.contrast(increased.separator, surface), 3)
+            }
+            XCTAssertGreaterThanOrEqual(RGB.contrast(increased.onAccent, increased.accent), 7)
+            XCTAssertGreaterThan(RGB.contrast(increased.textMuted, increased.surface), RGB.contrast(standard.textMuted, standard.surface))
+        }
+    }
+
     func testTextIsClearlyOrderedFromPrimaryToMuted() {
         for appearance in Appearance.allCases {
             let c = Tokens.colors(appearance)
@@ -54,9 +68,22 @@ final class DesignSystemTests: XCTestCase {
 
 final class NavigationTests: XCTestCase {
     func testOnlyAvailableDestinationsAreListedAndTheOrderIsFixed() {
-        XCTAssertEqual(Sidebar.destinations(Availability()), [.home, .ask, .activity, .settings])
+        XCTAssertEqual(Sidebar.destinations(Availability()), [.home, .ask, .explore, .activity, .settings])
         let more = Sidebar.destinations(Availability(library: true, lifeAreas: ["Travel", "Finance"]))
-        XCTAssertEqual(more, [.home, .ask, .library, .lifeArea("Finance"), .lifeArea("Travel"), .activity, .settings])
+        XCTAssertEqual(more, [.home, .ask, .explore, .library, .activity, .settings, .lifeArea("Finance"), .lifeArea("Travel")])
+    }
+
+    func testAContextualAreaAppearsInTheSidebarOnlyWhenOpenAndNeverClaimsAShortcut() {
+        let travel = Destination.lifeArea("Travel")
+        let available = Availability(library: true, lifeAreas: ["Travel", "Finance"])
+        XCTAssertTrue(Sidebar.destinations(available).contains(travel))
+        XCTAssertFalse(Sidebar.primary(available).contains(travel))
+        XCTAssertEqual(Sidebar.workspace(available), [.home, .ask, .explore, .library])
+        XCTAssertTrue(Sidebar.workspace(available, selection: travel).contains(travel))
+        XCTAssertFalse(Sidebar.workspace(Availability(), selection: travel).contains(travel))
+        XCTAssertNil(Sidebar.shortcut(for: travel, in: available))
+        XCTAssertEqual(ContextSpace.interests.destination, .explore)
+        XCTAssertTrue(CommandPalette.choices("Olympics", availability: available, canDraftAsk: false, canDraftLibrary: false).contains(.go(.explore)))
     }
 
     func testTheSelectionIsRestoredOnlyIfItIsStillAvailable() {
@@ -69,7 +96,7 @@ final class NavigationTests: XCTestCase {
     }
 
     func testRestorationKeysRoundTrip() {
-        for destination in [Destination.home, .ask, .library, .lifeArea("Finance"), .activity, .settings] {
+        for destination in [Destination.home, .ask, .explore, .library, .lifeArea("Finance"), .activity, .settings] {
             XCTAssertEqual(Destination(restorationKey: destination.restorationKey), destination)
         }
         XCTAssertNil(Destination(restorationKey: "life:"))
@@ -78,9 +105,21 @@ final class NavigationTests: XCTestCase {
     func testTheShortcutsFollowTheListedOrderAndIgnoreNumbersWithNoDestination() {
         let list = Availability()
         XCTAssertEqual(Sidebar.destination(forShortcut: 1, in: list), .home)
-        XCTAssertEqual(Sidebar.destination(forShortcut: 4, in: list), .settings)
-        XCTAssertNil(Sidebar.destination(forShortcut: 5, in: list))
+        XCTAssertEqual(Sidebar.destination(forShortcut: 3, in: list), .explore)
+        XCTAssertEqual(Sidebar.destination(forShortcut: 5, in: list), .settings)
+        XCTAssertNil(Sidebar.destination(forShortcut: 6, in: list))
         XCTAssertNil(Sidebar.destination(forShortcut: 0, in: list))
+    }
+
+    func testGoMenuShortcutsMatchOnlyAvailableDestinationsAndKeepLaterAreasReachable() {
+        let available = Availability(library: true, lifeAreas: ["Work", "Travel", "Home", "Money"])
+        let destinations = Sidebar.destinations(available)
+        XCTAssertGreaterThan(destinations.count, 6)
+        for (index, destination) in destinations.enumerated() {
+            XCTAssertEqual(Sidebar.shortcut(for: destination, in: available), index < 6 ? index + 1 : nil)
+        }
+        XCTAssertNil(Sidebar.shortcut(for: .lifeArea("Unavailable"), in: available))
+        XCTAssertTrue(destinations.contains(.settings))
     }
 
     func testTheLayoutCollapsesTheInspectorBeforeTheSidebarAndEveryDestinationHasALabelAndASymbol() {
@@ -218,7 +257,9 @@ final class ApprovalTests: XCTestCase {
         f.expireIfDue(now: Date(timeIntervalSince1970: 11))
         XCTAssertEqual(f.state, .expired)
         var g = flow()
-        g.declined()
+        XCTAssertTrue(g.beginDeclining())
+        XCTAssertEqual(g.state, .declining)
+        g.declineFinished(confirmed: true)
         XCTAssertEqual(g.state, .declined)
         XCTAssertFalse(g.approved(now: Date(timeIntervalSince1970: 0)))
         var h = flow()
@@ -313,5 +354,43 @@ final class IdentityFailureTests: XCTestCase {
         let ok = LaunchState.resolveIdentity { 42 }
         XCTAssertEqual(ok.identity, 42)
         XCTAssertNil(ok.state)
+    }
+}
+
+final class ContextSpaceTests: XCTestCase {
+    func testPinningDoesNotGrantAccessOrAddSidebarDestinations() {
+        let saved = SpacePins.toggle(.investments, in: "interests")
+        let permitted = Availability(lifeAreas: [SourceNames.title("finance")])
+        XCTAssertEqual(SpacePins.available(saved, in: permitted), [.interests, .investments])
+        XCTAssertEqual(SpacePins.available(saved, in: Availability()), [.interests])
+        XCTAssertEqual(Sidebar.destinations(Availability()), [.home, .ask, .explore, .activity, .settings])
+        XCTAssertEqual(SpacePins.toggle(.investments, in: saved), "interests")
+    }
+
+    func testPinsOnlyKeepKnownUniqueStaticIDs() {
+        XCTAssertEqual(SpacePins.read("travel,unknown,travel,household"), [.household, .travel])
+        XCTAssertTrue(SpacePins.read("Private plan identifier").isEmpty)
+        XCTAssertFalse(ContextSpace.projects.isAvailable(in: Availability(lifeAreas: [OwnDomain.travel.title])))
+    }
+}
+
+extension ContextSpaceTests {
+    func testResumeOnlyKnownStillAvailableSpace() {
+        let travel = Availability(lifeAreas: [OwnDomain.travel.title])
+        XCTAssertEqual(ContextSpace.resume("travel", in: travel), .travel)
+        XCTAssertNil(ContextSpace.resume("projects", in: travel))
+        XCTAssertNil(ContextSpace.resume("private previous question", in: travel))
+        XCTAssertEqual(ContextSpace.travel.askSource, "travel")
+        XCTAssertNil(ContextSpace.interests.askPrompt)
+    }
+}
+
+extension ContextSpaceTests {
+    func testOnlyOneKnownGrantedSourceCanSuggestAReturnableSpace() {
+        let travel = Availability(lifeAreas: [OwnDomain.travel.title])
+        XCTAssertEqual(ContextSpace.forAnswer(scope: ["travel"], current: ["travel"], availability: travel), .travel)
+        XCTAssertNil(ContextSpace.forAnswer(scope: ["travel", "mail"], current: ["travel", "mail"], availability: travel))
+        XCTAssertNil(ContextSpace.forAnswer(scope: ["travel"], current: [], availability: travel))
+        XCTAssertNil(ContextSpace.forAnswer(scope: ["travel"], current: ["travel"], availability: Availability()))
     }
 }

@@ -229,3 +229,106 @@ def test_an_action_that_would_prompt_or_cannot_be_undone_is_never_offered_in_bul
         assert e.value.code == "not_found" and gateway.prompts == 0
     finally:
         store.close()
+
+
+def _signed_bulk_fixture(tmp_path):
+    from test_first_use_workflow import _api
+
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    call = _api(world, core)
+    for i, title in enumerate(("Trip draft: Lisbon", "Trip draft: Porto", "Trip draft: Faro"), start=1):
+        command = {"action": "notes.create", "payload": note(i, title), "idempotency_key": f"create-synthetic-bulk-note-{i}"}
+        assert call("POST", "/v1/actions", command)["status"] == "done"
+    preview = call(
+        "POST", "/v1/actions/bulk/preview", {"domain": "notes", "kind": "rename", "ids": ["n1", "n2", "n3"], "find": "Trip draft:", "replace": "Trip:"}
+    )
+    request = {key: preview[key] for key in ("preview_id", "set_digest", "count")}
+    return world, core, call, request
+
+
+def test_a_bulk_change_stops_after_the_current_item_if_the_preview_expires(tmp_path, monkeypatch):
+    world, core, call, request = _signed_bulk_fixture(tmp_path)
+    try:
+        propose = core.action_gateway.propose
+
+        def expire_after_first(action, payload, **kw):
+            result = propose(action, payload, **kw)
+            if payload["id"] == "n1":
+                world.clock.advance(601)
+            return result
+
+        monkeypatch.setattr(core.action_gateway, "propose", expire_after_first)
+        outcome = call("POST", "/v1/actions/bulk/execute", request)
+        assert outcome["status"] == "partial" and outcome["count"] == 3 and outcome["done"] == 1
+        assert [(row["id"], row["status"]) for row in outcome["items"]] == [("n1", "done"), ("n2", "refused"), ("n3", "refused")]
+        assert titles(world) == {"n1": "Trip: Lisbon", "n2": "Trip draft: Porto", "n3": "Trip draft: Faro"}
+        assert call("POST", "/v1/actions/bulk/execute", request)["code"] == "preview_used"
+    finally:
+        world.close()
+
+
+def test_a_bulk_preview_cannot_be_used_by_a_different_owner_identity(tmp_path):
+    from test_first_use_workflow import CLIENT
+
+    world, core, _, request = _signed_bulk_fixture(tmp_path)
+    try:
+        ops = core.operations
+        args = (request["preview_id"], request["set_digest"], request["count"])
+        assert ops.bulk_execute(*args, owner="other-signed-owner")["code"] == "unknown_preview"
+        assert set(titles(world).values()) == {"Trip draft: Lisbon", "Trip draft: Porto", "Trip draft: Faro"}
+        assert ops.bulk_execute(*args, owner=CLIENT)["done"] == 3
+    finally:
+        world.close()
+
+
+def test_bulk_undo_stops_on_shutdown_and_remaining_items_can_be_undone_after_a_restart(tmp_path, monkeypatch):
+    from test_first_use_workflow import _api
+
+    world, core, call, request = _signed_bulk_fixture(tmp_path)
+    try:
+        done = call("POST", "/v1/actions/bulk/execute", request)
+        assert done["done"] == 3
+        undo = core.action_gateway.undo
+
+        def pause_after_first(action_id, **kwargs):
+            result = undo(action_id, **kwargs)
+            core.api.begin_shutdown()
+            return result
+
+        monkeypatch.setattr(core.action_gateway, "undo", pause_after_first)
+        command = {"bulk_id": done["bulk_id"]}
+        assert call("POST", "/v1/actions/bulk/undo", command, status=403)["code"] == "forbidden"
+        assert titles(world) == {"n1": "Trip: Lisbon", "n2": "Trip: Porto", "n3": "Trip draft: Faro"}
+        assert core.close()
+        core = world.build()
+        result = _api(world, core)("POST", "/v1/actions/bulk/undo", command)
+        assert result["status"] == "done" and result["items"][0]["status"] == "already_undone"
+        assert set(titles(world).values()) == {"Trip draft: Lisbon", "Trip draft: Porto", "Trip draft: Faro"}
+    finally:
+        world.close()
+
+
+def test_a_lost_bulk_reply_can_be_recovered_read_only_after_restart_without_rerunning_items(tmp_path):
+    from test_first_use_workflow import _api
+
+    world, core, call, request = _signed_bulk_fixture(tmp_path)
+    try:
+        id_body = {"bulk_id": request["preview_id"]}
+        status_route = "/v1/actions/bulk/status"
+        assert call("POST", status_route, id_body) == {"status": "unknown", **id_body, "confirmed_ids": [], "undo_available": False}
+        applied = call("POST", "/v1/actions/bulk/execute", request)
+        assert applied["bulk_id"] == request["preview_id"] and applied["done"] == 3
+        assert core.close()
+        core = world.build()
+        call = _api(world, core)
+        seq = core.edits.latest_seq()
+        receipt = call("POST", status_route, id_body)
+        validate("BulkStatusResult", receipt, "1.1")
+        assert receipt == {"status": "recorded", **id_body, "confirmed_ids": ["n1", "n2", "n3"], "undo_available": True}
+        assert core.edits.latest_seq() == seq
+        assert titles(world) == {"n1": "Trip: Lisbon", "n2": "Trip: Porto", "n3": "Trip: Faro"}
+        assert call("POST", "/v1/actions/bulk/undo", id_body)["status"] == "done"
+        assert not call("POST", status_route, id_body)["undo_available"]
+    finally:
+        world.close()

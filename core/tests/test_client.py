@@ -201,7 +201,7 @@ def test_a_question_is_answered_with_progress_citations_model_identity_and_cover
         and steps[-1] == CATALOGUE["task_states"]["completed"]
     )
     assert "1250.50" in view["text"] and view["citations"][0]["quote"] == "1250.50" and view["citations"][0]["label"].startswith("Document")
-    assert "primary-1" in view["model_line"] and "main model" in view["model_line"] and "Nothing left your computer" in view["model_line"]
+    assert "primary-1" in view["model_line"] and "main model" in view["model_line"] and "Generated locally on the Atlas Mac" in view["model_line"]
     assert view["coverage_line"] and "Searched" in view["coverage_line"] and CATALOGUE["limitations"]["language_unmeasured"] in view["notices"]
 
 
@@ -273,7 +273,7 @@ def test_a_response_without_the_version_echo_is_rejected_by_a_1_1_client(core):
 def test_a_1_0_client_still_works_against_the_same_core(core):
     client = core.client(core.serve(), version="1.0")
     view = client.run_question(*core.q("en-total"))
-    assert "1250.50" in view["text"] and view["coverage_line"] is None and "Nothing left your computer" in view["model_line"]
+    assert "1250.50" in view["text"] and view["coverage_line"] is None and "Generated locally on the Atlas Mac" in view["model_line"]
 
 
 def test_revoking_a_source_hides_the_answer_with_an_explanation(core):

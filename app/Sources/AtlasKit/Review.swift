@@ -26,12 +26,33 @@ public enum ReviewOutcome {
 
     public static func from(_ response: [String: Any]) -> LoadState<ReviewView> {
         guard let status = response["status"] as? String, let rows = response["sections"] as? [[String: Any]] else { return .unavailable(.unknownState) }
-        let sections = rows.compactMap { row -> ReviewView.Section? in
+        var sections = rows.compactMap { row -> ReviewView.Section? in
             guard let area = row["area"] as? String, let state = row["state"] as? String, let summary = row["summary"] as? String else { return nil }
             return ReviewView.Section(id: area, title: title(area), summary: summary, needsAction: state == "denied" && area != "highlights" && area != "calendar", taskID: row["task_id"] as? String)
         }
+        let known = ["calendar", "finance", "health", "highlights"]
+        let reported = response["tasks"] as? [[String: Any]] ?? []
+        let interruptions: [String: String] = [
+            "expired": "This part ran out of time. Run the review again to try it.",
+            "failed": "Atlas couldn’t finish this part. Nothing from it is shown.",
+            "cancelled": "This part was stopped before it finished.",
+            "skipped": "Atlas didn’t start this part because an earlier step didn’t finish.",
+        ]
+        for task in reported {
+            guard let area = task["task"] as? String, known.contains(area), !sections.contains(where: { $0.id == area }),
+                  let state = task["state"] as? String, let summary = interruptions[state] else { continue }
+            sections.append(.init(id: area, title: title(area), summary: summary, needsAction: false, taskID: nil))
+        }
         if sections.isEmpty { return .unavailable(.unknownState) }
-        let note: String? = status == "completed" ? nil : "Part of the review could not be completed, so it may be missing something."
+        let notes = [
+            "expired": "The review ran out of time. It only shows the parts that finished.",
+            "failed": "Atlas couldn’t finish the review. You can run it again.",
+            "cancelled": "The review stopped. Results from unfinished parts are not shown.",
+        ]
+        let outcomeNote: String? = status == "completed" ? nil : notes[status] ?? "Part of the review could not be completed, so it may be missing something."
+        let checked = SpecialistChecks.from(response["specialist_checks"])?.line
+        let lines = [outcomeNote, checked].compactMap { $0 }
+        let note = lines.isEmpty ? nil : lines.joined(separator: " ")
         return .loaded(ReviewView(sections: sections, note: note))
     }
 }

@@ -162,3 +162,28 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(core.answersFetched, 1)
     }
 }
+
+final class HomeContinuityTests: XCTestCase {
+    func testDurableHomeRowsUseNewestAllowedActiveConversationsNotPinnedOrder() {
+        func row(_ id: String, _ stamp: String, _ access: Set<String>?, _ answer: HistoryAnswer = .ready,
+                 archived: Bool = false) -> HistoryEntry {
+            HistoryEntry(id: id, question: id, createdAt: stamp, state: "completed", pinned: id == "old",
+                         archived: archived, answer: answer, sourceScope: access)
+        }
+        let date = "2026-12-18T15:00:00Z"
+        let page = HistoryPage(entries: [
+            row("old", "2026-12-17T15:00:00Z", []),
+            row("archived", date, [], archived: true),
+            row("denied", date, ["health"]),
+            row("withheld", date, [], .withheld),
+            row("unknown", date, nil),
+            row("bad date", "yesterday", []),
+            row("b", date, ["documents"], .pending),
+            row("a", date, []),
+            row("a", date, []),
+            row("c", date, ["documents"]),
+        ], more: true)
+        XCTAssertEqual(HomeContinuity.entries(page, permitted: ["documents"]).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(HomeContinuity.entries(page, permitted: []).map(\.id), ["a", "old"])
+    }
+}

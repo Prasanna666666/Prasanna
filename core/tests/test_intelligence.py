@@ -11,7 +11,7 @@ from conftest import CORPUS, T0, grant, labels, passage
 from test_models import RECORD_KEY, entry_dict, signed
 
 from atlas_core.gate import ContextBuilder, GatedModel, ModelAnswer, ModelUnavailable
-from atlas_core.intelligence import DegradationPlanner, Gateway, Router, RuntimeFailure, Scheduler, Signals
+from atlas_core.intelligence import DegradationPlanner, Gateway, Preempted, Router, RuntimeFailure, Scheduler, Signals
 from atlas_core.models import ModelRejected, ModelStore
 from atlas_core.policy import InMemoryGrants, PolicyEngine
 
@@ -528,3 +528,88 @@ def test_shrinking_the_context_lowers_the_memory_the_load_needs_and_the_smaller_
     rt.complete = lambda model_id, ctx, n, should_stop=lambda: False: (seen.append(n), real(model_id, ctx, n, should_stop))[1]
     assert gw.generate(context()[0]).identity[0] == "prim"
     assert gw.context_tokens == 16384 and seen == [16384] and gw.background_held is False
+
+
+@pytest.mark.parametrize("phase", ["load", "failed_primary", "successful_primary"])
+def test_policy_is_checked_after_load_before_fallback_and_before_returning(tmp_path, monkeypatch, phase):
+    from atlas_core.policy import PermissionRevoked
+
+    gw, runtime, _, _ = world(tmp_path)
+    owner_grant = grant("documents")
+    policy = PolicyEngine(InMemoryGrants([owner_grant]))
+    _, permit = policy.decide(["documents"], T0)
+    assert permit is not None
+    ctx = ContextBuilder(labels()).build(permit, "q", [passage(CORPUS[0], 0, 10)], T0)
+    original_load = runtime.load
+    completed = []
+
+    def load(verified):
+        original_load(verified)
+        if phase == "load":
+            owner_grant["revoked"] = True
+
+    def complete(model_id, context, max_context, should_stop):
+        completed.append(model_id)
+        owner_grant["revoked"] = True
+        if phase == "failed_primary":
+            raise RuntimeFailure("memory")
+        return ModelAnswer("This result must never reach the caller.")
+
+    monkeypatch.setattr(runtime, "load", load)
+    monkeypatch.setattr(runtime, "complete", complete)
+    with pytest.raises(PermissionRevoked):
+        GatedModel(gw, labels(), policy).generate(permit, ctx, T0)
+    assert runtime.history == [("load", "prim")]
+    assert completed == ([] if phase == "load" else ["prim"])
+
+
+def test_approved_fallback_as_first_available_model_is_not_reported_as_primary(tmp_path):
+    gateway, runtime, _, _ = world(tmp_path, specs=[("tfb", "text_fallback", ["text"])])
+
+    def model_claims_wrong_route(_model_id, _context, _max_context, _should_stop):
+        return ModelAnswer("Synthetic answer", route_reason="deep_model")
+
+    runtime.complete = model_claims_wrong_route
+    ctx, token = context()
+    answer = GatedModel(gateway, labels()).generate(token, ctx, T0)
+    assert answer.identity == ("tfb", "text_fallback", "stub")
+    assert answer.route_reason == "fallback_model"
+
+
+def test_foreground_model_stops_at_its_policy_lease_when_a_source_is_revoked(tmp_path):
+    from atlas_core.policy import PermissionRevoked
+
+    gateway, runtime, _, _ = world(tmp_path)
+    owner_grant = grant("documents")
+    policy = PolicyEngine(InMemoryGrants([owner_grant]))
+    _, token = policy.decide(["documents"], T0)
+    assert token is not None
+    ctx = ContextBuilder(labels()).build(token, "q", [passage(CORPUS[0], 0, 10)], T0)
+
+    def complete(_model_id, _context, _max_context, should_stop):
+        owner_grant["revoked"] = True
+        assert should_stop() is True
+        raise Preempted
+
+    runtime.complete = complete
+    with pytest.raises(PermissionRevoked):
+        GatedModel(gateway, labels(), policy).generate(token, ctx, T0)
+    assert runtime.history == [("load", "prim")]
+
+
+def test_gate_rechecks_egress_even_if_the_gateway_does_not_run_the_model_callback():
+    from atlas_core.policy import PermissionRevoked
+
+    owner_grant = grant("documents")
+    policy = PolicyEngine(InMemoryGrants([owner_grant]))
+    _, token = policy.decide(["documents"], T0)
+    assert token is not None
+    ctx = ContextBuilder(labels()).build(token, "q", [passage(CORPUS[0], 0, 10)], T0)
+
+    class AlternateGateway:
+        def generate(self, _context):
+            owner_grant["revoked"] = True
+            return ModelAnswer("A local result from a revoked file must not be delivered.")
+
+    with pytest.raises(PermissionRevoked):
+        GatedModel(AlternateGateway(), labels(), policy).generate(token, ctx, T0)

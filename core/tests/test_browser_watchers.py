@@ -71,6 +71,7 @@ def test_no_click_and_no_form_entry_can_run_as_a_browser_step_whatever_the_contr
     )
     assert result.status == "failed" and result.code == "interaction_not_available"
     assert not hasattr(browser, "press") and not hasattr(browser, "fill")  # there is nothing to call
+    assert browser.opened == []  # validate all steps before starting even the first read
 
 
 NOON = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
@@ -80,7 +81,15 @@ def test_a_notification_carries_no_content_and_a_watcher_has_no_way_to_act():
     due = bills_due([("bill-1", NOON + timedelta(days=2)), ("bill-2", NOON + timedelta(days=30)), ("bill-3", NOON - timedelta(hours=3))], NOON)
     assert [(n.record_id, n.priority) for n in due] == [("bill-1", "normal"), ("bill-3", "urgent")]
     for n in due:
-        assert set(n.__dict__) == {"kind", "record_id", "priority", "dedupe_key", "suggested_action"}  # no amount, title or name field exists
+        assert set(n.__dict__) == {
+            "kind",
+            "record_id",
+            "priority",
+            "dedupe_key",
+            "suggested_action",
+            "grant_id",
+        }  # local scope token, but no amount, title or name field
+        assert n.grant_id is None
     assert all(n.suggested_action == "finance.review_bill" for n in due)  # it NAMES an action; nothing here can run one
     import atlas_core.watchers as watchers
 
@@ -142,3 +151,48 @@ def test_an_unusual_transaction_notification_carries_a_kind_and_an_id_and_no_fig
     [n] = unusual_transactions(["g9"])
     assert (n.kind, n.record_id, n.dedupe_key, n.suggested_action) == ("unusual_transaction", "g9", "unusual:g9", "finance.review")
     assert not any(ch.isdigit() for ch in n.kind + n.priority)  # no amount anywhere in what the OS could show
+
+
+def test_mixed_allowed_hosts_do_not_allow_unrequested_cross_site_redirect():
+    g, _ = gateway()
+    initial, different = "https://shop.example.invalid/a", "https://reader.example.invalid/a"
+    browser = FakeBrowser({}, {initial: different})
+    result = run_browser_workflow(browser, [("open", initial)], allowed_hosts=frozenset({"shop.example.invalid", "reader.example.invalid"}), gateway=g)
+    assert result.code == "redirected_off_allow_list" and result.pages == []
+
+
+@pytest.mark.parametrize("bad_step", [(), ("open",), ("open", "https://user:pass@shop.example.invalid/a"), ("open", "https://shop.example.invalid:9999/a")])
+def test_bad_workflow_is_rejected_before_first_open(bad_step):
+    g, _ = gateway()
+    url = "https://shop.example.invalid/a"
+    browser = FakeBrowser({url: "Reported text"})
+    result = run_browser_workflow(browser, [("open", url), bad_step], allowed_hosts=ALLOWED, gateway=g)
+    assert result.status in ("blocked", "failed") and not browser.opened and not result.pages
+
+
+def test_read_checkpoint_prevents_later_steps_and_suggestions_after_owner_revocation():
+    from atlas_core.errors import CoreError
+
+    g, _ = gateway()
+    first, second = "https://shop.example.invalid/first", "https://shop.example.invalid/second"
+    current = True
+
+    class Browser(FakeBrowser):
+        def open(self, url):
+            nonlocal current
+            result = super().open(url)
+            current = False
+            return result
+
+    brain = Browser({first: "Fixture", second: "Never opened"})
+
+    def checkpoint():
+        if not current:
+            raise CoreError("forbidden")
+
+    def unexpected(_):
+        pytest.fail("No analysis may consume the revoked result")
+
+    with pytest.raises(CoreError, match="forbidden"):
+        run_browser_workflow(brain, [("open", first), ("open", second)], allowed_hosts=ALLOWED, gateway=g, checkpoint=checkpoint, suggestions=unexpected)
+    assert brain.opened == [first]

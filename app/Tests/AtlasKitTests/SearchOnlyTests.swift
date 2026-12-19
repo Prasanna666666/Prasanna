@@ -11,13 +11,15 @@ final class SearchOnlyTests: XCTestCase {
         var found: [String: Any]
         var cancelled: [String] = []
         var answers = 0
+        var submitted = 0
+        var searchedIDs: [String] = []
         var reasonsAsked = 0
         var searches = 0
         var failSearch = false
         var onAsk: () -> Void = {}
         init(states: [String], reason: String?, found: [String: Any] = [:]) { self.states = states; self.reason = reason; self.found = found }
 
-        func ask(question: String, scope: [String]) throws -> String { onAsk(); return "task-1" }
+        func ask(question: String, scope: [String]) throws -> String { submitted += 1; onAsk(); return "task-1" }
         func state(_ taskID: String) throws -> String {
             if !cancelled.isEmpty { return "cancelled" }
             return states.isEmpty ? "failed" : states.removeFirst()
@@ -27,6 +29,7 @@ final class SearchOnlyTests: XCTestCase {
         func failureReason(_ taskID: String) throws -> String? { reasonsAsked += 1; return reason }
         func searchOnly(_ taskID: String) throws -> [String: Any] {
             searches += 1
+            searchedIDs.append(taskID)
             if failSearch { throw AtlasError.core(code: "conflict") }
             return found
         }
@@ -48,6 +51,23 @@ final class SearchOnlyTests: XCTestCase {
         XCTAssertTrue(SearchOnlyView.heading.contains("No answer was written"))
         XCTAssertEqual(core.answers, 0)  // the answer route is never asked for a failed task
         XCTAssertEqual(core.searches, 1)
+    }
+
+    func testARecoveredQuestionCanStillShowLocalPassagesWithoutResubmitting() async throws {
+        let core = ScriptedCore(states: ["running", "failed"], reason: "model_unavailable", found: Self.foundInvoice)
+        let result = try await QuestionRunner.resumeWithFallback(client: core, id: "original-task", stop: StopSignal(), pollNanoseconds: 0)
+        XCTAssertEqual(result.found?.passages.first?.place, "Page 2")
+        XCTAssertEqual(core.searchedIDs, ["original-task"])
+        XCTAssertEqual(core.submitted, 0)
+        XCTAssertEqual(core.answers, 0)
+    }
+
+    func testReopenedInterruptedQuestionShowsTheActualReasonAndNeverRefetchesAnAnswer() async {
+        let core = ScriptedCore(states: [], reason: "needs_attention")
+        let result = await QuestionRunner.reopenFailure(client: core, id: "original-task")
+        XCTAssertEqual(result.ending?.kind, .failed(.interrupted))
+        XCTAssertNil(result.found)
+        XCTAssertEqual(core.answers + core.submitted + core.searches, 0)
     }
 
     func testAVisibleFallbackIsWithheldWhenOneOfItsSourcesIsWithdrawn() throws {
@@ -111,5 +131,18 @@ final class SearchOnlyTests: XCTestCase {
         XCTAssertEqual(SearchOnlyView.place(["kind": "sheet_cell", "sheet": 0, "cell": "B7"]), "Sheet 1, cell B7")
         XCTAssertEqual(SearchOnlyView.place(["kind": "span_only"]), "In the source")
         XCTAssertEqual(SearchOnlyView.place(nil), "In the source")
+    }
+}
+
+extension SearchOnlyTests {
+    func testSearchFallbackExplainsProviderWindowAndRankedResultsWithoutClaimingCompleteness() throws {
+        let reply: [String: Any] = [
+            "answer_written": false, "reason": "model_unavailable", "state": "partial", "ranked_shortlist": true, "results": [],
+            "coverage": [["source_type": "mail", "total": 10, "searched": 10, "complete": false, "coverage_limited": true]]
+        ]
+        let notice = try XCTUnwrap(SearchOnlyView.from(reply)?.notice)
+        XCTAssertTrue(notice.contains("10 of 10 found in the accessible range"))
+        XCTAssertTrue(notice.contains("did not read the full source"))
+        XCTAssertTrue(notice.contains("not every match"))
     }
 }

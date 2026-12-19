@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
 # Build Atlas.app with a relocatable CPython runtime, the Core and its native database libraries.
 # The hosted macOS app job builds and smoke-tests the relocated bundle.
-# Not done here: Developer ID signing with the hardened runtime, notarisation, the update channel, the model manifest/key installation (G-O12).
+# Not done here: Developer ID signing with the hardened runtime, notarisation, the update channel, model asset installation (G-O12).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+[ "$#" -le 2 ] || { echo "usage: package_mac.sh [output.app] [approved-model-public-key]" >&2; exit 64; }
 out="${1:-$here/build/Atlas.app}"
+model_public_key="${2:-}"
+release_version="${ATLAS_RELEASE_VERSION:-0.0.0}"
+[[ "$release_version" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$ ]] || {
+  echo "ATLAS_RELEASE_VERSION must match the signed release manifest version format." >&2; exit 64;
+}
+
+if [ -n "$model_public_key" ]; then
+  [ -f "$model_public_key" ] && [ "$(wc -c < "$model_public_key")" -eq 32 ] || {
+    echo "Expected the approved model public key as 32 raw Ed25519 bytes." >&2; exit 1;
+  }
+fi
 [ "$(uname -s)" = Darwin ] || { echo "Atlas.app must be built on a Mac." >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=14.0
 (cd "$here/app" && swift build -c release)
@@ -22,7 +34,12 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+if [ -n "$model_public_key" ]; then
+  mkdir -p "$bundle/Contents/Resources/AtlasModel"
+  cp -- "$model_public_key" "$bundle/Contents/Resources/AtlasModel/manifest.pub"
+fi
 cp "$here/app/.build/release/AtlasApp" "$bundle/Contents/MacOS/Atlas"
+cp "$here/app/.build/release/AtlasDocumentOCR" "$bundle/Contents/MacOS/AtlasDocumentOCR"
 # SwiftPM resources (the UX catalogue) live in a bundle next to the executable; `Bundle.module` finds it in Contents/Resources of the app. Without it the app traps on its first lookup.
 for resources in "$here"/app/.build/release/*.bundle; do cp -R "$resources" "$bundle/Contents/Resources/"; done
 # SwiftPM names the bundle <package>_<target>.bundle; the package is "Atlas", so this is Atlas_AtlasKit.bundle
@@ -40,7 +57,7 @@ cp "$native_build/source/LICENSE.md" "$bundle/Contents/Resources/Licenses/SQLCip
 CPPFLAGS="-I$prefix/include -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
   LDFLAGS="-L$prefix/lib -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -Wl,-headerpad_max_install_names" \
   "$py" -I -m pip install --quiet --no-deps "$native_build/sqlcipher3.tar.gz"
-"$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser]"
+"$py" -I -m pip install --quiet "$here/kit" "$here/core[macos,browser,pdf]"
 if [ "$(uname -m)" = "arm64" ]; then
   mlx_wheels="$native_build/mlx-wheels"
   mlx_requirements=("mlx==0.32.5" "mlx-lm==0.32.2")
@@ -60,17 +77,39 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Atlas</string>
   <key>CFBundleIdentifier</key><string>invalid.atlas.app</string>
   <key>CFBundleExecutable</key><string>Atlas</string>
+  <key>CFBundleShortVersionString</key><string>$release_version</string>
+  <key>CFBundleVersion</key><string>$release_version</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>AtlasRequiresBundledCore</key><true/>
   <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Atlas reads your calendar on this Mac, only while you have it turned on, so it can answer questions about your events. It never leaves your Mac.</string>
   <key>NSContactsUsageDescription</key><string>Atlas reads your contacts on this Mac, only while you have them turned on, so it can answer questions about people. It never leaves your Mac.</string>
-  <key>NSPhotoLibraryUsageDescription</key><string>Atlas reads the dates and kinds of your photos on this Mac, never the pictures themselves, only while you have them turned on.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Atlas listens only while you press the microphone button, so you can dictate a question. Speech is turned into text on this Mac and never leaves it.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Atlas reads photo details on this Mac while you allow access. If you choose a result to preview, Atlas shows only that item and never downloads it from iCloud.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Atlas listens only while you press the microphone button, so you can dictate a question or label. Speech is turned into text on this Mac and never leaves it.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Atlas turns your speech into text on this Mac, never on a server, only while you dictate.</string>
   <key>NSAppleEventsUsageDescription</key><string>Atlas reads your Notes on this Mac, only while you have them turned on, so it can answer questions about them. They never leave your Mac.</string>
 </dict></plist>
 PLIST
+# These are public identifiers, not credentials. The app offers connection only for explicitly registered clients.
+if [ -n "${ATLAS_GMAIL_DESKTOP_CLIENT_ID:-}" ]; then
+  [[ "$ATLAS_GMAIL_DESKTOP_CLIENT_ID" =~ ^[A-Za-z0-9_-]{1,140}[.]apps[.]googleusercontent[.]com$ ]] ||
+    { echo "Invalid public Gmail desktop client ID" >&2; exit 1; }
+  /usr/libexec/PlistBuddy -c "Add :AtlasGmailDesktopClientID string $ATLAS_GMAIL_DESKTOP_CLIENT_ID" "$bundle/Contents/Info.plist"
+fi
+if [ -n "${ATLAS_OUTLOOK_DESKTOP_CLIENT_ID:-}" ]; then
+  [[ "$ATLAS_OUTLOOK_DESKTOP_CLIENT_ID" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] ||
+    { echo "Invalid public Outlook desktop client ID" >&2; exit 1; }
+  /usr/libexec/PlistBuddy -c "Add :AtlasOutlookDesktopClientID string $ATLAS_OUTLOOK_DESKTOP_CLIENT_ID" "$bundle/Contents/Info.plist"
+fi
 python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$prefix" "$(xcode-select -p)"
+# Only advertise automatic OCR after the bundled helper succeeds under the
+# exact read-only, network-denied native worker policy on this builder.
+if "$py" -I -B -c 'import sys; from pathlib import Path; from atlas_core.document_worker import NativeDocumentOCR; NativeDocumentOCR(Path(sys.argv[1]).absolute()).qualify()' \
+  "$bundle/Contents/MacOS/AtlasDocumentOCR" > /dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c 'Add :AtlasDocumentOCRQualified bool true' "$bundle/Contents/Info.plist"
+else
+  printf '%s\n' 'Native OCR qualification did not pass; automatic scan preparation stays off.' >&2
+fi
 codesign --force --deep --sign - "$bundle"  # ad-hoc only: NOT a release signature
 python3 -I "$here/scripts/check_packaged_mac.py" --runtime-only "$bundle"
 if [ -e "$out" ] || [ -L "$out" ]; then

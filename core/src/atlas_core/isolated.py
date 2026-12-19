@@ -13,19 +13,41 @@ import select
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import suppress
 from typing import Any
 
 from . import sandbox
-from .intelligence import RuntimeFailure
+from .intelligence import Preempted, RuntimeFailure
 
 STARTUP_SECONDS = 60.0
+CANCEL_DRAIN_SECONDS = 5.0
+MAX_WORKER_FRAME_BYTES = 1_048_576
 IDLE_SECONDS = 300.0  # the longest the worker may stay silent while producing (a load of a very large model counts)
 
 
 class IsolatedEngine:
-    def __init__(self, engine: str = "mlx", *, allow_custom_engine: bool = False, python: str | None = None, silence_limit: float = IDLE_SECONDS) -> None:
+    def __init__(
+        self,
+        engine: str = "mlx",
+        *,
+        allow_custom_engine: bool = False,
+        python: str | None = None,
+        silence_limit: float = IDLE_SECONDS,
+        owner_scope: sandbox.WorkerReadScope | None = None,
+        strict_cpu_candidate: bool = False,
+        strict_mlx_candidate: bool = False,
+    ) -> None:
+        if strict_cpu_candidate and strict_mlx_candidate:
+            raise sandbox.SandboxUnavailable("conflicting_model_sandbox_profiles")
+        if strict_mlx_candidate and (engine != "mlx" or allow_custom_engine):
+            raise sandbox.SandboxUnavailable("strict_mlx_candidate_requires_builtin_mlx")
+        if strict_cpu_candidate and engine != "llama_cpp" and not allow_custom_engine:
+            raise sandbox.SandboxUnavailable("strict_cpu_candidate_requires_cpu")
         self._spec, self._custom, self._python, self._limit = engine, allow_custom_engine, python or sys.executable, silence_limit
+        self._owner_scope = owner_scope
+        self._strict_cpu_candidate = strict_cpu_candidate
+        self._strict_mlx_candidate = strict_mlx_candidate
         self._proc: subprocess.Popen[bytes] | None = None
         self._buffer = (
             b""  # bytes read from the worker but not yet a whole line (select() cannot see what a buffered reader already holds, so lines are cut here)
@@ -33,25 +55,58 @@ class IsolatedEngine:
         self._read_roots: tuple[str, ...] = ()  # the only folder (beyond the runtime and the system) the sandboxed worker may read: the staged model
         self.network_denied: str | None = None  # the mechanism the worker reported (tests, diagnostics)
 
+        self.last_resources: dict[str, int] = {}
+        self.completed_streams = 0  # model preflight distinguishes a fresh measurement from a retained older one
+        self.successful_loads = 0  # observable cold loads, never inferred from request order
+
     # -- the process -----------------------------------------------------------------------------------------------------------------------
+    def _module_roots(self) -> tuple[str, ...]:
+        own = os.path.realpath(os.path.dirname(os.path.dirname(__file__)))
+        if not self._custom:
+            # A caller's PYTHONPATH must never widen the model's file-read exceptions.
+            return (own,)
+        return tuple(sorted({own, *(os.path.realpath(p) for p in sys.path if p and os.path.isdir(p))}))
+
     def _command(self) -> list[str]:
-        prefix = sandbox.launch_prefix(self._read_roots)
-        command = [*prefix, self._python, "-m", "atlas_core.worker", "--engine", self._spec]
+        prefix = sandbox.launch_prefix(
+            self._read_roots,
+            module_roots=self._module_roots(),
+            owner_scope=self._owner_scope,
+            python=self._python,
+            strict_cpu_candidate=self._strict_cpu_candidate,
+            strict_mlx_candidate=self._strict_mlx_candidate,
+        )
+        command = [*prefix, self._python, "-P", "-B", "-m", "atlas_core.worker", "--engine", self._spec]
         if self._custom:
             command.append("--allow-custom-engine")
         return command
 
     def _start(self) -> subprocess.Popen[bytes]:
-        if self._proc is not None and self._proc.poll() is None:
-            return self._proc
+        expected = "launcher" if sys.platform == "darwin" else "seccomp"
+        if self._proc is not None:
+            if self._proc.poll() is None and self.network_denied == expected:
+                return self._proc
+            self.close()
         try:
-            command = self._command()
-        except sandbox.SandboxUnavailable:
+            self._proc = self._spawn(self._command())
+            hello = self._read(STARTUP_SECONDS)
+        except (OSError, ValueError, sandbox.SandboxUnavailable):
+            self.close()
             raise RuntimeFailure("isolation_unavailable") from None
+        except RuntimeFailure:
+            self.close()
+            raise
+        if set(hello) != {"hello", "network_denied"} or hello["hello"] is not True or hello["network_denied"] != expected:
+            self.close()
+            raise RuntimeFailure("isolation_unavailable")
+        self.network_denied = expected
+        return self._proc
+
+    def _spawn(self, command: list[str]) -> subprocess.Popen[bytes]:
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
-        env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
-        self._buffer = b""
-        self._proc = subprocess.Popen(  # noqa: S603
+        env["PYTHONPATH"] = os.pathsep.join(self._module_roots())
+        env["PYTHONNOUSERSITE"] = "1"
+        return subprocess.Popen(  # noqa: S603
             command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -61,29 +116,36 @@ class IsolatedEngine:
             close_fds=True,
             cwd="/",  # not the caller's folder (it may be private)
         )
-        hello = self._read(STARTUP_SECONDS)
-        if not hello.get("hello"):
-            self.close()
-            raise RuntimeFailure("isolation_unavailable")
-        self.network_denied = str(hello.get("network_denied"))
-        return self._proc
 
-    def _read(self, timeout: float) -> dict[str, Any]:
+    def _read(self, timeout: float, interrupted: Callable[[], bool] | None = None) -> dict[str, Any]:
         proc = self._proc
         if proc is None or proc.stdout is None:
             raise RuntimeFailure("worker_gone")
         deadline = time.monotonic() + timeout
         while b"\n" not in self._buffer:
+            if interrupted is not None and interrupted():
+                self.close()  # a blocked optional stream cannot reserve the worker until its idle timeout
+                raise Preempted
             remaining = deadline - time.monotonic()
-            ready = select.select([proc.stdout], [], [], max(remaining, 0))[0] if remaining > 0 else []
-            if not ready:
+            if remaining <= 0:
                 self.close()
                 raise RuntimeFailure("worker_silent")
-            block = os.read(proc.stdout.fileno(), 65536)
+            try:
+                ready = select.select([proc.stdout], [], [], min(remaining, 0.05) if interrupted is not None else remaining)[0]
+                if not ready:
+                    continue
+                block = os.read(proc.stdout.fileno(), 65536)
+            except (OSError, ValueError):
+                self.close()
+                raise RuntimeFailure("worker_gone") from None
             if not block:
                 self.close()
                 raise RuntimeFailure("worker_gone")
             self._buffer += block
+            newline = self._buffer.find(b"\n")
+            if newline > MAX_WORKER_FRAME_BYTES or (newline < 0 and len(self._buffer) > MAX_WORKER_FRAME_BYTES):
+                self.close()
+                raise RuntimeFailure("worker_confused")
         line, _, self._buffer = self._buffer.partition(b"\n")
         try:
             message = json.loads(line)
@@ -106,11 +168,22 @@ class IsolatedEngine:
             raise RuntimeFailure("worker_gone") from None
 
     def close(self) -> None:
-        proc, self._proc = self._proc, None
-        if proc is not None and proc.poll() is None:
-            proc.kill()
-            proc.wait(5)
-        if proc is not None:
+        self.network_denied = None
+        self._buffer = b""
+        proc = self._proc
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                with suppress(ProcessLookupError):  # it may exit between poll and signal
+                    proc.kill()
+                proc.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            # Keep the process identity so a later start cannot silently orphan it.
+            raise RuntimeFailure("worker_cleanup_unconfirmed") from None
+        else:
+            self._proc = None
+        finally:
             for stream in (proc.stdin, proc.stdout):
                 if stream is not None:
                     stream.close()
@@ -122,11 +195,22 @@ class IsolatedEngine:
             raise RuntimeFailure("load_failed" if message["op"] == "load" else "worker_failed")
 
     def load(self, path: str) -> None:
+        self._load(path, {})
+
+    def load_with_context(self, path: str, context_tokens: int) -> None:
+        self._load(path, {"context_tokens": context_tokens})
+
+    def _load(self, path: str, options: dict[str, int]) -> None:
         if self._read_roots != (path,):
             self.close()  # a worker confined to another model folder must not be reused
             self._read_roots = (path,)
-        self._send({"op": "load", "path": path})
-        self._ok({"op": "load"}, self._limit)
+        try:
+            self._send({"op": "load", "path": path, **options})
+            self._ok({"op": "load"}, self._limit)
+            self.successful_loads += 1
+        except RuntimeFailure:
+            self.close()
+            raise
 
     def unload(self) -> None:
         if self._proc is None:
@@ -135,14 +219,24 @@ class IsolatedEngine:
         self._ok({"op": "unload"}, STARTUP_SECONDS)
 
     def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
+        return self._stream(prompt, max_tokens, None)
+
+    def stream_interruptible(self, prompt: str, max_tokens: int, interrupted: Callable[[], bool]) -> Iterator[str]:
+        return self._stream(prompt, max_tokens, interrupted)
+
+    def _stream(self, prompt: str, max_tokens: int, interrupted: Callable[[], bool] | None) -> Iterator[str]:
+        self.last_resources = {}
         self._send({"op": "stream", "prompt": prompt, "max_tokens": max_tokens})
         finished = False
         try:
             while True:
-                reply = self._read(self._limit)
+                reply = self._read(self._limit, interrupted)
                 if "chunk" in reply:
                     yield str(reply["chunk"])
                 elif reply.get("done"):
+                    if not reply.get("cancelled"):
+                        self.last_resources = _validated_resources(reply.get("resources"))
+                        self.completed_streams += 1
                     finished = True
                     return
                 else:
@@ -152,7 +246,10 @@ class IsolatedEngine:
             if (
                 not finished and self._proc is not None
             ):  # the consumer stopped early: tell the worker, then drain to the end of that stream so the pipe stays in step
-                self._cancel()
+                if interrupted is not None and interrupted():
+                    self.close()
+                else:
+                    self._cancel()
 
     def _cancel(self) -> None:
         proc = self._proc
@@ -160,9 +257,21 @@ class IsolatedEngine:
             assert proc is not None and proc.stdin is not None
             proc.stdin.write((json.dumps({"op": "cancel"}) + "\n").encode())
             proc.stdin.flush()
-            while True:
-                reply = self._read(STARTUP_SECONDS)
+            deadline = time.monotonic() + CANCEL_DRAIN_SECONDS
+            while (remaining := deadline - time.monotonic()) > 0:
+                reply = self._read(remaining)
                 if reply.get("done") or "error" in reply:
                     return
-        except (OSError, RuntimeFailure):
-            self.close()
+        except (OSError, ValueError, RuntimeFailure):
+            pass
+        self.close()
+
+
+def _validated_resources(value: Any) -> dict[str, int]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        name: number
+        for name in ("process_peak_bytes", "mlx_peak_bytes", "recommended_working_set_bytes")
+        if type(number := value.get(name)) is int and 0 < number <= 1 << 50
+    }

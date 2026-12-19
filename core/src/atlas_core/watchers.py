@@ -8,11 +8,13 @@ Action Gateway: at most it names an action the owner may choose to take.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
+import tempfile
 import threading
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -33,6 +35,7 @@ class Notification:
     priority: str  # normal | urgent
     dedupe_key: str
     suggested_action: str | None = None  # the NAME of an action the owner may take; never an executed one
+    grant_id: str | None = None  # internal only; never crosses the notification API or push boundary
 
 
 def _quiet(now: datetime) -> bool:
@@ -52,16 +55,24 @@ def bills_due(items: Iterable[tuple[str, datetime]], now: datetime) -> list[Noti
     return out
 
 
-def calendar_conflicts(events: Iterable[tuple[str, datetime, datetime]]) -> list[Notification]:
+def _utc_interval(record_id: str, start: datetime, end: datetime) -> tuple[str, datetime, datetime]:
+    return record_id, start.astimezone(UTC), end.astimezone(UTC)
+
+
+def calendar_conflicts(events: Iterable[tuple[str, datetime, datetime]], *, limit: int | None = None) -> list[Notification]:
     """Pairs of events whose time ranges overlap (touching ends do not overlap)."""
-    ordered = sorted(events, key=lambda e: (e[1], e[0]))
+    ordered = sorted((_utc_interval(a, b, c) for a, b, c in events if b.tzinfo is not None and c.tzinfo is not None), key=lambda e: (e[1], e[0]))
+    ordered = [event for event in ordered if event[1] < event[2]]  # an empty range never overlaps
     out = []
     for i, (id_a, _, end_a) in enumerate(ordered):
-        for id_b, start_b, _ in ordered[i + 1 :]:
+        for j in range(i + 1, len(ordered)):
+            id_b, start_b, _ = ordered[j]
             if start_b >= end_a:
                 break
             first, second = sorted((id_a, id_b))
             out.append(Notification("calendar_conflict", second, "normal", f"conflict:{first}:{second}", "calendar.edit"))
+            if limit is not None and len(out) >= limit:
+                return out
     return out
 
 
@@ -88,7 +99,7 @@ def _phone(value: str) -> str:
     return digits[-9:] if len(digits) >= MIN_PHONE_DIGITS else ""  # the last nine digits: +31 6 1234 5678 and 06 12345678 are one number
 
 
-def record_duplicates(domain: str, records: Iterable[tuple[str, str, dict[str, str]]]) -> list[Notification]:
+def record_duplicates(domain: str, records: Iterable[tuple[str, str, dict[str, str]]], *, limit: int | None = None) -> list[Notification]:
     """Pairs of the owner's own records that look like one thing recorded twice (UC-L23): contacts sharing an email address (without case) or a phone
     number (by its digits), and calendar events with the same title (without case or spacing) and the same start. Reported for the owner to decide;
     nothing is merged or removed, so both originals stay as they are."""
@@ -99,10 +110,27 @@ def record_duplicates(domain: str, records: Iterable[tuple[str, str, dict[str, s
             for key in (f"email:{email}" if email else "", f"phone:{_phone(fields.get('phone', ''))}" if _phone(fields.get("phone", "")) else ""):
                 if key:
                     keys[key].append(record_id)
-        elif domain == "calendar" and fields.get("starts", "").strip():
-            keys[f"event:{' '.join(title.casefold().split())}:{fields['starts'].strip()}"].append(record_id)
-    pairs = sorted({tuple(sorted((a, b))) for ids in keys.values() for i, a in enumerate(sorted(set(ids))) for b in sorted(set(ids))[i + 1 :]})
+        elif domain == "calendar":
+            try:
+                start = datetime.fromisoformat(fields.get("starts", "").strip().replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if start.utcoffset() is not None:
+                keys[f"event:{' '.join(title.casefold().split())}:{start.astimezone(UTC).isoformat()}"].append(record_id)
+    pairs = _duplicate_pairs(keys, limit)
     return [Notification("possible_duplicate", second, "normal", f"duplicate:{first}:{second}", f"{domain}.archive") for first, second in pairs]
+
+
+def _duplicate_pairs(keys: dict[str, list[str]], limit: int | None) -> list[tuple[str, str]]:
+    pairs: set[tuple[str, str]] = set()
+    for key in sorted(keys):
+        ids = sorted(set(keys[key]))
+        for i, first in enumerate(ids):
+            for j in range(i + 1, len(ids)):
+                pairs.add((first, ids[j]))
+                if limit is not None and len(pairs) >= limit:
+                    return sorted(pairs)
+    return sorted(pairs)
 
 
 class Notifier:
@@ -148,6 +176,7 @@ CATEGORIES = (
     "unusual_transaction",
     "briefing_ready",
     "source_changed",
+    "storage_pressure",
 )  # the kinds the owner can turn on or off, one switch each
 MAX_KEPT = 200  # notifications kept for the in-app list (the oldest dismissed ones go first)
 MAX_SEEN = 5000  # dedupe keys remembered across restarts
@@ -164,7 +193,7 @@ def _held_from(raw: Any) -> Notification | None:
         return None
     if not (isinstance(raw.get("record_id"), str) and isinstance(raw.get("dedupe_key"), str)):
         return None
-    return Notification(raw["kind"], raw["record_id"], raw["priority"], raw["dedupe_key"], raw.get("suggested_action"))
+    return Notification(raw["kind"], raw["record_id"], raw["priority"], raw["dedupe_key"], raw.get("suggested_action"), raw.get("grant_id"))
 
 
 class NotificationCenter(Notifier):
@@ -173,11 +202,20 @@ class NotificationCenter(Notifier):
     off; an offer in a category that is off is not delivered, kept or remembered. Every kept notification carries a kind, a record id and a priority,
     never content, so the file and a push payload say nothing private."""
 
-    def __init__(self, path: Path, deliver: Callable[[dict[str, str]], None] | None = None, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(
+        self,
+        path: Path,
+        deliver: Callable[[dict[str, str]], None] | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        grant_current: Callable[[str, str, str | None], bool] | None = None,
+    ) -> None:
         super().__init__(self._record, clock)
+        self._grant_current = grant_current
         self._path, self._push, self._lock = path, deliver, threading.RLock()
         self._items: list[dict[str, Any]] = []
         self._off: set[str] = set()
+        self._recent_keys: deque[str] = deque()
+        self._pending_push: list[Notification] = []
         self._load()
 
     def _load(self) -> None:
@@ -189,30 +227,49 @@ class NotificationCenter(Notifier):
             raw = {}  # a damaged file: start empty rather than fail the Core (at worst a notification is shown again)
         if not isinstance(raw, dict):
             raw = {}
-        self._seen = {k for k in raw.get("seen", []) if isinstance(k, str)}
+        keys = list(dict.fromkeys(k for k in raw.get("seen", []) if isinstance(k, str)))[-MAX_SEEN:]
+        self._recent_keys.extend(keys)
+        self._seen = set(keys)
         self._off = {c for c in raw.get("off", []) if c in CATEGORIES}
-        self._items = [i for i in raw.get("items", []) if isinstance(i, dict) and i.get("kind") in CATEGORIES and i.get("state") in ITEM_STATES]
+        self._items = [
+            i
+            for i in raw.get("items", [])
+            if isinstance(i, dict) and i.get("kind") in CATEGORIES and i.get("state") in ITEM_STATES and isinstance(i.get("record_id"), str)
+        ]
         self.held = [n for n in (_held_from(h) for h in raw.get("held", [])) if n is not None]
 
     def _save(self) -> None:
         state = {
-            "seen": sorted(self._seen)[-MAX_SEEN:],
+            "seen": list(self._recent_keys),
             "off": sorted(self._off),
             "items": self._items,
             "held": [
-                {"kind": n.kind, "record_id": n.record_id, "priority": n.priority, "dedupe_key": n.dedupe_key, "suggested_action": n.suggested_action}
+                {
+                    "kind": n.kind,
+                    "record_id": n.record_id,
+                    "priority": n.priority,
+                    "dedupe_key": n.dedupe_key,
+                    "suggested_action": n.suggested_action,
+                    **({"grant_id": n.grant_id} if n.grant_id is not None else {}),
+                }
                 for n in self.held
             ],
         }
-        temporary = self._path.with_suffix(".tmp")
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(state, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary.replace(self._path)
+        fd, scratch = tempfile.mkstemp(prefix=".atlas-notifications-", dir=self._path.parent)
+        temporary = Path(scratch)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(state, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            temporary.replace(self._path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _record(self, n: Notification) -> None:
+        self._recent_keys.append(n.dedupe_key)
+        if len(self._recent_keys) > MAX_SEEN:
+            self._seen.discard(self._recent_keys.popleft())
         self._items.append(
             {
                 "id": notification_id(n.dedupe_key),
@@ -222,62 +279,112 @@ class NotificationCenter(Notifier):
                 "suggested_action": n.suggested_action,
                 "at": self._clock().replace(microsecond=0).isoformat(),  # whole seconds: every client parses it the same way
                 "state": "unread",
+                **({"grant_id": n.grant_id} if n.grant_id is not None else {}),
             }
         )
         if len(self._items) > MAX_KEPT:
             dismissed = next((i for i in self._items if i["state"] == "dismissed"), self._items[0])
             self._items.remove(dismissed)
+        self._pending_push.append(n)
+
+    def _flush_push(self) -> None:
+        pending, self._pending_push = self._pending_push, []
         if self._push is not None:
-            self._push(push_payload(n))  # content-free: a kind and a record id only
+            for n in pending:
+                if n.kind not in self._off and self._visible(n.kind, n.record_id, n.grant_id):
+                    with contextlib.suppress(Exception):  # the kept notification remains available even if the optional banner adapter fails
+                        self._push(push_payload(n))  # content-free: a kind and a record id only
+
+    def _persist_delivery(self, snapshot: tuple[list[dict[str, Any]], list[Notification], deque[str], set[str]]) -> bool:
+        try:
+            self._save()
+        except OSError:
+            self._items, self.held, self._recent_keys, self._seen = snapshot
+            self._pending_push.clear()
+            return False
+        self._flush_push()
+        return True
+
+    def _delivery_snapshot(self) -> tuple[list[dict[str, Any]], list[Notification], deque[str], set[str]]:
+        return self._items.copy(), self.held.copy(), self._recent_keys.copy(), self._seen.copy()
+
+    def enabled(self, category: str) -> bool:
+        with self._lock:
+            return category in CATEGORIES and category not in self._off
+
+    def _visible(self, kind: str, record_id: str, grant_id: str | None) -> bool:
+        return grant_id is None if self._grant_current is None else self._grant_current(kind, record_id, grant_id)
 
     def offer(self, notification: Notification) -> str:
         with self._lock:
-            if notification.kind not in CATEGORIES:
+            if notification.kind not in CATEGORIES or not self._visible(notification.kind, notification.record_id, notification.grant_id):
                 return "refused"
             if notification.kind in self._off:
                 return "muted"
+            snapshot = self._delivery_snapshot()
             outcome = super().offer(notification)
-            if outcome != "duplicate":
-                self._save()
+            if outcome != "duplicate" and not self._persist_delivery(snapshot):
+                return "unavailable"
             return outcome
 
     def release_held(self) -> int:
         with self._lock:
+            snapshot = self._delivery_snapshot()
+            self.held = [n for n in self.held if self._visible(n.kind, n.record_id, n.grant_id)]
+            removed = len(self.held) != len(snapshot[1])
             released = super().release_held()
-            if released:
-                self._save()
+            if (released or removed) and not self._persist_delivery(snapshot):
+                return 0
             return released
 
     def listing(self) -> dict[str, Any]:
         """What the in-app list shows: every kept notification that is not dismissed, newest first, and each category's switch."""
         with self._lock:
-            shown = [dict(i) for i in reversed(self._items) if i["state"] != "dismissed"]
+            shown = [
+                {key: value for key, value in i.items() if key != "grant_id"}
+                for i in reversed(self._items)
+                if i["state"] != "dismissed" and self._visible(i["kind"], i["record_id"], i.get("grant_id"))
+            ]
             return {"notifications": shown, "categories": [{"category": c, "on": c not in self._off} for c in CATEGORIES]}
 
-    def _mark(self, item_id: str, state: str) -> dict[str, Any]:
+    def _mark(self, item_id: str, state: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
         with self._lock:
             item = next((i for i in self._items if i["id"] == item_id), None)
-            if item is None:
+            if item is None or not self._visible(item["kind"], item["record_id"], item.get("grant_id")):
                 raise CoreError("not_found")
+            if not owner_active():
+                raise CoreError("forbidden")
             if item["state"] != "dismissed" and item["state"] != state:
+                previous = item["state"]
                 item["state"] = state  # dismissed is final; read never goes back to unread
-                self._save()
+                try:
+                    self._save()
+                except OSError:
+                    item["state"] = previous
+                    raise CoreError("internal_error") from None
             return self.listing()
 
-    def read(self, item_id: str) -> dict[str, Any]:
-        return self._mark(item_id, "read")
+    def read(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        return self._mark(item_id, "read", owner_active)
 
-    def dismiss(self, item_id: str) -> dict[str, Any]:
-        return self._mark(item_id, "dismissed")
+    def dismiss(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        return self._mark(item_id, "dismissed", owner_active)
 
-    def set_category(self, category: str, on: bool) -> dict[str, Any]:
+    def set_category(self, category: str, on: bool, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         with self._lock:
             if category not in CATEGORIES:
                 raise CoreError("invalid_request")
+            if not owner_active():
+                raise CoreError("forbidden")
+            previous_categories, previous_held = self._off.copy(), self.held
             if on:
                 self._off.discard(category)
             else:
                 self._off.add(category)
                 self.held = [h for h in self.held if h.kind != category]  # nothing of a category the owner turned off is delivered later either
-            self._save()
+            try:
+                self._save()
+            except OSError:
+                self._off, self.held = previous_categories, previous_held
+                raise CoreError("internal_error") from None
             return self.listing()

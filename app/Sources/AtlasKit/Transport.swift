@@ -6,9 +6,10 @@ public struct UnixHTTP {
     public let path: String
     public init(path: String) { self.path = path }
 
-    /// A reply is never read past this many bytes (the Core's own contract limit is far below it), and neither a read nor a write may wait longer than `ioTimeout` seconds.
+    /// A reply is never read past this many bytes (the Core's own contract limit is far below it), and the read and write deadlines stay bounded.
     static let maxReply = 8_000_000
     static let ioTimeout = 30
+    static let attachmentQuestionReadTimeout = 90
 
     public struct Response { public let status: Int; public let headers: [String: String]; public let body: Data }
 
@@ -18,9 +19,15 @@ public struct UnixHTTP {
         defer { close(fd) }
         var noSignal: Int32 = 1  // a peer that closes mid-write is an error to report, never a SIGPIPE that ends the app
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
-        var limit = timeval(tv_sec: Self.ioTimeout, tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        let attachmentQuestion = method == "POST" && target == "/v1/mail/attachments/mailbox-search/ask"
+        let snapshotQuestion = method == "POST" && [
+            "/v1/provider-mail/gmail/ask", "/v1/provider-mail/outlook/ask", "/v1/picked-text/ask",
+            "/v1/provider-mail/gmail/compare", "/v1/provider-mail/outlook/compare",
+        ].contains(target)
+        var readLimit = timeval(tv_sec: (attachmentQuestion || snapshotQuestion) ? Self.attachmentQuestionReadTimeout : Self.ioTimeout, tv_usec: 0)
+        var writeLimit = timeval(tv_sec: Self.ioTimeout, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &readLimit, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &writeLimit, socklen_t(MemoryLayout<timeval>.size))
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let capacity = MemoryLayout.size(ofValue: address.sun_path)

@@ -15,6 +15,8 @@ from pathlib import Path
 
 EXIT_NEEDS_SIGNIN = 6  # kept equal to `serve.EXIT_NEEDS_SIGNIN` (a test asserts it); the parent does not import the child's module
 EXIT_NOT_KEY_OWNER = 8  # kept equal to `serve.EXIT_NOT_KEY_OWNER`: the store keys belong to another data folder
+EXIT_PRIVATE_SOCKET_UNAVAILABLE = 9  # kept equal to `serve.EXIT_PRIVATE_SOCKET_UNAVAILABLE`
+START_REFUSALS = {EXIT_NEEDS_SIGNIN: "needs_owner_signin", EXIT_NOT_KEY_OWNER: "not_key_owner", EXIT_PRIVATE_SOCKET_UNAVAILABLE: "private_socket_unavailable"}
 
 
 class LaunchFailed(RuntimeError):
@@ -77,9 +79,7 @@ class CoreProcess:
             if not block:
                 code_out = self.process.poll() if self.process.poll() is not None else self._reap_status()
                 self._kill()
-                raise LaunchFailed(
-                    {EXIT_NEEDS_SIGNIN: "needs_owner_signin", EXIT_NOT_KEY_OWNER: "not_key_owner"}.get(-1 if code_out is None else code_out, "exited")
-                )
+                raise LaunchFailed(START_REFUSALS.get(-1 if code_out is None else code_out, "exited"))
             seen += block
         self.bootstrap_code = code
         return str(self.socket_path)

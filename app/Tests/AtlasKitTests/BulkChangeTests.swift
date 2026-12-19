@@ -63,3 +63,16 @@ final class BulkChangeTests: XCTestCase {
         XCTAssertEqual(BulkChange.undoSummary(["status": "refused", "code": "already_undone", "items": []], domain: .notes), "This was already undone.")
     }
 }
+
+extension BulkChangeTests {
+    func testReadOnlyRecoveryRequiresTheExactReviewedSetAndReportsOnlyConfirmedItems() throws {
+        let p = try XCTUnwrap(BulkPreview.from(preview()))
+        let receipt: [String: Any] = ["status": "recorded", "bulk_id": p.previewID, "confirmed_ids": ["n1"], "undo_available": true]
+        let result = try XCTUnwrap(BulkChange.recovered(receipt, preview: p))
+        XCTAssertEqual(result.bulkID, p.previewID)
+        XCTAssertTrue(result.text.contains("1 of 2 changes"))
+        XCTAssertNil(BulkChange.recovered(receipt.merging(["confirmed_ids": ["unexpected"]]) { _, new in new }, preview: p))
+        XCTAssertNil(BulkChange.recovered(receipt.merging(["confirmed_ids": ["n1", "n1"]]) { _, new in new }, preview: p))
+        XCTAssertNil(BulkChange.recovered(receipt.merging(["status": "unknown"]) { _, new in new }, preview: p))
+    }
+}

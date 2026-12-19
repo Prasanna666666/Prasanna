@@ -62,3 +62,30 @@ def test_the_sandboxed_worker_with_the_real_library_still_cannot_reach_the_netwo
         listener.close()
     finally:
         engine.close()
+
+
+@pytest.mark.skipif(
+    os.environ.get("ATLAS_TEST_STRICT_MLX_CANDIDATE") != "1",
+    reason="explicit default-deny MLX qualification on an Apple silicon test host",
+)
+def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back():
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from atlas_core.sandbox import WorkerReadScope
+
+    with tempfile.TemporaryDirectory(dir="/private/var/tmp") as local:
+        base = Path(local).resolve()
+        state = base / "atlas"
+        stage = state / "models" / ".load" / "synthetic"
+        stage.parent.mkdir(parents=True)
+        shutil.copytree(Path(MODEL or "").resolve(strict=True), stage)
+        engine = IsolatedEngine("mlx", owner_scope=WorkerReadScope(str(state)), strict_mlx_candidate=True)
+        try:
+            assert "(deny default)" in engine._command()[2]
+            engine.load(str(stage))
+            assert engine.network_denied == "launcher"
+            assert "".join(engine.stream("The capital of France is", 12)).strip()
+        finally:
+            engine.close()

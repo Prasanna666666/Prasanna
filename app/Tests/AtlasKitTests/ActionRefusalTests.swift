@@ -17,3 +17,13 @@ final class ActionRefusalTests: XCTestCase {
         XCTAssertEqual(ActionRefusal.message([:], fallback: "Atlas could not remove that."), "Atlas could not remove that.")
     }
 }
+
+extension ActionRefusalTests {
+    func testUnconfirmedResultDoesNotEchoProviderDiagnosticsOrSuggestImmediateRetry() {
+        let raw: [String: Any] = ["status": "failed", "code": "outcome_unknown",
+                                  "result": ["detail": "SYNTHETIC_STACK_TRACE"]]
+        let message = ActionRefusal.message(raw, fallback: "Couldn’t finish.")
+        XCTAssertTrue(message.contains("Check the current state before trying again"))
+        XCTAssertFalse(message.contains("SYNTHETIC_STACK_TRACE"))
+    }
+}

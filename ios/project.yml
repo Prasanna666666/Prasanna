@@ -22,6 +22,7 @@ targets:
         CFBundleDisplayName: Atlas
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSLocationWhenInUseUsageDescription: Atlas uses location only if you enable a one-time arrival reminder on this iPhone.
         NSCameraUsageDescription: Atlas uses the camera only to read the pairing code your Mac shows. Nothing is recorded.
     settings:
       base:

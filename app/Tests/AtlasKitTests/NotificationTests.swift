@@ -64,3 +64,18 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(NotificationPlanner.plans(for: many, alreadyNotified: [], enabled: true).count, NotificationPlanner.maxPerRound)
     }
 }
+
+final class HomeSignalTests: XCTestCase {
+    func testOneSignalPrioritizesOnlyConfirmedAttentionAndUsesReviewDestinations() throws {
+        let critical = try XCTUnwrap(ActivityItem.fromAttention([
+            "key": "storage_pressure:critical:2026-12-18", "title": "", "kind": "storage_pressure", "record_id": "critical",
+        ], now: .now))
+        let dates = try XCTUnwrap(PaperworkDeadlineCounts(["overdue": 2, "today": 1, "next_seven_days": 4]))
+        XCTAssertEqual(HomeSignal.choose(attention: [critical], paperwork: dates, pendingApprovals: 2)?.destination, .settings)
+        XCTAssertEqual(HomeSignal.choose(attention: [], paperwork: dates, pendingApprovals: 2)?.kind, .overdue)
+        XCTAssertEqual(HomeSignal.choose(attention: [], paperwork: nil, pendingApprovals: 2)?.destination, .activity)
+        let upcoming = try XCTUnwrap(PaperworkDeadlineCounts(["overdue": 0, "today": 0, "next_seven_days": 4]))
+        XCTAssertNil(HomeSignal.choose(attention: [], paperwork: upcoming, pendingApprovals: 0))
+        XCTAssertNil(HomeSignal.choose(attention: [], paperwork: nil, pendingApprovals: nil))
+    }
+}

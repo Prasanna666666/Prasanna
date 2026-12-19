@@ -21,9 +21,10 @@ public struct HistoryEntry: Identifiable, Equatable {
     public var pinned: Bool
     public var archived: Bool
     public let answer: HistoryAnswer
+    public let sourceScope: Set<String>?
 
-    public init(id: String, question: String, createdAt: String, state: String, pinned: Bool, archived: Bool, answer: HistoryAnswer) {
-        self.id = id; self.question = question; self.createdAt = createdAt; self.state = state; self.pinned = pinned; self.archived = archived; self.answer = answer
+    public init(id: String, question: String, createdAt: String, state: String, pinned: Bool, archived: Bool, answer: HistoryAnswer, sourceScope: Set<String>? = nil) {
+        self.id = id; self.question = question; self.createdAt = createdAt; self.state = state; self.pinned = pinned; self.archived = archived; self.answer = answer; self.sourceScope = sourceScope
     }
 
     /// The task's state in plain words, never its code.
@@ -34,7 +35,12 @@ public struct HistoryEntry: Identifiable, Equatable {
         switch answer {
         case .ready: return nil
         case .withheld: return Withdrawal.removedNotice
-        case .noAnswer: return "This question ended without an answer."
+        case .noAnswer:
+            let phase = TaskPhase.from(coreState: state)
+            if phase == .cancelled || phase == .expired, let end = TaskEnding.ended(phase, reason: nil) {
+                return [end.detail, end.nextStep].compactMap { $0 }.joined(separator: " ")
+            }
+            return "This question ended without an answer."
         case .pending: return "Atlas is still working on this question."
         }
     }
@@ -106,7 +112,8 @@ public enum HistoryOutcome {
             guard let id = item["task_id"] as? String, !id.isEmpty, let question = item["question"] as? String else { return nil }
             return HistoryEntry(
                 id: id, question: question, createdAt: item["created_at"] as? String ?? "", state: item["state"] as? String ?? "",
-                pinned: item["pinned"] as? Bool ?? false, archived: item["archived"] as? Bool ?? false, answer: HistoryAnswer.from(item["answer"] as? String)
+                pinned: item["pinned"] as? Bool ?? false, archived: item["archived"] as? Bool ?? false, answer: HistoryAnswer.from(item["answer"] as? String),
+                sourceScope: (item["source_scope"] as? [String]).map { Set($0) }
             )
         }
         let page = HistoryPage(entries: entries, more: response["more"] as? Bool ?? false)
@@ -190,5 +197,24 @@ public enum HistoryRunner {
         } catch {
             return .notice((error as? AtlasError)?.message ?? Catalogue.shared.error("internal_error"))
         }
+    }
+}
+
+/// Home uses the same durable conversations as Ask and never restores a stale in-memory activity row.
+public enum HomeContinuity {
+    public static let visibleCount = 3
+
+    public static func entries(_ page: HistoryPage, permitted: Set<String>) -> [HistoryEntry] {
+        let eligible = page.entries.compactMap { entry -> (HistoryEntry, Date)? in
+            guard !entry.archived, entry.answer == .ready || entry.answer == .pending,
+                  let originalScope = entry.sourceScope, originalScope.isSubset(of: permitted),
+                  let date = SourceAccessHistory.date(entry.createdAt) else { return nil }
+            return (entry, date)
+        }
+        let newest = eligible.sorted { left, right in
+            left.1 == right.1 ? left.0.id < right.0.id : left.1 > right.1
+        }
+        var seen = Set<String>()
+        return newest.compactMap { seen.insert($0.0.id).inserted ? $0.0 : nil }.prefix(visibleCount).map { $0 }
     }
 }

@@ -34,4 +34,17 @@ final class ReviewTests: XCTestCase {
         guard case .unavailable(.unknownState) = ReviewOutcome.from([:]) else { return XCTFail() }
         guard case .unavailable(.unknownState) = ReviewOutcome.from(["status": "completed", "sections": []]) else { return XCTFail() }
     }
+    func testTimedOutReviewSectionsAreExplainedWithoutFillingInTheirFigures() {
+        let raw: [String: Any] = [
+            "status": "expired", "sections": [["area": "calendar", "state": "ready", "summary": "No events overlap."]],
+            "tasks": [["task": "calendar", "state": "completed"], ["task": "finance", "state": "expired"],
+                      ["task": "health", "state": "skipped"], ["task": "compose", "state": "skipped"]],
+        ]
+        guard case .loaded(let result) = ReviewOutcome.from(raw) else { return XCTFail("show the parts that finished") }
+        XCTAssertEqual(result.sections.map(\.id), ["calendar", "finance", "health"])
+        XCTAssertTrue(result.sections[1].summary.contains("ran out of time"))
+        XCTAssertTrue(result.sections[2].summary.contains("didn’t start"))
+        XCTAssertFalse(result.sections[1].needsAction)
+        XCTAssertTrue(result.note?.contains("only shows the parts that finished") == true)
+    }
 }

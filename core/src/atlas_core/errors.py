@@ -26,6 +26,7 @@ TABLE: dict[str, tuple[int, str, bool]] = {
 # codes only an API 1.1 route ever answers with (the 1.1 ErrorCode adds them; a 1.0 route never raises one)
 TABLE_1_1: dict[str, tuple[int, str, bool]] = {
     "network_unavailable": (503, "Atlas cannot reach the Internet right now. Answers from your own sources are not affected.", True),
+    "network_busy": (429, "Public requests are temporarily limited. Wait a minute before trying again. Local answers are not affected.", True),
 }
 
 

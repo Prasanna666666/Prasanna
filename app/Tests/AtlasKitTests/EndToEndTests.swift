@@ -2,6 +2,27 @@ import CryptoKit
 import XCTest
 @testable import AtlasKit
 
+final class PackagedRuntimeTests: XCTestCase {
+    func testPackagedModelTrustNeverFallsBackToApplicationSupport() {
+        let pinned = URL(fileURLWithPath: "/bundle/AtlasModel/manifest.pub")
+        let mutable = URL(fileURLWithPath: "/support/models/manifest.pub")
+        XCTAssertEqual(CoreLauncher.modelTrustArguments(requiresBundled: true, bundledKey: pinned, developmentKey: mutable), ["--manifest-pubkey", pinned.path])
+        XCTAssertEqual(CoreLauncher.modelTrustArguments(requiresBundled: true, bundledKey: nil, developmentKey: mutable), [])
+        XCTAssertEqual(CoreLauncher.modelTrustArguments(requiresBundled: false, bundledKey: nil, developmentKey: mutable), ["--manifest-pubkey", mutable.path])
+    }
+
+    func testPackagedRuntimeNeverUsesADevelopmentInterpreter() {
+        let bundled = URL(fileURLWithPath: "/bundle/Contents/Resources/python/bin/python3")
+        let override = URL(fileURLWithPath: "/development/bin/python3")
+        let packaged = CoreLauncher.runtime(requiresBundled: true, bundled: bundled, development: override)
+        XCTAssertEqual(packaged.executable, bundled)
+        XCTAssertEqual(packaged.flags, ["-I", "-B"])
+        XCTAssertNil(CoreLauncher.runtime(requiresBundled: true, bundled: nil, development: override).executable)
+        XCTAssertEqual(CoreLauncher.runtime(requiresBundled: false, bundled: bundled, development: override).executable, override)
+        XCTAssertEqual(LaunchState.from(launchError: "bundled runtime unavailable").message, "This copy of Atlas is incomplete. Reinstall Atlas and open it again.")
+    }
+}
+
 /// These tests launch the production host. Read its Keychain inventory from the
 /// installed Core so a newly added store cannot leak into the next test.
 enum CoreTestKeychain {
@@ -169,12 +190,13 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual((try owner.consent()["grants"] as? [Any])?.count, 0)
     }
 
-    func testAStaleSocketFileAndAStalePidFileDoNotPreventStartingAndAnUnrelatedPidIsNeverKilled() throws {
+    func testAStaleSocketAndAStalePidFileDoNotPreventStartingAndAnUnrelatedPidIsNeverKilled() throws {
         guard ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] != nil || ProcessInfo.processInfo.environment["CI"] != nil else { throw XCTSkip("ATLAS_CI_PYTHON is not set") }
         let py = try python(), w = try workspace()
         try CoreTestKeychain.verifyEmpty(python: py)
         try FileManager.default.createDirectory(atPath: (w.socket as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: w.socket, contents: Data("stale".utf8))  // a leftover file where the socket goes
+        let staleSocket = try listen(on: w.socket)
+        close(staleSocket)  // a real socket node with no listener, not an ordinary file
         let unrelated = Process()  // an unrelated process whose pid is written in the pid file: it must survive
         unrelated.executableURL = URL(fileURLWithPath: "/bin/sleep")
         unrelated.arguments = ["30"]
@@ -228,18 +250,36 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    func testAnUnansweredSocketFileIsRemovedAndAnAnsweredOneIsReported() throws {
+    func testOrdinaryFileAndSymlinkAtSocketPathArePreservedWithoutStartingCore() throws {
         let w = try workspace()
         try FileManager.default.createDirectory(atPath: (w.socket as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: w.base) }
-        FileManager.default.createFile(atPath: w.socket, contents: Data("stale".utf8))
+        let bytes = Data("private owner data".utf8)
+        let atSocket = URL(fileURLWithPath: w.socket)
+        let target = w.base.appendingPathComponent("unrelated")
+        let launcher = CoreLauncher(executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
+        try bytes.write(to: atSocket)
+        XCTAssertThrowsError(try launcher.start(dataDir: w.dataDir, socket: w.socket))
+        XCTAssertEqual(try Data(contentsOf: atSocket), bytes)
+        try FileManager.default.removeItem(at: atSocket)
+        try bytes.write(to: target)
+        try FileManager.default.createSymbolicLink(at: atSocket, withDestinationURL: target)
+        XCTAssertThrowsError(try launcher.start(dataDir: w.dataDir, socket: w.socket))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: atSocket.path), target.path)
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+        XCTAssertFalse(launcher.isRunning)
+    }
+
+    func testSwiftLauncherLeavesAnUnansweredSocketForCoreToInspectAndReplace() throws {
+        let w = try workspace()
+        try FileManager.default.createDirectory(atPath: (w.socket as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: w.base) }
+        let listener = try listen(on: w.socket)
+        close(listener)
         XCTAssertFalse(CoreLauncher.isAnswering(socket: w.socket))
         let launcher = CoreLauncher(executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
-        try launcher.reapLeftovers(socket: w.socket)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: w.socket))
-        let listener = try listen(on: w.socket)
-        defer { close(listener) }
-        XCTAssertTrue(CoreLauncher.isAnswering(socket: w.socket))
+        try launcher.reapLeftovers(socket: w.socket, dataDir: w.dataDir)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: w.socket))
     }
 
     func testACoreThatExitsBecauseTheKeychainIsLockedIsReportedAsNeedingOwnerSignIn() throws {

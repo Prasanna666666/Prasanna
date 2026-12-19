@@ -1,0 +1,233 @@
+"""Ephemeral proof for explicitly reviewed originals and one explicitly authorized private domain."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import islice
+from typing import Any
+
+from .attachment_answer import MAX_QUESTION, _check_reviewed_text, _pair_part, _passages, _PrivateAttachment
+from .errors import CoreError
+from .evidence import CitationError, SourceStore, StoredSource, check_citation
+from .gate import ContextBuilder, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels, generate_authorized_context
+from .policy import PURPOSE, PermitToken, PolicyEngine, PolicyViolation
+from .rules import Rules, load_rules
+
+_MAX_CANDIDATES = 8
+_MAX_REVIEWED_MAIL_BYTES = 12_000
+_MAX_PER_SOURCE = 2
+
+
+class _JoinedSources:
+    def __init__(
+        self,
+        picked: _PrivateAttachment,
+        domain: str,
+        store: SourceStore,
+        policy: PolicyEngine,
+        token: PermitToken,
+        clock: Callable[[], datetime],
+        *,
+        document: _PrivateAttachment | None = None,
+    ) -> None:
+        self.domain, self.store = domain, store
+        self.originals = (picked,) if document is None else (picked, document)
+        self.policy, self.token, self.clock = policy, token, clock
+        self.ids: set[str] = set()
+
+    def permitted(self) -> bool:
+        now = self.clock()
+        return (
+            all(item.authority() for item in self.originals)
+            and self.token.allows(self.domain, now)
+            and self.policy.revalidate(self.token, now)[0] == {self.domain}
+        )
+
+    def get(self, source_id: str) -> StoredSource | None:
+        for item in self.originals:
+            if source_id == item.source.source_id:
+                return item.get(source_id)
+        if source_id not in self.ids or not self.permitted():
+            return None
+        source = self.store.get(source_id)
+        return source if source is not None and source.source_type == self.domain and self.permitted() else None
+
+    def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        if source_type == self.domain and self.permitted():
+            grant, ceiling = self.token.grants[self.domain]
+            # Mirror only the still-current real grant, never a new or broader grant.
+            return [{"grant_id": grant, "purpose": PURPOSE, "expires_at": self.token.expires_at.isoformat(), "revoked": False, "max_sensitivity": ceiling}]
+        return [grant for item in self.originals for grant in item.grants_for(source_type)]
+
+    def bounded(self, retriever: Retriever) -> Retriever:
+        return _ExplicitDomainRetriever(self, retriever)
+
+
+@dataclass(frozen=True)
+class _ExplicitDomainRetriever:
+    joined: _JoinedSources
+    underlying: Retriever
+
+    def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
+        if source_type != self.joined.domain or not self.joined.permitted():
+            raise PolicyViolation("passage_not_permitted")
+        for p in islice(self.underlying.search(source_type, query), _MAX_CANDIDATES):
+            if not self.joined.permitted() or p["evidence"]["source_type"] != source_type:
+                raise PolicyViolation("passage_not_permitted")
+            source_id = p["evidence"]["source_id"]
+            if any(source_id == item.source.source_id for item in self.joined.originals):
+                raise PolicyViolation("passage_not_permitted")
+            self.joined.ids.add(source_id)
+            yield p
+
+
+@dataclass(frozen=True)
+class ReviewedDocument:
+    text: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class ReviewedDomainRequest:
+    text: str
+    digest: str
+    question: str
+    domain: str
+    grant_id: str
+    document: ReviewedDocument | None = None
+
+
+@dataclass(frozen=True)
+class ReviewedDomainAsk:
+    store: SourceStore
+    policy: PolicyEngine
+    retriever: Retriever
+    model: ModelGateway
+    clock: Callable[[], datetime]
+
+    def answer(
+        self,
+        request: ReviewedDomainRequest,
+        owner_current: Callable[[], bool],
+        *,
+        provider_message: bool = False,
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Only the mail port can supply a verified MIME snapshot; local files must match the excerpt digest."""
+        if provider_message:
+            if not request.text.strip() or len(request.text.encode("utf-8")) > _MAX_REVIEWED_MAIL_BYTES:
+                raise CoreError("invalid_request")
+        else:
+            _check_reviewed_text(request.text, request.digest)
+        if request.document is not None:
+            if not provider_message:
+                raise CoreError("invalid_request")
+            _check_reviewed_text(request.document.text, request.document.digest)
+        query = request.question.strip()
+        rules = load_rules()
+        if not rules.is_restricted(request.domain) or not 1 <= len(query) <= MAX_QUESTION or not query.isprintable():
+            raise CoreError("invalid_request")
+        _, token = self.policy.decide((request.domain,), self.clock())
+        if token is None or token.grants[request.domain][0] != request.grant_id or not owner_current():
+            raise CoreError("source_denied")
+        kind = rules.mail_index_source if provider_message else rules.document_index_source
+        picked = _pair_part(request.text, "reviewed-" + uuid.uuid4().hex, kind, owner_current, rules)
+        document = (
+            None
+            if request.document is None
+            else _pair_part(
+                request.document.text,
+                "reviewed-" + uuid.uuid4().hex,
+                rules.document_index_source,
+                owner_current,
+                rules,
+            )
+        )
+        joined = _JoinedSources(picked, request.domain, self.store, self.policy, token, self.clock, document=document)
+        labels, policy = SourceLabels(joined, rules), PolicyEngine(joined, rules)
+        try:
+            return self._generate(request, query, joined, labels, policy, rules)
+        except PolicyViolation:
+            raise CoreError("source_denied") from None
+        except ModelUnavailable:
+            raise CoreError("model_unavailable") from None
+
+    def _generate(
+        self, request: ReviewedDomainRequest, query: str, joined: _JoinedSources, labels: SourceLabels, policy: PolicyEngine, rules: Rules
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        kinds = (*[item.source.source_type for item in joined.originals], request.domain)
+        now = self.clock()
+        _, combined = policy.decide(kinds, now)
+        if combined is None or combined.permitted != frozenset(kinds):
+            raise PolicyViolation("passage_not_permitted")
+        domain = GatedRetrieval(labels).fetch(combined, joined.bounded(self.retriever), query, now, policy, self.clock, only=request.domain)
+        passages = [p for item in joined.originals for p in _passages(item.source, query)[:_MAX_PER_SOURCE]] + domain.passages[:_MAX_PER_SOURCE]
+        context = ContextBuilder(labels, rules).build(combined, query, passages, self.clock())
+        if {p["evidence"]["source_type"] for p in context.passages} != set(kinds):
+            return _report(request, (), rules.document_index_source), joined.permitted
+        draft = generate_authorized_context(self.model, labels, policy, combined, context, self.clock)
+        report = _report(request, _checked(draft.citations, context.passages, joined), rules.document_index_source)
+
+        def current() -> bool:
+            moment = self.clock()
+            return (
+                joined.permitted()
+                and all(
+                    combined.allows_item(p["evidence"]["source_type"], label, moment)
+                    for p, label in zip(context.passages, labels.exact_batch(context.passages), strict=True)
+                )
+                and joined.permitted()
+            )
+
+        if not current():
+            raise PolicyViolation("passage_not_permitted")
+        return report, current
+
+
+def _checked(
+    citations: Sequence[dict[str, Any]],
+    passages: Sequence[dict[str, Any]],
+    sources: SourceStore,
+) -> list[dict[str, Any]]:
+    """Ignore generated prose. Every returned quote must match a supplied span in one current original."""
+    validated = []
+    try:
+        for cite in citations:
+            ref, quote = cite["evidence"], cite["quote"]
+            if not isinstance(quote, str) or not quote.strip() or not any(p["evidence"] == ref for p in passages):
+                return []
+            check_citation(cite, sources)
+            validated.append({"evidence": ref, "quote": quote})
+    except (CitationError, KeyError, TypeError):
+        return []
+    return validated
+
+
+def _report(request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]], document_kind: str) -> dict[str, Any]:
+    picked: list[str] = []
+    document: list[str] = []
+    domain: list[dict[str, Any]] = []
+    for cite in citations:
+        quote, kind = cite["quote"], cite["evidence"]["source_type"]
+        if kind == request.domain:
+            item = {"evidence": cite["evidence"], "quote": quote}
+            if item not in domain:
+                domain.append(item)
+        elif request.document is not None and kind == document_kind:
+            if quote not in document:
+                document.append(quote)
+        elif quote not in picked:
+            picked.append(quote)
+    all_verified = bool(picked and domain and (request.document is None or document))
+    result: dict[str, Any] = {
+        "status": "verified_quotes" if all_verified else "not_verified",
+        "original_sha256": request.digest,
+        "domain": request.domain,
+        "file_quotes": picked[:_MAX_PER_SOURCE] if all_verified else [],
+        "domain_citations": domain[:_MAX_PER_SOURCE] if all_verified else [],
+    }
+    if request.document is not None:
+        result.update(document_sha256=request.document.digest, document_quotes=document[:_MAX_PER_SOURCE] if all_verified else [])
+    return result

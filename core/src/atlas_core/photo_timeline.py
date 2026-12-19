@@ -1,0 +1,92 @@
+"""Owner-authorised photo metadata timeline. Never reads pixels, paths, locations or albums."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections import Counter
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from typing import Any
+
+from .records import Record
+
+MAX_INPUT = 5000
+MAX_RECENT = 100
+PIXEL_SIZE = re.compile(r"[1-9][0-9]{0,5}x[1-9][0-9]{0,5}")
+
+
+class PhotoPageChanged(ValueError):
+    pass
+
+
+def timeline(records: Iterable[Record], source_type: str, now: datetime, filters: dict[str, str], *, grant: str = "") -> dict[str, Any]:
+    """Group available metadata by UTC month; even a complete computation is not proof of total library coverage."""
+    months: dict[str, Counter[str]] = {}
+    seen, assets = set(), []
+    for record in records:
+        if record.domain != source_type or record.record_id in seen:
+            continue
+        seen.add(record.record_id)
+        asset = _asset(record, now)
+        if asset is None:
+            continue
+        month = asset["taken_at"][:7]
+        if (
+            filters.get("item", asset["id"]) != asset["id"]
+            or ("at" in filters and asset["taken_at"].replace("+00:00", "Z") != filters["at"])
+            or filters.get("month", month) != month
+            or filters.get("kind", asset["kind"]) != asset["kind"]
+            or (filters.get("favourite") == "true" and not asset["favourite"])
+        ):
+            continue
+        months.setdefault(month, Counter())[asset["kind"]] += 1
+        assets.append(asset)
+    assets.sort(key=lambda row: (row["taken_at"], row["id"]), reverse=True)
+    paging = _paging(assets, filters, grant) if "item" not in filters else {}
+    offset = paging.get("offset", 0)
+    return {
+        "state": "metadata_snapshot",
+        **paging,
+        "total_in_snapshot": len(assets),
+        "latest": assets[offset : offset + MAX_RECENT],
+        "months": [{"month": month, "photos": counts["photo"], "videos": counts["video"]} for month, counts in sorted(months.items(), reverse=True)[:36]],
+    }
+
+
+def _paging(assets: list[dict[str, Any]], filters: dict[str, str], grant: str) -> dict[str, Any]:
+    cursor = filters.get("cursor")
+    if len(assets) <= MAX_RECENT and not cursor:
+        return {}
+    stamp = hashlib.sha256(json.dumps([grant, {key: value for key, value in filters.items() if key != "cursor"}, assets], sort_keys=True).encode()).hexdigest()
+    offset = 0
+    if cursor:
+        raw, expected = cursor.split(":", 1)
+        offset = int(raw)
+        if expected != stamp or offset >= len(assets) or offset % MAX_RECENT:
+            raise PhotoPageChanged
+    return {
+        "offset": offset,
+        "next_cursor": f"{offset + MAX_RECENT}:{stamp}" if offset + MAX_RECENT < len(assets) else None,
+        "previous_cursor": f"{max(0, offset - MAX_RECENT)}:{stamp}" if offset else None,
+    }
+
+
+def _asset(record: Record, now: datetime) -> dict[str, Any] | None:
+    fields = record.fields
+    try:
+        when = datetime.fromisoformat(fields["taken"].replace("Z", "+00:00"))
+        if when.utcoffset() is None or when > now or fields["kind"] not in ("photo", "video"):
+            return None
+        stamp = when.astimezone(UTC).replace(microsecond=0).isoformat()
+    except (KeyError, ValueError, OverflowError):
+        return None
+    size = fields.get("size", "")
+    return {
+        "id": "p" + hashlib.sha256(record.record_id.encode()).hexdigest()[:24],
+        "taken_at": stamp,
+        "kind": fields["kind"],
+        "size": size if PIXEL_SIZE.fullmatch(size) else None,
+        "favourite": fields.get("favourite") == "yes",
+    }

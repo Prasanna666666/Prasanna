@@ -6,86 +6,204 @@ evidence checks.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from typing import Any, Protocol
 
-from .answer import NO_EVIDENCE_TEXT, AnswerInput, build_envelope, denied_envelope, find_conflicts, stopped_envelope, withheld_envelope
+from . import ask_workforce
+from .answer import NO_EVIDENCE_TEXT, AnswerInput, build_envelope, denied_envelope, find_conflicts, recheck_saved_answer, stopped_envelope, withheld_envelope
+from .attachment_answer import _check_reviewed_text
 from .coverage import Provider as CoverageProvider
 from .coverage import build_coverage, required_limitations
-from .egress import Denied, EgressGateway, TaintSet
+from .cricket_snapshot import historical_cricket
+from .documents import RESULT_LIMIT as PER_SOURCE_RESULT_LIMIT
+from .egress import Denied, EgressGateway, TaintSet, public_result
 from .errors import CoreError, user_error
 from .events import SafeLog
-from .evidence import CitationError, SourceStore, resolve
+from .evidence import CitationError, SourceStore, StoredSource, preview_context, resolve_stored
 from .exact import ExactError, compute
-from .explain import inspect
+from .explain import inspect, location, place_words
 from .finance_calc import (
     MONEY_DOMAIN,
     CalcError,
     budget_lines,
     by_category,
     by_month,
+    cash_flow,
+    finance_archive_page,
+    historical_documents,
+    historical_holdings,
     month_over_month,
+    monthly_evidence,
+    only,
+    planned_bills,
     possible_duplicates,
     previous_month,
+    recent_monthly_charges,
+    recorded_money,
     statement_checks,
     transactions,
     unusual,
 )
-from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retriever, SourceLabels, task_mode
-from .health_calc import HEALTH_DOMAIN, summarise
+from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retrieved, Retriever, SourceLabels, task_mode
+from .goal_workflow import prepare_goal, reviewed_line_refs
+from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
+from .ingredient_check import check_label
+from .investment_preview import SnapshotError
+from .investment_preview import payload as investment_payload
+from .investment_preview import preview as investment_preview
+from .legacy_vault import unlocked_legacy_vault
+from .migration import MigrationError, legacy_packing_preview
+from .news_desk import briefing_payload
+from .news_file import imported_feed
 from .orchestrator import supervise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
 from .records import Record
 from .review import run_review
 from .rules import load_rules
-from .tasks import STEPS, TERMINAL, TaskStore
+from .sports_schedule import ScheduleError
+from .sports_schedule import preview as sports_schedule_preview
+from .tasks import STEPS, TERMINAL, TaskStore, never_published
+from .trip_compare import compare_trips
 from .values import LanguageIn
+from .wall_time import WallTimeError, resolve_wall_time
 
 HIGHLIGHTS_QUESTION = "What are the most important things in my enabled sources right now? Give a short summary with the key dates and any follow-ups."
+WATCH_REVIEW_QUESTION = "Prepare a short review of these changed local records. Cite key facts and dates. Do not infer changes from missing records."
+WATCH_EXCERPT_LIMIT = 400
+GOAL_SOURCE_EXCERPT_LIMIT = 400  # only whole short evidence spans, not clipped false quotes
 FINAL_STATE = {"verified": "completed", "partially_verified": "partially_completed", "unverified": "partially_completed"}
 FAIL_REASON = {"failed": "citation_failed"}
+
+
+def format_passage_location(where: dict[str, Any]) -> str:
+    return place_words(where)
+
+
+class WorkspacePort(Protocol):
+    def list(self, space: str) -> dict[str, Any]: ...
+    def save(self, body: dict[str, Any]) -> dict[str, Any]: ...
+    def preview_record(self, space: str, reference: str, version: int) -> dict[str, Any]: ...
+    def open(self, space: str, item_id: str) -> dict[str, Any]: ...
+    def remove(self, space: str, item_id: str) -> dict[str, bool]: ...
+
+
+class DirectMailPort(Protocol):
+    def request(
+        self,
+        owner: str,
+        provider: str,
+        operation: str,
+        body: dict[str, Any],
+        current: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]: ...
+
+
+class SelectedAttachmentPort(Protocol):
+    def available(self, owner_current: Callable[[], bool]) -> bool: ...
+    def answer_available(self) -> bool: ...
+    def may_deliver(self, owner: str, ticket: str) -> bool: ...
+    def request(self, operation: str, owner: str, body: dict[str, Any], owner_current: Callable[[], bool]) -> dict[str, Any]: ...
 
 
 class ConsentPort(Protocol):
     """What the API needs for the owner's consent and the index status (implemented by `consent.ConsentService`; every call is audited and single-use by request id)."""
 
     def state(self) -> dict[str, Any]: ...
+    def recent_access_changes(self) -> dict[str, Any]: ...
     def enable(self, sources: list[str], request_id: str) -> dict[str, Any]: ...
     def revoke(self, grant_id: str, request_id: str) -> dict[str, Any]: ...
     def index_status(self) -> dict[str, Any]: ...
+    def document_scan_source(self) -> str: ...
+    def document_scan_budget(self, amount: int | None = None, expected_grant: str | None = None) -> dict[str, Any]: ...
     def unreadable_files(self) -> dict[str, Any]: ...
+    def unreadable_page(self, source: str, cursor: str | None) -> dict[str, Any]: ...
     def unreadable_file(self, file_id: str) -> dict[str, Any]: ...
+    def unreadable_scan_input(
+        self,
+        file_id: str,
+        page: int,
+        expected_version: str,
+        *,
+        prepare: bool = False,
+        is_owner_current: Callable[[], bool] = lambda: True,
+    ) -> dict[str, Any]: ...
+    def search_document_ocr_drafts(self, query: str) -> dict[str, Any]: ...
+    def change_document_ocr_review(self, request: dict[str, Any], is_owner_current: Callable[[], bool]) -> dict[str, bool]: ...
+    def retry_unreadable_file(self, file_id: str) -> dict[str, Any]: ...
+
+
+class HeatingSchedulePort(Protocol):
+    def status(self) -> dict[str, Any]: ...
+    def arm(self, request: dict[str, Any], *, owner: str) -> dict[str, Any]: ...
+    def stop(self, expected: str, *, owner: str) -> dict[str, Any]: ...
 
 
 class OpsPort(Protocol):
     """What the API needs for the owner's actions and a device's sync (implemented by `operations.Operations`)."""
 
-    def act(self, action: str, payload: dict[str, Any], idempotency_key: str, approval_id: str | None) -> dict[str, Any]: ...
-    def approve(self, approval_id: str) -> dict[str, Any]: ...
-    def undo(self, action_id: str) -> dict[str, Any]: ...
+    def copy_legacy_project_group(
+        self,
+        payload: dict[str, Any],
+        key: str,
+        *,
+        owner_active: Callable[[], bool],
+        library_case: bool = False,
+    ) -> dict[str, Any]: ...
+    def act(
+        self, action: str, payload: dict[str, Any], idempotency_key: str, approval_id: str | None, *, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]: ...
+    def stop_preparation(self, request_key: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def save_preparation(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def travel_workflow(self, request: dict[str, Any], *, apply: bool, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def approve(self, approval_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def approval_history(self, query: str) -> dict[str, Any]: ...
+    def pending_approvals(self) -> dict[str, Any]: ...
+    def review_approval(self, approval_id: str) -> dict[str, Any]: ...
+    def decline(self, approval_id: str) -> dict[str, Any]: ...
+    def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def receipts(self) -> dict[str, Any]: ...
+    def receipt_page(self, cursor: str | None = None, action_id: str | None = None) -> dict[str, Any]: ...
+    def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]: ...
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]: ...
     def attention(self) -> dict[str, Any]: ...
-    def records(self, domain: str) -> dict[str, Any]: ...
-    def bulk_preview(self, request: dict[str, Any]) -> dict[str, Any]: ...
-    def bulk_execute(self, preview_id: str, set_digest: str, count: int) -> dict[str, Any]: ...
-    def bulk_undo(self, bulk_id: str) -> dict[str, Any]: ...
+    def paperwork_deadlines(self, today: date) -> dict[str, int] | None: ...
+    def records(self, domain: str, cursor: str | None = None) -> dict[str, Any]: ...
+    def bulk_preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]: ...
+    def bulk_execute(
+        self, preview_id: str, set_digest: str, count: int, *, owner: str | None = None, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]: ...
+    def bulk_status(self, bulk_id: str) -> dict[str, Any]: ...
+    def bulk_undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
 class ChangesPort(Protocol):
     """What the API needs for "what changed since I last looked" (implemented by `changes.ChangeLog`)."""
 
+    def authorization_snapshot(self) -> Callable[[], bool]: ...
     def summary(self) -> dict[str, Any]: ...
     def page(self, cursor: str | None) -> dict[str, Any]: ...
-    def seen(self, through_seq: int, sources_digest: str, receipt: str | None = None) -> dict[str, Any]: ...
+    def seen(
+        self,
+        through_seq: int,
+        sources_digest: str,
+        receipt: str | None = None,
+        *,
+        owner_active: Callable[[], bool] = lambda: True,
+        grants_current: Callable[[], bool] = lambda: True,
+    ) -> dict[str, Any]: ...
 
 
 class DevicesPort(Protocol):
     """What the API needs for device pairing and revocation (implemented by `operations.DeviceOperations`)."""
 
+    def authenticate_reply(self, message: bytes) -> tuple[str, str] | None: ...
     def offer(self, by_client: str) -> dict[str, Any]: ...
     def pair(self, body: dict[str, Any]) -> dict[str, Any]: ...
     def listing(self) -> dict[str, Any]: ...
@@ -96,68 +214,107 @@ class ConnectorsPort(Protocol):
     """What the API needs for connectors (implemented by `connectors.ConnectorHub`)."""
 
     def listing(self) -> dict[str, Any]: ...
-    def link(self, connector_id: str, fields: Mapping[str, str]) -> dict[str, Any]: ...
-    def check(self, connector_id: str) -> dict[str, Any]: ...
-    def unlink(self, connector_id: str) -> dict[str, Any]: ...
+    def link(self, connector_id: str, fields: Mapping[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def check(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def unlink(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
+    def preview_protected_connection(self, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
+    def reconnect_protected_connection(self, path: Path, phrase: str, review: str, address: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def watcher_binding(self, connector_id: str) -> str | None: ...
+    def home_energy(self, change_at: datetime | None = None) -> dict[str, Any]: ...
+    def home_device_state(self) -> dict[str, Any]: ...
+    def work_projects(self) -> dict[str, Any]: ...
+    def github_issues(self) -> dict[str, Any]: ...
+    def travel_booking_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]: ...
+    def shopping_purchase_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]: ...
 
 
 class NotificationsPort(Protocol):
     """What the API needs for the owner's in-app notifications (implemented by `watchers.NotificationCenter`)."""
 
     def listing(self) -> dict[str, Any]: ...
-    def read(self, item_id: str) -> dict[str, Any]: ...
-    def dismiss(self, item_id: str) -> dict[str, Any]: ...
-    def set_category(self, category: str, on: bool) -> dict[str, Any]: ...
+    def read(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def dismiss(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def set_category(self, category: str, on: bool, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+
+
+class XTimelinePort(Protocol):
+    """Owner-confirmed metered read boundary; no task, stored credential or shared model context."""
+
+    def preview(self, owner: str, account: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
+    def read(self, owner: str, body: dict[str, str], *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
 
 
 class WebPort(Protocol):
+    def stop_wikipedia(self, owner: str, key: str) -> dict[str, bool]: ...
+    def search_wikipedia(self, owner: str, key: str, query: str, authorized: Callable[[], bool]) -> tuple[dict[str, object], Callable[[], bool]]: ...
+
     """What the API needs for reading a page the owner chose (implemented by `web.WebReader`)."""
 
     def hosts(self) -> dict[str, Any]: ...
-    def add(self, host: str) -> dict[str, Any]: ...
-    def remove(self, host: str) -> dict[str, Any]: ...
-    def read(self, url: str) -> dict[str, Any]: ...
+    def permission_generation(self) -> int: ...
+    def add(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, Any]: ...
+    def remove(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, Any]: ...
+    def read(self, url: str, *, as_feed: bool = False, outline: bool = False, request_active: Callable[[], bool] | None = None) -> dict[str, Any]: ...
 
 
 class UpdatesPort(Protocol):
     """What the API needs for updates (implemented by `updater.UpdateOperations`). A failure raises an object with a `code`."""
 
     def status(self) -> dict[str, Any]: ...
-    def install_from(self, folder: Any) -> dict[str, Any]: ...
-    def rollback(self) -> dict[str, Any]: ...
+    def install_from(self, folder: Any, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def verify_selected_app(self, version: str) -> dict[str, Any]: ...
+    def rollback(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
 class BackupsPort(Protocol):
     """What the API needs for the owner's scheduled backups (implemented by `backup_schedule.BackupSchedule`)."""
 
     def status(self, refused: str | None = None) -> dict[str, Any]: ...
-    def configure(self, body: Mapping[str, Any]) -> dict[str, Any]: ...
-    def backup_now(self) -> dict[str, Any]: ...
-    def verify_now(self) -> dict[str, Any]: ...
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def backup_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def verify_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
 class BriefingPort(Protocol):
     """What the API needs for the owner's scheduled briefing (implemented by `briefing.BriefingService`)."""
 
     def view(self) -> dict[str, Any]: ...
-    def set_schedule(self, body: Mapping[str, Any]) -> dict[str, Any]: ...
+    def set_schedule(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
 class WatchersPort(Protocol):
     """What the API needs for the source watchers (implemented by `source_watch.SourceWatchers`)."""
 
     def listing(self) -> dict[str, Any]: ...
-    def configure(self, body: Mapping[str, Any]) -> dict[str, Any]: ...
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
 class MemoryPort(Protocol):
     """What the API needs for the owner's governed memory (implemented by `memory.MemoryStore`)."""
 
-    def remember(self, text: str, *, confidence: str = "confirmed", source: dict[str, str] | None = None, expires_at: str | None = None) -> dict[str, Any]: ...
-    def search(self, query: str = "", source_id: str | None = None) -> dict[str, Any]: ...
+    def remember(
+        self,
+        text: str,
+        *,
+        confidence: str = "confirmed",
+        source: dict[str, str] | None = None,
+        expires_at: str | None = None,
+        topic: str | None = None,
+        category: str | None = None,
+        cited: tuple[dict[str, Any], str] | None = None,
+    ) -> dict[str, Any]: ...
+    def search(
+        self, query: str = "", source_id: str | None = None, *, current_only: bool = False, exact_topic: bool = False, category: str | None = None
+    ) -> dict[str, Any]: ...
+    def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]: ...
+    def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]: ...
+    def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]: ...
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
-    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None) -> dict[str, Any]: ...
-    def delete(self, memory_ids: Any, reason: str = "owner_request") -> dict[str, Any]: ...
+    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
+    def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
     def deletions(self) -> dict[str, Any]: ...
 
 
@@ -168,30 +325,87 @@ class ModePort(Protocol):
     def set(self, mode: str) -> None: ...
 
 
-def _budget_view(records: list[Any], txs: list[Any], month: str) -> list[dict[str, Any]]:
-    """The month's spending against each monthly budget record (UC-017), computed by code in exact decimals in the budget's own currency."""
+FINANCE_BUDGET_LIMIT = 50
+FINANCE_STATEMENT_LIMIT = 24
+FINANCE_UNUSUAL_LIMIT = 20
+FINANCE_MONTH_LIMIT = 12
+
+
+def _budget_view(records: list[Any], txs: list[Any], month: str) -> tuple[list[dict[str, Any]], int]:
+    """The month's spending against each monthly budget record, exact and in the budget's own currency."""
     keys = ("month", "category", "currency")
+    lines = budget_lines(records, txs, month)
     return [
         {**{k: getattr(b, k) for k in keys}, "budget": str(b.budget), "spent": str(b.spent), "variance": str(b.variance), "state": b.state}
-        for b in budget_lines(records, txs, month)[:50]
+        for b in lines[:FINANCE_BUDGET_LIMIT]
+    ], max(0, len(lines) - FINANCE_BUDGET_LIMIT)
+
+
+def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
+    groups: dict[str, list[Any]] = {}
+    for tx in txs:
+        groups.setdefault(tx.currency, []).append(tx)
+    refunds: dict[str, dict[str, Decimal]] = {}
+    unique: dict[str, tuple[str, str, Decimal]] = {}
+    for record in records:
+        if record.domain != MONEY_DOMAIN or record.fields.get("kind") != "legacy_refund":
+            continue
+        currency, month, amount = record.fields["currency"], record.date[:7], recorded_money(record.fields["amount"])
+        current = (currency, month, amount)
+        if unique.setdefault(record.record_id, current) != current:
+            raise CalcError("conflicting_transaction_versions")
+    for currency, month, amount in unique.values():
+        values = refunds.setdefault(currency, {})
+        values[month] = values.get(month, Decimal(0)) + amount
+    rows = []
+    currencies = sorted(groups.keys() | refunds.keys())
+    for currency in currencies[:20]:
+        items = groups.get(currency, [])
+        by_month_refunds = refunds.get(currency, {})
+        month = max({t.month for t in items} | by_month_refunds.keys())
+        income, expense, net = cash_flow(items, month)
+        returned = by_month_refunds.get(month)
+        rows.append(
+            {
+                "currency": currency,
+                "month": month,
+                "income": str(income),
+                "expense": str(expense),
+                "net": str(net + returned) if returned is not None else str(net),
+                **({"refunds": str(returned)} if returned is not None else {}),
+            }
+        )
+    return {"cash_flow": rows, "more_cash_flow": len(currencies) > len(rows)} if rows else {}
+
+
+def _statement_view(records: list[Any], txs: list[Any]) -> tuple[list[dict[str, Any]], int]:
+    """Stated closing figures versus exact recorded entries, or statement-only when none exist."""
+    derived = ("income", "expenses", "computed_closing", "difference")
+    excluded = [
+        (r.fields["currency"], r.date[:10]) for r in records if r.domain == MONEY_DOMAIN and r.fields.get("kind") in ("legacy_transfer", "legacy_refund")
     ]
+    checks = statement_checks(records, txs)
 
-
-def _statement_view(records: list[Any], txs: list[Any]) -> list[dict[str, Any]]:
-    """Each statement's stated closing balance against its opening balance plus the period's income less its expenses (UC-017), exact; the latest 24."""
-    money = ("opening", "closing", "income", "expenses", "computed_closing", "difference")
-    return [
-        {
+    def rendered(s: Any) -> dict[str, Any]:
+        migrated = (s.statement_id or "").startswith("legacy-stmt-")
+        # A proven legacy statement includes only its exact archived debits/credits,
+        # including its own transfers and refunds; other accounts do not affect it.
+        partial = not s.archive_membership_verified if migrated else any(s.currency == currency and s.start <= day <= s.end for currency, day in excluded)
+        state = "recorded_only" if not s.transaction_ids else ("matched" if s.matched else "differs")
+        return {
             "period_start": s.start,
             "period_end": s.end,
             "currency": s.currency,
-            **{k: str(getattr(s, k)) for k in money},
-            "state": "matched" if s.matched else "differs",
-            "transaction_count": len(s.transaction_ids),
-            "transaction_ids": list(s.transaction_ids[:200]),
+            "opening": str(s.opening),
+            "closing": str(s.closing),
+            **{k: None if partial else str(getattr(s, k)) for k in derived},
+            "state": "archive_scope_incomplete" if partial else state,
+            "transaction_count": 0 if partial else len(s.transaction_ids),
+            "transaction_ids": [] if partial else list(s.transaction_ids[:200]),
+            **({"statement_id": s.statement_id} if s.statement_id is not None else {}),
         }
-        for s in statement_checks(records, txs)[-24:]
-    ]
+
+    return [rendered(s) for s in checks[-FINANCE_STATEMENT_LIMIT:]], max(0, len(checks) - FINANCE_STATEMENT_LIMIT)
 
 
 class SimulatedCrash(Exception):
@@ -234,16 +448,19 @@ def _now() -> datetime:
 
 @dataclass(frozen=True)
 class ResearchGate:
-    """Public web research is OFF unless both a gateway is configured AND `enabled` is set: an explicit live-network gate that nothing in the Core sets by itself."""
+    """Only standalone public research is enabled by shipping configuration."""
 
     gateway: EgressGateway | None = None
     enabled: bool = False
+    synthetic_task_research: bool = False  # Never persisted, exposed in settings, or enabled by a production host.
 
 
 # the gateway's refusal codes, mapped to the closed vocabulary of the `egress.decision` event
 EGRESS_REASON = {
     "private_content_in_request": "leak_check",
     "private_context_unavailable": "leak_check",
+    "provider_changed": "provider_disabled",
+    "request_authorization_ended": "grant_revoked",
     "identifier_in_request": "leak_check",
     "restricted_context": "restricted_domain",
     "destination_not_allowed": "url_not_permitted",
@@ -252,6 +469,7 @@ EGRESS_REASON = {
     "too_many_redirects": "redirect_blocked",
     "bad_request": "length_cap",
     "unavailable": "failed",
+    "network_busy": "length_cap",
 }
 
 
@@ -267,12 +485,43 @@ class Deps:
     clock: Callable[[], datetime] = _now
     coverage: Mapping[str, CoverageProvider] = field(default_factory=dict)  # per source type: what that index reports (used only to build the API 1.1 coverage)
     research: ResearchGate = field(default_factory=ResearchGate)
+    research_current: Callable[[], ResearchGate] | None = None
     health_records: Callable[[], list[Record]] | None = None  # the Health records, when this Core has a Health source (read only after the grant check)
     scope: Callable[[], list[str]] = (
         list  # the source types a question may use right now (a current grant and the platform permission; never a restricted domain)
     )
+    finance_for_review: Callable[[], tuple[list[Record], dict[str, tuple[str | None, int]]]] | None = None
     finance_records: Callable[[], list[Record]] | None = None  # the Finance records, when this Core has a Finance source (read only under a current grant)
     mode: Callable[[], str] | None = None  # the owner's selected model mode now; a task records it when it is asked and keeps it (UC-L09)
+    personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
+    owner_client_active: Callable[[str], bool] | None = None
+    watch_current: Callable[[str, str, str], bool] | None = None
+    watch_fingerprints: Callable[[str], Mapping[str, tuple[str, str | None]] | None] | None = None
+    derived_read_versions: Mapping[str, Callable[[], str]] = field(default_factory=dict)
+
+
+def _latest_finance_spending(primary: list[Any], spending: Mapping[str, Any], month: str) -> dict[str, Any]:
+    change = month_over_month(primary, month)
+    has_previous = previous_month(month) in spending
+    return {
+        "month": month,
+        "total": str(spending[month]),
+        "categories": [{"category": c, "total": str(t)} for c, t in sorted(by_category(primary, month).items(), key=lambda kv: (-kv[1], kv[0]))],
+        "previous_total": str(change.previous) if has_previous else None,
+        "delta": str(change.delta) if has_previous else None,
+        "percent": None if change.percent is None else str(change.percent),
+    }
+
+
+def _other_finance_currencies(txs: list[Any], others: list[str]) -> list[dict[str, str]]:
+    totals = []
+    for other in others[:20]:
+        history = by_month(only(txs, other))
+        if not history:
+            continue
+        latest_month = max(history)
+        totals.append({"currency": other, "month": latest_month, "total": str(history[latest_month])})
+    return totals
 
 
 class TaskService:
@@ -290,10 +539,20 @@ class TaskService:
     def creator(self, task_id: str) -> str | None:
         return self._d.store.creator(task_id)
 
-    def submit(self, request: dict[str, Any], client: str | None = None) -> tuple[dict[str, Any], bool]:
+    def submit(self, request: dict[str, Any], client: str | None = None, *, watched: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
         d, now = self._d, self._d.clock()
         decision, token = d.policy.decide(request["source_scope"], now)
-        record, created = d.store.create(request, decision, now, client)
+        initial: dict[str, Any] | None = {"watched_review": watched} if watched is not None else None
+        if request.get("_specialist") is True:
+            if client is None or token is None or token.permitted != frozenset(request["source_scope"]):
+                raise CoreError("source_denied")
+            if len(token.permitted) > ask_workforce.MAX_SOURCES:
+                raise CoreError("invalid_request")
+            initial = {
+                "specialist_grants": {kind: list(grant) for kind, grant in token.grants.items()},
+                "specialist_receipt": ask_workforce.planned_receipt(token.permitted),
+            }
+        record, created = d.store.create(request, decision, now, client, initial=initial)
         task_id = record["task_id"]
         if not created:
             return record, False
@@ -436,6 +695,12 @@ class TaskService:
         done = STEPS.index(step)
         self._catch_up(task_id, done)
         decision, token = self._token(task_id, record["source_scope"])
+        if "specialist_grants" in data and data["specialist_grants"] != {kind: list(grant) for kind, grant in token.grants.items()}:
+            self._deny(task_id, record["source_scope"], _denied_now(decision, frozenset(data["specialist_grants"])))
+            return d.store.record(task_id)
+        if "watched_review" in data and not self._watch_allowed(data["watched_review"]):
+            self._fail(task_id, "needs_attention")
+            return d.store.record(task_id)
         self._revalidate(task_id, record["source_scope"], decision, token, data, done)
         question = d.store.objective(task_id)
         passages = data["passages"] if done >= STEPS.index("retrieved") else self._retrieve(task_id, token, question)
@@ -481,7 +746,8 @@ class TaskService:
             same = source_type in bound and tuple(bound[source_type]) == token.grants[source_type]
             if not same:
                 continue
-            covered = all(token.allows_item(source_type, self._labels.of(p), now) for p in passages if p["evidence"]["source_type"] == source_type)
+            owned = (p for p in passages if p["evidence"]["source_type"] == source_type)
+            covered = all(token.allows_item(source_type, label, now) for label in self._labels.exact_batch(owned))
             if covered:
                 ok.add(source_type)
         return frozenset(ok)
@@ -504,22 +770,150 @@ class TaskService:
             task_id, {"retrieval_started": sorted(token.permitted)}, d.clock()
         )  # durable BEFORE the search: a crash after it must not look untouched (source types only, no content); it proves an ATTEMPT, not a retrieval
         d.faults.hit("after:attempt")
-        result = self._step(
-            task_id, lambda: self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)
-        )  # grants re-checked immediately before each source is read
+        _, prior = d.store.checkpoint(task_id)
+        if "watched_review" in prior:
+            result = self._step(task_id, lambda: self._watch_passages(prior["watched_review"], token))
+        elif "specialist_grants" in prior:
+            result = self._workforce_retrieve(task_id, token, question)
+        else:
+            result = self._step(
+                task_id, lambda: self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)
+            )  # grants re-checked immediately before each source is read
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
         d.faults.hit("mid:retrieved")
         binding = {
             t: list(g) for t, g in token.grants.items()
         }  # the grant (identity, ceiling) this material was retrieved under: kept with it, never overwritten
+        coverage = build_coverage(result.searched_types, {}, d.clock()) if "watched_review" in prior else self._retrieval_coverage(token, result.searched_types)
         self._to(
             task_id,
             "retrieved",
             step="retrieved",
-            data={"passages": result.passages, "excluded_sensitive": result.excluded_sensitive, "grant_binding": binding},
+            data={
+                "passages": result.passages,
+                "excluded_sensitive": result.excluded_sensitive,
+                "grant_binding": binding,
+                "coverage": coverage,
+                "coverage_types": list(result.searched_types),
+            },
         )
         d.faults.hit("after:retrieved")
         return result.passages
+
+    def _watch_allowed(self, watched: dict[str, Any]) -> bool:
+        current = self._d.watch_current
+        return current is not None and current(watched["source"], watched["grant"], watched["rule"])
+
+    def enqueue_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str], day: str) -> None:
+        d = self._d
+        watched = {"source": source, "grant": grant, "rule": rule, "refs": raw_refs}
+        _, permit = d.policy.decide([source], d.clock())
+        if permit is None or permit.grants[source][0] != grant or not self._watch_allowed(watched):
+            return
+        key = hashlib.sha256(f"{source}:{grant}".encode()).hexdigest()[:32]
+        self.submit(
+            {
+                "objective": WATCH_REVIEW_QUESTION,
+                "source_scope": [source],
+                "budget": {"max_seconds": 180, "max_retries": 1},
+                "idempotency_key": f"highlights-watch-{day}-{key}",
+            },
+            watched=watched,
+        )
+
+    def _watch_passages(self, watched: dict[str, Any], token: PermitToken) -> Retrieved:
+        d, source = self._d, watched["source"]
+        read = d.watch_fingerprints
+        if read is None or not self._watch_allowed(watched) or source not in token.permitted:
+            raise PolicyViolation("watch_no_longer_permitted")
+        refs = watched["refs"]
+        initial = read(source)
+        if initial is None:
+            raise PolicyViolation("watch_source_unavailable")
+        passages: list[dict[str, Any]] = []
+        for ident, expected in refs.items():
+            if initial.get(ident, ("", None))[0] != expected or not self._watch_allowed(watched):
+                continue
+            stored = d.sources.get(ident)
+            if stored is None or stored.source_type != source or not stored.text:
+                continue
+            sensitivity = self._labels.of_source(stored)
+            if not token.allows_item(source, sensitivity, d.clock()):
+                continue
+            end = min(len(stored.text), WATCH_EXCERPT_LIMIT)
+            evidence = {
+                "source_id": ident,
+                "version_sha256": stored.version_sha256,
+                "source_type": source,
+                "locator": {"kind": "span_only"},
+                "span": {"start": 0, "end": end},
+            }
+            passages.append({"evidence": evidence, "text": stored.text[:end]})
+        final = read(source)
+        if final is None or not self._watch_allowed(watched):
+            raise PolicyViolation("watch_no_longer_permitted")
+        confirmed = [p for p in passages if final.get(p["evidence"]["source_id"], ("", None))[0] == refs[p["evidence"]["source_id"]]]
+        return Retrieved(confirmed, searched_types=(source,))
+
+    def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
+        d = self._d
+        owner = d.store.creator(task_id)
+        if owner is None:
+            raise PolicyViolation("missing_workflow_owner")
+
+        def stopped() -> bool:
+            return d.store.stopping(task_id) or (d.owner_client_active is not None and not d.owner_client_active(owner))
+
+        def read(source: str) -> Retrieved:
+            return self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock, only=source, stopped=stopped)
+
+        deadline = min(datetime.fromisoformat(d.store.record(task_id)["deadline"]), token.expires_at)
+        gathered, rows = ask_workforce.collect(owner, token.permitted, deadline, d.clock, stopped, read)
+        self._boundary(task_id)
+        current, denied = d.policy.revalidate(token, d.clock())
+        if current != token.permitted or denied:
+            raise PermissionRevoked(denied)
+        if stopped():
+            raise PolicyViolation("workflow_owner_changed")
+        if rows:
+            d.store.note(task_id, {"specialist_receipt": rows}, d.clock())
+        if gathered is None:
+            self._fail(task_id, "needs_attention")
+            raise _Stop(d.store.record(task_id))
+        return gathered
+
+    def specialist_receipt(self, task_id: str, owner: str) -> dict[str, Any]:
+        d = self._d
+        if d.store.creator(task_id) != owner or (d.owner_client_active is not None and not d.owner_client_active(owner)):
+            raise CoreError("not_found")
+        record = d.store.record(task_id)
+        _, data = d.store.checkpoint(task_id)
+        bindings = data.get("specialist_grants")
+        _, permit = d.policy.decide(record["source_scope"], d.clock())
+        if not bindings or permit is None or bindings != {kind: list(grant) for kind, grant in permit.grants.items()}:
+            raise CoreError("not_found")
+        rows = data.get("specialist_receipt", [])
+        if record["state"] in TERMINAL:
+            replacement = {"cancelled": "cancelled", "expired": "expired"}.get(record["state"], "skipped")
+            rows = [{**row, "state": replacement} if row["state"] == "queued" else row for row in rows]
+        current, denied = d.policy.revalidate(permit, d.clock())
+        if current != permit.permitted or denied or (d.owner_client_active is not None and not d.owner_client_active(owner)):
+            raise CoreError("not_found")
+        return {"task_id": task_id, "state": record["state"], "specialists": rows}
+
+    def _retrieval_coverage(self, token: PermitToken, types: tuple[str, ...]) -> dict[str, Any]:
+        d = self._d
+
+        def guarded(source_type: str) -> CoverageProvider:
+            def read() -> Mapping[str, Any]:
+                permitted, denied = d.policy.revalidate(token, d.clock())
+                if source_type not in permitted or denied:
+                    raise PermissionRevoked(denied)
+                return d.coverage[source_type]()
+
+            return read
+
+        return build_coverage(types, {name: guarded(name) for name in types if name in d.coverage}, d.clock())
 
     def _no_evidence(self, task_id: str) -> None:
         """Retrieval produced nothing usable (no match, or every item excluded by sensitivity): the model is never called. The 'draft' is a fixed plain statement with no citation
@@ -528,20 +922,35 @@ class TaskService:
         self._to(task_id, "drafted", step="drafted", data=payload)
         self._d.faults.hit("after:drafted")
 
+    def _prioritize_personal_sources(self, task_id: str, question: str, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A current owner's exact saved topic may rank a passage already retrieved under the task permit."""
+        d = self._d
+        creator = d.store.creator(task_id)
+        if not creator or d.personal_source_priority is None or d.owner_client_active is None or not d.owner_client_active(creator):
+            return passages
+        ids = frozenset(p["evidence"]["source_id"] for p in passages)
+        order = d.personal_source_priority(question, ids)
+        if not order or not d.owner_client_active(creator):
+            return passages
+        priority = {source: number for number, source in enumerate(order) if source in ids}
+        return sorted(passages, key=lambda p: priority.get(p["evidence"]["source_id"], len(order)))
+
     def _draft(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> None:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:drafted")
         if not passages:
             return self._no_evidence(task_id)
-        context = self._builder.build(token, question, passages, d.clock())
+        ranked = self._prioritize_personal_sources(task_id, question, passages)
+        context = self._builder.build(token, question, ranked, d.clock())
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
             mode = d.store.checkpoint(task_id)[1].get("model_mode")
+            priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
 
             def draft() -> Any:
                 # UC-L09: the task's own mode, set inside the supervised step's thread (a context variable does not cross into a new thread).
-                with task_mode(mode):
+                with task_mode(mode, priority=priority):
                     return self._model.generate(token, context, d.clock())
 
             answer = self._step(task_id, draft)
@@ -552,6 +961,8 @@ class TaskService:
         payload = {"draft": answer.text, "citations": list(answer.citations), "truncated": context.truncated, "language": vars(answer.language)}
         if answer.identity is not None:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
+            if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
+                payload["model"]["route_reason"] = answer.route_reason
         self._to(task_id, "drafted", step="drafted", data=payload)
         d.faults.hit("after:drafted")
 
@@ -576,8 +987,8 @@ class TaskService:
         d.log.emit("answer.verified", "answer", task_id, reason_code=envelope["verification"]["status"])
         d.store.save_answer(task_id, envelope)
         d.faults.hit("mid:verified")
-        covered = {p["evidence"]["source_type"] for p in passages} | (set(record["source_scope"]) - {x["source_type"] for x in denied})
-        coverage = build_coverage(covered, d.coverage, d.clock())
+        covered = saved.get("coverage_types", sorted({p["evidence"]["source_type"] for p in passages}))
+        coverage = saved.get("coverage") or build_coverage(covered, {}, d.clock())  # old checkpoint: no retrieval-time index counts
         conflicts = (
             [] if envelope["verification"]["citation_failures"] else find_conflicts(envelope["citations"], d.sources)
         )  # UC-010: shown, never resolved silently
@@ -592,6 +1003,10 @@ class TaskService:
         status = envelope["verification"]["status"]
         self._boundary(task_id)  # a Stop that arrived during verification is honoured here: a cancelled task is never finished as completed
         d.faults.hit("before:final")
+        _, saved = self._d.store.checkpoint(task_id)
+        if "watched_review" in saved and not self._watch_allowed(saved["watched_review"]):
+            self._fail(task_id, "needs_attention")
+            return self._d.store.record(task_id)
         if status == "failed":
             self._to(task_id, "failed", reason=FAIL_REASON[status], events=[{"type": "error", "error": user_error("citation_failed", task_id)}])
         else:
@@ -620,177 +1035,543 @@ class TaskService:
         journal: list[dict[str, Any]] = [{"type": "state", "state": state}]
         if step in ("retrieved", "drafted", "verified"):
             journal.append({"type": "progress", "step": step})
-        d.store.transition(task_id, state, d.clock(), step=step, data=data, reason=reason, events=[*journal, *events], answer=answer)
-        d.log.emit("task.transition", "tasks", task_id, state_from=before, state_to=state)
+        changed = d.store.transition(task_id, state, d.clock(), step=step, data=data, reason=reason, events=[*journal, *events], answer=answer)
+        d.log.emit("task.transition", "tasks", task_id, state_from=before, state_to=changed["state"])
 
     # -- reading (what the API serves) -----------------------------------------------------------------------------------------------------
     def get(self, task_id: str) -> dict[str, Any]:
         return self._d.store.record(task_id)
 
+    def source_read_stamp(self, scope: list[str], *, derive: bool = True) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        """Readonly authority fence for returning a result after serialization."""
+        _, token = self._d.policy.decide(scope, self._d.clock())
+        if token is None:
+            return ()
+        return tuple(
+            sorted(
+                (kind, (*grants, self._d.derived_read_versions[kind]()) if derive and kind in self._d.derived_read_versions else grants)
+                for kind, grants in token.grants.items()
+            )
+        )
+
     def answer(self, task_id: str) -> dict[str, Any]:
         """The saved answer, unless a source it was built from is no longer permitted: then the owner gets a plain 'not allowed any more' answer, never the old content.
         'Built from' is every source type of the passages retrieved for the task, not only the cited ones: an uncited draft still came from them."""
         record = self._d.store.record(task_id)
-        if record["state"] not in TERMINAL:
-            raise CoreError(
-                "conflict"
-            )  # an answer is served only once the task has finished: a saved envelope of an unfinished task is a checkpoint, not a result
+        if record["state"] not in TERMINAL or never_published(record["state"], record["terminal_reason"]):
+            raise CoreError("conflict")  # never serve an unpublished checkpoint, including one kept by an older build
         envelope = self._d.store.answer(task_id)
         if record["terminal_reason"] == "denied":
             return envelope  # already a safe answer (nothing searched, stopped, or withheld): it carries no source content
         scope = record["source_scope"]
         decision, token = self._d.policy.decide(scope, self._d.clock())
-        permitted = self._valid_types(self._d.store.checkpoint(task_id)[1], token, self._d.clock()) if token is not None else frozenset()
+        saved = self._d.store.checkpoint(task_id)[1]
         used = self._used_types(task_id, envelope)
-        if used <= permitted:
-            return envelope
-        return withheld_envelope(task_id, _denied_now(decision, used - permitted), used)
 
-    def research(self, task_id: str, query: str) -> dict[str, Any]:
-        """A public web search for one task (API 1.1), through the egress gateway and only when the live-network gate is on. The task's private context (its question and every passage retrieved for it)
-        becomes the taint set, so a query that repeats anything private is refused before anything is sent, and a task whose scope or context holds Finance or Health data may not use the network at all.
-        The result is untrusted data with provenance: it is returned to the owner's client and is never added to the task's evidence, its answer or its citations."""
+        def valid() -> frozenset[str]:
+            return self._valid_types(saved, token, self._d.clock()) if token is not None else frozenset()
+
+        def restricted(permitted: frozenset[str]) -> dict[str, Any]:
+            result = withheld_envelope(task_id, _denied_now(decision, used - permitted), used)
+            original = saved.get("grant_binding", {})
+            unchanged = token is not None and all(tuple(original.get(kind, ())) == token.grants.get(kind) for kind in used - permitted)
+            if unchanged:
+                result["answer"] = "A source used in this answer is no longer available or accessible. Ask again to check the current sources."
+            return result
+
+        permitted = valid()
+        if not used <= permitted:
+            return restricted(permitted)
+        rules = load_rules()
+        current = recheck_saved_answer(envelope, self._d.sources, restricted=any(rules.is_restricted(kind) for kind in scope))
+        if not envelope["citations"]:
+            return current
+        decision, token = self._d.policy.decide(scope, self._d.clock())
+        permitted = valid()
+        return current if used <= permitted else restricted(permitted)
+
+    def context_objective(self, task_id: str) -> str | None:
+        """Only published, still-authorized Ask turns may select personal context by their original objective."""
+        record = self._d.store.record(task_id)
+        if record["state"] != "completed" or record["idempotency_key"].startswith("highlights-"):
+            return None
+        now = self._d.clock()
+        scope = frozenset(record["source_scope"])
+        _, current = self._d.policy.decide(sorted(scope), now)
+        checkpoint = self._d.store.checkpoint(task_id)[1]
+        # Even a permission that yielded no passage still bounds the owner's original question.
+        if current is None or not scope <= self._valid_types(checkpoint, current, now):
+            return None
+        if self.answer(task_id) != self._d.store.answer(task_id):
+            return None
+        return self._d.store.objective(task_id)
+
+    def research(self, task_id: str, query: str, *, request_active: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Historical task-associated contract; only synthetic fixtures exercise its taint checks."""
+        return self._public_search(query, task_id, request_active=request_active)
+
+    def public_only_search(self, query: str, *, request_active: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Explicit standalone search does not open, need or add to any personal task."""
+        return self._public_search(query, None, request_active=request_active)
+
+    def public_search_binding(self) -> Callable[[], bool]:
+        """One provider generation, held through API response serialization."""
+        selected = self._current_research_gate()
+        return lambda: self._current_research_gate() is selected
+
+    def _current_research_gate(self) -> ResearchGate:
+        return self._d.research if self._d.research_current is None else self._d.research_current()
+
+    def _public_search(self, query: str, task_id: str | None, *, request_active: Callable[[], bool] | None) -> dict[str, Any]:
         d = self._d
-        gate = d.research
+        trace = task_id or "public-search"
+        gate = self._current_research_gate()
         if gate.gateway is None or not gate.enabled:
-            d.log.emit("egress.decision", "egress", task_id, decision="deny", reason_code="provider_disabled", destination_class="search_provider")
+            d.log.emit("egress.decision", "egress", trace, decision="deny", reason_code="provider_disabled", destination_class="search_provider")
+            raise CoreError("forbidden", task_id)
+        if task_id is not None and not gate.synthetic_task_research:
+            d.log.emit("egress.decision", "egress", trace, decision="deny", reason_code="leak_check", destination_class="search_provider")
             raise CoreError("forbidden", task_id)
         try:
-            doc = gate.gateway.search(query, self._research_taint(task_id))
+            if request_active is not None and not request_active():
+                raise Denied("request_authorization_ended")
+            taint, recheck = self._research_taint(task_id) if task_id is not None else (TaintSet(), None)
+
+            def current() -> None:
+                if request_active is not None and not request_active():
+                    raise Denied("request_authorization_ended")
+                if self._current_research_gate() is not gate:
+                    raise Denied("provider_changed")
+                if recheck is not None:
+                    recheck()
+
+            doc = gate.gateway.search(query, taint, still_allowed=current)
+            current()
         except Denied as refused:
             d.log.emit(
                 "egress.decision",
                 "egress",
-                task_id,
+                trace,
                 decision="deny",
                 reason_code=EGRESS_REASON.get(refused.code, "leak_check"),
                 destination_class="search_provider",
             )
-            raise CoreError(
-                "network_unavailable" if refused.code == "unavailable" else "forbidden", task_id
-            ) from None  # UC-L07: the Internet cannot be reached; said as that, never as a refusal or a slow answer, and nothing local depends on it
-        d.log.emit("egress.decision", "egress", task_id, decision="allow", reason_code="allowed", destination_class="search_provider")
-        return {
-            "url": doc.url,
-            "domain": doc.domain,
-            "retrieved_at": doc.retrieved_at,
-            "content_hash": doc.content_hash,
-            "text": doc.text,
-            "truncated": doc.truncated,
-            "injection_flags": list(doc.injection_flags),
-            "trust": doc.trust,
-            "authority": doc.authority,
-        }
+            code = {"unavailable": "network_unavailable", "network_busy": "network_busy"}.get(refused.code, "forbidden")
+            raise CoreError(code, task_id) from None
+        d.log.emit("egress.decision", "egress", trace, decision="allow", reason_code="allowed", destination_class="search_provider")
+        return public_result(doc)
 
-    def _research_taint(self, task_id: str) -> TaintSet:
+    def _add_exact_research_passages(self, passages: list[dict[str, Any]], taint: TaintSet, sensitive_labels: set[str]) -> None:
+        for passage in passages:
+            try:
+                # A finished task retains evidence references, not privately sourced text.
+                ref = passage["evidence"]
+                source = self._d.sources.get(ref["source_id"])
+                if source is None:
+                    raise CitationError("unresolvable")
+                if self._labels.of_source(source) in sensitive_labels:
+                    raise Denied("restricted_context")
+                taint.add(resolve_stored(ref, source))
+            except CitationError:
+                raise Denied("private_context_unavailable") from None
+
+    def _research_taint(self, task_id: str) -> tuple[TaintSet, Callable[[], None] | None]:
         d = self._d
         scope = d.store.record(task_id)["source_scope"]
         _, saved = d.store.checkpoint(task_id)
         passages: list[dict[str, Any]] = saved.get("passages", [])
         used = {p["evidence"]["source_type"] for p in passages}
         rules = load_rules()
-        taint = TaintSet(restricted_in_context=any(rules.is_restricted(t) for t in set(scope) | used))
+        sensitive_labels = {"high", "restricted"}
+        # These domains never use attached public research. A standalone query remains a separate owner-input path,
+        # without access to the question, its saved evidence, memory, or connector credentials.
+        taint = TaintSet(restricted_in_context=any(rules.sensitivity_of(t) in sensitive_labels for t in set(scope) | used))
         if taint.restricted_in_context:
-            return taint
+            return taint, None
         taint.add(d.store.objective(task_id), question=True)
         if not passages:
-            return taint
+            return taint, None
 
         now = d.clock()
         _, token = d.policy.decide(sorted(used), now)
         if token is None or not used <= self._valid_types(saved, token, now):
             raise Denied("private_context_unavailable")
-        for passage in passages:
-            try:
-                # Finished tasks retain the evidence reference, so reconstruct only the exact version and span originally read.
-                taint.add(resolve(passage["evidence"], d.sources))
-            except CitationError:
-                raise Denied("private_context_unavailable") from None
+        self._add_exact_research_passages(passages, taint, sensitive_labels)
 
-        now = d.clock()
-        still_permitted, _ = d.policy.revalidate(token, now)
-        if now >= token.expires_at or not used <= still_permitted:
-            raise Denied("private_context_unavailable")
-        return taint
+        def still_allowed() -> None:
+            at = d.clock()
+            still_permitted, _ = d.policy.revalidate(token, at)
+            if at >= token.expires_at or not used <= still_permitted:
+                raise Denied("private_context_unavailable")
+            if not used <= self._valid_types(saved, token, at):
+                raise Denied("private_context_unavailable")
+            for passage in passages:
+                ref = passage["evidence"]
+                source = d.sources.get(ref["source_id"])
+                if source is None or source.version_sha256 != ref["version_sha256"] or source.source_type != ref["source_type"]:
+                    raise Denied("private_context_unavailable")
+                if self._labels.of_source(source) in sensitive_labels:
+                    raise Denied("restricted_context")
+
+        # Check after resolving material, after DNS, before every request, and before publishing a reply.
+        still_allowed()
+        return taint, still_allowed
+
+    def goal_preview(
+        self,
+        goal: str,
+        scope: list[str],
+        *,
+        owner: str = "local-owner",
+        still_owner: Callable[[], bool] = lambda: True,
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Checked owner-selected local read phases; no model, external tool, or persistent writes."""
+        rules = load_rules()
+        if any(rules.is_restricted(kind) for kind in scope):
+            raise CoreError("source_denied")
+        _, permit = self._d.policy.decide(scope, self._d.clock())
+        binding: dict[str, tuple[str, ...]] = {} if permit is None else dict(permit.grants)
+
+        def lookup(kind: str) -> dict[str, Any]:
+            if permit is None or kind not in self._d.policy.revalidate(permit, self._d.clock())[0]:
+                return {"state": "denied", "results": []}
+            return self._gated_search(goal, [kind], original_grants=binding, retain_goal_refs=True)
+
+        def evidence(ref: dict[str, Any]) -> StoredSource | None:
+            return self._goal_source(permit, ref) if permit is not None and still_owner() else None
+
+        result = prepare_goal(
+            goal,
+            scope,
+            lookup,
+            owner=owner,
+            clock=self._d.clock,
+            still_owner=still_owner,
+            source_check=lambda ref: evidence(ref) is not None,
+            read_evidence=evidence,
+        )
+        refs = result.pop("_goal_refs")
+        if permit is not None:
+            self._publish_goal_evidence(result, refs, scope, permit, still_owner, evidence)
+        if result.get("comparison_state") == "unavailable" or any(
+            phase["state"] in ("denied", "expired", "failed", "cancelled", "skipped", "partial", "partial_no_results") for phase in result["sources"]
+        ):
+            result["status"] = "partially_completed"
+
+        def deliver() -> bool:
+            if not still_owner():
+                return False
+            if permit is None:
+                return not refs
+            now = self._d.clock()
+            return (
+                now < permit.expires_at
+                and permit.permitted <= self._d.policy.revalidate(permit, now)[0]
+                and all(evidence(ref) is not None for ref in refs)
+                and still_owner()
+            )
+
+        if not deliver():
+            raise CoreError("source_denied")
+        return result, deliver
+
+    def goal_preview_reviewed_file(
+        self,
+        goal: str,
+        scope: list[str],
+        document: tuple[str, str],
+        *,
+        owner: str,
+        still_owner: Callable[[], bool],
+        finance_grant_id: str | None = None,
+        reviewed_photo: tuple[str, str] | None = None,
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Compare one reviewed document with selected Calendar, Travel or a separately approved Finance grant."""
+        sources = self._goal_reviewed_sources(document, reviewed_photo)
+        permit = self._goal_record_permit(scope, finance_grant_id)
+        binding: dict[str, tuple[str, ...]] = dict(permit.grants)
+        selected = {kind: reviewed_line_refs(source, GOAL_SOURCE_EXCERPT_LIMIT) for kind, source in sources.items()}
+        full_scope = [*sources, *scope]
+
+        def current() -> bool:
+            now = self._d.clock()
+            return still_owner() and now < permit.expires_at and set(scope) <= self._d.policy.revalidate(permit, now)[0]
+
+        def lookup(kind: str) -> dict[str, Any]:
+            if not current():
+                return {"state": "denied", "results": []}
+            if kind in sources:
+                checked, partial = selected[kind]
+                state = ("partial" if checked else "partial_no_results") if partial else ("results" if checked else "no_results")
+                return {"state": state, "results": [{"source_id": sources[kind].source_id}] if checked else [], "goal_refs": checked}
+            return self._gated_search(goal, [kind], original_grants=binding, retain_goal_refs=True)
+
+        def evidence(ref: dict[str, Any]) -> StoredSource | None:
+            if not current():
+                return None
+            kind = ref["source_type"]
+            if kind in sources:
+                return sources[kind] if ref in selected[kind][0] else None
+            return self._goal_source(permit, ref)
+
+        result = prepare_goal(
+            goal,
+            full_scope,
+            lookup,
+            owner=owner,
+            clock=self._d.clock,
+            still_owner=current,
+            source_check=lambda ref: evidence(ref) is not None,
+            read_evidence=evidence,
+        )
+        refs = result.pop("_goal_refs")
+        self._publish_goal_evidence(result, refs, full_scope, permit, current, evidence, reviewed_kinds=frozenset(sources))
+
+        def deliver() -> bool:
+            return current() and all(evidence(ref) is not None for ref in refs) and current()
+
+        if not deliver():
+            raise CoreError("source_denied")
+        if result.get("comparison_state") != "checked":
+            result["status"] = "partially_completed"
+        return result, deliver
+
+    def _goal_record_permit(self, scope: list[str], finance_grant_id: str | None) -> PermitToken:
+        if not scope or not set(scope) <= {"calendar", "travel", MONEY_DOMAIN}:
+            raise CoreError("invalid_request")
+        if (MONEY_DOMAIN in scope) != (finance_grant_id is not None):
+            raise CoreError("invalid_request")
+        _, permit = self._d.policy.decide(scope, self._d.clock())
+        if permit is None or permit.permitted != frozenset(scope):
+            raise CoreError("source_denied")
+        if finance_grant_id is not None and permit.grants[MONEY_DOMAIN][0] != finance_grant_id:
+            raise CoreError("source_denied")
+        return permit
+
+    @staticmethod
+    def _goal_reviewed_sources(document: tuple[str, str], reviewed_photo: tuple[str, str] | None) -> dict[str, StoredSource]:
+        text, digest = document
+        _check_reviewed_text(text, digest)
+        rules = load_rules()
+        document_kind = rules.document_index_source
+        sources = {
+            document_kind: StoredSource("reviewed-" + digest[:32], document_kind, text, sensitivity=rules.sensitivity_of(document_kind)),
+        }
+        if reviewed_photo is not None:
+            photo_text, photo_digest = reviewed_photo
+            _check_reviewed_text(photo_text, photo_digest)
+            sources["photos"] = StoredSource("reviewed-photo-" + photo_digest[:32], "photos", photo_text, sensitivity=rules.sensitivity_of("photos"))
+        return sources
+
+    def _publish_goal_evidence(
+        self,
+        result: dict[str, Any],
+        refs: list[dict[str, Any]],
+        scope: list[str],
+        permit: PermitToken,
+        still_owner: Callable[[], bool],
+        evidence: Callable[[dict[str, Any]], StoredSource | None],
+        *,
+        reviewed_kinds: frozenset[str] = frozenset(),
+    ) -> None:
+        copies: dict[tuple[str, str], str] = {}
+        complete_refs = 0
+        for ref in refs:
+            item = evidence(ref)
+            if item is None:
+                continue
+            try:
+                excerpt = resolve_stored(ref, item)
+            except CitationError:
+                continue
+            complete_refs += 1
+            if len(excerpt) <= GOAL_SOURCE_EXCERPT_LIMIT:
+                copies.setdefault((ref["source_type"], ref["source_id"]), excerpt)
+            else:
+                copies.setdefault((ref["source_type"], ref["source_id"]), "")
+        moment = self._d.clock()
+        still = self._d.policy.revalidate(permit, moment)[0] if moment < permit.expires_at and still_owner() else frozenset()
+        if reviewed_kinds and still and still_owner():
+            still |= reviewed_kinds
+        copies = {key: value for key, value in copies.items() if key[0] in still}
+        if "comparison_state" in result and (not set(scope) <= still or complete_refs != len(refs)):
+            result["comparison_state"] = "unavailable"
+            result.pop("conflicts", None)
+        if copies:
+            result["source_refs"] = [
+                {"source_type": kind, "source_id": identity, **({"excerpt": excerpt} if excerpt else {})}
+                for (kind, identity), excerpt in sorted(copies.items())
+            ]
+        for phase in result["sources"]:
+            kind = phase["source_type"]
+            if kind not in still:
+                phase.update(state="denied", visible_count=0)
+            elif (retained_count := sum(k == kind for k, _ in copies)) < phase["visible_count"]:
+                phase.update(state="partial", visible_count=retained_count)
+
+    def _goal_source(self, permit: PermitToken, ref: dict[str, Any]) -> StoredSource | None:
+        d, kind = self._d, ref["source_type"]
+        moment = d.clock()
+        if moment >= permit.expires_at or kind not in d.policy.revalidate(permit, moment)[0]:
+            return None
+        found = d.sources.get(ref["source_id"])
+        if found is None or found.source_type != kind or found.version_sha256 != ref["version_sha256"]:
+            return None
+        moment = d.clock()
+        if not permit.allows_item(kind, self._labels.of_source(found), moment) or kind not in d.policy.revalidate(permit, moment)[0]:
+            return None
+        return found
 
     def library_search(self, query: str, scope: list[str]) -> dict[str, Any]:
         """Library (API 1.1): search what the owner enabled, through the same policy decision and the same gated retrieval a question uses, so nothing outside a current grant is read. Results are one entry per
         source with its best passage; the coverage of each source says how much has been read so far, so an incomplete index is never presented as a complete search. Access is checked once more after the last
         read and before anything is returned, against the exact grants the operation was authorised under."""
-        return self._gated_search(query, scope, located=False)
+        return self._gated_search(query, scope)
 
     def search_only(self, task_id: str) -> dict[str, Any]:
         """UC-L08 (API 1.1): the local model was not available, so no answer was written. Instead of a bare failure the owner gets what Atlas found for the question: the
-        task's own question searched over the task's own sources, through the same policy decision, gated retrieval and final revocation check as a Library search, with
+        task's own question searched over the task's own sources, under the original grants and through the same policy decision, gated retrieval and final revocation check as a Library search, with
         each passage's locator. There is no cloud fallback and no model is called; offered only for a finished task that failed with `model_unavailable`."""
         record = self._d.store.record(task_id)
         if record["state"] not in TERMINAL or record["terminal_reason"] != "model_unavailable":
             raise CoreError("conflict", task_id)
-        found = self._gated_search(self._d.store.objective(task_id), list(record["source_scope"]), located=True)
+        saved = self._d.store.checkpoint(task_id)[1].get("grant_binding")
+        original_grants = {source: tuple(grant) for source, grant in saved.items() if isinstance(grant, list)} if isinstance(saved, dict) else {}
+        found = self._gated_search(self._d.store.objective(task_id), list(record["source_scope"]), original_grants=original_grants)
         return {"answer_written": False, "reason": "model_unavailable", **found}
 
-    def _gated_search(self, query: str, scope: list[str], *, located: bool) -> dict[str, Any]:
+    def _gated_search(
+        self, query: str, scope: list[str], *, original_grants: dict[str, tuple[str, ...]] | None = None, retain_goal_refs: bool = False
+    ) -> dict[str, Any]:
         d = self._d
-        decision, token = d.policy.decide(scope, d.clock())
+        _, token = d.policy.decide(scope, d.clock(), original_grants=original_grants)
         if token is None:
             return {"state": "denied", "results": [], "coverage": []}
-        found = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
-        coverage = self._library_coverage(scope, decision)
-        results = self._library_results(found, located=located)
-        still_permitted, _withdrawn = d.policy.revalidate(token, d.clock())  # the final check: after the last material read, before delivery
+
+        def permitted() -> frozenset[str]:
+            now = d.clock()
+            return frozenset() if now >= token.expires_at else d.policy.revalidate(token, now)[0]
+
+        try:
+            found = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
+            results, stale = self._library_results(found, token, permitted)
+            coverage = self._library_coverage(scope, permitted)  # includes stale versions discovered by the final source read
+        except PermissionRevoked:
+            # An interrupted search cannot claim coverage or deliver results gathered before the change.
+            if not permitted():
+                return {"state": "denied", "results": [], "coverage": []}
+            return {"state": "partial_no_results", "results": [], "coverage": self._library_coverage(scope, frozenset)}
+        still_permitted = permitted()  # after the last material read, before delivery
         results = [r for r in results if r["source_type"] in still_permitted]
         for entry in coverage:
             if entry["source_type"] not in still_permitted:
                 entry.update(total=0, searched=0, complete=False)
+                entry.pop("coverage_limited", None)
+                entry.pop("listing_limit", None)
+                entry.pop("coverage_window", None)
+            elif entry["source_type"] in stale:
+                entry["complete"] = False
         incomplete = any(not c["complete"] for c in coverage)
         state = ("partial" if results else "partial_no_results") if incomplete else ("results" if results else "no_results")
-        return {"state": state, "results": results, "coverage": coverage}
+        populations: dict[str, int] = {}
+        for passage in found:
+            kind = passage["evidence"]["source_type"]
+            if kind in still_permitted:
+                populations[kind] = populations.get(kind, 0) + 1
+        bounded = bool(results) and (len(results) >= LIBRARY_LIMIT or any(n >= PER_SOURCE_RESULT_LIMIT for n in populations.values()))
+        result = {"state": state, "results": results, "coverage": coverage, **({"ranked_shortlist": True} if bounded else {})}
+        if retain_goal_refs:
+            visible = {row["source_id"] for row in results}
+            result["goal_refs"] = [p["evidence"] for p in found if p["evidence"]["source_id"] in visible and p["evidence"]["source_type"] in still_permitted]
+        return result
 
-    def _library_coverage(self, scope: list[str], decision: dict[str, Any]) -> list[dict[str, Any]]:
+    def _library_coverage(self, scope: list[str], permitted: Callable[[], frozenset[str]]) -> list[dict[str, Any]]:
         """One entry per requested source. A source that was not searched (no current grant, or no provider) is listed as unsearched with its counts withheld, so a no-match never reads as covering it."""
         coverage = []
         for source_type in sorted(set(scope)):
             provider = self._d.coverage.get(source_type)
-            if provider is not None and source_type in decision["permitted_source_types"]:
+            if provider is not None and source_type in permitted():
                 c = provider()
+                limited = c.get("coverage_limited") is True
+                listing_limit = c.get("listing_limit") if limited else None
+                window = c.get("coverage_window") if limited and source_type == "calendar" else None
                 coverage.append(
                     {
                         "source_type": source_type,
                         "total": int(c.get("total", 0)),
                         "searched": int(c.get("searched", 0)),
-                        "complete": bool(c.get("complete", False)),
+                        "complete": not limited and bool(c.get("complete", False)),
+                        **({"coverage_limited": True} if limited else {}),
+                        **({"listing_limit": listing_limit} if type(listing_limit) is int and listing_limit > 0 else {}),
+                        **({"coverage_window": window} if window is not None else {}),
                     }
                 )
             else:
                 coverage.append({"source_type": source_type, "total": 0, "searched": 0, "complete": False})
         return coverage
 
-    def _library_results(self, found: list[dict[str, Any]], *, located: bool = False) -> list[dict[str, Any]]:
+    def _library_results(
+        self, found: list[dict[str, Any]], token: PermitToken, permitted: Callable[[], frozenset[str]]
+    ) -> tuple[list[dict[str, Any]], set[str]]:
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
+        stale: set[str] = set()
         for passage in found:
             evidence = passage["evidence"]
-            if evidence["source_id"] in seen:
+            source_id, source_type = evidence["source_id"], evidence["source_type"]
+            if source_id in seen or source_type not in permitted():
                 continue
-            seen.add(evidence["source_id"])
-            source = self._d.sources.get(evidence["source_id"])
-            if source is None:
+            source = self._d.sources.get(source_id)
+            try:
+                if source is None:
+                    raise CitationError("unresolvable")
+                label = self._labels.of_source(source)
+                if not token.allows_item(source_type, label, self._d.clock()):
+                    raise CitationError("label_withheld")
+                excerpt = resolve_stored(evidence, source)
+            except CitationError:
+                stale.add(source_type)
                 continue
+            seen.add(source_id)
             entry = {
-                "source_id": evidence["source_id"],
-                "source_type": evidence["source_type"],
-                "title": _title_of(source.text),
-                "excerpt": _tidy(str(passage.get("text", "")), 300),
+                "source_id": source_id,
+                "source_type": source_type,
+                "title": "Checked scan transcript" if source.form == "reviewed_ocr" else _title_of(source.text),
+                "excerpt": _tidy(excerpt, 300),
                 "locator_kind": str(evidence["locator"].get("kind", "span_only")),
+                "locator": dict(evidence["locator"]),
             }
-            if located:
-                entry["locator"] = dict(evidence["locator"])  # where in the source it is (page, block, message part, cell): never its content
             results.append(entry)
             if len(results) == LIBRARY_LIMIT:
                 break
-        return results
+        return results, stale
 
-    def finance_summary(self) -> dict[str, Any]:
+    def finance_month_evidence(self, request: dict[str, Any]) -> dict[str, Any]:
+        d = self._d
+        if d.finance_records is None:
+            raise CoreError("not_found")
+        token = self._summary_permit(MONEY_DOMAIN, None)
+        if token is None:
+            return {"state": "denied"}
+        try:
+            result = monthly_evidence(
+                transactions(d.finance_records()), request["month"], request["currency"], token.grants[MONEY_DOMAIN][0], request.get("cursor")
+            )
+        except CalcError:
+            result = {"state": "conflict"}
+        return result if MONEY_DOMAIN in d.policy.revalidate(token, d.clock())[0] else {"state": "denied"}
+
+    def finance_archive(self, request: dict[str, Any]) -> dict[str, Any]:
+        d = self._d
+        if d.finance_records is None:
+            raise CoreError("not_found")
+        token = self._summary_permit(MONEY_DOMAIN, None)
+        if token is None:
+            return {"state": "denied"}
+        page = finance_archive_page(d.finance_records(), request["archive"], token.grants[MONEY_DOMAIN][0], request.get("cursor"))
+        return page if MONEY_DOMAIN in d.policy.revalidate(token, d.clock())[0] else {"state": "denied"}
+
+    def finance_summary(self, *, permit: PermitToken | None = None) -> dict[str, Any]:
         """Spending by month and category (API 1.1), computed by code from the owner's Finance records and served only under a current grant for exactly that domain. Every figure is an exact sum of the
         transactions it names; the one percentage is rounded and labelled so. Without a Finance source the route does not exist; without a grant the answer is `denied` and nothing was read. The
         whole result is built first and the grant is checked again immediately before it is returned, so a withdrawal during the read or the calculation withholds every figure."""
@@ -798,12 +1579,22 @@ class TaskService:
         if d.finance_records is None:
             raise CoreError("not_found")
         blank: dict[str, Any] = {"currency": "EUR", "transaction_count": 0, "months": [], "latest": None, "computed_by_code": True}
-        _decision, token = d.policy.decide([MONEY_DOMAIN], d.clock())
+        token = self._summary_permit(MONEY_DOMAIN, permit)
         if token is None:
             return {"state": "denied", **blank}
         try:
-            records = list(d.finance_records())
-            result = self._finance_result(transactions(records), blank, records)
+            if d.finance_for_review is None:
+                records, links, grant = list(d.finance_records()), None, None
+            else:
+                records, links = d.finance_for_review()
+                grant = token.grants[MONEY_DOMAIN][0]
+            counted = transactions(records)
+            result = (
+                self._finance_result(counted, blank, records)
+                | historical_holdings(records)
+                | historical_documents(records)
+                | planned_bills(records, counted, links=links, grant=grant)
+            )
         except CalcError as error:
             result = {"state": "failed", **blank, "code": error.code}  # e.g. a duplicate mark that does not match its original: no figure is shown
         if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
@@ -812,37 +1603,71 @@ class TaskService:
 
     @staticmethod
     def _finance_result(txs: list[Any], blank: dict[str, Any], records: list[Any]) -> dict[str, Any]:
-        spending = by_month(txs)
+        currencies = sorted({t.currency for t in txs if t.kind == "expense"})
+        statements, omitted_statements = _statement_view(records, txs)
+        if not currencies:
+            return {
+                "state": "empty",
+                **blank,
+                "transaction_count": len(txs),
+                "statements": statements,
+                **_cash_flow_view(txs, records),
+                **({"omitted_counts": {"statements": omitted_statements}} if omitted_statements else {}),
+            }
+        currency = "EUR" if "EUR" in currencies else currencies[0]
+        primary = only(txs, currency)
+        spending = by_month(primary)
         if not spending:
-            return {"state": "empty", **blank, "transaction_count": len(txs)}
+            return {
+                "state": "empty",
+                **blank,
+                "transaction_count": len(txs),
+                "statements": statements,
+                **_cash_flow_view(txs, records),
+                **({"omitted_counts": {"statements": omitted_statements}} if omitted_statements else {}),
+            }
         month = max(spending)
-        change = month_over_month(txs, month)
-        has_previous = previous_month(month) in spending
-        latest = {
-            "month": month,
-            "total": str(spending[month]),
-            "categories": [{"category": c, "total": str(t)} for c, t in sorted(by_category(txs, month).items(), key=lambda kv: (-kv[1], kv[0]))],
-            "previous_total": str(change.previous) if has_previous else None,
-            "delta": str(change.delta) if has_previous else None,
-            "percent": None if change.percent is None else str(change.percent),
+        latest = _latest_finance_spending(primary, spending, month)
+        others = [c for c in currencies if c != currency]
+        totals = _other_finance_currencies(txs, others)
+        budgets, omitted_budgets = _budget_view(records, txs, month)
+        unusual_rows = unusual(txs)
+        omitted = {
+            "statements": omitted_statements,
+            "budgets": omitted_budgets,
+            "unusual": max(0, len(unusual_rows) - FINANCE_UNUSUAL_LIMIT),
+            "months": max(0, len(spending) - FINANCE_MONTH_LIMIT),
         }
+        beyond_view = {kind: count for kind, count in omitted.items() if count}
         return {
             "state": "ready",
-            "currency": "EUR",
+            "currency": currency,
+            "other_currencies": totals,
+            "more_currencies": len(others) > len(totals),
             "transaction_count": len(txs),
             "possible_duplicates": possible_duplicates(txs),  # reported for the owner to confirm; every one of them is still counted
             "unusual": [  # computed by code: more than three times the median of the earlier expenses in the same category (still counted)
-                {"record_id": u.record_id, "day": u.day, "category": u.category, "currency": u.currency, "amount": str(u.amount), "typical": str(u.typical)}
-                for u in unusual(txs)[-20:]
+                {
+                    "record_id": u.record_id,
+                    "day": u.day,
+                    "category": u.category,
+                    "currency": u.currency,
+                    "amount": format(u.amount, "f"),
+                    "typical": format(u.typical, "f"),
+                }
+                for u in unusual_rows[-FINANCE_UNUSUAL_LIMIT:]
             ],
-            "months": [{"month": m, "total": str(t)} for m, t in list(spending.items())[-12:]],
+            "months": [{"month": m, "total": str(t)} for m, t in list(spending.items())[-FINANCE_MONTH_LIMIT:]],
             "latest": latest,
-            "budgets": _budget_view(records, txs, month),
-            "statements": _statement_view(records, txs),
+            "budgets": budgets,
+            "statements": statements,
+            **({"omitted_counts": beyond_view} if beyond_view else {}),
+            **_cash_flow_view(txs, records),
+            **recent_monthly_charges(txs),
             "computed_by_code": True,
         }
 
-    def health_summary(self) -> dict[str, Any]:
+    def health_summary(self, days: int | None = None, *, permit: PermitToken | None = None) -> dict[str, Any]:
         """Health readings summarised by code (API 1.1): per measure and unit the exact latest, minimum and maximum and a rounded, labelled average, each reading marked measured, estimated or unlabelled. Served only
         under a current grant for exactly the Health domain; without a Health source the route does not exist; without a grant the answer is `denied` and nothing was read. No advice is given. The result
         is built first and the grant is checked again immediately before it is returned."""
@@ -850,18 +1675,36 @@ class TaskService:
         if d.health_records is None:
             raise CoreError("not_found")
         denied = {"state": "denied", "reading_count": 0, "measures": [], "computed_by_code": True}
-        _decision, token = d.policy.decide([HEALTH_DOMAIN], d.clock())
+        token = self._summary_permit(HEALTH_DOMAIN, permit)
         if token is None:
             return denied
         records = [r for r in d.health_records() if r.domain == HEALTH_DOMAIN]
+        period = {}
+        if days is not None:
+            end = d.clock().astimezone(UTC).date()
+            start = end - timedelta(days=days - 1)
+            period = {"from": start.isoformat(), "through": end.isoformat()}
+            records = [row for row in records if period["from"] <= utc_recorded_date(row.date)[:10] <= period["through"]]
+        grouped = summarise(records)
+        limit = 50  # HealthSummary contract; nonzero omissions are always disclosed
         result = (
-            {"state": "ready", "reading_count": len(records), "measures": summarise(records)[:50], "computed_by_code": True}
+            {"state": "ready", "reading_count": len(records), "measures": grouped[:limit], "computed_by_code": True}
             if records
             else {"state": "empty", "reading_count": 0, "measures": [], "computed_by_code": True}
         )
         if HEALTH_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
             return denied  # the final check, after the last read and the last calculation, immediately before delivery
+        if period:
+            result["period"] = period
+        if len(grouped) > limit:
+            result["omitted_groups"] = len(grouped) - limit
         return result
+
+    def _summary_permit(self, source: str, original: PermitToken | None) -> PermitToken | None:
+        d = self._d
+        if original is None:
+            return d.policy.decide([source], d.clock())[1]
+        return original if source in d.policy.revalidate(original, d.clock())[0] else None
 
     def highlights(self) -> dict[str, Any]:
         """Start (or find, for today) the owner's highlights: an ordinary question over the sources the owner has enabled, so the model sees only what the gate allows, every claim is cited and checked, and the answer is
@@ -880,19 +1723,116 @@ class TaskService:
         record, _created = self.submit(request)
         return {"state": "ready", "task_id": record["task_id"]}
 
-    def review(self, attention: Callable[[], dict[str, Any]] | None) -> dict[str, Any]:
+    def review(
+        self, attention: Callable[[], dict[str, Any]] | None, *, owner: str = "local-owner", still_owner: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]:
         """The owner's review (API 1.1): the orchestrator over fixed code agents for calendar, finance and health. Each area answers only under its own grant and says plainly when it is off, empty or not offered."""
-        return run_review(self.finance_summary, self.health_summary, attention, self.highlights)
+        d = self._d
+        sources = {MONEY_DOMAIN: d.finance_records, HEALTH_DOMAIN: d.health_records}
+        _, permit = d.policy.decide(list(sources), d.clock())
+        report = run_review(
+            lambda: self._review_area(MONEY_DOMAIN, sources, permit, self.finance_summary),
+            lambda: self._review_area(HEALTH_DOMAIN, sources, permit, self.health_summary),
+            attention,
+            self.highlights,
+            owner=owner,
+            clock=d.clock,
+            still_owner=still_owner,
+        )
+        allowed = d.policy.revalidate(permit, d.clock())[0] if permit is not None else frozenset()
+        for section in report["sections"]:
+            if section["area"] in sources and section["area"] not in allowed and section["state"] not in ("denied", "unavailable"):
+                area = section["area"]
+                section.clear()
+                section.update(area=area, state="denied", summary="Access changed while preparing this review. Read a fresh review to continue.")
+        return report
 
     @staticmethod
-    def compute(kind: str, args: list[str]) -> dict[str, Any]:
+    def _review_area(area: str, sources: dict[str, Any], permit: PermitToken | None, summarise_area: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+        if sources[area] is None:
+            return {"state": "unavailable"}
+        if permit is None or area not in permit.permitted:
+            return {"state": "denied"}
+        return summarise_area(permit=permit)
+
+    @staticmethod
+    def compute(kind: str, args: list[str], *, explain: bool = False) -> dict[str, Any]:
         """A typed deterministic computation (API 1.1 `/v1/compute`): exact arithmetic, units and dates by code, never a model. Reads no source; the text of an error is never echoed."""
         try:
-            return compute(kind, args)
+            return compute(kind, args, explain=explain)
         except ExactError:
             raise CoreError("invalid_request") from None
 
-    def passage(self, task_id: str, index: int) -> dict[str, Any]:
+    @staticmethod
+    def preview_legacy_packing(body: dict[str, Any]) -> dict[str, Any]:
+        path, place, start = Path(body["path"]), body["place"], body["start"]
+        if "vault_passphrase" in body and "key" in body:
+            raise CoreError("invalid_request")
+        try:
+            if "vault_passphrase" in body:
+                with unlocked_legacy_vault(path, body["vault_passphrase"]) as (catalogue, key):
+                    return legacy_packing_preview(catalogue, place, start, key)
+            return legacy_packing_preview(path, place, start, body.get("key") or None)
+        except MigrationError as error:
+            return {"status": "refused", "reason": error.code, "item_count": 0, "packed_count": 0, "checklist": ""}
+
+    @staticmethod
+    def cricket_history(question: str, today: date) -> dict[str, Any]:
+        return historical_cricket(question, today)
+
+    @staticmethod
+    def news_briefing(today: date) -> dict[str, Any]:
+        return briefing_payload(today)
+
+    @staticmethod
+    def news_file_preview(text: str, now: datetime) -> dict[str, Any]:
+        try:
+            return imported_feed(text, now)
+        except (ValueError, UnicodeEncodeError):
+            raise CoreError("invalid_request") from None
+
+    @staticmethod
+    def sports_schedule(raw: bytes, clock: datetime) -> dict[str, Any]:
+        try:
+            return sports_schedule_preview(raw, clock)
+        except ScheduleError:
+            raise CoreError("invalid_request") from None
+
+    @staticmethod
+    def portfolio_preview(document: bytes, today: date) -> dict[str, Any]:
+        try:
+            return investment_payload(investment_preview(document, today)) | {"snapshot_sha256": hashlib.sha256(document).hexdigest()}
+        except SnapshotError:
+            raise CoreError("invalid_request") from None
+
+    @staticmethod
+    def ingredient_check(label: str, exclusions: list[str]) -> dict[str, Any]:
+        try:
+            return check_label(label, exclusions)
+        except ValueError:
+            raise CoreError("invalid_request") from None
+
+    @staticmethod
+    def compare_trips(raw: bytes) -> dict[str, Any]:
+        return compare_trips(raw)
+
+    @staticmethod
+    def wall_time(local_minute: str, time_zone: str) -> dict[str, Any]:
+        try:
+            result = resolve_wall_time(local_minute, time_zone)
+        except WallTimeError:
+            raise CoreError("invalid_request") from None
+        return {
+            "local_minute": result.local_minute,
+            "time_zone": result.time_zone,
+            "state": result.state,
+            "choices": [
+                {"utc": choice.astimezone(UTC).isoformat(), "offset_seconds": int((choice.replace(tzinfo=UTC) - choice).total_seconds())}
+                for choice in result.choices
+            ],
+        }
+
+    def passage(self, task_id: str, index: int, *, context: bool = False) -> dict[str, Any]:
         """The text of one cited span of a finished task's answer (API 1.1), for the owner to inspect a citation, with where it is in its source, which version of the source it is and why
         the answer rests on it (UC-007; `explain`). Fails closed: an unfinished task is a conflict, an answer withheld because
         a source is no longer permitted is `source_denied`, a missing citation is `not_found`, and a span that no longer resolves exactly (the source changed or went) is a conflict."""
@@ -902,8 +1842,12 @@ class TaskService:
         if not 0 <= index < len(envelope["citations"]):
             raise CoreError("not_found", task_id)
         evidence = envelope["citations"][index]["evidence"]
+        source = self._d.sources.get(evidence["source_id"])
+        if source is None:
+            raise CoreError("conflict", task_id)
         try:
-            text = resolve(evidence, self._d.sources)
+            text = resolve_stored(evidence, source)
+            nearby = {"context": preview_context(evidence, source)} if context else {}
         except CitationError:
             raise CoreError("conflict", task_id) from None
         explained = inspect(
@@ -915,7 +1859,29 @@ class TaskService:
             self.answer(task_id) != envelope
         ):  # the final check, after the last read and before the text leaves: a source withdrawn while it was being read is not delivered
             raise CoreError("source_denied", task_id)
-        return {"citation_index": index, "text": text, "evidence": evidence, **explained}
+        return {"citation_index": index, "text": text, "evidence": evidence, **explained, **nearby}
+
+    def saved_memory_source(self, evidence: dict[str, Any]) -> dict[str, Any]:
+        """Resolve one already-authorized immutable memory evidence reference; no model, original-path disclosure, or follow-on data read."""
+        source = self._d.sources.get(evidence["source_id"])
+        if source is None:
+            raise CoreError("not_found")
+        try:
+            text = resolve_stored(evidence, source)
+        except CitationError:
+            raise CoreError("conflict") from None
+        limit = 2_000
+        return {"evidence": evidence, "location": location(evidence, source), "text": text[:limit], "truncated": len(text) > limit}
+
+    def memory_citation(self, task_id: str, index: int, expected_version: str) -> tuple[dict[str, Any], str]:
+        passage = self.passage(task_id, index)
+        evidence = passage["evidence"]
+        if evidence["version_sha256"] != expected_version or not passage["why"]["checked"]:
+            raise CoreError("conflict", task_id)
+        original = self._d.store.checkpoint(task_id)[1].get("grant_binding", {}).get(evidence["source_type"])
+        if not original or not isinstance(original[0], str):
+            raise CoreError("source_denied", task_id)
+        return passage, original[0]
 
     # -- the owner's conversation history (API 1.1, owner client only) ----------------------------------------------------------------------
     def conversations(self, query: str, view: str) -> dict[str, Any]:
@@ -924,7 +1890,10 @@ class TaskService:
         no longer permitted is reported (and served) as withheld, by the same check that route makes."""
         needle = query.casefold().strip()
         items: list[dict[str, Any]] = []
-        for entry in self._d.store.conversations(exclude=frozenset({HIGHLIGHTS_QUESTION})):
+        limit = CONVERSATION_LIMIT + 1 if view == "pending" and not needle else None
+        for entry in self._d.store.conversations(exclude=frozenset({HIGHLIGHTS_QUESTION}), pending_limit=limit):
+            if view == "pending" and entry["state"] in TERMINAL:
+                continue
             if (view == "active" and entry["archived"]) or (view == "archived" and not entry["archived"]):
                 continue
             if needle and needle not in entry["objective"].casefold():
@@ -934,8 +1903,79 @@ class TaskService:
             items.append({
                 "task_id": entry["task_id"], "question": _tidy(entry["objective"], 200), "state": entry["state"], "created_at": entry["created_at"],
                 "pinned": entry["pinned"], "archived": entry["archived"], "answer": self._answer_state(entry["task_id"], entry["state"]),
+                "source_scope": entry["source_scope"],
             })  # fmt: skip
         return {"items": items, "more": False}
+
+    def create_handoff(self, task_id: str, device_id: str, *, authorized: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        record = self.get(task_id)
+        now = self._d.clock()
+        grants = self._handoff_grants(record["source_scope"], now)
+        if grants is None:
+            raise CoreError("source_denied")
+        expiry = now + timedelta(minutes=15)
+        self._d.store.share_handoff(task_id, device_id, grants, now, expiry, authorized=authorized)
+        return {"task_id": task_id, "expires_at": expiry.isoformat(timespec="seconds")}
+
+    def revoke_handoff(self, task_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, bool]:
+        self._d.store.revoke_handoff(task_id, owner_active=owner_active)
+        return {"revoked": True}
+
+    def _handoff_grants(self, scope: list[str], now: datetime) -> dict[str, list[str]] | None:
+        if not scope or not self.device_may_ask(scope):
+            return None
+        _, permit = self._d.policy.decide(sorted(scope), now)
+        if permit is None or permit.permitted != frozenset(scope):
+            return None
+        return {source: [grant, ceiling] for source, (grant, ceiling) in permit.grants.items()}
+
+    def _current_handoff(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            record = self.get(row["task_id"])
+        except CoreError:
+            return None
+        now = self._d.clock()
+        current = self._handoff_grants(record["source_scope"], now)
+        return record if current is not None and current == json.loads(row["grants"]) and now < datetime.fromisoformat(row["expires_at"]) else None
+
+    def _handoff_still_available(self, device: str, row: dict[str, Any]) -> bool:
+        return self._current_handoff(row) is not None and self._d.store.handoffs(device, self._d.clock(), row["task_id"]) == [row]
+
+    def handoff_list(self, device_id: str) -> tuple[dict[str, Any], Callable[[], bool]]:
+        rows = self._d.store.handoffs(device_id, self._d.clock())
+        result, admitted = [], []
+        for row in rows:
+            record = self._current_handoff(row)
+            if record is None:
+                continue
+            try:
+                objective = self._d.store.objective(row["task_id"])
+            except CoreError:
+                continue
+            if self._handoff_still_available(device_id, row):
+                result.append({"task_id": row["task_id"], "expires_at": row["expires_at"], "question": _tidy(objective, 200), "state": record["state"]})
+                admitted.append(row)
+
+        def current() -> bool:
+            return all(self._handoff_still_available(device_id, row) for row in admitted)
+
+        return {"handoffs": result[:20], "more": len(result) > 20}, current  # noqa: PLR2004 - fixed response size
+
+    def handoff_read(self, task_id: str, device_id: str) -> tuple[dict[str, Any], Callable[[], bool]]:
+        rows = self._d.store.handoffs(device_id, self._d.clock(), task_id)
+        record = self._current_handoff(rows[0]) if rows else None
+        if record is None:
+            raise CoreError("not_found")
+        answer = self.answer_v11(task_id) if record["state"] in ("completed", "partially_completed") else None
+        if answer is not None and "answer_withheld" in answer.get("limitations", []):
+            raise CoreError("not_found")
+
+        def current() -> bool:
+            return self._handoff_still_available(device_id, rows[0])
+
+        if not current():
+            raise CoreError("not_found")
+        return {"task_id": task_id, "state": record["state"], "answer": answer}, current
 
     def _answer_state(self, task_id: str, state: str) -> str:
         if state not in TERMINAL:
@@ -950,7 +1990,7 @@ class TaskService:
         """Pin, unpin, archive, unarchive or delete one conversation. Delete removes the task, its question, events and answer from the Core's store for good."""
         store = self._d.store
         if change == "delete":
-            store.delete(task_id)
+            store.delete(task_id, self._d.clock())
             return {"task_id": task_id, "change": change, "pinned": False, "archived": False, "deleted": True}
         marks = {"pin": {"pinned": True}, "unpin": {"pinned": False}, "archive": {"archived": True}, "unarchive": {"archived": False}}[change]
         now = store.mark(task_id, **marks)
@@ -1017,9 +2057,10 @@ class TaskService:
         permitted = self._valid_types(self._d.store.checkpoint(task_id)[1], token, self._d.clock()) if token is not None else frozenset()
         if not self._used_types(task_id, event["answer"]) <= permitted:
             return {"seq": event["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
-        if "coverage" in event["answer"]:  # an API 1.1 final event: its coverage is authorised again now, not when the batch was read
-            event = {**event, "answer": self._upgrade(task_id, self._d.store.answer(task_id))}
-        return event
+        answer = self.answer(task_id)  # revalidate the cited version and exact authority at the last delivery boundary
+        if "coverage" in event["answer"]:
+            answer = self._upgrade(task_id, answer)
+        return {**event, "answer": answer}
 
     def events_after(self, task_id: str, after: int, version: str = "1.0") -> list[dict[str, Any]]:
         """Stream events; a final answer built from a source no longer permitted is replaced by a plain error event (same sequence number)."""
@@ -1031,8 +2072,9 @@ class TaskService:
             event = stored
             if event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted:
                 event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
-            elif version == "1.1" and event["type"] == "final":
-                event = {**event, "answer": self._upgrade(task_id, event["answer"])}
+            elif event["type"] == "final":
+                answer = self.answer(task_id)
+                event = {**event, "answer": self._upgrade(task_id, answer) if version == "1.1" else answer}
             out.append(event)
         return out
 

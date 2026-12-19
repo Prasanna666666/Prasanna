@@ -13,10 +13,21 @@ import pytest
 from test_client import atlas_client
 from test_operations_api import OpsWorld
 
+from atlas_core.actions import binding_of
 from atlas_core.connectors import MemorySecrets, RestProfileAdapter, catalogue
 
 pytestmark = pytest.mark.criterion(15)
 TOKEN = "synthetic-token-value-1"
+
+
+def _optional_read(path):
+    if path == "/atlas/v1/read/energy":
+        return 200, {
+            "starts_at": "2026-10-25T00:00:00+02:00", "ends_at": "2026-10-26T00:00:00+01:00", "intervals": [
+                {"starts_at": "2026-10-25T00:00:00+02:00", "ends_at": "2026-10-25T02:00:00+01:00", "energy_wh": 605, "quality": "measured"},
+            ],
+        }  # fmt: skip
+    return 404, {}
 
 
 class Service:
@@ -45,7 +56,7 @@ class Service:
                     return self._reply(200, {"ok": True})
                 if self.path == "/atlas/v1/read/device_state":
                     return self._reply(200, {"light": service.light})
-                return self._reply(404, {})
+                return self._reply(*_optional_read(self.path))
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -64,7 +75,15 @@ class Service:
                     return self._reply(200, {"done": True, "previous": previous})
                 if self.path == "/atlas/v1/act/unlock_door":
                     service.sent.append(body)
-                    return self._reply(200, {"done": True})
+                    return self._reply(
+                        200,
+                        {
+                            "done": True,
+                            "effect_state": "unlocked",
+                            "effect_binding": binding_of("home.unlock_door", body),
+                            "effect_reference": "synthetic-lock-receipt",
+                        },
+                    )
                 return self._reply(404, {})
 
             def log_message(self, *args):
@@ -94,7 +113,8 @@ def test_the_catalogue_is_data_and_every_integration_states_its_scopes_offline_r
     entries = catalogue()
     assert {"home", "travel", "work", "shopping", "messaging", "cloud_storage"} <= set(entries)
     for entry in entries.values():
-        assert entry.read_scopes and entry.writes and entry.offline and entry.retention and entry.failure
+        assert entry.read_scopes and entry.offline and entry.retention and entry.failure
+        assert entry.writes or entry.id in {"weather", "brokerage", "sports_feed", "github_work"}
         assert all(w["effect"] in ("reversible", "send", "spend", "unlock") for w in entry.writes)
 
 
@@ -154,7 +174,7 @@ def test_connector_undo_fails_closed_when_previous_state_or_credentials_are_unav
     disconnected = owner.act("home.control_device", {"light": "on"})
     assert disconnected["status"] == "done"
     owner.disconnect_connector("home")
-    assert owner.undo(disconnected["action_id"])["status"] == "failed"
+    assert owner.undo(disconnected["action_id"])["code"] == "undo_conflict"
 
 
 def test_disconnecting_refuses_every_action_and_a_command_the_service_did_not_confirm_is_not_reported_done(rig):
@@ -264,10 +284,44 @@ def test_after_a_restart_no_connector_acts_until_it_has_been_checked_in_this_run
         hub = ConnectorHub(gateway, secrets)
         assert gateway.propose("home.control_device", {"light": "on"}, origin="owner_request", idempotency_key="k0000001").status == "refused"
         assert next(c for c in hub.listing()["connectors"] if c["id"] == "home")["problem"] == "unverified"
+        assert "_link" not in json.loads(secrets.items["connector-home"])
         hub.verify_all()
-        assert gateway.propose("home.control_device", {"light": "on"}, origin="owner_request", idempotency_key="k0000002").status == "done"
+        saved = json.loads(secrets.items["connector-home"])
+        assert saved["_link"] and saved["address"] == service.address and saved["token"] == TOKEN
+        completed = gateway.propose("home.control_device", {"light": "on"}, origin="owner_request", idempotency_key="k0000002")
+        assert completed.status == "done" and service.light == "on"
+        hub.verify_all()
+        assert json.loads(secrets.items["connector-home"]) == saved
+        assert gateway.undo(completed.action_id).status == "done" and service.light == "off"
     finally:
         service.close()
+
+
+def test_verified_legacy_connection_stays_blocked_if_undo_binding_cannot_be_saved(tmp_path):
+    from datetime import UTC, datetime
+
+    from atlas_core.actions import ActionGateway, AuditFile
+    from atlas_core.connectors import ConnectorHub
+    from atlas_core.macos import KeychainError
+
+    class LockedSecrets(MemorySecrets):
+        def set(self, _name, _value):
+            raise KeychainError()
+
+    class Verified:
+        def check(self, _credentials):
+            return "ok"
+
+        def act(self, *_):
+            pytest.fail("No action may reach the connector without a persisted binding")
+
+    secrets = LockedSecrets()
+    secrets.items["connector-home"] = json.dumps({"address": "https://fixture.invalid", "token": TOKEN})
+    gateway = ActionGateway(lambda: datetime.now(UTC), AuditFile(tmp_path / "audit.jsonl"), [])
+    hub = ConnectorHub(gateway, secrets, {"home": Verified()})
+    status = hub.check("home")
+    assert (status["state"], status["problem"]) == ("needs_attention", "unverified")
+    assert gateway.propose("home.control_device", {"light": "on"}, origin="owner_request", idempotency_key="k0000001").status == "refused"
 
 
 def test_a_check_that_raises_takes_the_connectors_authority_away_instead_of_leaving_it(rig):
@@ -315,3 +369,25 @@ def test_uc_l12_a_connector_payload_changed_after_the_owner_approved_it_is_refus
     assert exact["status"] == "done" and service.sent == [previewed]
     again = owner.act("home.unlock_door", previewed, approval_id=asked["approval_id"])
     assert again["status"] == "needs_approval" and service.sent == [previewed]  # single use
+
+
+def test_energy_report_requires_the_owner_and_an_explicit_connected_read(rig):
+    world, bridge, _ = rig
+    owner, phone = world.client(), world.device()
+    path = "/v1/home/energy"
+    assert owner._json("GET", path) == {"status": "not_connected", "summary": None}
+    assert bridge.calls == []
+    with pytest.raises(atlas_client.ClientError) as error:
+        phone._json("GET", path)
+    assert error.value.code == "forbidden"
+    assert bridge.calls == []
+    owner.connect_connector("home", bridge.address, TOKEN)
+    energy = owner._json("GET", path)
+    assert energy["status"] == "available"
+    assert energy["summary"]["measured_wh"] == 605
+    assert energy["summary"]["estimated_seconds"] == 0
+    assert energy["summary"]["missing_seconds"] == 79_200
+    assert bridge.calls.count("/atlas/v1/read/energy") == 1
+    owner.disconnect_connector("home")
+    assert owner._json("GET", path) == {"status": "not_connected", "summary": None}
+    assert bridge.calls.count("/atlas/v1/read/energy") == 1

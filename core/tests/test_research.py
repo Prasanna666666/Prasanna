@@ -4,6 +4,7 @@ with Finance or Health in scope, the result is untrusted data and never changes 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from conftest import KEY
@@ -19,9 +20,10 @@ pytestmark = pytest.mark.criterion(11)
 
 
 class ResearchWorld(World):
-    def __init__(self, tmp, transport, live: bool, log: SafeLog) -> None:
+    def __init__(self, tmp, transport, live: bool, log: SafeLog, *, synthetic_attached: bool = True) -> None:
         super().__init__(tmp)
         self.transport, self.live, self.log = transport, live, log
+        self.synthetic_attached = synthetic_attached
         self.clients.register("client-mac-0001", self.key.public_key(), owner=True)  # the research route is for an enrolled OWNER client
 
     def build(self) -> Core:
@@ -33,6 +35,8 @@ class ResearchWorld(World):
                 open_bootstrap=True, clock=self.clock, egress=gateway, live_network=self.live, log=self.log,
             )
         )  # fmt: skip
+        if self.synthetic_attached:
+            core.public_research._gate = replace(core.public_research.snapshot(), synthetic_task_research=True)
         self.cores.append(core)
         return core
 
@@ -142,7 +146,7 @@ def test_research_refuses_when_the_original_passage_cannot_be_checked(tmp_path, 
 def test_research_rechecks_the_grant_after_resolving_the_last_passage(tmp_path, monkeypatch):
     transport = FakeTransport()
     world, client, task_id, events = make(tmp_path, transport, live=True)
-    resolve = service.resolve
+    resolve = service.resolve_stored
     passages_left = len(world.cores[0].tasks.checkpoint(task_id)[1]["passages"])
 
     def resolve_then_withdraw(evidence, sources):
@@ -154,7 +158,7 @@ def test_research_rechecks_the_grant_after_resolving_the_last_passage(tmp_path, 
         return text
 
     try:
-        monkeypatch.setattr(service, "resolve", resolve_then_withdraw)
+        monkeypatch.setattr(service, "resolve_stored", resolve_then_withdraw)
         with pytest.raises(atlas_client.ClientError) as error:
             client.research(task_id, "Museum opening hours Amsterdam")
         assert error.value.code == "forbidden"

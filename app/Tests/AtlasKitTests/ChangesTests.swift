@@ -19,7 +19,7 @@ final class ChangesTests: XCTestCase {
     func testChangesAreSaidInPlainWordsWithCountsAndTitlesAndNoCodesOrIds() throws {
         let changes = try XCTUnwrap(ChangeSummary(summary))
         XCTAssertEqual(changes.headline, "Since you last looked: 2 new, 1 changed, 1 removed.")
-        XCTAssertEqual(changes.lines, ["New note: “Garden”", "Removed note: “Old list”", "Changed document", "New email", "Not checked now: items."])
+        XCTAssertEqual(changes.lines, ["New note: “Garden”", "Removed note: “Old list”", "Changed document (source dated 2026-11-01)", "New email", "Not checked now: items."])
         for line in [changes.headline] + changes.lines {
             for code in ["added", "edited", "doc-a", "msg-2", "n4", "finance", "no_baseline"] { XCTAssertFalse(line.contains(code), line) }
         }
@@ -49,6 +49,9 @@ final class ChangesTests: XCTestCase {
         first["state"] = "no_baseline"
         XCTAssertTrue(try XCTUnwrap(ChangeSummary(first)).headline.hasPrefix("Atlas has nothing to compare with yet."))
         first["state"] = "no_changes"
+        XCTAssertEqual(try XCTUnwrap(ChangeSummary(first)).headline, "No changes in what Atlas could check.")
+        first["not_checked"] = []
+
         XCTAssertEqual(try XCTUnwrap(ChangeSummary(first)).headline, "Nothing has changed since you last looked.")
         var broken = summary
         broken.removeValue(forKey: "counts")

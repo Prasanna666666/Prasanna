@@ -19,9 +19,13 @@ and location) or says that it is the owner's own statement; it never replaces th
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import re
 import secrets
 import threading
+import unicodedata
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,10 +37,17 @@ from .errors import CoreError
 
 SCHEMA_VERSION = 1
 MAX_TEXT = 2000
+MAX_TOPIC = 120
+MAX_CONTEXT_QUERY = 200
 MAX_LISTED = 200
+SETTINGS_PAGE_SIZE = 30
+_SETTINGS_CURSOR = re.compile(r"mem-[a-f0-9]{16}:[a-f0-9]{64}\Z")
 FIRST_PRINTABLE = 0x20  # the control characters below a space are refused (one line, no hidden breaks)
 CONFIDENCE = ("confirmed", "likely", "uncertain")
+MEMORY_CATEGORIES = ("preference", "goal", "priority", "commitment", "life_context")
 OWNER_KINDS = ("owner_statement", "owner_correction")
+BINDING_FIELD_COUNT = 2
+SourceBinding = tuple[str, str]  # exact source grant ID and source version digest; not part of the public record
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (memory_id TEXT PRIMARY KEY, text TEXT NOT NULL, provenance TEXT NOT NULL, confidence TEXT NOT NULL, version INTEGER NOT NULL,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT);
@@ -74,11 +85,48 @@ def matches(text: str, query: str) -> bool:
     return all(word in folded for word in query.casefold().split())
 
 
+def _topic_key(topic: str | None) -> str:
+    if topic is None:
+        return ""
+    return " ".join(unicodedata.normalize("NFC", topic).casefold().split())
+
+
+def _preview_terms(question: str, *, accepted_task: bool = False) -> tuple[str, str]:
+    """Normalize one owner topic query; task objectives already have their own wire limit."""
+    if not accepted_task and len(question) > MAX_CONTEXT_QUERY:
+        raise CoreError("invalid_request")
+    if accepted_task:
+        question = question.replace("\r\n", "\n").replace("\r", "\n").replace("\n", ". ").replace("\t", " ")
+    if any(ord(char) < FIRST_PRINTABLE for char in question):
+        raise CoreError("invalid_request")
+    punctuation = ' .,:;?!()"“”'
+    exact = _topic_key(question).strip(punctuation)
+    if not exact:
+        raise CoreError("invalid_request")
+    # Keep a boundary across sentence separators so unrelated adjacent words cannot form a topic.
+    phrases = []
+    for sentence in re.split(r"[.!?;]+(?:\s+|$)", exact):
+        words = [word.strip(punctuation) for word in sentence.split()]
+        phrases.append(" ".join(word or "\n" for word in words))
+    return exact, " " + " \n ".join(phrases) + " "
+
+
 class MemoryStore:
-    def __init__(self, path: Path, key: str | None, clock: Callable[[], datetime] = _now, known_source: Callable[[str], bool] | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        key: str | None,
+        clock: Callable[[], datetime] = _now,
+        known_source: Callable[[str], bool] | None = None,
+        *,
+        source_binding: Callable[[str], SourceBinding | None] | None = None,
+    ) -> None:
         self._clock, self._lock = clock, threading.RLock()
+        self._page_key = secrets.token_bytes(32)
+        self._source_binding = source_binding
         self._known_source = known_source or (lambda _source_id: False)  # no evidence store: a memory cannot cite a source
         self._conn = connect(path, key)
+        self._conn.create_function("atlas_topic_key", 1, _topic_key, deterministic=True)
         self._conn.isolation_level = None
         self._cleanup_pending = True  # a previous process may have committed a deletion before it could truncate the WAL
         with self._lock:
@@ -87,7 +135,23 @@ class MemoryStore:
                 raise CoreError("conflict")
             self._conn.execute("PRAGMA secure_delete = ON")  # deleted rows are overwritten in the file, not only unlinked
             self._conn.executescript(_SCHEMA)
+            self._ensure_topic_column()
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def _ensure_topic_column(self) -> None:
+        # Compatible additive column: older binaries name their inserted columns and still delete the entire row.
+        # Acquire the write lock before inspecting the table so concurrent starts cannot perform this ALTER twice.
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(memories)").fetchall()}
+            if "topic" not in columns:
+                self._conn.execute("ALTER TABLE memories ADD COLUMN topic TEXT")
+            if "category" not in columns:
+                self._conn.execute("ALTER TABLE memories ADD COLUMN category TEXT")
+            self._conn.execute("COMMIT")
+        finally:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
 
     def close(self) -> None:
         self._conn.close()
@@ -108,28 +172,57 @@ class MemoryStore:
             for r in rows
         ]
 
-    def _view(self, row: Any) -> dict[str, Any]:
+    def _view(self, row: Any, *, include_history: bool = True) -> dict[str, Any]:
         return {
             "memory_id": row["memory_id"],
             "text": row["text"],
+            **({"topic": row["topic"]} if row["topic"] is not None else {}),
+            **({"category": row["category"]} if row["category"] is not None else {}),
             "provenance": json.loads(row["provenance"]),
             "confidence": row["confidence"],
             "version": row["version"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "expires_at": row["expires_at"],
-            "history": self._history(row["memory_id"]),
+            "history": self._history(row["memory_id"]) if include_history else [],
         }
 
     @staticmethod
-    def _cited_sources(view: dict[str, Any]) -> set[str]:
-        return {record["provenance"]["source_id"] for record in (view, *view["history"]) if record["provenance"]["kind"] == "source"}
+    def _bound_source(provenance: dict[str, Any]) -> tuple[str, SourceBinding | None] | None:
+        if provenance.get("kind") != "source":
+            return None
+        raw = provenance.get("_binding")
+        binding = (raw[0], raw[1]) if isinstance(raw, list) and len(raw) == BINDING_FIELD_COUNT and all(isinstance(part, str) for part in raw) else None
+        return provenance["source_id"], binding
+
+    def _source_provenance(self, view: dict[str, Any], *, current_only: bool) -> set[tuple[str, SourceBinding | None]]:
+        records = [record["provenance"] for record in (view, *view["history"])]
+        if current_only:
+            # Recall must preserve earlier-source privacy without reading earlier fact text.
+            rows = self._conn.execute("SELECT provenance FROM memory_versions WHERE memory_id=?", (view["memory_id"],)).fetchall()
+            records += [json.loads(row["provenance"]) for row in rows]
+        return {source for provenance in records if (source := self._bound_source(provenance)) is not None}
+
+    @staticmethod
+    def _public_view(view: dict[str, Any]) -> dict[str, Any]:
+        for record in (view, *view["history"]):
+            record["provenance"].pop("_binding", None)
+        return view
+
+    def _can_deliver(self, view: dict[str, Any], cited: set[tuple[str, SourceBinding | None]]) -> bool:
+        if self._source_binding is not None:
+            if not all(binding is not None and self._source_binding(source_id) == binding for source_id, binding in cited):
+                return False
+        elif not all(self._known_source(source_id) for source_id, _ in cited):
+            return False
+        expiry = view["expires_at"]
+        return expiry is None or _when(expiry) > self._clock()
 
     def _visible_view(self, row: Any) -> dict[str, Any]:
         view = self._view(row)
-        if not all(self._known_source(source_id) for source_id in self._cited_sources(view)):
+        if not self._can_deliver(view, self._source_provenance(view, current_only=False)):
             raise CoreError("not_found")
-        return view
+        return self._public_view(view)
 
     def _current(self, memory_id: str) -> Any:
         """The memory, unless it does not exist or has expired (an expired memory is treated as gone, and is removed by the sweep)."""
@@ -143,26 +236,195 @@ class MemoryStore:
             self._sweep()
             return self._visible_view(self._current(memory_id))
 
-    def search(self, query: str = "", source_id: str | None = None) -> dict[str, Any]:
-        """The current (not expired, not deleted) memories whose current text matches every word of `query`, newest change first. With `source_id`, only memories
-        whose current provenance or any prior version cites that source (a privacy request: find what was derived from it)."""
+    def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]:
+        """Resolve the requested memory version's private evidence without reading any saved fact text."""
         with self._lock:
             self._sweep()
-            rows = self._conn.execute("SELECT * FROM memories ORDER BY updated_at DESC, memory_id").fetchall()
+            current = self._conn.execute("SELECT memory_id, version, provenance, expires_at FROM memories WHERE memory_id=?", (memory_id,)).fetchone()
+            if current is None:
+                raise CoreError("not_found")
+            view = {"memory_id": memory_id, "provenance": json.loads(current["provenance"]), "expires_at": current["expires_at"], "history": []}
+            if not self._can_deliver(view, self._source_provenance(view, current_only=True)):
+                raise CoreError("not_found")
+            row = (
+                current
+                if current["version"] == version
+                else self._conn.execute("SELECT provenance FROM memory_versions WHERE memory_id=? AND version=?", (memory_id, version)).fetchone()
+            )
+            if row is None:
+                raise CoreError("not_found")
+            evidence = json.loads(row["provenance"]).get("evidence")
+            if not isinstance(evidence, dict):
+                raise CoreError("not_found")
+            return evidence
+
+    def search(
+        self, query: str = "", source_id: str | None = None, *, current_only: bool = False, exact_topic: bool = False, category: str | None = None
+    ) -> dict[str, Any]:
+        """Find current matches; Settings may include history, while Ask reads only current fact text."""
+        if category is not None and (category not in MEMORY_CATEGORIES or current_only or exact_topic):
+            raise CoreError("invalid_request")
+        with self._lock:
+            self._sweep()
+            query_key = _topic_key(query)
+            if exact_topic and (not current_only or not query_key or source_id is not None):
+                raise CoreError("invalid_request")
+            if exact_topic:
+                # The sqlite result contains just the exact topic's rows, never unrelated current fact text.
+                rows = self._conn.execute(
+                    "SELECT * FROM memories WHERE topic IS NOT NULL AND atlas_topic_key(topic)=? ORDER BY updated_at DESC, memory_id",
+                    (query_key,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM memories WHERE (? IS NULL OR category=?) ORDER BY updated_at DESC, memory_id",
+                    (category, category),
+                ).fetchall()
             found = []
             for row in rows:
-                if not matches(row["text"], query):
+                if not exact_topic and not matches(row["text"], query) and not (row["topic"] and matches(row["topic"], query)):
                     continue
-                view = self._view(row)
-                cited = self._cited_sources(view)
-                if (source_id is None or source_id in cited) and all(self._known_source(item) for item in cited):
-                    found.append(view)
-        return {"items": found[:MAX_LISTED], "truncated": len(found) > MAX_LISTED}
+                view = self._view(row, include_history=not current_only)
+                cited = self._source_provenance(view, current_only=current_only)
+                if source_id is None or any(identifier == source_id for identifier, _ in cited):
+                    found.append((view, cited))
+            # Recheck expiry and provenance after assembling the matches, before any result leaves the store.
+            visible = [view for view, cited in found if self._can_deliver(view, cited)]
+            checked_at = self._clock()
+            visible = [item for item in visible if item["expires_at"] is None or _when(item["expires_at"]) > checked_at]
+            return {"items": [self._public_view(item) for item in visible[:MAX_LISTED]], "truncated": len(visible) > MAX_LISTED}
 
-    def deletions(self) -> dict[str, Any]:
-        """The content-free audit of every deletion: id, time, how many versions were removed and why. Newest first."""
+    def _settings_cursor(self, memory_id: str, query: str, category: str | None) -> str:
+        criteria = json.dumps([memory_id, query, category, self._conn.total_changes], ensure_ascii=True).encode("ascii")
+        token = hmac.new(self._page_key, criteria, hashlib.sha256).hexdigest()
+        return f"{memory_id}:{token}"
+
+    def _settings_after(self, query: str, category: str | None, cursor: str | None) -> tuple[str | None, str | None]:
+        if cursor is None:
+            return None, None
+        if not _SETTINGS_CURSOR.fullmatch(cursor):
+            raise CoreError("conflict")
+        memory_id, _, _ = cursor.partition(":")
+        if not hmac.compare_digest(cursor, self._settings_cursor(memory_id, query, category)):
+            raise CoreError("conflict")
+        try:
+            row = self._current(memory_id)
+            self._visible_view(row)
+        except CoreError:
+            raise CoreError("conflict") from None
+        return row["updated_at"], memory_id
+
+    def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]:
+        """Review one page of owner-visible facts. The cursor is invalid after edits, expiry, restart or a different filter."""
+        if category is not None and category not in MEMORY_CATEGORIES:
+            raise CoreError("invalid_request")
         with self._lock:
             self._sweep()
+            updated, memory_id = self._settings_after(query, category, cursor)
+            rows = self._conn.execute(
+                "SELECT * FROM memories WHERE (? IS NULL OR category=?) AND "
+                "(? IS NULL OR updated_at<? OR (updated_at=? AND memory_id>?)) "
+                "ORDER BY updated_at DESC, memory_id",
+                (category, category, updated, updated, updated, memory_id),
+            )
+            found = []
+            for row in rows:
+                if not matches(row["text"], query) and not (row["topic"] and matches(row["topic"], query)):
+                    continue
+                view = self._view(row)
+                cited = self._source_provenance(view, current_only=False)
+                if self._can_deliver(view, cited):
+                    found.append((view, cited))
+                    if len(found) > SETTINGS_PAGE_SIZE:
+                        break
+            visible = [view for view, cited in found if self._can_deliver(view, cited)]
+            now = self._clock()
+            page = [view for view in visible if view["expires_at"] is None or _when(view["expires_at"]) > now][:SETTINGS_PAGE_SIZE]
+            more = len(found) > SETTINGS_PAGE_SIZE
+            result: dict[str, Any] = {"items": [self._public_view(view) for view in page], "truncated": more}
+            if more and page:
+                result["next_cursor"] = self._settings_cursor(page[-1]["memory_id"], query, category)
+            return result
+
+    def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]:
+        """Relevant named facts for one question; never edits a task, prompt, or history."""
+        try:
+            exact, phrases = _preview_terms(question, accepted_task=accepted_task)
+        except CoreError:
+            if not accepted_task:
+                raise
+            return {"items": [], "truncated": False}
+        with self._lock:
+            self._sweep()
+            rows = self._conn.execute(
+                "SELECT * FROM memories WHERE topic IS NOT NULL AND "
+                "(atlas_topic_key(topic)=? OR "
+                "(instr(atlas_topic_key(topic), ' ') > 0 AND instr(?, ' ' || atlas_topic_key(topic) || ' ') > 0)) "
+                "ORDER BY (atlas_topic_key(topic)=?) DESC, length(atlas_topic_key(topic)) DESC, updated_at DESC, memory_id",
+                (exact, phrases, exact),
+            ).fetchall()
+            found = []
+            for row in rows:
+                view = self._view(row, include_history=False)
+                cited = self._source_provenance(view, current_only=True)
+                if self._can_deliver(view, cited):
+                    found.append((view, cited))
+            # The preview never opens old fact text and all matched source grants must still be current at handoff.
+            visible = [view for view, cited in found if self._can_deliver(view, cited)]
+            now = self._clock()
+            visible = [row for row in visible if row["expires_at"] is None or _when(row["expires_at"]) > now]
+            return {"items": [self._public_view(item) for item in visible[:MAX_LISTED]], "truncated": len(visible) > MAX_LISTED}
+
+    def context_source_priority(self, question: str, eligible: frozenset[str]) -> tuple[str, ...]:
+        """Source-backed relevance hints only. Never read or return a saved fact, topic, or historic text."""
+        if not eligible or self._source_binding is None:
+            return ()
+        try:
+            exact, phrases = _preview_terms(question, accepted_task=True)
+        except CoreError:
+            return ()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT provenance, expires_at FROM memories WHERE topic IS NOT NULL AND version=1 AND confidence='confirmed' AND "
+                "(atlas_topic_key(topic)=? OR "
+                "(instr(atlas_topic_key(topic), ' ') > 0 AND instr(?, ' ' || atlas_topic_key(topic) || ' ') > 0)) "
+                "ORDER BY (atlas_topic_key(topic)=?) DESC, length(atlas_topic_key(topic)) DESC, updated_at DESC, memory_id",
+                (exact, phrases, exact),
+            )
+            ranked: dict[str, None] = {}
+            for row in rows:
+                binding = self._bound_source(json.loads(row["provenance"]))
+                if binding is not None and binding[0] in eligible and self._can_deliver(dict(row), {binding}):
+                    ranked.setdefault(binding[0], None)
+                if len(ranked) == len(eligible):
+                    break
+            return tuple(ranked)
+
+    def privacy_matches(self, source_id: str) -> dict[str, Any]:
+        """Match current and prior source provenance without exposing source text or memory text, even after withdrawal."""
+        cap = 100
+        with self._lock:
+            self._sweep()
+            rows = self._conn.execute(
+                "SELECT m.memory_id, m.version, m.expires_at FROM memories m WHERE m.memory_id IN ("
+                "SELECT memory_id FROM ("
+                "SELECT memory_id, provenance FROM memories UNION ALL "
+                "SELECT memory_id, provenance FROM memory_versions"
+                ") WHERE json_extract(provenance, '$.kind')='source' AND json_extract(provenance, '$.source_id')=? "
+                ") ORDER BY m.memory_id LIMIT ?",
+                (source_id, cap + 1),
+            ).fetchall()
+        truncated = len(rows) > cap
+        reviewed = [(row["memory_id"], row["version"], row["expires_at"]) for row in rows[:cap]]
+        stamp = hashlib.sha256(json.dumps([source_id, reviewed, truncated], separators=(",", ":")).encode()).hexdigest()
+        return {"memory_ids": [row[0] for row in reviewed], "truncated": truncated, "snapshot": stamp}
+
+    def deletions(self) -> dict[str, Any]:
+        """Report content-free deletion receipts only once the store has confirmed local cleanup."""
+        with self._lock:
+            self._sweep()
+            if self._cleanup_pending:
+                raise CoreError("timeout")
             rows = self._conn.execute(
                 "SELECT memory_id, deleted_at, versions_removed, reason FROM deletions ORDER BY seq DESC LIMIT ?", (MAX_LISTED + 1,)
             ).fetchall()
@@ -178,26 +440,65 @@ class MemoryStore:
             raise CoreError("invalid_request")  # an expiry in the past is a deletion: the owner asks for that directly
         return moment.astimezone(UTC).isoformat()
 
-    def remember(self, text: str, *, confidence: str = "confirmed", source: dict[str, str] | None = None, expires_at: str | None = None) -> dict[str, Any]:
+    def _remember_provenance(self, source: dict[str, str] | None, cited: tuple[dict[str, Any], str] | None) -> dict[str, Any]:
+        provenance: dict[str, Any] = {"kind": "owner_statement"}
+        if cited is not None and (source is None or self._source_binding is None):
+            raise CoreError("invalid_request")
+        if source is not None:
+            source_id = source["source_id"]
+            provenance = {"kind": "source", "source_id": source_id, **({"location": source["location"]} if source.get("location") else {})}
+            if self._source_binding is not None:
+                binding = self._source_binding(source_id)
+                if binding is None:
+                    raise CoreError("not_found")
+                if cited is not None:
+                    evidence, original_grant = cited
+                    if binding[0] != original_grant:
+                        raise CoreError("source_denied")
+                    if evidence["source_id"] != source_id or evidence["version_sha256"] != binding[1]:
+                        raise CoreError("conflict")
+                    provenance["evidence"] = evidence
+                provenance["_binding"] = list(binding)
+            elif not self._known_source(source_id):
+                raise CoreError("not_found")
+        return provenance
+
+    def remember(
+        self,
+        text: str,
+        *,
+        confidence: str = "confirmed",
+        source: dict[str, str] | None = None,
+        expires_at: str | None = None,
+        topic: str | None = None,
+        category: str | None = None,
+        cited: tuple[dict[str, Any], str] | None = None,
+    ) -> dict[str, Any]:
         """A new memory. Without a source it is the owner's own statement; with one it cites that source, which must exist in the Core's evidence store now."""
         text = _clean(text)
-        if confidence not in CONFIDENCE:
+        if topic is not None:
+            if len(topic) > MAX_TOPIC:
+                raise CoreError("invalid_request")
+            topic = _clean(topic)
+        if confidence not in CONFIDENCE or (category is not None and category not in MEMORY_CATEGORIES):
             raise CoreError("invalid_request")
-        if source is None:
-            provenance: dict[str, str] = {"kind": "owner_statement"}
-        else:
-            if not self._known_source(source["source_id"]):
-                raise CoreError("not_found")
-            provenance = {"kind": "source", "source_id": source["source_id"], **({"location": source["location"]} if source.get("location") else {})}
+        provenance = self._remember_provenance(source, cited)
         with self._lock:
             self._sweep()
             expiry, at = self._expiry(expires_at), self._clock().isoformat()
             memory_id = "mem-" + secrets.token_hex(8)
-            self._conn.execute(
-                "INSERT INTO memories (memory_id, text, provenance, confidence, version, created_at, updated_at, expires_at) VALUES (?,?,?,?,1,?,?,?)",
-                (memory_id, text, json.dumps(provenance, sort_keys=True), confidence, at, at, expiry),
-            )
-            return self._visible_view(self._current(memory_id))
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute(
+                    "INSERT INTO memories (memory_id, text, provenance, confidence, version, created_at, updated_at, expires_at, topic, category) VALUES (?,?,?,?,1,?,?,?,?,?)",
+                    (memory_id, text, json.dumps(provenance, sort_keys=True), confidence, at, at, expiry, topic, category),
+                )
+                stored = self._visible_view(self._current(memory_id))
+                self._conn.execute("COMMIT")
+                return stored
+            finally:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
 
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]:
         """The owner's correction: the prior value, provenance and confidence become a version in the history (never rewritten), and the corrected value is
@@ -226,7 +527,7 @@ class MemoryStore:
                 raise
             return self._visible_view(self._current(memory_id))
 
-    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None) -> dict[str, Any]:
+    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]:
         """Set (or, with None, clear) when the memory expires. It is not a correction: the value and version stay as they are."""
         with self._lock:
             self._sweep()
@@ -234,22 +535,45 @@ class MemoryStore:
             self._visible_view(row)
             if row["version"] != expected_version:
                 raise CoreError("conflict")
+            if reviewed is not None:
+                old = row["expires_at"]
+                preview = reviewed["expires_at"]
+                if (None if old is None else _when(old)) != (None if preview is None else _when(preview)):
+                    raise CoreError("conflict")
             expiry = self._expiry(expires_at)
             self._conn.execute("UPDATE memories SET expires_at=?, updated_at=? WHERE memory_id=?", (expiry, self._clock().isoformat(), memory_id))
             return self._visible_view(self._current(memory_id))
 
-    def delete(self, memory_ids: Iterable[str], reason: str = "owner_request") -> dict[str, Any]:
+    def delete(self, memory_ids: Iterable[str], reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Delete these memories and their history in one transaction. Return a receipt only after SQLite confirms WAL cleanup. Report an absent ID
         as not found."""
         with self._lock:
+            if not owner_active():
+                raise CoreError("forbidden")
             self._sweep()
-            receipt = self._remove(list(dict.fromkeys(memory_ids)), reason)
+            receipt = self._remove(list(dict.fromkeys(memory_ids)), reason, owner_active=owner_active)
             self._compact_deleted_pages()
             if self._cleanup_pending:
                 raise CoreError("timeout")  # the row is gone, but SQLite has not yet confirmed the local WAL copy is gone
             return {**receipt, "residual_copies": "none"}
 
-    def _remove(self, memory_ids: list[str], reason: str) -> dict[str, Any]:
+    def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Validate the reviewed source snapshot and delete under the same store lock."""
+        with self._lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            latest = self.privacy_matches(review["source_id"])
+            if not secrets.compare_digest(latest["snapshot"], review["snapshot"]) or set(memory_ids) != set(latest["memory_ids"]):
+                raise CoreError("conflict")
+            receipt = self._remove(memory_ids, "owner_request", owner_active=owner_active)
+            self._compact_deleted_pages()
+            if self._cleanup_pending:
+                raise CoreError("timeout")
+            return {**receipt, "residual_copies": "none"}
+
+    def _remove(self, memory_ids: list[str], reason: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        if not owner_active():
+            raise CoreError("forbidden")
         at = self._clock().isoformat()
         deleted, missing, versions = [], [], 0
         self._conn.execute("BEGIN IMMEDIATE")
@@ -265,6 +589,8 @@ class MemoryStore:
                 )
                 deleted.append(memory_id)
                 versions += prior + 1
+            if not owner_active():
+                raise CoreError("forbidden")
             self._conn.execute("COMMIT")
         except BaseException:
             self._conn.execute("ROLLBACK")

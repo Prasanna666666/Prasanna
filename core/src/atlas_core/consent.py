@@ -7,19 +7,54 @@ fixed taxonomy; the text of an exception never reaches a response.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import re
+import secrets
 from collections.abc import Callable, Iterable, Mapping
+from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
-from .documents import DocumentIndex, iso_utc
+from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
 from .errors import CoreError
+from .policy import PermissionRevoked
 
 _Report = TypeVar("_Report")
+UNREADABLE_PAGE_SIZE = 50
+_UNREADABLE_CURSOR = re.compile(r"(0|[1-9][0-9]{0,8}):([a-f0-9]{20})\Z")
+
+
+def _source_index_summary(source_type: str, report: Mapping[str, Any], failed: dict[str, int]) -> dict[str, Any]:
+    bounded = bool(report.get("coverage_limited"))
+    listing_limit = report.get("listing_limit") if bounded else None
+    window = report.get("coverage_window") if bounded and source_type == "calendar" else None
+    busy = (not report["scan_complete"] and not bounded) or report["paused"] is not None or report["pending"] > 0 or report.get("arrivals_queued", 0) > 0
+    # Unsupported files are counted separately from extractor failures.
+    own_failed = int(report.get("unsupported", 0))
+    if own_failed:
+        failed["unsupported_format"] = failed.get("unsupported_format", 0) + own_failed
+    for reason, count in report.get("failed_reasons", {}).items():
+        code = _FAILED.get(reason, "extraction_failed")
+        failed[code] = failed.get(code, 0) + count
+        own_failed += count
+    return {
+        "source_type": source_type,
+        "state": "building" if busy else ("needs_attention" if own_failed or bounded else "idle"),
+        "indexed": report["searched"],
+        "total": report["total"],
+        "pending": report["pending"],
+        **({"coverage_limited": True} if bounded else {}),
+        **({"listing_limit": listing_limit} if type(listing_limit) is int and listing_limit > 0 else {}),
+        **({"coverage_window": window} if window is not None else {}),
+        "newest_indexed": iso_utc(report.get("newest_ts")),
+    }
 
 
 class ConsentService:
     def __init__(self, designation: DesignationStore, access: SourceAccess, indexes: Mapping[str, Any], requester: Callable[[str], None] | None = None) -> None:
+        self._triage_session = secrets.token_hex(16)
         self._requester = requester  # asks the operating system for a source's permission, once, when the owner turns that source on
         self._designation, self._access, self._indexes = designation, access, indexes
 
@@ -29,13 +64,22 @@ class ConsentService:
         except StoreCorrupt:
             raise CoreError("internal_error") from None
 
-    def enable(self, sources: list[str], request_id: str) -> dict[str, Any]:
+    def recent_access_changes(self) -> dict[str, Any]:
         try:
-            self._designation.apply(OnboardingDecision(enable=frozenset(sources)), request_id)
+            return self._designation.recent_access_changes()
+        except StoreCorrupt:
+            raise CoreError("internal_error") from None
+
+    def enable(self, sources: list[str], request_id: str) -> dict[str, Any]:
+        if any(self._access.account_held(source) for source in sources):
+            raise CoreError("conflict")
+        try:
+            newly_enabled = self._designation.apply(OnboardingDecision(enable=frozenset(sources)), request_id)["enabled"]
         except DesignationError as error:
             raise _translate(error) from None
-        for source in sources:
-            self._ask_platform(source)
+        for source in newly_enabled:
+            if self._designation.lifecycle(source) == "enabled" and not self._access.account_held(source):
+                self._ask_platform(source)
         return self.state()
 
     def _ask_platform(self, source: str) -> None:
@@ -51,9 +95,11 @@ class ConsentService:
         if source_type is None:
             raise CoreError("not_found")
         try:
-            self._designation.withdraw(source_type, request_id)
+            revoked = self._designation.withdraw(source_type, request_id, expected_grant=grant_id)
         except DesignationError as error:
             raise _translate(error) from None
+        if not revoked:
+            raise CoreError("not_found")
         return self.state()
 
     def _read_permitted(self, indexes: Iterable[tuple[str, Any]], read: Callable[[Any], _Report]) -> dict[str, _Report]:
@@ -73,7 +119,7 @@ class ConsentService:
         reports = self._read_permitted(self._indexes.items(), lambda index: index.coverage())
         indexed = total = 0
         failed: dict[str, int] = {}
-        building = False
+        building = limited = False
         space = False
         newest: float | None = None
         sources: list[dict[str, Any]] = []
@@ -81,37 +127,51 @@ class ConsentService:
             indexed += report["searched"]
             total += report["total"]
             seen = report.get("newest_ts")
-            newest = seen if seen is not None and (newest is None or seen > newest) else newest  # numeric UTC seconds: mixed precision cannot misorder
-            busy = not report["scan_complete"] or report["paused"] is not None or report["pending"] > 0
-            building = building or busy
+            newest = seen if seen is not None and (newest is None or seen > newest) else newest
+            row = _source_index_summary(source_type, report, failed)
+            limited = limited or row.get("coverage_limited") is True
+            building = building or row["state"] == "building"
             space = space or report["paused"] == "disk_pressure"
-            own_failed = 0
-            for reason, count in report.get("failed_reasons", {}).items():
-                code = _FAILED.get(reason, "extraction_failed")
-                failed[code] = failed.get(code, 0) + count
-                own_failed += count
-            sources.append(
-                {
-                    "source_type": source_type,
-                    "state": "building" if busy else ("needs_attention" if own_failed else "idle"),
-                    "indexed": report["searched"],
-                    "total": report["total"],
-                    "pending": report["pending"],
-                    "newest_indexed": iso_utc(
-                        seen
-                    ),  # UC-L26: this source's own newest indexed item; null when it has none indexed (never borrowed from another source)
-                }
-            )
-        state = "building" if building else ("needs_attention" if failed else "idle")
+            sources.append(row)
+        state = "building" if building else ("needs_attention" if failed or limited else "idle")
         return {
             "state": state,
             "indexed": indexed,
-            "total": total,
+            "total": None if limited else total,
             "newest_indexed": iso_utc(newest),  # the newest permitted item's own timestamp; null when nothing permitted is indexed (never guessed)
             "failed": [{"reason_code": k, "count": v} for k, v in sorted(failed.items())],
             "paused": "disk_pressure" if space else None,  # S4-X05: the owner is told why nothing new is coming in
             "sources": sources,
         }
+
+    def _document_index(self) -> DocumentIndex:
+        index = next((index for index in self._indexes.values() if isinstance(index, DocumentIndex)), None)
+        if index is None:
+            raise CoreError("not_found")
+        return index
+
+    def document_scan_source(self) -> str:
+        return self._document_index().source_type
+
+    def document_scan_budget(self, amount: int | None = None, expected_grant: str | None = None) -> dict[str, Any]:
+        index = self._document_index()
+        source = index.source_type
+        grant = self._access.grant_id(source)
+        if grant is None or (amount is not None and expected_grant != grant):
+            raise CoreError("source_denied")
+
+        def current(commit: Callable[[], None]) -> bool:
+            return self._access.os_access(source) == "granted" and self._designation.commit_if_current(source, grant, commit)
+
+        try:
+            result = index.scan_budget() if amount is None else index.change_scan_budget(amount, current)
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+        except ValueError:
+            raise CoreError("invalid_request") from None
+        if source not in self._access.retain_granted({source: grant}):
+            raise CoreError("source_denied")
+        return result
 
     def unreadable_files(self) -> dict[str, Any]:
         """UC-L04/UC-L06 triage: describe failed files under the grants that allowed their metadata to be read."""
@@ -122,7 +182,44 @@ class ConsentService:
         for source_type, (items, more) in read.items():
             files += [{"source_type": source_type, **item} for item in items]
             truncated = truncated or more
-        return {"files": files, "truncated": truncated}
+
+        def order(row: dict[str, Any]) -> tuple[datetime, str]:
+            stamp = row["modified"] or row.get("message_date")
+            return (datetime.fromisoformat(stamp) if stamp else datetime.min.replace(tzinfo=UTC), row["file_id"])
+
+        files.sort(key=order, reverse=True)
+        return {"files": files[:TRIAGE_LIMIT], "truncated": truncated or len(files) > TRIAGE_LIMIT}
+
+    def unreadable_page(self, source: str, cursor: str | None) -> dict[str, Any]:
+        grant = self._access.grant_id(source)
+        if grant is None:
+            raise CoreError("source_denied")
+        index = self._indexes.get(source)
+        if index is None or not hasattr(index, "unreadable_page"):
+            raise CoreError("not_found")
+        offset, expected = 0, None
+        size = UNREADABLE_PAGE_SIZE
+        if cursor is not None:
+            found = _UNREADABLE_CURSOR.fullmatch(cursor)
+            if found is None:
+                raise CoreError("invalid_request")
+            offset, expected = int(found[1]), found[2]
+            if offset % size:
+                raise CoreError("invalid_request")
+        rows, total, revision = index.unreadable_page(size, offset)
+        if source not in self._access.retain_granted({source: grant}):
+            raise CoreError("source_denied")
+        snapshot = hashlib.sha256(f"{self._triage_session}:{grant}:{source}:{total}:{revision}".encode()).hexdigest()[:20]
+        if expected is not None and (expected != snapshot or offset >= total):
+            raise CoreError("conflict")
+        return {
+            "source_type": source,
+            "total": total,
+            "offset": offset,
+            "files": [{"source_type": source, **item} for item in rows],
+            "next": f"{offset + size}:{snapshot}" if offset + size < total else None,
+            "previous": f"{offset - size}:{snapshot}" if offset else None,
+        }
 
     def unreadable_file(self, file_id: str) -> dict[str, Any]:
         """Identify a single failed Documents item under the current grant."""
@@ -137,8 +234,99 @@ class ConsentService:
                 return {"file_id": file_id, "relative_path": relative}
         raise CoreError("not_found")
 
+    def search_document_ocr_drafts(self, query: str) -> dict[str, Any]:
+        source = self.document_scan_source()
+        index = self._indexes.get(source)
+        if not isinstance(index, DocumentIndex):
+            raise CoreError("not_found")
+        try:
+            if not index.ocr_drafts_available:
+                raise CoreError("source_denied")
+            return {"drafts": index.search_ocr_drafts(query)}
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+
+    def change_document_ocr_review(
+        self,
+        request: dict[str, Any],
+        is_owner_current: Callable[[], bool],
+    ) -> dict[str, bool]:
+        index = self._document_index()
+        source = index.source_type
+        grant = self._access.grant_id(source)
+        if grant is None or not index.ocr_drafts_available:
+            raise CoreError("source_denied")
+
+        def current(commit: Callable[[], None]) -> bool:
+            return is_owner_current() and self._access.os_access(source) == "granted" and self._designation.commit_if_current(source, grant, commit)
+
+        try:
+            reviewed = index.change_ocr_review(
+                request["file_id"], request["page"], request["expected_version"], request["draft_digest"], request["reviewed"], current
+            )
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+        if reviewed is None:
+            raise CoreError("conflict")
+        return {"reviewed": reviewed}
+
+    def unreadable_scan_input(
+        self,
+        file_id: str,
+        page: int,
+        expected_version: str,
+        *,
+        prepare: bool = False,
+        is_owner_current: Callable[[], bool] = lambda: True,
+    ) -> dict[str, Any]:
+        index = self._document_index()
+        source = index.source_type
+        grant = self._access.grant_id(source)
+        if grant is None:
+            raise CoreError("source_denied")
+
+        def current(commit: Callable[[], None]) -> bool:
+            return is_owner_current() and self._access.os_access(source) == "granted" and self._designation.commit_if_current(source, grant, commit)
+
+        try:
+            if prepare:
+                index.prepare_selected_ocr(file_id, page, expected_version, grant, is_owner_current, current)
+            found = index.scan_snapshot(file_id, page, expected_version)
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+        if found is None:
+            raise CoreError("conflict")
+        raw, digest, candidate = found
+        return {
+            "file_id": file_id,
+            "page": page,
+            "sha256": digest,
+            "pdf_bytes": base64.b64encode(raw).decode("ascii"),
+            **({"automatic_draft": candidate} if candidate else {}),
+            **({"reviewed": True} if index.is_ocr_reviewed(file_id, page, digest, candidate) else {}),
+        }
+
+    def retry_unreadable_file(self, file_id: str) -> dict[str, Any]:
+        for source_type, index in self._indexes.items():
+            if not isinstance(index, DocumentIndex):
+                continue
+            grant = self._access.grant_id(source_type)
+            if grant is None:
+                continue
+
+            def current(commit: Callable[[], None], name: str = source_type, identity: str | None = grant) -> bool:
+                return identity is not None and self._access.os_access(name) == "granted" and self._designation.commit_if_current(name, identity, commit)
+
+            try:
+                if index.retry_unreadable(file_id, current):
+                    return {"file_id": file_id, "state": "queued"}
+            except PermissionRevoked:
+                continue
+        raise CoreError("not_found")
+
 
 _FAILED = {
+    "ocr_required": "extraction_failed",
     "corrupt": "corrupt",
     "oversized": "too_large",
     "unreadable": "extraction_failed",

@@ -350,14 +350,14 @@ def test_a_citation_text_is_not_delivered_when_the_grant_is_withdrawn_while_it_i
     assert h.json("GET", f"/v1/tasks/{task}/citations/0", version="1.1")[0] == 200
     from atlas_core import service as service_module
 
-    real_resolve = service_module.resolve
+    real_resolve = service_module.resolve_stored
 
-    def withdraw_on_read(evidence, sources):
-        text = real_resolve(evidence, sources)  # the source text has just been read
+    def withdraw_on_read(evidence, source):
+        text = real_resolve(evidence, source)  # the source text has just been read
         world.grants._grants.clear()  # and only now is the grant withdrawn
         return text
 
-    monkeypatch.setattr(service_module, "resolve", withdraw_on_read)
+    monkeypatch.setattr(service_module, "resolve_stored", withdraw_on_read)
     status, body = h.json("GET", f"/v1/tasks/{task}/citations/0", version="1.1")
     assert status == 403 and body["code"] == "source_denied" and "text" not in body
 
@@ -459,14 +459,34 @@ def test_a_device_revoked_while_the_final_event_is_being_prepared_receives_nothi
     world = World(tmp_path, [grant("documents")])
     task = _finished_task(world)
     h = Harness(world, owner=False)
+    final = next(row for row in world.service.events_after(task, 0) if row["type"] == "final")
     real = world.service.guard_delivery
+    reached = []
 
     def revoke_during_preparation(task_id, event):
+        assert event["type"] == "final"
+        reached.append(event["seq"])
         out = real(task_id, event)
         h.registry.revoke(CLIENT)  # the revocation lands while the event is being prepared
         return out
 
     world.service.guard_delivery = revoke_during_preparation  # type: ignore[method-assign]
+    assert list(h.api._follow(task, final["seq"] - 1, "1.0", CLIENT)) == []
+    assert reached == [final["seq"]]
+
+
+def test_a_device_revoked_while_checking_its_source_ceiling_gets_no_stream_frame(tmp_path, monkeypatch):
+    world = World(tmp_path, [grant("documents")])
+    task = _finished_task(world)
+    h = Harness(world, owner=False)
+    real = world.service.device_may_ask
+
+    def revoke_during_ceiling(scope):
+        permitted = real(scope)
+        h.registry.revoke(CLIENT)
+        return permitted
+
+    monkeypatch.setattr(world.service, "device_may_ask", revoke_during_ceiling)
     assert list(h.api._follow(task, 0, "1.0", CLIENT)) == []
 
 
@@ -510,3 +530,114 @@ def test_suppressed_coverage_never_reports_indexing_done_after_the_question_as_s
     later = world.service.answer_v11(task)["coverage"]
     assert later["total"] is None and later["searched"] == 0 and later["as_of"] == answered["as_of"]
     assert all(p["count"] < 500 for p in later["pending"])
+
+
+@pytest.mark.parametrize("change", ["text", "sensitivity"])
+def test_library_never_combines_an_old_excerpt_with_a_changed_source(tmp_path, monkeypatch, change):
+    from dataclasses import replace
+
+    world = World(tmp_path, [grant("documents")])
+    world.service._d.coverage["documents"] = lambda: {"total": 3, "searched": 3, "complete": True}
+    h = Harness(world)
+    _, baseline = _library(h, ["documents"])
+    affected = baseline["results"][0]["source_id"]
+    real_get = world.sources.get
+    real_results = world.service._library_results
+
+    def display_only(*args, **kwargs):
+        def changed(source_id):
+            source = real_get(source_id)
+            if source is not None and source_id == affected:
+                return replace(source, text="Different version with a new title.") if change == "text" else replace(source, sensitivity="restricted")
+            return source
+
+        with monkeypatch.context() as during_display:
+            during_display.setattr(world.sources, "get", changed)
+            return real_results(*args, **kwargs)
+
+    monkeypatch.setattr(world.service, "_library_results", display_only)
+    status, found = _library(h, ["documents"])
+    assert status == 200 and found["state"] in ("partial", "partial_no_results")
+    assert affected not in [row["source_id"] for row in found["results"]]
+    assert found["coverage"][0]["complete"] is False
+
+
+def test_library_does_not_read_titles_under_a_replaced_grant(tmp_path, monkeypatch):
+    world = World(tmp_path, [grant("documents")])
+    h = Harness(world)
+    assert _library(h, ["documents"])[1]["results"]
+    delegate = world.service._library_coverage
+    read = []
+
+    def replace_before_titles(*args, **kwargs):
+        result = delegate(*args, **kwargs)
+        world.grants._grants[:] = [{**world.grants._grants[0], "grant_id": "replacement-grant"}]
+        monkeypatch.setattr(world.sources, "get", read.append)
+        return result
+
+    monkeypatch.setattr(world.service, "_library_coverage", replace_before_titles)
+    status, found = _library(h, ["documents"])
+    assert status == 200 and found["state"] == "partial_no_results"
+    assert found["coverage"] == [{"source_type": "documents", "total": 0, "searched": 0, "complete": False}]
+    assert found["results"] == [] and read == []
+
+
+def test_library_withholds_results_when_the_original_authorization_expires_in_display(tmp_path, monkeypatch):
+    world = World(tmp_path, [grant("documents")])
+    world.service._d.coverage["documents"] = lambda: {"total": 3, "searched": 3, "complete": True}
+    h = Harness(world)
+    assert _library(h, ["documents"])[1]["results"]
+    delegate = world.service._library_results
+
+    def expire(*args, **kwargs):
+        result = delegate(*args, **kwargs)
+        world.clock.advance(3600)
+        return result
+
+    monkeypatch.setattr(world.service, "_library_results", expire)
+    status, found = _library(h, ["documents"])
+    assert status == 200 and found == {
+        "state": "partial_no_results",
+        "results": [],
+        "coverage": [{"source_type": "documents", "total": 0, "searched": 0, "complete": False}],
+    }
+
+
+@pytest.mark.parametrize(("route", "response_type"), [("library", "LibraryResult"), ("answer", "AnswerEnvelope")])
+def test_read_finished_after_paired_device_revocation_is_not_delivered(tmp_path, monkeypatch, route, response_type):
+    h = Harness(World(tmp_path, [grant("documents")]), owner=False)
+    if route == "answer":
+        _, created = h.json("POST", "/v1/tasks", request())
+        task = created["task_id"]
+        h.w.service.run(task)
+    original = h.api._reply
+    built = []
+
+    def final_read(status, value, contract, version="1.0"):
+        reply = original(status, value, contract, version)
+        if contract == response_type:
+            built.append(reply)
+            h.registry.revoke(CLIENT)
+        return reply
+
+    monkeypatch.setattr(h.api, "_reply", final_read)
+    if route == "answer":
+        status, body = h.json("GET", f"/v1/tasks/{task}/answer", version="1.1")
+    else:
+        status, body = _library(h, ["documents"], "invoice")
+    assert len(built) == 1 and built[0].status == 200 and built[0].body
+    assert status == 403 and body["code"] == "forbidden"
+    assert "results" not in body and "coverage" not in body and "citations" not in body
+
+
+def test_library_wire_reply_withholds_serialized_records_when_its_grant_ends(tmp_path):
+    world = World(tmp_path, [grant("documents")])
+    h = Harness(world)
+    reply = h.call("POST", "/v1/library/search", {"query": "invoice", "scope": ["documents"]}, version="1.1")
+    assert reply.status == 200 and json.loads(reply.body)["results"]
+    assert reply.for_delivery() is reply
+    world.grants._grants.clear()
+    wire = reply.for_delivery()
+    assert wire.status == 403 and wire.headers["x-atlas-api-version"] == "1.1"
+    assert json.loads(wire.body)["code"] == "source_denied"
+    assert "results" not in json.loads(wire.body)

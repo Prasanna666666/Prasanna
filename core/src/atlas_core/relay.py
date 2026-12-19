@@ -7,26 +7,46 @@ no authority: every request must carry the device's own signature, which the Cor
   or anything it cannot classify is refused before a socket is opened.
 * **Only the contract.** Only `/v1/` paths are forwarded, never the first-owner enrolment (`/v1/enrol`, which is local to the Mac). A malformed, chunked, oversized or slow request is refused or dropped.
 * **Bounded.** A fixed number of simultaneous connections, a deadline for each, a cap on the head and on the body, one request per connection.
-* **Confidentiality is the network's.** Use it over a VPN or other encrypted private network; it does not add TLS.
+* **Confidentiality.** The owner may supply a TLS certificate and private key, or use an independently encrypted private network. TLS configuration failures never start a plain listener in its place.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import os
+import re
 import socket
 import socketserver
+import ssl
+import stat
+import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 MAX_BODY_BYTES = 64 * 1024  # the API's own cap (a test keeps them equal)
 MAX_HEAD_BYTES = 16 * 1024
 MAX_RESPONSE_BYTES = 4_000_000  # what a phone accepts (AtlasKit HTTPTransport.maxReply is the same number); the relay never forwards more
 MAX_CONNECTIONS = 32
 DEADLINE = 60.0
-SHARED_ADDRESS_SPACE = ipaddress.ip_network("100.64.0.0/10")  # the range VPNs such as Tailscale hand out
-LOCAL_ONLY_PATHS = frozenset({"/v1/enrol"})
+_PRIVATE_RANGES = tuple(
+    ipaddress.ip_network(value)
+    for value in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+    )
+)
+_HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.\^_`|~-]+\Z")
+_ALLOWED_METHODS = frozenset({"GET", "POST"})
+_ALLOWED_PROTOCOLS = frozenset({"HTTP/1.0", "HTTP/1.1"})
+LOCAL_ONLY_PATHS = frozenset({"/v1/enrol", "/v1/ask/offline-sample", "/v1/goals/preview"})
 REQUEST_LINE_PARTS = 3
+_TLS_HANDSHAKE_SECONDS = 10.0
+_TLS_FILE_LIMIT = 1024 * 1024
+_TLS_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 class RelayRefused(Exception):
@@ -37,6 +57,43 @@ class RelayRefused(Exception):
         self.code = code
 
 
+def _tls_material(path: Path, *, private: bool) -> bytes:
+    with os.fdopen(os.open(path, _TLS_FLAGS), "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or not 1 <= before.st_size <= _TLS_FILE_LIMIT
+            or before.st_uid != os.getuid()
+            or before.st_mode & (0o077 if private else 0o022)
+        ):
+            raise RelayRefused("invalid_tls_material")
+        content = stream.read(_TLS_FILE_LIMIT + 1)
+        after = os.fstat(stream.fileno())
+        if len(content) != before.st_size or (before.st_mtime_ns, before.st_ctime_ns) != (after.st_mtime_ns, after.st_ctime_ns):
+            raise RelayRefused("invalid_tls_material")
+        return content
+
+
+def relay_tls(certificate: Path, key: Path) -> ssl.SSLContext:
+    """Load exact owner-provided files without prompting for passwords or emitting path/key details."""
+    try:
+        cert_pem, key_pem = _tls_material(certificate, private=False), _tls_material(key, private=True)
+        with tempfile.TemporaryDirectory(prefix="atlas-relay-tls-") as work:
+            snapshot = Path(work)
+            cert_copy, key_copy = snapshot / "certificate", snapshot / "key"
+            for path, data in ((cert_copy, cert_pem), (key_copy, key_pem)):
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
+                with os.fdopen(os.open(path, flags, 0o600), "wb") as stream:
+                    stream.write(data)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.set_alpn_protocols(["http/1.1"])
+            context.load_cert_chain(cert_copy, key_copy, password=lambda: b"")
+            return context
+    except (OSError, ValueError):
+        raise RelayRefused("invalid_tls_material") from None
+
+
 def permitted_bind(host: str) -> bool:
     """True only for a literal IPv4 address that is loopback, private, link-local or in the shared (VPN) range. Never a wildcard, a name or a public address."""
     try:
@@ -45,7 +102,7 @@ def permitted_bind(host: str) -> bool:
         return False
     if address.is_unspecified or address.is_multicast or address.is_reserved:
         return False
-    return address.is_loopback or address.is_private or address.is_link_local or address in SHARED_ADDRESS_SPACE
+    return address.is_loopback or address.is_link_local or any(address in network for network in _PRIVATE_RANGES)
 
 
 def _refusal(status: int, text: str) -> bytes:
@@ -63,23 +120,41 @@ def _read_head(conn: socket.socket, deadline: float) -> tuple[bytes, bytes] | No
             return None
         data += chunk
     head, _, rest = data.partition(b"\r\n\r\n")
-    return head, rest
+    return None if len(head) > MAX_HEAD_BYTES else (head, rest)
 
 
 def _declared(head: bytes) -> int | None:
-    """The body length the request declares, or None if the request is malformed. Raises RelayRefused for a path that is not forwarded."""
+    """Refuse ambiguous framing before passing one signed, bounded request to Core."""
     lines = head.decode("latin-1").split("\r\n")
     parts = lines[0].split(" ")
-    if len(parts) != REQUEST_LINE_PARTS or not parts[2].startswith("HTTP/1."):
+    if len(parts) != REQUEST_LINE_PARTS or parts[0] not in _ALLOWED_METHODS or parts[2] not in _ALLOWED_PROTOCOLS:
         return None
-    target = parts[1].split("?", 1)[0]
-    if not target.startswith("/v1/") or target in LOCAL_ONLY_PATHS or ".." in target:
+    target = parts[1]
+    path = target.split("?", 1)[0]
+    decoded = unquote(path)
+    if (
+        not target.startswith("/v1/")
+        or decoded in LOCAL_ONLY_PATHS
+        or decoded.startswith(("/v1/provider-mail/", "/v1/picked-text/"))
+        or ".." in decoded.split("/")
+        or "#" in target
+        or "\\" in decoded
+        or not target.isascii()
+        or any(ch.isspace() for ch in target)
+    ):
         raise RelayRefused("path_not_forwarded")
-    headers = {line.split(":", 1)[0].strip().lower(): line.split(":", 1)[1].strip() for line in lines[1:] if ":" in line}
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        name, sep, value = line.partition(":")
+        key = name.lower()
+        if not sep or not _HEADER_NAME.fullmatch(name) or key in headers:
+            return None
+        headers[key] = value.strip()
     length = headers.get("content-length", "0")
-    if "transfer-encoding" in headers or not (length.isascii() and length.isdigit()) or int(length) > MAX_BODY_BYTES:
+    if "transfer-encoding" in headers or not length.isascii() or not length.isdigit() or len(length) > len(str(MAX_BODY_BYTES)):
         return None
-    return int(length)
+    declared = int(length)
+    return declared if declared <= MAX_BODY_BYTES else None
 
 
 def _read_request(conn: socket.socket, deadline: float) -> bytes | None:
@@ -89,7 +164,7 @@ def _read_request(conn: socket.socket, deadline: float) -> bytes | None:
         return None
     head, body = first
     length = _declared(head)
-    if length is None:
+    if length is None or len(body) > length:
         return None
     while len(body) < length:
         chunk = conn.recv(min(65536, length - len(body))) if time.monotonic() <= deadline else b""
@@ -102,32 +177,33 @@ def _read_request(conn: socket.socket, deadline: float) -> bytes | None:
 class _Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         server: Relay = self.server  # type: ignore[assignment]
-        if not server.slots.acquire(blocking=False):
-            return  # too many connections: closed unserved
+        deadline = time.monotonic() + DEADLINE
+        self.request.settimeout(_TLS_HANDSHAKE_SECONDS)
         try:
-            deadline = time.monotonic() + DEADLINE
-            self.request.settimeout(10.0)
-            try:
-                request = _read_request(self.request, deadline)
-            except RelayRefused:
-                self.request.sendall(_refusal(403, "Forbidden"))
-                return
-            except (OSError, UnicodeDecodeError):
-                return
-            if request is None:
-                self.request.sendall(_refusal(400, "Bad Request"))
-                return
-            self._forward(request, server.socket_path, deadline)
-        except OSError:
-            return
-        finally:
-            server.slots.release()
+            if server.tls is None:
+                self._serve(self.request, server.socket_path, deadline)
+            else:
+                with server.tls.wrap_socket(self.request, server_side=True) as channel:
+                    self._serve(channel, server.socket_path, deadline)
+        except (OSError, UnicodeDecodeError):
+            return  # broken handshakes or requests are closed without sending plaintext
 
-    def _forward(self, request: bytes, socket_path: Path, deadline: float) -> None:
+    def _serve(self, channel: socket.socket, socket_path: Path, deadline: float) -> None:
+        try:
+            request = _read_request(channel, deadline)
+        except RelayRefused:
+            channel.sendall(_refusal(403, "Forbidden"))
+            return
+        if request is None:
+            channel.sendall(_refusal(400, "Bad Request"))
+            return
+        self._forward(channel, request, socket_path, deadline)
+
+    def _forward(self, channel: socket.socket, request: bytes, socket_path: Path, deadline: float) -> None:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as upstream:
             upstream.settimeout(30.0)
-            if upstream.connect_ex(str(socket_path)) != 0:  # the Core is not there
-                self.request.sendall(_refusal(502, "Bad Gateway"))
+            if upstream.connect_ex(str(socket_path)) != 0:
+                channel.sendall(_refusal(502, "Bad Gateway"))
                 return
             upstream.sendall(request)
             sent = 0
@@ -135,20 +211,42 @@ class _Handler(socketserver.BaseRequestHandler):
                 chunk = upstream.recv(min(65536, MAX_RESPONSE_BYTES - sent))
                 if not chunk:
                     return
-                self.request.sendall(chunk)
-                sent += len(chunk)  # past the cap the connection is closed: no further byte is read or forwarded
+                channel.sendall(chunk)
+                sent += len(chunk)
+
+
+_ServerRequest = socket.socket | tuple[bytes, socket.socket]
 
 
 class Relay(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, host: str, port: int, socket_path: Path) -> None:
+    def __init__(self, host: str, port: int, socket_path: Path, *, tls: ssl.SSLContext | None = None) -> None:
         if not permitted_bind(host):
             raise RelayRefused("address_not_private")  # nothing is opened for an address that could be reached from the Internet
-        self.socket_path = socket_path
+        self.socket_path, self.tls = socket_path, tls
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__((host, port), _Handler)
+
+    def process_request(self, request: _ServerRequest, client_address: tuple[str, int]) -> None:
+        # The base signature also covers datagram servers; this relay accepts only TCP sockets.
+        if not isinstance(request, socket.socket):
+            return
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request: _ServerRequest, client_address: tuple[str, int]) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self.serve_forever, daemon=True)

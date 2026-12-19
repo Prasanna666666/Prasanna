@@ -14,3 +14,8 @@ A real Core is built by `host.build_config` (`python -m atlas_core.serve`, start
 | Whole Core from these parts | `tests/test_macos_native.py::test_the_production_core_starts_enrols_indexes_withdraws_stops_and_restarts_on_a_real_mac` and `tests/test_macos.py::test_a_whole_core_built_by_the_host_indexes_documents_and_apple_mail_after_consent_and_purges_on_withdrawal` | Linux fake-provider test plus hosted macOS production-host test with real Keychain/Unix sockets and synthetic sources | owner TCC prompts, real Apple Mail store, owner Mac, packaging and signing |
 
 Source type names ("documents", "mail") are passed in (`--documents-source NAME=FOLDER`, `--mail-source NAME=FOLDER`); the policy rules stay the only place they are defined. A Core with no installed manifest still starts: answers then say the local model is unavailable while the typed functions continue.
+
+
+### Calendar, Notes and Contacts identity
+
+Calendar citations use an opaque hash of the exact native identifier and occurrence start, so later recurrences and identifiers that differ only by punctuation remain distinct. A conflicting duplicate is withheld rather than reported under an arbitrary version. Notes and Contacts also preserve exact native identity without putting provider identifiers in the index. Earlier cached identifiers are not rebound to a different source. Undated native notes and contacts remain searchable as undated; a scan date is not reported as the item's creation or modification date. A missing date in Apple Mail still fails its ordinary message validation.

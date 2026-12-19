@@ -82,9 +82,14 @@ public struct PairedDevice: Equatable {
 }
 
 public protocol DeviceVault: AnyObject {
+    var requiresCleanupBeforePairing: Bool { get }
     func load() -> PairedDevice?
     func save(_ device: PairedDevice) throws
-    func erase()
+    @discardableResult func erase() -> Bool
+}
+
+public extension DeviceVault {
+    var requiresCleanupBeforePairing: Bool { false }
 }
 
 /// For tests and previews; the phone uses the Keychain.
@@ -93,7 +98,7 @@ public final class MemoryVault: DeviceVault {
     public init() {}
     public func load() -> PairedDevice? { device }
     public func save(_ device: PairedDevice) throws { self.device = device }
-    public func erase() { device = nil }
+    @discardableResult public func erase() -> Bool { device = nil; return true }
 }
 
 public enum PairingOutcome: Equatable {

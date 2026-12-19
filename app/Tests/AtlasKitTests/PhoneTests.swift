@@ -8,7 +8,7 @@ final class SwitchableTransport: HTTPTransport {
     let inner: any HTTPTransport
     init(_ inner: any HTTPTransport) { self.inner = inner }
     func send(method: String, target: String, headers: [String: String], body: Data) throws -> UnixHTTP.Response {
-        guard up else { throw AtlasError.local("no connection") }
+        guard up else { throw AtlasError.local("unreachable") }
         return try inner.send(method: method, target: target, headers: headers, body: body)
     }
 }
@@ -248,6 +248,19 @@ final class RevocationConfirmationTests: XCTestCase {
     private let forbidden = #"{"code":"forbidden","message":"x","retryable":false}"#
     private let unauthenticated = #"{"code":"unauthenticated","message":"x","retryable":false}"#
 
+    func testPhoneStatusMustBelongToTheExactTaskBeingReopened() throws {
+        let transport = ScriptedTransport()
+        let path = "/v1/tasks/original-task"
+        let (phone, _) = pairedPhone(transport)
+        let client = try XCTUnwrap(phone.taskClient())
+        transport.answers[path] = (200, #"{"task_id":"another-task","state":"completed"}"#)
+        XCTAssertThrowsError(try client.phoneTaskStatus("original-task"))
+        transport.answers[path] = (200, #"{"state":"completed"}"#)
+        XCTAssertThrowsError(try client.phoneTaskStatus("original-task"))
+        transport.answers[path] = (200, #"{"task_id":"original-task","state":"completed"}"#)
+        XCTAssertEqual(try client.phoneTaskStatus("original-task").phase, .completed)
+    }
+
     func testARefusalOfOneRequestDoesNotEraseThePhoneWhenThePhoneIsStillRecognised() {
         let transport = ScriptedTransport()
         transport.answers["/v1/records/notes"] = (403, forbidden)
@@ -288,6 +301,66 @@ final class OfflineQueueDurabilityTests: XCTestCase {
         func erase() { stored = nil }
     }
 
+    final class ProtectedBlob: BlobStore {
+        var stored: Data?
+        var readable = true
+        var canErase = true
+        func load() -> Data? { readable ? stored : nil }
+        func save(_ data: Data) -> Bool { stored = data; return true }
+        func erase() { if canErase { stored = nil } }
+        func confirmedAbsent() -> Bool { stored == nil }
+    }
+
+    func testPhoneReportsTheDifferenceBetweenAFailedSaveAndAnOfflineQueuedSave() throws {
+        let identity = DeviceIdentity.generate()
+        let vault = MemoryVault()
+        try vault.save(PairedDevice(id: identity.id, keyBytes: identity.signer.rawRepresentation, fingerprint: String(repeating: "a", count: 64), address: "https://mac.example.invalid"))
+        let blob = FailingBlob()
+        let phone = PhoneEngine(vault: vault, queueStore: blob, cacheFor: { _ in MemoryBlob() }, transportFor: { _ in nil })
+        var draft = RecordDraft(domain: .notes)
+        draft.title = "Fixture"
+        draft.text = "A deliberately offline record"
+        blob.failing = true
+        XCTAssertFalse(phone.addWithReceipt(draft).stored)
+        XCTAssertEqual(OfflineQueue(store: blob).operations.count, 0)
+        blob.failing = false
+        let receipt = phone.addWithReceipt(draft)
+        XCTAssertTrue(receipt.stored)
+        XCTAssertEqual(receipt.outcome, .offline)
+        XCTAssertEqual(OfflineQueue(store: blob).operations.count, 1)
+    }
+
+    func testLockedQueueIsNotEmptyAndCanRecoverAfterUnlockWithoutLosingAnEdit() {
+        let blob = ProtectedBlob()
+        let old = OfflineQueue(store: blob)
+        let retained = old.enqueue("notes.create", payload: note("original"))
+        XCTAssertNotNil(retained)
+        blob.readable = false
+        let openedWhileLocked = OfflineQueue(store: blob)
+        XCTAssertTrue(openedWhileLocked.damaged)
+        XCTAssertNil(openedWhileLocked.enqueue("notes.create", payload: note("must not overwrite")))
+        blob.readable = true
+        openedWhileLocked.protectedDataMayBeAvailable()
+        XCTAssertFalse(openedWhileLocked.damaged)
+        XCTAssertEqual(openedWhileLocked.operations, retained.map { [$0] } ?? [])
+    }
+
+    func testFailedEraseOfUnreadableStorageIsNotConfirmedOrLoadedAfterUnlock() {
+        let blob = ProtectedBlob()
+        let original = OfflineQueue(store: blob)
+        XCTAssertNotNil(original.enqueue("notes.create", payload: note("retained until safe erase")))
+        blob.readable = false
+        blob.canErase = false
+        let locked = OfflineQueue(store: blob)
+        locked.clear()
+        XCTAssertTrue(locked.damaged)
+        blob.readable = true
+        locked.protectedDataMayBeAvailable()
+        XCTAssertTrue(locked.damaged)
+        XCTAssertTrue(locked.operations.isEmpty)
+        XCTAssertFalse(blob.confirmedAbsent())
+    }
+
     private func note(_ text: String) -> [String: Any] { ["id": "note-" + UUID().uuidString.prefix(8).lowercased(), "date": "2026-10-18T00:00:00Z", "title": "T", "fields": ["text": text]] }
 
     func testAnEditThatCouldNotBeStoredIsNotReportedSavedAndIsNotKept() {
@@ -322,5 +395,40 @@ final class OfflineQueueDurabilityTests: XCTestCase {
             batches += 1
         }
         XCTAssertGreaterThan(batches, 1)
+    }
+}
+
+extension RevocationConfirmationTests {
+    func testPhoneSyncAcceptsOnlyOneRecognisedReceiptForEveryActuallySentEdit() {
+        let batch = [
+            QueuedOperation(opID: "sent-edit", name: "notes.edit", payload: Data("{}".utf8)),
+            QueuedOperation(opID: "sent-next", name: "notes.edit", payload: Data("{}".utf8))
+        ]
+        let first = ["op_id": "sent-edit", "status": "applied"]
+        let second = ["op_id": "sent-next", "status": "duplicate"]
+        XCTAssertTrue(SyncResults.confirms(["results": [second, first]], batch: batch))
+        XCTAssertFalse(SyncResults.confirms(["results": [first]], batch: batch))
+        XCTAssertFalse(SyncResults.confirms(["results": [first, first]], batch: batch))
+        XCTAssertFalse(SyncResults.confirms(["results": [first, ["op_id": "not-yet-sent", "status": "applied"]]], batch: batch))
+        XCTAssertFalse(SyncResults.confirms(["results": [first, ["op_id": "sent-next", "status": "unknown"]]], batch: batch))
+    }
+}
+
+extension RevocationConfirmationTests {
+    func testConflictKeepsTheOriginalLocalPayloadAcrossQueueRestartUntilExplicitDiscard() throws {
+        let blob = MemoryBlob()
+        let queue = OfflineQueue(store: blob)
+        let op = try XCTUnwrap(queue.enqueue("notes.edit", payload: ["id": "note-1", "fields": ["text": "Offline text"]]))
+        let response = ["results": [["op_id": op.opID, "status": "conflict"]]]
+        let review = SyncResults.review(response, batch: [op])
+        XCTAssertTrue(queue.remove([op.opID], keeping: review))
+        XCTAssertTrue(queue.operations.isEmpty)
+        let reopened = OfflineQueue(store: blob)
+        let saved = try XCTUnwrap(reopened.needsReview.first)
+        XCTAssertEqual(saved.id, op.opID)
+        XCTAssertTrue(saved.conflict)
+        XCTAssertTrue(saved.detail.contains("Offline text"))
+        XCTAssertTrue(reopened.discardReviewed(saved.id))
+        XCTAssertTrue(OfflineQueue(store: blob).needsReview.isEmpty)
     }
 }

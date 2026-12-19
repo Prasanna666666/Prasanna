@@ -16,11 +16,11 @@ This README describes the current repository layout; it is not an acceptance sta
 ## Important current boundaries
 
 - API 1.0 remains frozen/default; API 1.1 is served additively when explicitly negotiated.
-- Documents and Mail are supported read paths; Mail attachment bytes are deliberately not read. Real Apple Mail store validation remains unverified.
-- Finance/Health have separate stores, grants and deterministic summary paths; Finance import is limited to the legacy transactions table, and no Health importer/HealthKit adapter is implemented.
+- Documents and Mail bodies are supported read paths. Attachment review requires explicit selection and its separate scope; ordinary Mail search does not automatically open attachments. Real Apple Mail store validation remains unverified.
+- Finance and Health have separate stores, grants and deterministic summaries. The legacy Finance importer covers supported transactions, budgets, statements, payslips, goals, holdings and archived documents; unmappable rows are not silently carried over. HealthKit is not implemented.
 - Public research is a separate API 1.1 operation behind two off-by-default gates. It is not ordinary answer generation and is not a general no-private-egress guarantee.
 - Browser reading is off in the production host until its worker confinement is accepted. Native macOS app automation and broad vendor integrations are not implemented.
-- Backup/verify/drill/restore is currently a maintenance CLI. No complete owner-Mac restore drill or accepted backup destination/retention policy exists.
+- The offline maintenance helper supports backup, verification, rehearsal, restore and old export checks. Mac Settings exposes backup policy and verification and checks selected old exports. No complete owner-Mac restore drill is verified.
 - Stage 3 is NOT ACCEPTED. Stage 4–8 work is present by owner direction but is not architect-reviewed or accepted. The PR is not release-ready.
 
 ## Development and tests
@@ -40,3 +40,34 @@ Run platform-specific checks through the repository CI workflow. Do not claim a 
 ## Recovery and rollback
 
 The current branch-wide rollback and recovery boundaries are documented in docs/BRANCH_ROLLBACK_AND_RECOVERY.md. The older docs/ROLLBACK.md is a historical Stage 2 package note, not a current recovery procedure.
+
+### Preview a holdings snapshot offline
+
+In Finance, choose an Atlas snapshot JSON file (up to 64 KiB) for a one-time
+preview. The owner-only signed Core route returns the dated allocation without
+placing holdings in chat history, the index or logs. For a terminal preview,
+run `python -m atlas_core.investment_preview < snapshot.json` in the local Core
+environment. The preview prints holdings details only to the caller's standard
+output. It does not import, store or send holdings, contact a broker, or move money.
+
+The input is Atlas JSON, not a broker export. For example, an invented position
+worth €12.34 on 12 December:
+
+```json
+{
+  "version": 1,
+  "priced_on": "2026-12-12",
+  "positions": [
+    {"position_id": "lot-1", "account_id": "demo", "pie_id": "pie-a", "instrument_id": "FUND-X", "currency": "EUR", "value_minor": 1234}
+  ],
+  "target_bps": {"FUND-X": 10000}
+}
+```
+
+Use one valuation date, stable IDs for each position within an account, and the
+same instrument ID for equivalent holdings across pies. Exact duplicate positions
+are counted once; conflicting duplicates are refused. Targets are optional and
+must total 10,000 basis points if provided. A mixed-currency preview returns
+currency subtotals but no combined value or percentages. The preview reflects
+the supplied date and values, not live prices or performance. The file is never
+rewritten; malformed snapshots are refused without echoing their contents.

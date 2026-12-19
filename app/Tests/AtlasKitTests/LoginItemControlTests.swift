@@ -58,3 +58,20 @@ final class LoginItemControlTests: XCTestCase {
         XCTAssertEqual(service.calls, ["register", "register"])
     }
 }
+
+extension LoginItemControlTests {
+    func testOwnerInteractionRequiredGetsSignInLaunchState() {
+        let result: (identity: Int?, state: LaunchState?) = LaunchState.resolveIdentity {
+            throw AtlasError.local("keychain_interaction_required")
+        }
+        XCTAssertNil(result.identity)
+        XCTAssertEqual(result.state, .needsOwnerSignIn)
+    }
+}
+
+extension LoginItemControlTests {
+    func testClosingALastWindowKeepsTheCoreOnlyWhenTheOwnerOptsIn() {
+        XCTAssertTrue(BackgroundHostPolicy.shouldQuitAfterClosingLastWindow(keepHosting: false))
+        XCTAssertFalse(BackgroundHostPolicy.shouldQuitAfterClosingLastWindow(keepHosting: true))
+    }
+}

@@ -41,3 +41,12 @@ public struct LoginItemResult {
         }
     }
 }
+
+/// Closing a window and explicitly quitting are separate choices for an opted-in host.
+public enum BackgroundHostPolicy {
+    public static let preferenceKey = "atlasKeepCoreOnWindowClose"
+
+    public static func shouldQuitAfterClosingLastWindow(keepHosting: Bool) -> Bool {
+        !keepHosting
+    }
+}

@@ -1,0 +1,298 @@
+"""Portable first-use workflow through Core's signed application interface."""
+
+from __future__ import annotations
+
+import base64
+import json
+
+from conftest import request
+from test_app import World
+from test_domains import DomainWorld
+
+from atlas_core.api import Request
+from atlas_core.identity import H_VERSION, sign_request
+from atlas_core.mail import InMemoryMailbox
+
+CLIENT = "client-mac-0001"
+SETUP_CODE = "synthetic-setup-code"
+QUESTION = "For the Larkspur boiler service, does the approved estimate match the revised invoice?"
+
+
+def _workflow_world(tmp_path):
+    world = World(tmp_path, mail=True, durable_clients=True, bootstrap_code=SETUP_CODE)
+    world.mailbox = InMemoryMailbox(
+        [
+            {
+                "message_id": "larkspur-approval@example.invalid",
+                "sender": "owner@example.invalid",
+                "date": "2026-03-14T09:30:00+00:00",
+                "subject": "Larkspur boiler service estimate approval",
+                "body": "The approved estimate for the Larkspur boiler service is 460.00 euro.",
+            }
+        ]
+    )
+    (world.docs / "larkspur-revised-invoice.txt").write_text("The revised invoice for the Larkspur boiler service is 495.00 euro.", encoding="utf-8")
+    world.runtime.current = "larkspur"
+    world.runtime.scripts["larkspur"] = {
+        "mode": "honest_all",
+        "lang": "en",
+        "answer": "The approved estimate was 460.00 euro; the revised invoice is 495.00 euro. These amounts differ.",
+        "quotes": ["460.00", "495.00"],
+    }
+    return world
+
+
+def _api(world, core):
+    def call(method, route, body=None, *, status=200, signed=True):
+        data = b"" if body is None else json.dumps(body).encode()
+        headers = sign_request(world.key, CLIENT, method, route, data, world.clock(), version="1.1") if signed else {H_VERSION: "1.1"}
+        response = core.api.handle(Request(method, route, headers, data))
+        result = json.loads(response.body)
+        assert response.status == status, result
+        return result
+
+    return call
+
+
+def test_first_owner_asks_about_mail_and_files_opens_both_sources_and_can_disconnect_mail(tmp_path):
+    world = _workflow_world(tmp_path)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        public_key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        enrol = {"client_id": CLIENT, "role": "owner", "public_key": public_key}
+        call("POST", "/v1/enrol", {**enrol, "bootstrap_code": "wrong-setup-code"}, status=401, signed=False)
+        call("POST", "/v1/enrol", {**enrol, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        assert call("GET", "/v1/consent")["grants"] == []
+        query = {"query": "Larkspur boiler service", "scope": ["mail", "documents"]}
+        assert call("GET", "/v1/index/status")["total"] == 0
+        assert not call("POST", "/v1/library/search", query)["results"]
+
+        for source in ("mail", "documents"):
+            world.os.set(source, "granted")
+        consent = call("POST", "/v1/consent", {"sources": ["mail", "documents"]}, status=201)
+        mail_grant_id = next(g["grant_id"] for g in consent["grants"] if g["source_type"] == "mail")
+        for source in ("mail", "documents"):
+            index = core.indexes[source]
+            index.scan()
+            while index.run(20)["pending"]:
+                pass
+        found = call("POST", "/v1/library/search", query)["results"]
+        assert {hit["source_type"] for hit in found} == {"mail", "documents"}
+
+        task = call("POST", "/v1/tasks", request(scope=["mail", "documents"], objective=QUESTION), status=201)
+        target = f"/v1/tasks/{task['task_id']}"
+        assert core.service.run(task["task_id"])["state"] == "completed"
+        answer = call("GET", f"{target}/answer")
+        assert "460.00" in answer["answer"] and "495.00" in answer["answer"]
+        passages = [call("GET", f"{target}/citations/{i}") for i in range(len(answer["citations"]))]
+        assert any("approved estimate" in p["text"] and "460.00" in p["text"] for p in passages)
+        assert any("revised invoice" in p["text"] and "495.00" in p["text"] for p in passages)
+        assert {p["evidence"]["source_type"] for p in passages} == {"mail", "documents"}
+        for passage in passages:
+            assert passage["why"]["checked"] is True
+            assert passage["version"]["version_sha256"] == passage["evidence"]["version_sha256"]
+
+        core.close()
+        core = world.build()
+        call = _api(world, core)
+        assert call("GET", f"{target}/answer")["citations"] == answer["citations"]
+        call("DELETE", f"/v1/consent/{mail_grant_id}")
+        withheld = call("GET", f"{target}/answer")
+        assert not withheld["citations"] and "460.00" not in withheld["answer"]
+        remaining = call("POST", "/v1/library/search", {**query, "scope": ["documents"]})["results"]
+        assert {hit["source_type"] for hit in remaining} == {"documents"}
+        assert not call("POST", "/v1/library/search", {**query, "scope": ["mail"]})["results"]
+        reconnected = call("POST", "/v1/consent", {"sources": ["mail"]}, status=201)
+        assert next(g["grant_id"] for g in reconnected["grants"] if g["source_type"] == "mail") != mail_grant_id
+        core.indexes["mail"].scan()
+        while core.indexes["mail"].run(20)["pending"]:
+            pass
+        core.close()
+        core = world.build()
+        call = _api(world, core)
+        assert call("POST", "/v1/library/search", {**query, "scope": ["mail"]})["results"]
+        assert call("GET", f"{target}/answer") == withheld
+        saved = (core.tasks.answer(task["task_id"]), core.tasks.checkpoint(task["task_id"]), core.tasks.events_after(task["task_id"], 0))
+        assert "460.00" not in repr(saved) and "495.00" not in repr(saved)
+
+    finally:
+        world.close()
+
+
+def test_cross_domain_answer_reconciles_paid_rent_with_lease_only_from_permitted_sources(tmp_path):
+    world = DomainWorld(tmp_path)
+    try:
+        (world.docs / "synthetic-lease.txt").write_text("The rent agreed in the October 2026 lease is 425.00 EUR.", encoding="utf-8")
+        world.runtime.current = "lease"
+        world.runtime.scripts["lease"] = {
+            "mode": "honest_all",
+            "lang": "en",
+            "answer": "The total rent was 412.30 EUR; the rent agreed in the October 2026 lease is 425.00 EUR. These amounts differ.",
+            "quotes": ["412.30", "425.00"],
+        }
+        core = world.build()
+        call = _api(world, core)
+        for source in ("finance", "documents"):
+            world.os.set(source, "granted")
+        call("POST", "/v1/consent", {"sources": ["finance", "documents"]}, status=201)
+        for source in ("finance", "documents"):
+            index = core.indexes[source]
+            index.scan()
+            while index.run(20)["pending"]:
+                pass
+        task = call(
+            "POST",
+            "/v1/tasks",
+            request(
+                scope=["finance", "documents", "health"],
+                objective="Does the October 2026 rent payment match the rent in the October 2026 lease?",
+            ),
+            status=201,
+        )
+        target = f"/v1/tasks/{task['task_id']}"
+        assert core.service.run(task["task_id"])["state"] == "completed"
+        answer = call("GET", f"{target}/answer")
+        assert "412.30" in answer["answer"] and "425.00" in answer["answer"] and "differ" in answer["answer"]
+        passages = [call("GET", f"{target}/citations/{i}") for i in range(len(answer["citations"]))]
+        assert {p["evidence"]["source_type"] for p in passages} == {"finance", "documents"}
+        assert {c["evidence"]["source_type"]: c["quote"] for c in answer["citations"]} == {
+            "finance": "412.30",
+            "documents": "425.00",
+        }
+        assert len(passages) == 2
+        assert all(c["quote"] in p["text"] for c, p in zip(answer["citations"], passages, strict=True))
+        assert world.sources["health"].reads == 0
+    finally:
+        world.close()
+
+
+def test_setup_can_continue_without_data_and_only_offers_configured_sources(tmp_path):
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        public_key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": public_key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        world.os.set("documents", "granted")
+        initial = call("GET", "/v1/consent")
+        assert "documents" in {source["source_type"] for source in initial["sources"]}
+        assert "mail" not in {source["source_type"] for source in initial["sources"]}
+        assert initial["grants"] == []
+        call("POST", "/v1/consent", {"sources": ["documents", "mail"]}, status=400)
+        assert call("GET", "/v1/consent")["grants"] == []
+        core.close()
+        call = _api(world, world.build())
+        assert call("GET", "/v1/consent")["grants"] == []
+        assert call("GET", "/v1/index/status")["total"] == 0
+    finally:
+        world.close()
+
+
+def test_an_old_grant_does_not_authorize_a_reader_removed_on_restart(tmp_path):
+    world = _workflow_world(tmp_path)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        public_key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": public_key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        world.os.set("mail", "granted")
+        call("POST", "/v1/consent", {"sources": ["mail"]}, status=201)
+        assert core.access.grant_id("mail") is not None
+        core.close()
+        world.mailbox = None
+        core = world.build()
+        call = _api(world, core)
+        assert core.access.grant_id("mail") is None
+        assert "mail" not in {source["source_type"] for source in call("GET", "/v1/consent")["sources"]}
+        assert not call("POST", "/v1/library/search", {"query": "Larkspur boiler", "scope": ["mail"]})["results"]
+    finally:
+        world.close()
+
+
+def test_signed_withdrawal_cannot_revoke_a_replacement_grant(tmp_path, monkeypatch):
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents")
+        call = _api(world, core)
+        old = next(g for g in call("GET", "/v1/consent")["grants"] if g["source_type"] == "documents" and not g["revoked"])
+        original = core.designation.withdraw
+
+        def replaced(source_type, nonce, **kwargs):
+            assert original(source_type, "old-grant-withdrawn")
+            world.enable(core, source_type)
+            return original(source_type, nonce, **kwargs)
+
+        monkeypatch.setattr(core.designation, "withdraw", replaced)
+        call("DELETE", "/v1/consent/" + old["grant_id"], status=404)
+        active = [g for g in call("GET", "/v1/consent")["grants"] if g["source_type"] == "documents" and not g["revoked"]]
+        assert len(active) == 1 and active[0]["grant_id"] != old["grant_id"]
+    finally:
+        world.close()
+
+
+def test_signed_owner_diagnostics_are_content_free(tmp_path):
+    from atlas_core.contracts import validate
+
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        call = _api(world, core)
+        world.enable(core, "documents")
+        result = call("GET", "/v1/diagnostics")
+        validate("DiagnosticChecks", result, "1.1")
+        assert {"designation_store", "disk", "index_documents"} <= {row["name"] for row in result["checks"]}
+        encoded = json.dumps(result)
+        assert not any(word in encoded for word in (str(tmp_path), "1250.50", "invoice", "passage"))
+        assert call("GET", "/v1/diagnostics", status=401, signed=False)["code"] == "unauthenticated"
+    finally:
+        world.close()
+
+
+def test_unreadable_document_retry_withdrawal_does_not_queue_a_read(tmp_path, monkeypatch):
+    from atlas_core.documents import ExtractionError
+
+    world = World(tmp_path)
+    world.clients.register(CLIENT, world.key.public_key(), owner=True)
+    (world.docs / "transient.txt").write_text("Local synthetic retry fixture.", encoding="utf-8")
+    core = world.build()
+    try:
+        index = core.indexes["documents"]
+        read = index.scanner.read
+        reads = []
+
+        def timeout(path):
+            if path == "transient.txt":
+                reads.append(path)
+                raise ExtractionError("timeout")
+            return read(path)
+
+        monkeypatch.setattr(index.scanner, "read", timeout)
+        world.enable(core, "documents")
+        index.scan()
+        while index.run(20)["pending"]:
+            pass
+        call = _api(world, core)
+        files = call("GET", "/v1/index/unreadable")["files"]
+        file_id = next(item["file_id"] for item in files if item["reason_code"] == "timeout")
+        original = index.retry_unreadable
+
+        def withdraw_at_commit(file_id, commit_if_current):
+            def after_withdraw(commit):
+                world.os.set("documents", "missing")
+                return commit_if_current(commit)
+
+            return original(file_id, after_withdraw)
+
+        monkeypatch.setattr(index, "retry_unreadable", withdraw_at_commit)
+        body = {"file_id": file_id}
+        call("POST", "/v1/index/unreadable/retry", body, status=404)
+        assert reads == ["transient.txt"]
+        world.os.set("documents", "granted")
+        assert any(row["file_id"] == file_id for row in call("GET", "/v1/index/unreadable")["files"])
+        monkeypatch.setattr(index, "retry_unreadable", original)
+        assert call("POST", "/v1/index/unreadable/retry", body)["state"] == "queued"
+        assert reads == ["transient.txt"]
+    finally:
+        world.close()

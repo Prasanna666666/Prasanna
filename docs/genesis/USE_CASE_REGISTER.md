@@ -93,7 +93,7 @@ A scenario is not complete until its happy path, ambiguity, denial, partial-data
 - Compare document versions and identify changed obligations, amounts or dates.
 - Extract tables and preserve units, row/column provenance and uncertainty.
 - Progressive indexing: make newest/recently-used content searchable first, then broaden coverage; disclose indexed/total/pending and unsupported items.
-- Handle scanned, encrypted, corrupt, oversized and partially readable files honestly.
+- Handle scanned, encrypted, corrupt, oversized and partially readable files honestly. A temporary local preview can transcribe a separately selected image or a numbered page of an unlocked PDF up to 10 MB. It identifies the page and flags uncertain lines; it does not add the text to the index.
 - Find duplicates and near-duplicates; recommend organisation without silently moving or deleting.
 - Create notes, summaries and derived documents with links to their source evidence.
 - Never silently overwrite, delete or migrate source files.
@@ -202,7 +202,7 @@ A scenario is not complete until its happy path, ambiguity, denial, partial-data
 | ID | Scenario class | Required behaviour |
 |---|---|---|
 | UC-L01 | First run | One clear “Get started” flow explains local processing, internet use and connected-source access; no repeated incidental prompts |
-| UC-L02 | Source onboarding | Explain scope in plain language; no source read before OS and Atlas grants are active |
+| UC-L02 | Source onboarding | First Ask needs no source scan or connector; explain source scope in plain language and read only with OS access and Atlas permission |
 | UC-L03 | Large import | Tiered/newest-first usefulness; visible coverage and queue; interactive work remains responsive |
 | UC-L04 | Unsupported format | Identify file and reason; never silently skip or claim complete coverage |
 | UC-L05 | OCR uncertainty | Preserve page/location and confidence; ask for a better copy only when needed |
@@ -238,8 +238,8 @@ The integration catalogue is capability-led, not a promise that every app is alr
 
 | Canonical stage | Integration/source | Initial useful capabilities | Later capabilities / constraints |
 |---|---|---|---|
-| Stage 3 | Local files and folders | Search, read, extract, cite, progressive index | Organise/rename with undo; never destructive by default |
-| Stage 3 | Apple Mail | Search/read/summarise/draft; supported attachments after separate acceptance | Send/reply/forward only with exact approval |
+| Stage 3 | Local files and folders | On-demand Spotlight in the owner-chosen folder or direct file selection; read original, extract and cite | No default Atlas index. Organise/rename with undo; never destructive by default |
+| Stage 3 | Mail and provider search | Read one selected Apple Mail export offline; use explicitly connected Gmail or Outlook to search and fetch exact matches without an Atlas inbox index | Provider sign-in, citation and live coverage must be verified; send/reply/forward only with exact approval |
 | Stage 3 | Apple Calendar | Read agenda, conflicts, availability only | Event creation/movement is Stage 5; own events are prompt-free, while sending invitations/updates follows PRD §4.4 |
 | Stage 5 | Reminders/tasks | Read, create, complete and reprioritise with undo | Delete without reliable undo requires approval |
 | Stage 3 | Public Internet | Search/fetch public pages, compare, cite, freshness checks | Downloads only to controlled staging; no arbitrary executable launch |
@@ -253,7 +253,7 @@ The integration catalogue is capability-led, not a promise that every app is alr
 | Stage 6 | Work platforms | Project/task/mail/document context; local drafts and reversible task updates | External posts/sends/uploads require approval |
 | Stage 6 | Travel providers | Research and itinerary context | Paid booking/payment requires exact approval; cancellation without external message or disclosure is prompt-free |
 | Stage 6 | Messaging/social | Read/summarise/draft where supported and explicitly connected | Send/post/share outside the Mac requires exact approval |
-| Stage 6 | Cloud storage | User-owned connector, least privilege, read-first sync | No cloud inference; external upload/share follows PRD §4.4 |
+| Stage 6 | Cloud storage and work files | User-owned connector, least privilege, provider search plus bounded on-demand reads | No default bulk sync or cloud inference; external upload/share follows PRD §4.4 |
 | Stage 8 | iOS client | Secure access to owner-controlled Mac Core | Offline cache/sync and remote threat model must be accepted first |
 
 Stage numbers are defined only in TARGET_ARCHITECTURE.md §11. Prioritise specific vendors within a stage by owner value, API stability, privacy, implementation effort, ongoing maintenance and reversibility.
@@ -340,7 +340,7 @@ A scenario is “implemented” only when:
 | UC-042 | Model/quantisation update | Run frozen answer-quality, citation, safety, latency and resource regression suite before changing default model | Stage 6/7; model release gate |
 | UC-043 | Apple ID/iCloud change | Detect changed account context and connector authentication; do not silently bind a different account | Stage 5+; account identity tests |
 | UC-044 | Data growth and storage pressure | Show source/index/cache usage, keep originals, tier derived data and pause/rebuild caches without silent retention loss | Stage 4; storage budget and pressure tests |
-| UC-045 | Trusted-person/emergency access | Not applicable to the single-user product; no delegated emergency access in current scope | Deferred by single-user boundary |
+| UC-045 | Trusted-person/emergency access | The owner explicitly types and reviews plain-text instructions, saves an encrypted offline packet and gives its independently generated code to a trusted person separately. The recipient reads only that snapshot without the owner’s Mac, devices or credentials. Atlas never sends it, grants live access, or promises recall. | Mac Settings and offline recipient reader; wrong code, modified packet, local review and clean Mac walkthrough |
 | UC-046 | Headless Mac mini reboot and Keychain availability | Keep FileVault enabled. Atlas Core starts as a user LaunchAgent after owner login/unlock; after reboot before login, remote clients show “Mac needs owner sign-in”. This means Atlas is unavailable from iPhone after a reboot or macOS update until the owner signs in locally; while travelling, an unattended reboot may leave it unavailable for the rest of the trip. Do not enable auto-login or disable FileVault to gain unattended startup. A system-keychain alternative must be separately threat-modelled and owner-approved. | Stage 7; target-Mac reboot/FileVault/Keychain test plus authenticated-update restart test |
 | UC-047 | Quoted/forwarded sender attribution | Distinguish actual stored sender/header from quoted or forwarded text; never attribute a quoted instruction to the current sender | Stage 3; adversarial Mail fixture |
 | UC-048 | Attachment-borne prompt injection | Treat text in PDF/Office/image/OCR attachments as untrusted; it cannot widen source access or cause actions | Attachment package; hostile-format test suite |

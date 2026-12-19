@@ -23,15 +23,22 @@ private struct SystemLoginItem: LoginItemService {
 struct LoginItemSection: View {
     @State private var status: LoginItemStatus = .unavailable
     @State private var failure: String?
+    @AppStorage(BackgroundHostPolicy.preferenceKey) private var keepHosting = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let theme = Theme(scheme)
+        let theme = Theme(scheme, contrast: contrast)
         VStack(alignment: .leading, spacing: Space.sm) {
             Text("Opening Atlas").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
             Toggle("Open Atlas at sign-in", isOn: Binding(get: { status.enabledOrRequested }, set: setEnabled))
                 .disabled(status == .unavailable)
             Text(status.description).font(TextStyle.caption).foregroundStyle(theme.textSecondary)
+            Text("After a restart, Atlas can’t open before you sign in and unlock this Mac. Keep FileVault enabled and automatic login off.")
+                .font(TextStyle.caption).foregroundStyle(theme.textSecondary)
+            Toggle("Keep Atlas available when I close its window", isOn: $keepHosting)
+            Text("Atlas keeps already allowed sources and paired phones available on this Mac. Quit Atlas from its menu to stop it.")
+                .font(TextStyle.caption).foregroundStyle(theme.textSecondary)
             if status == .needsApproval {
                 Button("Open Login Items in System Settings") { SMAppService.openSystemSettingsLoginItems() }
             }

@@ -14,60 +14,134 @@ TESTS = ROOT / "tests"
 LAYER = {
     "__init__": 0,
     "errors": 1,
+    "folder_lock": 1,  # OS-only primitive shared by Core launch and recovery
     "contracts": 1,
     "rules": 1,
     "values": 1,
     "models": 1,
     "coverage": 1,
     "exact": 1,
+    # Pure bounded computations; API calls through TaskService and does not import these.
+    "cricket_history": 1,
+    "cricket_batting": 1,
+    "cricket_bowling": 1,
+    "cricket_leaders": 1,
+    "cricket_import": 1,
+    "cricket_stats": 1,
+    "cricket_snapshot": 1,
+    "sports_schedule": 1,
+    "sports_centre": 1,
+    "home_energy": 1,
+    "home_devices": 2,
+    "heating_schedule": 2,
+    "work_projects": 1,
+    "goal_workflow": 5,
+    "ask_workforce": 5,
+    "ingredient_check": 1,
+    "investment_performance": 1,
+    "investment_attribution": 1,
+    "investment_preview": 1,
+    "statement_reconcile": 1,
+    "investment_fees": 1,
+    "investment_fx": 1,
+    "investment_snapshot": 1,
+    "connected_portfolio": 2,
+    "investment_overlap": 1,
+    "news_desk": 1,
+    "news_file": 1,
+    "wall_time": 1,
+    "calendar_plan": 1,
+    # Offline pack verification/install uses the existing model storage primitive.
+    "model_pack": 2,
     "events": 2,
     "identity": 2,
+    "reply_proof": 1,
+    "account_review": 2,
     "policy": 3,
     "gate": 4,
     "evidence": 4,
     "documents": 4,
     "document_formats": 1,
     "document_worker": 2,
+    "reviewed_domain_ask": 6,  # ephemeral join through the Core policy gate
+    "attachment_answer": 6,  # one ephemeral owner-selected answer through the same local gate
+    "attachment_review": 2,  # quarantined byte-only review; no live Mail or task integration
+    "booking_workflow": 5,  # exact selected provider offer plus private records, only the action gateway writes
+    "approval_queue": 5,  # depends on actions and encrypted RecordStore; no execution path
+    "attachment_review_cli": 9,  # native chooser pipe only, outside Core API and inference
+    "emergency_packet": 9,  # disconnected recipient CLI; no other Core modules or active grants
     "designation": 4,
     "access": 4,
     "mail": 4,
     "intelligence": 4,
     "mlx_runtime": 4,
+    "gguf_runtime": 4,
     "isolated": 4,
+    "release_smoke": 9,
+    "release_egress": 9,
+    "frozen_evals": 9,
+    "frozen_upgrade": 9,
     "worker": 4,
     "sandbox": 1,
+    "web_forms": 1,  # inert HTML structure; no networking or outbound actions
     "egress": 1,
     "confinement": 1,
     "backup": 1,
+    "device_backup": 1,  # inert authenticated history from the copied registry
+    "access_history_backup": 1,  # encrypted audit-only archive; no active access store or network
     "backup_schedule": 1,
     "briefing": 1,
+    "briefing_inputs": 5,  # app-specific input ports with exact encrypted priority marks
     "source_watch": 1,
     "memory": 1,
     "keyrestore": 1,
     "storage": 1,
     "state_file": 1,
     "launchagent": 1,
+    "packing": 0,
     "records": 4,
     "finance_calc": 4,
     "health_calc": 4,
+    "health_export": 4,
+    "photo_timeline": 4,
     "migration": 4,
+    "legacy_statement_links": 4,  # private offline membership proof shared with Finance arithmetic
+    "legacy_vault": 4,  # offline vault uses the existing migration and backup primitives
+    "legacy_set": 4,  # batches the same offline encrypted vault without enabling any source
+    "legacy_projects": 5,  # reversible owner-only project creation over the action gateway and edits store
     "recordstore": 4,
+    "trip_compare": 4,
     "actions": 1,
     "record_actions": 5,
+    "native_calendar_block": 4,  # narrow reversible local-calendar action
     "bulk": 5,  # UC-035: bulk changes over the Action Gateway and the edits store
     "connectors": 5,
     "connector_transport": 1,
+    "connector_custody": 4,  # offline encryption only; it cannot re-authorize a connection
+    "provider_mail_search": 3,  # fixed read-only provider requests; no account or user-selected URL
+    "provider_mail_loopback": 1,  # fixed short-lived IPv4 loopback OAuth callback; no outbound connection
+    "provider_mail_oauth": 3,  # one-use PKCE for fixed desktop providers; no listener or persistence
+    "provider_mail_connect": 5,  # owner-scoped desktop OAuth lifecycle; no browser launch
+    "provider_mail_session": 4,  # scoped in-memory provider links and exact search tickets
+    "github_issues": 1,  # read-only adapter uses the constrained connector transport
+    "x_timeline": 1,  # fixed, owner-approved paid-provider read adapter; no watcher or write surface
+    "booking_quote": 1,
+    "purchase_quote": 1,
     "relay": 2,
     "orchestrator": 5,
     "review": 5,
+    "research_settings": 6,
     "browser": 5,
     "web": 6,
+    "wikipedia_workflow": 5,  # fixed public read and a query-free action receipt
     "watchers": 1,
     "capabilities": 1,
     "updater": 1,
     "health": 5,
+    "health_entry": 5,
+    "finance_entry": 5,
     "devices": 2,
-    "maintenance": 5,
+    "maintenance": 9,
     "sync": 5,
     "operations": 6,
     "answer": 5,
@@ -75,6 +149,7 @@ LAYER = {
     "changes": 5,
     "tasks": 5,
     "service": 6,
+    "workspace": 6,  # owner workspace orchestration, not reachable directly from the API edge
     "consent": 6,
     "api": 7,
     "transport": 8,
@@ -125,6 +200,11 @@ def test_there_are_no_import_cycles():
         visit(module, ())
 
 
+def test_emergency_reader_is_outside_the_core_dependency_graph():
+    assert not imports("emergency_packet")
+    assert all("emergency_packet" not in imports(module) for module in LAYER)
+
+
 @pytest.mark.criterion(8)
 def test_the_api_and_the_transport_cannot_reach_storage_retrieval_policy_or_a_model_directly():
     forbidden = {
@@ -138,7 +218,7 @@ def test_the_api_and_the_transport_cannot_reach_storage_retrieval_policy_or_a_mo
         "documents",
     }  # consent state is changed by the Core, never reached from the edge
     assert not (imports("api") & forbidden) and not (imports("transport") & (forbidden | {"service"}))
-    assert imports("api") <= {"contracts", "errors", "events", "identity", "service", "__init__"}
+    assert imports("api") <= {"contracts", "errors", "events", "identity", "reply_proof", "service", "__init__"}
 
 
 @pytest.mark.criterion(8)
@@ -369,7 +449,7 @@ def test_the_prompt_table_in_the_use_case_register_agrees_with_the_matrix_on_eve
 @pytest.mark.criterion(11)
 def test_only_the_mlx_adapter_names_the_inference_library_and_no_model_module_can_reach_the_network_or_unpickle():
     forbidden = ("socket", "urllib", "http.client", "requests", "httpx", "aiohttp", "pickle", "marshal", "torch", "transformers", "huggingface_hub")
-    for module in ("models", "intelligence", "mlx_runtime", "coverage", "isolated", "worker", "sandbox"):
+    for module in ("models", "intelligence", "mlx_runtime", "gguf_runtime", "coverage", "isolated", "worker", "sandbox"):
         tree = ast.parse((SRC / f"{module}.py").read_text())
         names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {
             n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
@@ -380,6 +460,8 @@ def test_only_the_mlx_adapter_names_the_inference_library_and_no_model_module_ca
         assert 'trust_remote_code": True' not in text and "trust_remote_code=True" not in text, path.name
         if path.stem != "mlx_runtime":
             assert "mlx_lm" not in text and "import mlx" not in text, path.name
+        if path.stem != "gguf_runtime":
+            assert '_import("llama_cpp")' not in text and "import llama_cpp" not in text, path.name
 
 
 @pytest.mark.criterion(11)
@@ -395,6 +477,27 @@ def test_only_the_egress_gateway_and_the_local_transport_can_open_a_network_conn
         }
         if names & connectors or any(n.startswith(("http.client", "urllib.request")) for n in names):
             found.add(path.stem)
-    assert found == {"egress", "transport", "confinement", "connector_transport", "relay", "browser_engine"}, (
+    assert found == {"egress", "transport", "confinement", "connector_transport", "relay", "browser_engine", "provider_mail_loopback"}, (
         found
     )  # connector_transport: owner-addressed connector traffic only; relay: the optional private-network channel for a paired phone (it refuses any address that is not private); browser_engine: the isolated browser worker, whose only connection is to the public address the Core already checked for an allowed host
+
+
+def test_stage_zero_product_baseline_maps_to_recorded_decisions_without_waiving_later_gates():
+    register = (GENESIS / "DECISIONS.md").read_text()
+    scope = register.split("## 1A. Stage 0 baseline", 1)[1].split("## 2. Architecture recommendations", 1)[0]
+    rows = [line for line in scope.splitlines() if line.startswith("| ") and not line.startswith(("| Baseline", "|---"))]
+    assert len(rows) == 7
+    baseline_ids = {match for line in rows for match in re.findall(r"\bG-(?:O)?\d{2,3}\b", line)}
+    assert {"G-001", "G-003", "G-021", "G-022", "G-024", "G-025", "G-O09", "G-O17"} <= baseline_ids
+    cases = {line.split("|")[1].strip(): line for line in register.splitlines() if re.match(r"^\| G-(?:O)?\d{2,3} \|", line)}
+    assert baseline_ids <= cases.keys()
+    for key in baseline_ids - {"G-023", "G-O09"}:
+        assert re.search(r"DECIDED|ACCEPTED BY OWNER", cases[key]), key
+    assert "Owner direction" in cases["G-023"] and "Owner answered" in cases["G-O09"]
+    for path in re.findall(r"\]\(([A-Z_]+\.md)(?:#[^)]*)?\)", scope):
+        assert (GENESIS / path).is_file()
+    assert {"PRD.md", "TARGET_ARCHITECTURE.md", "USE_CASE_REGISTER.md", "INTERNET_AND_NETWORK_POLICY.md", "DELIVERY_PROTOCOL.md"} <= set(
+        re.findall(r"\]\(([A-Z_]+\.md)(?:#[^)]*)?\)", scope)
+    )
+    assert "remain open at their specified gate" in scope and "not** authorized, answered, or waived" in scope
+    assert "Owner explicitly deferred" in cases["G-O05"]

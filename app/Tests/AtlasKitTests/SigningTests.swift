@@ -36,7 +36,7 @@ final class SigningTests: XCTestCase {
     func testTheCatalogueLoadsAndAnswerViewsUsePlainWords() {
         let view = AnswerView(["answer": "A", "verification": ["status": "verified"], "limitations": ["language_unmeasured"], "not_searched": [], "citations": [],
                                "model": ["model_id": "primary-1", "role": "primary", "runtime": "mlx"], "coverage": ["state": "complete", "searched": 3, "total": 3, "pending": [], "failed": []]])
-        XCTAssertTrue(view.modelLine.contains("primary-1") && view.modelLine.contains("Nothing left your computer"))
+        XCTAssertTrue(view.modelLine.contains("primary-1") && view.modelLine.contains("Generated locally on the Atlas Mac"))
         XCTAssertEqual(view.notices, [Catalogue.shared.limitations["language_unmeasured"]!])
         XCTAssertTrue(view.coverageLine!.contains("Searched 3 of 3"))
     }

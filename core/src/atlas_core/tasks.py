@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import getpass
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -43,7 +44,12 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     **{state: frozenset() for state in TERMINAL},
 }
 INTERRUPTED = ("running", "retrieved", "drafted", "verified")
-STALE_EARLY = ("requested", "policy_checked")
+RECOVERABLE = ("requested", "policy_checked", "queued", *INTERRUPTED)
+
+
+def never_published(state: str, reason: str | None) -> bool:
+    """Terminal results that cannot publish a draft. Denials and citation failures may serve a plain refusal."""
+    return state in ("cancelled", "expired") or (state == "failed" and reason not in ("denied", "citation_failed"))
 
 
 class StoreKeyError(EncryptionError):
@@ -144,6 +150,8 @@ def scrub(data: dict[str, Any], only: str | None = None) -> dict[str, Any]:
     out = dict(data)
     if only is None:
         out.pop("draft", None)
+    else:
+        out.pop("conflicts", None)  # stored conflicting figures may contain information from this withdrawn source
     passages = [{"evidence": p["evidence"]} if only is None or p["evidence"]["source_type"] == only else p for p in out.get("passages", [])]
     if "passages" in out:
         out["passages"] = passages
@@ -158,6 +166,8 @@ def _iso(moment: datetime) -> str:
 
 def _hash_request(request: dict[str, Any]) -> str:
     keys = {k: request[k] for k in ("objective", "source_scope", "budget")}
+    if request.get("_specialist") is True:
+        keys["workflow"] = "specialist"
     return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
 
 
@@ -171,6 +181,17 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS tasks_queued ON tasks(created_at) WHERE state='queued';
 CREATE TABLE IF NOT EXISTS task_events (task_id TEXT NOT NULL, seq INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (task_id, seq));
 CREATE TABLE IF NOT EXISTS answers (task_id TEXT PRIMARY KEY, envelope TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS deleted_task_requests (key_mark TEXT PRIMARY KEY, erased_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS task_handoffs (task_id TEXT PRIMARY KEY, device_id TEXT NOT NULL, expires_at TEXT NOT NULL, grants TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS task_handoffs_device ON task_handoffs(device_id, expires_at);
+CREATE TABLE IF NOT EXISTS space_items (
+  item_id TEXT PRIMARY KEY, space TEXT NOT NULL, kind TEXT NOT NULL, reference TEXT NOT NULL, marker TEXT NOT NULL, added_at TEXT NOT NULL,
+  UNIQUE(space, kind, reference, marker));
+CREATE INDEX IF NOT EXISTS space_items_order ON space_items(space, added_at DESC, item_id DESC);
+CREATE TRIGGER IF NOT EXISTS space_items_deleted_task AFTER DELETE ON tasks
+BEGIN
+  DELETE FROM space_items WHERE kind='answer' AND reference=OLD.task_id;
+END;
 """
 
 
@@ -179,6 +200,7 @@ class TaskStore:
         if not key:
             raise StoreKeyError("The task store is always encrypted: a key is required.")
         self._rules = rules or load_rules()
+        self._deletion_key = hmac.digest(key.encode(), b"atlas-history-delete-v1", "sha256")
         self._lock = threading.RLock()
         self.hook: Callable[[str], None] | None = (
             None  # tests: called inside a transition's transaction ('after_state', 'after_events'); an exception rolls everything back
@@ -249,6 +271,16 @@ class TaskStore:
         with self._lock:
             return [r["task_id"] for r in self._conn.execute(f"SELECT task_id FROM tasks WHERE state IN ({marks}) ORDER BY created_at", states)]
 
+    def next_work(self, *, foreground_only: bool = False) -> tuple[str, bool] | None:
+        """One queued request, with owner questions ahead of the Core's optional highlights."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT task_id, idempotency_key GLOB 'highlights-*' AS background FROM tasks WHERE state='queued' "
+                "AND (?=0 OR idempotency_key NOT GLOB 'highlights-*') ORDER BY background, created_at, task_id LIMIT 1",
+                (int(foreground_only),),
+            ).fetchone()
+        return None if row is None else (str(row["task_id"]), bool(row["background"]))
+
     def has_queued(self) -> bool:
         with self._lock:
             return self._conn.execute("SELECT 1 FROM tasks WHERE state='queued' LIMIT 1").fetchone() is not None
@@ -260,10 +292,18 @@ class TaskStore:
             row = self._conn.execute("SELECT creator FROM tasks WHERE task_id=?", (task_id,)).fetchone()
         return None if row is None or row["creator"] is None else str(row["creator"])
 
-    def create(self, request: dict[str, Any], decision: dict[str, Any], now: datetime, creator: str | None = None) -> tuple[dict[str, Any], bool]:
+    def _request_mark(self, idempotency_key: str) -> str:
+        return hmac.digest(self._deletion_key, idempotency_key.encode(), "sha256").hex()
+
+    def create(
+        self, request: dict[str, Any], decision: dict[str, Any], now: datetime, creator: str | None = None, *, initial: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any], bool]:
         """Create a task; the same idempotency key with the same request returns the existing one, with a different request it is a conflict."""
         digest = _hash_request(request)
         with self._lock:
+            mark = self._request_mark(request["idempotency_key"])
+            if self._conn.execute("SELECT 1 FROM deleted_task_requests WHERE key_mark=?", (mark,)).fetchone() is not None:
+                raise CoreError("conflict")  # a request the owner deleted must not reappear after an old retry
             existing = self._conn.execute("SELECT task_id, request_hash FROM tasks WHERE idempotency_key=?", (request["idempotency_key"],)).fetchone()
             if existing is not None:
                 if existing["request_hash"] != digest:
@@ -272,10 +312,10 @@ class TaskStore:
             task_id = new_id()
             deadline = now + timedelta(seconds=request["budget"]["max_seconds"])
             self._conn.execute(
-                "INSERT INTO tasks (task_id,state,created_at,updated_at,deadline,source_scope,budget,idempotency_key,request_hash,objective,policy_decision,audit_ref,creator)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO tasks (task_id,state,created_at,updated_at,deadline,source_scope,budget,idempotency_key,request_hash,objective,policy_decision,audit_ref,creator,checkpoint_data)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (task_id, "requested", _iso(now), _iso(now), _iso(deadline), json.dumps(request["source_scope"]), json.dumps(request["budget"]),
-                 request["idempotency_key"], digest, request["objective"], json.dumps(decision), new_id(), creator),
+                 request["idempotency_key"], digest, request["objective"], json.dumps(decision), new_id(), creator, json.dumps(initial or {})),
             )  # fmt: skip
             return self.record(task_id), True
 
@@ -311,8 +351,13 @@ class TaskStore:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                # The Stop request and the closing transition use the same lock and transaction order.
+                # If Stop committed first, never publish a result prepared before it.
+                if to in TERMINAL and to != "cancelled" and self._row(task_id)["cancel_requested"]:
+                    to, step, data, reason, answer = "cancelled", None, None, "cancelled", None
+                    events = [_state(to), _error("task_cancelled", task_id)]
                 self._apply(task_id, to, now, step, data, reason)
-                if answer is not None:
+                if answer is not None and not never_published(to, reason):
                     self._conn.execute("INSERT OR REPLACE INTO answers (task_id, envelope) VALUES (?,?)", (task_id, json.dumps(answer)))
                 self._fire("after_state")
                 for event in events:
@@ -331,6 +376,9 @@ class TaskStore:
         merged = {**json.loads(row["checkpoint_data"]), **(data or {})}
         if to in TERMINAL:
             merged = scrub(merged)  # a finished task keeps no passage text, draft or quote: the saved answer is the only copy of what was said
+        if never_published(to, reason):
+            self._conn.execute("DELETE FROM answers WHERE task_id=?", (task_id,))
+            merged.pop("conflicts", None)
         attempt = row["attempt"] + (1 if to == "queued" and row["state"] in INTERRUPTED else 0)
         self._conn.execute(
             "UPDATE tasks SET state=?, updated_at=?, attempt=?, checkpoint_step=?, checkpoint_data=?, terminal_reason=?,"
@@ -407,49 +455,66 @@ class TaskStore:
         expired: list[str] = []
         with self._lock:
             for task_id in self.ids_in(tuple(s for s in TRANSITIONS if s not in TERMINAL)):
-                if datetime.fromisoformat(self._row(task_id)["deadline"]) < now:
-                    self.transition(task_id, "expired", now, reason="expired", events=[_state("expired"), _error("task_expired", task_id)])
-                    expired.append(task_id)
+                if datetime.fromisoformat(self._row(task_id)["deadline"]) <= now:
+                    result = self.transition(task_id, "expired", now, reason="expired", events=[_state("expired"), _error("task_expired", task_id)])
+                    if result["state"] == "expired":
+                        expired.append(task_id)
         return expired
 
+    def _recovery_target(self, row: Any, now: datetime) -> tuple[str, str, str] | None:
+        if row["cancel_requested"]:
+            return "cancelled", "cancelled", "task_cancelled"
+        if datetime.fromisoformat(row["deadline"]) <= now:
+            return "expired", "expired", "task_expired"
+        state = row["state"]
+        if state == "queued":
+            return None  # already runnable: do not duplicate its queue event
+        if state == "policy_checked" and json.loads(row["policy_decision"])["decision"] == "allow":
+            return "queued", "requeued", ""  # Core checks current permission again before reading a source
+        if state in INTERRUPTED and row["attempt"] < json.loads(row["budget"])["max_retries"]:
+            return "queued", "requeued", ""
+        return "failed", "needs_attention", "needs_attention"
+
     def recover(self, now: datetime) -> list[tuple[str, str]]:
-        """After a restart: an interrupted task is queued again from its last checkpoint while it has retries and time left, otherwise it ends as needs-attention.
-        The owner's Stop is durable: an interrupted task whose cancel was requested before the restart ends as cancelled, never resumed and never
-        failed; one whose deadline passed while the Core was down ends as expired."""
+        """Resume from a durable allow checkpoint or interrupted step, never a request whose policy checkpoint did not commit."""
         done: list[tuple[str, str]] = []
         with self._lock:
-            for task_id in self.ids_in(STALE_EARLY):
-                self.transition(task_id, "failed", now, reason="needs_attention", events=[_state("failed"), _error("needs_attention", task_id)])
-                done.append((task_id, "needs_attention"))
-            for task_id in self.ids_in(INTERRUPTED):
-                row = self._row(task_id)
-                budget = json.loads(row["budget"])
-                if row["cancel_requested"]:
-                    self.transition(task_id, "cancelled", now, reason="cancelled", events=[_state("cancelled"), _error("task_cancelled", task_id)])
-                    done.append((task_id, "cancelled"))
-                elif datetime.fromisoformat(row["deadline"]) <= now:
-                    self.transition(task_id, "expired", now, reason="expired", events=[_state("expired"), _error("task_expired", task_id)])
-                    done.append((task_id, "expired"))
-                elif row["attempt"] < budget["max_retries"]:
-                    self.transition(task_id, "queued", now, events=[_state("queued")])
-                    done.append((task_id, "requeued"))
-                else:
-                    self.transition(task_id, "failed", now, reason="needs_attention", events=[_state("failed"), _error("needs_attention", task_id)])
-                    done.append((task_id, "needs_attention"))
+            for task_id in self.ids_in(RECOVERABLE):
+                target = self._recovery_target(self._row(task_id), now)
+                if target is None:
+                    continue
+                state, outcome, error = target
+                events = [_state(state), _error(error, task_id)] if error else [_state(state)]
+                self.transition(task_id, state, now, reason=outcome if error else None, events=events)
+                done.append((task_id, outcome))
         return done
 
     # -- the owner's conversation history ------------------------------------------------------------------------------------------------
-    def conversations(self, exclude: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    def conversations(self, exclude: frozenset[str] = frozenset(), *, pending_limit: int | None = None) -> list[dict[str, Any]]:
         """Every task as a conversation entry, pinned first, then newest first. The objective (the owner's question) is part of each entry: it is read only for the owner's own
         history and search, and is never logged. A task whose objective is in `exclude` (a question Atlas asks itself, such as the daily highlights) is not a conversation."""
+        statement = "SELECT task_id, state, created_at, objective, pinned, archived, source_scope FROM tasks"
+        order = " ORDER BY pinned DESC, created_at DESC, task_id DESC"
+        conditions: list[str] = []
+        parameters: list[Any] = []
+        if exclude:
+            conditions.append("objective NOT IN (" + ",".join("?" for _ in exclude) + ")")
+            parameters.extend(sorted(exclude))
+        if pending_limit is not None:
+            conditions.append("state NOT IN (" + ",".join("?" for _ in TERMINAL) + ")")
+            parameters.extend(sorted(TERMINAL))
+        if conditions:
+            statement += " WHERE " + " AND ".join(conditions)
+        statement += order
+        if pending_limit is not None:
+            statement += " LIMIT ?"
+            parameters.append(pending_limit)
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT task_id, state, created_at, objective, pinned, archived FROM tasks ORDER BY pinned DESC, created_at DESC, task_id DESC"
-            ).fetchall()
+            rows = self._conn.execute(statement, parameters).fetchall()
         return [
             {"task_id": r["task_id"], "state": r["state"], "created_at": r["created_at"], "objective": str(r["objective"]),
-             "pinned": bool(r["pinned"]), "archived": bool(r["archived"])}
-            for r in rows if r["objective"] not in exclude
+             "pinned": bool(r["pinned"]), "archived": bool(r["archived"]), "source_scope": json.loads(r["source_scope"])}
+            for r in rows
         ]  # fmt: skip
 
     def mark(self, task_id: str, *, pinned: bool | None = None, archived: bool | None = None) -> dict[str, bool]:
@@ -461,20 +526,92 @@ class TaskStore:
             self._conn.execute("UPDATE tasks SET pinned=?, archived=? WHERE task_id=?", (int(now_pinned), int(now_archived), task_id))
         return {"pinned": now_pinned, "archived": now_archived}
 
-    def delete(self, task_id: str) -> None:
+    def delete(self, task_id: str, now: datetime) -> None:
         """The owner deletes one conversation: the task with its question, checkpoint, stream events and saved answer are removed in one transaction, and the freed pages are
-        overwritten (secure_delete), so nothing of it can be read back. Only a finished task can be deleted (an unfinished one is a conflict: cancel it first)."""
+        overwritten (secure_delete). Keep a keyed retry mark and erasure date only, not the task ID, objective, original request key, or answer.
+        Only a finished task can be deleted (an unfinished one is a conflict: cancel it first)."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                if self._row(task_id)["state"] not in TERMINAL:
+                task = self._row(task_id)
+                if task["state"] not in TERMINAL:
                     raise CoreError("conflict")
-                for table in ("task_events", "answers", "tasks"):
+                self._conn.execute(
+                    "INSERT INTO deleted_task_requests (key_mark, erased_at) VALUES (?,?)", (self._request_mark(task["idempotency_key"]), _iso(now))
+                )
+                for table in ("task_events", "answers", "task_handoffs", "tasks"):
                     self._conn.execute(f"DELETE FROM {table} WHERE task_id=?", (task_id,))
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+
+    def save_space_item(self, item: dict[str, str], now: datetime) -> None:
+        with self._lock:
+            if item["kind"] == "answer":
+                self._row(item["reference"])  # cannot resurrect a just-deleted conversation
+            existing = self._conn.execute("SELECT item_id FROM space_items WHERE item_id=?", (item["item_id"],)).fetchone()
+            if existing is not None:
+                return
+            count = self._conn.execute("SELECT count(*) FROM space_items WHERE space=?", (item["space"],)).fetchone()[0]
+            if count >= 64:  # noqa: PLR2004 - a displayable pin list with explicit no-eviction refusal
+                raise CoreError("conflict")
+            self._conn.execute(
+                "INSERT INTO space_items VALUES (?,?,?,?,?,?)",
+                (item["item_id"], item["space"], item["kind"], item["reference"], item["marker"], _iso(now)),
+            )
+
+    def space_items(self, space: str) -> list[dict[str, str]]:
+        with self._lock:
+            return [dict(row) for row in self._conn.execute("SELECT * FROM space_items WHERE space=? ORDER BY added_at DESC,item_id DESC", (space,)).fetchall()]
+
+    def remove_space_item(self, space: str, item_id: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM space_items WHERE space=? AND item_id=?", (space, item_id))
+
+    def share_handoff(
+        self,
+        task_id: str,
+        device_id: str,
+        grants: dict[str, list[str]],
+        now: datetime,
+        expires_at: datetime,
+        *,
+        authorized: Callable[[], bool] = lambda: True,
+    ) -> None:
+        with self._lock:
+            self._row(task_id)
+            if not authorized():
+                raise CoreError("not_found")
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute("DELETE FROM task_handoffs WHERE expires_at<=?", (_iso(now),))
+                self._conn.execute(
+                    "INSERT INTO task_handoffs (task_id,device_id,expires_at,grants) VALUES (?,?,?,?) "
+                    "ON CONFLICT(task_id) DO UPDATE SET device_id=excluded.device_id,expires_at=excluded.expires_at,grants=excluded.grants",
+                    (task_id, device_id, _iso(expires_at), json.dumps(grants, sort_keys=True)),
+                )
+                if not authorized():
+                    raise CoreError("not_found")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def revoke_handoff(self, task_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> None:
+        with self._lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            self._conn.execute("DELETE FROM task_handoffs WHERE task_id=?", (task_id,))
+
+    def handoffs(self, device_id: str, now: datetime, task_id: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT task_id,expires_at,grants FROM task_handoffs WHERE device_id=? AND expires_at>? "
+                "AND (? IS NULL OR task_id=?) ORDER BY expires_at DESC, task_id LIMIT 21",
+                (device_id, _iso(now), task_id, task_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     # -- events and answers --------------------------------------------------------------------------------------------------------------
     def events_after(self, task_id: str, after: int) -> list[dict[str, Any]]:
@@ -485,6 +622,8 @@ class TaskStore:
 
     def save_answer(self, task_id: str, envelope: dict[str, Any]) -> None:
         with self._lock:
+            if self._row(task_id)["state"] in TERMINAL:
+                raise CoreError("conflict")
             self._conn.execute("INSERT OR REPLACE INTO answers (task_id, envelope) VALUES (?,?)", (task_id, json.dumps(envelope)))
 
     def answer(self, task_id: str) -> dict[str, Any]:

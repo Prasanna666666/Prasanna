@@ -221,12 +221,12 @@ def test_retention_does_not_delete_another_installations_backup_with_the_same_pa
 def test_verification_requires_the_recovered_store_key_to_match_the_live_key(setup, monkeypatch):
     _data, dest, _clock, engine = setup
     folder = engine.make(dest)
-    authenticate = backup.recover_keys
+    authenticate = backup._recover_manifest_keys
 
-    def wrong_recovered_key(path, phrase):
-        return {**authenticate(path, phrase), "db:tasks.db": KEY + "x"}
+    def wrong_recovered_key(path, manifest, phrase):
+        return {**authenticate(path, manifest, phrase), "db:tasks.db": KEY + "x"}
 
-    monkeypatch.setattr(backup, "recover_keys", wrong_recovered_key)
+    monkeypatch.setattr(backup, "_recover_manifest_keys", wrong_recovered_key)
     result = engine.verify(folder)
     assert not result.authenticated and result.problems == ("db_unreadable",)
 
@@ -252,3 +252,391 @@ def test_a_hash_only_check_never_reports_a_recoverable_backup_or_prunes_an_older
     assert checked(s.status())["last_outcome"] == "verification_failed"
     assert checked(s.verify_now())["last_outcome"] == "verification_failed"
     assert len(backups_in(dest)) == 2 and (dest / existing).is_dir()
+
+
+def test_low_space_defers_manual_and_scheduled_backups_and_recovers_same_day(setup):
+    data, dest, clock, engine = setup
+    ready = False
+
+    def storage_allows(path):
+        assert path == dest.resolve()
+        return ready
+
+    s = BackupSchedule(data, engine, clock, tz=UTC, storage_allows=storage_allows)
+    s.configure({"destination": str(dest), "daily_hour": 0})
+    assert checked(s.backup_now())["last_outcome"] == "not_enough_space"
+    s.tick()
+    assert checked(s.status())["last_outcome"] == "not_enough_space"
+    assert backups_in(dest) == []
+    ready = True
+    s.tick()
+    assert checked(s.status())["last_outcome"] == "backed_up"
+    assert len(backups_in(dest)) == 1
+    s.tick()
+    assert len(backups_in(dest)) == 1
+
+
+def test_changing_destination_does_not_carry_old_verification_or_daily_attempt(setup, tmp_path):
+    data, original, clock, engine = setup
+    second = tmp_path / "replacement"
+    second.mkdir()
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(original), "daily_hour": 0})
+    s.tick()
+    old = checked(s.status())
+    assert old["verified_backups"] == 1 and old["last_outcome"] == "backed_up"
+    unchanged = checked(s.configure({"destination": str(original), "keep": 3}))
+    assert unchanged["latest_verified_at"] == old["latest_verified_at"]
+    moved = checked(s.configure({"destination": str(second)}))
+    assert moved["verified_backups"] == 0 and moved["latest_verified_at"] is None and moved["last_outcome"] is None
+    reopened = schedule(data, engine, clock)
+    assert checked(reopened.status()) == moved
+    reopened.tick()
+    assert len(backups_in(second)) == len(backups_in(original)) == 1
+    assert checked(reopened.status())["last_outcome"] == "backed_up"
+
+
+def test_saved_memory_is_an_explicit_encrypted_backup_option_and_restore_does_not_restore_source_access(setup, tmp_path):
+    from test_maintenance import _Items
+
+    from atlas_core.backup import recover_keys, restore_backup
+    from atlas_core.maintenance import provision_staged
+    from atlas_core.memory import MemoryStore
+
+    data, dest, clock, engine = setup
+    key = KEY + "m"
+    engine.db_keys = {**engine.db_keys, "memory.db": key}
+    memory = MemoryStore(data / "memory.db", key, clock, source_binding=lambda _: ("old-grant", "a" * 64))
+    try:
+        fact = memory.remember("A checked owner statement.", topic="test topic")
+        refreshed = memory.correct(fact["memory_id"], fact["version"], "A corrected checked statement.")
+        memory.remember("Private source-linked phrase.", source={"source_id": "d" + "0" * 24})
+        manager = schedule(data, engine, clock)
+        assert not checked(manager.status())["include_memory"] and manager.status()["can_include_memory"]
+        assert checked(manager.configure({"include_memory": True}))["refused"] == "destination_not_set"
+        manager.configure({"destination": str(dest)})
+        reviewed = {"include_memory": True, "reviewed_destination": manager.status()["memory_destination_stamp"]}
+        assert manager.backup_now()["last_outcome"] == "backed_up"
+        [initial] = backups_in(dest)
+        assert not (dest / initial / "memory.db").exists()
+        assert "db:memory.db" not in recover_keys(dest / initial, PASS)
+        denied = checked(manager.configure(reviewed, owner_active=lambda: False))
+        assert not denied["include_memory"] and denied["refused"] == "backup_authority_ended"
+        assert checked(manager.configure(reviewed))["include_memory"]
+        clock.now += timedelta(minutes=1)
+        assert manager.backup_now()["last_outcome"] == "backed_up"
+        latest = dest / backups_in(dest)[-1]
+        assert "A corrected checked statement." not in repr((latest / "memory.db").read_bytes())
+        assert not (latest / "memory.db").read_bytes().startswith(b"SQLite format 3\x00")
+        assert recover_keys(latest, PASS)["db:memory.db"] == key
+        assert verify_backup(latest, PASS).memory_included is True
+        assert verify_backup(dest / initial, PASS).memory_included is False
+        assert verify_backup(latest).memory_included is None
+        assert verify_backup(latest, "incorrect passphrase").memory_included is None
+        from io import StringIO
+
+        from atlas_core.maintenance import run
+
+        key_access = {
+            "read_key": lambda _: pytest.fail("verification must not read the live Keychain"),
+            "write_keys": lambda _: pytest.fail("verification must not modify the live Keychain"),
+        }
+        verified = StringIO()
+        assert run(["verify", str(latest)], stdin=StringIO(PASS + "\n"), out=verified, **key_access) == 0
+        assert verified.getvalue() == "verify: ok authenticated with saved memory\n"
+        unchecked = StringIO()
+        assert run(["verify", str(latest)], stdin=StringIO("\n"), out=unchecked, **key_access) == 0
+        assert unchecked.getvalue() == "verify: ok\n"
+        restored, items = tmp_path / "restored", _Items()
+        lock = tmp_path / "restore-key.lock"
+        restore_backup(latest, PASS, restored, provision_keys=lambda bundle: provision_staged(items, bundle, restored, lock), reenrol_owner=True)
+        assert items.live()["atlas-memory-store"] == key
+        recovered = MemoryStore(restored / "memory.db", items.live()["atlas-memory-store"], clock, source_binding=lambda _: None)
+        try:
+            visible = recovered.search()
+            assert "A corrected checked statement." in repr(visible) and "Private source-linked phrase." not in repr(visible)
+            assert refreshed["version"] == 2 and "A checked owner statement." in repr(visible)
+        finally:
+            recovered.close()
+        another = tmp_path / "another"
+        another.mkdir()
+        assert not checked(manager.configure({"destination": str(another)}))["include_memory"]
+        assert not checked(schedule(data, engine, clock).status())["include_memory"]
+        assert (latest / "memory.db").is_file()  # disabling the next copy does not erase older backups
+    finally:
+        memory.close()
+
+
+def test_memory_backup_option_fails_closed_when_store_is_not_available(setup):
+    data, dest, clock, engine = setup
+    manager = schedule(data, engine, clock)
+    manager.configure({"destination": str(dest)})
+    refused = checked(manager.configure({"include_memory": True}))
+    assert not refused["include_memory"] and refused["refused"] == "memory_not_available"
+    engine.db_keys = {**engine.db_keys, "memory.db": KEY + "m"}
+    reviewed = {"include_memory": True, "reviewed_destination": manager.status()["memory_destination_stamp"]}
+    assert checked(manager.configure(reviewed))["include_memory"]
+    assert checked(manager.backup_now())["last_outcome"] == "memory_not_available"
+    assert backups_in(dest) == []
+
+
+def test_signed_backup_configuration_accepts_memory_only_from_the_active_local_owner(tmp_path):
+    from test_operations_api import OpsWorld, _engine
+    from test_trip_preparation import call
+
+    source = tmp_path / "source"
+    source.mkdir()
+    dest = tmp_path / "copy"
+    dest.mkdir()
+    world = OpsWorld(source)
+    coverage = _engine(source / "core", world.clock)
+    key = KEY + "m"
+    coverage.db_keys = {**coverage.db_keys, "memory.db": key}
+    world.extra.update(backups=coverage, memory_key=key)
+    core = world.build()
+    try:
+        endpoint = "/v1/backup/settings"
+        result = call(world, core, "POST", endpoint, {"destination": str(dest)})
+        assert result[0] == 200
+        reviewed = {"include_memory": True, "reviewed_destination": result[1]["memory_destination_stamp"]}
+        assert call(world, core, "POST", endpoint, reviewed, device=True)[0] == 403
+        assert call(world, core, "POST", endpoint, {"include_memory": True})[0] == 400
+        assert call(world, core, "POST", endpoint, {"include_memory": "yes"})[0] == 400
+        assert not call(world, core, "GET", "/v1/backup")[1]["include_memory"]
+        assert call(world, core, "POST", endpoint, reviewed)[1]["include_memory"]
+        result = call(world, core, "POST", "/v1/backup/run")
+        assert result[0] == 200 and result[1]["last_outcome"] == "backed_up"
+        [folder] = backups_in(dest)
+        assert (dest / folder / "memory.db").is_file()
+    finally:
+        world.close()
+
+
+def test_saved_memory_backup_is_bound_to_the_actual_reviewed_destination_directory(setup, tmp_path):
+    from atlas_core.memory import MemoryStore
+
+    data, dest, clock, engine = setup
+    key = KEY + "m"
+    engine.db_keys = {**engine.db_keys, "memory.db": key}
+    memory = MemoryStore(data / "memory.db", key, clock)
+    memory.close()
+    manager = schedule(data, engine, clock)
+    manager.configure({"destination": str(dest)})
+    stamp = manager.status()["memory_destination_stamp"]
+    flags = {"include_memory": True, "reviewed_destination": stamp}
+    displaced = tmp_path / "displaced"
+    dest.rename(displaced)
+    dest.mkdir()
+    assert manager.status()["memory_destination_stamp"] != stamp
+    assert checked(manager.configure(flags))["refused"] == "backup_destination_changed"
+    reviewed_now = flags | {"reviewed_destination": manager.status()["memory_destination_stamp"]}
+    assert checked(manager.configure(reviewed_now))["include_memory"]
+    second_displacement = tmp_path / "displaced-again"
+    dest.rename(second_displacement)
+    dest.mkdir()
+    assert checked(manager.backup_now())["last_outcome"] == "backup_destination_changed"
+    assert backups_in(dest) == [] and backups_in(second_displacement) == []
+
+
+def test_recovery_key_envelope_must_be_the_bounded_regular_archive_entry(setup, tmp_path):
+    import json
+
+    from atlas_core.backup import KEYS_FILE, MANIFEST, MAX_KEY_ENVELOPE_BYTES, BackupError, recover_keys
+
+    data, dest, clock, engine = setup
+    manager = schedule(data, engine, clock)
+    assert manager.configure({"destination": str(dest)})["destination_state"] == "ready"
+    assert manager.backup_now()["last_outcome"] == "backed_up"
+    [name] = backups_in(dest)
+    source = dest / name
+    key_file = source / KEYS_FILE
+    expected = recover_keys(source, PASS)
+
+    copied = tmp_path / "outside-envelope"
+    key_file.rename(copied)
+    key_file.symlink_to(copied)
+    with pytest.raises(BackupError, match="bad_passphrase"):
+        recover_keys(source, PASS)
+    key_file.unlink()
+    copied.rename(key_file)
+    assert recover_keys(source, PASS) == expected
+
+    manifest_path = source / MANIFEST
+    manifest = json.loads(manifest_path.read_text())
+    manifest["files"][KEYS_FILE]["size"] = MAX_KEY_ENVELOPE_BYTES + 1
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(BackupError, match="bad_manifest"):
+        recover_keys(source, PASS)
+    assert not verify_backup(source, PASS).ok
+
+
+def test_replacement_backup_keeps_old_access_history_through_two_replacements(setup, tmp_path, monkeypatch):
+    from test_maintenance import _Items
+
+    from atlas_core.access_history_backup import ARCHIVE, ARCHIVE_KEY, HISTORY_KEY, open_archive
+    from atlas_core.backup import HISTORY_DIR, HISTORY_NAME, recover_keys, restore_backup
+    from atlas_core.maintenance import provision_staged
+
+    data, dest, clock, engine = setup
+    original_key = KEY + "-old-designation"
+
+    def write_designation(folder, key, label):
+        conn = connect(folder / "designation.db", key)
+        try:
+            conn.execute("CREATE TABLE historic_source (label TEXT)")
+            conn.execute("INSERT INTO historic_source VALUES (?)", (label,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    write_designation(data, original_key, "Old Mac access history")
+    first = backup.create_backup(data, dest, db_keys={**engine.db_keys, "designation.db": original_key}, keys=engine.keys, passphrase=PASS, clock=clock)
+    replacement = tmp_path / "replacement"
+    restored_keys: dict[str, str] = {}
+    restore_backup(first, PASS, replacement, provision_keys=restored_keys.update, reenrol_owner=True)
+    old_bytes = (replacement / HISTORY_DIR / HISTORY_NAME).read_bytes()
+    assert restored_keys[HISTORY_KEY] == original_key
+    current_key = restored_keys["db:designation.db"]
+    assert current_key != original_key and not (replacement / "designation.db").exists()
+    write_designation(replacement, current_key, "New Mac access history")
+    clock.now += timedelta(minutes=1)
+
+    next_engine = KeyedBackups(
+        replacement,
+        {"designation.db": current_key, **engine.db_keys},
+        engine.keys,
+        lambda: PASS,
+        clock,
+        history_keys=lambda: {HISTORY_KEY: restored_keys[HISTORY_KEY]},
+    )
+    second = next_engine.make(dest)
+    verified = next_engine.verify(second)
+    assert verified.ok and verified.authenticated and verified.archived_access_count == 1
+    assert verify_backup(second).archived_access_count is None
+    assert verify_backup(second, "incorrect passphrase").archived_access_count is None
+    assert b"Old Mac access history" not in (second / ARCHIVE).read_bytes()
+    bundle = recover_keys(second, PASS)
+    [prior] = open_archive((second / ARCHIVE).read_bytes(), bundle[ARCHIVE_KEY])
+    assert prior.content == old_bytes and prior.key == original_key
+    another = tmp_path / "next replacement"
+    newer: dict[str, str] = {}
+    keychain = _Items()
+
+    def install_replacement(bundle):
+        provision_staged(keychain, bundle, another, tmp_path / "replacement-keychain.lock")
+        newer.update(bundle)
+
+    restore_backup(second, PASS, another, provision_keys=install_replacement, reenrol_owner=True)
+    assert keychain.live()["atlas-designation-history-chain-store"] == newer[ARCHIVE_KEY]
+    assert keychain.live()["atlas-designation-history-store"] == current_key
+    assert keychain.live()["atlas-designation-store"] == newer["db:designation.db"]
+    assert not (another / "designation.db").exists()
+    assert newer["db:designation.db"] not in (original_key, current_key)
+    assert newer[HISTORY_KEY] == current_key
+    restored = open_archive((another / HISTORY_DIR / ARCHIVE).read_bytes(), newer[ARCHIVE_KEY])
+    assert restored == (prior,)
+    assert (another / HISTORY_DIR / HISTORY_NAME).read_bytes() == (second / "designation.db").read_bytes()
+    assert (replacement / HISTORY_DIR / HISTORY_NAME).read_bytes() == old_bytes
+
+    write_designation(another, newer["db:designation.db"], "Latest Mac access history")
+    clock.now += timedelta(minutes=1)
+    final = backup.create_backup(
+        another,
+        dest,
+        db_keys={"designation.db": newer["db:designation.db"], **engine.db_keys},
+        keys=engine.keys | {HISTORY_KEY: newer[HISTORY_KEY], ARCHIVE_KEY: newer[ARCHIVE_KEY]},
+        passphrase=PASS,
+        clock=clock,
+    )
+    final_bundle = recover_keys(final, PASS)
+    saved = open_archive((final / ARCHIVE).read_bytes(), final_bundle[ARCHIVE_KEY])
+    assert len(saved) == 2 and saved[0] == prior
+    assert saved[1].key == current_key and saved[1].content == (second / "designation.db").read_bytes()
+    from atlas_core.maintenance import _verify
+
+    assert _verify([final], PASS) == (0, "verify: ok authenticated previous_access=2\n")
+    assert _verify([final], "") == (0, "verify: ok\n")
+
+    # A configured history bound must refuse the new backup rather than dropping the oldest journal.
+    from atlas_core import access_history_backup
+
+    monkeypatch.setattr(access_history_backup, "MAX_ITEMS", 1)
+    clock.now += timedelta(minutes=1)
+    before = backups_in(dest)
+    with pytest.raises(backup.BackupError, match="access_history_unavailable"):
+        backup.create_backup(
+            another,
+            dest,
+            db_keys={"designation.db": newer["db:designation.db"], **engine.db_keys},
+            keys=engine.keys | {HISTORY_KEY: newer[HISTORY_KEY], ARCHIVE_KEY: newer[ARCHIVE_KEY]},
+            passphrase=PASS,
+            clock=clock,
+        )
+    assert backups_in(dest) == before
+    assert (another / HISTORY_DIR / ARCHIVE).read_bytes() == (second / ARCHIVE).read_bytes()
+
+
+def test_backup_refuses_to_discard_old_access_history_when_its_key_is_missing(setup, tmp_path):
+    from atlas_core.backup import HISTORY_DIR, HISTORY_NAME, BackupError
+    from atlas_core.keyrestore import REPLACEMENT_ANCHOR_FILE
+
+    data, dest, clock, engine = setup
+    folder = data / HISTORY_DIR
+    folder.mkdir(mode=0o700)
+    history = folder / HISTORY_NAME
+    history.write_bytes(b"synthetic unreadable previous access journal")
+    history.chmod(0o400)
+    (data / REPLACEMENT_ANCHOR_FILE).write_text("replacement marker")
+    with pytest.raises(BackupError, match="access_history_unavailable"):
+        engine.make(dest)
+    manager = schedule(data, engine, clock)
+    manager.configure({"destination": str(dest)})
+    assert checked(manager.backup_now())["last_outcome"] == "access_history_unavailable"
+    assert not list(dest.iterdir())
+    assert history.read_bytes() == b"synthetic unreadable previous access journal"
+
+
+def test_manual_backup_withdrawn_before_publication_leaves_existing_verified_folder_untouched(setup, monkeypatch):
+    data, dest, clock, engine = setup
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "keep": 1})
+    assert s.backup_now()["last_outcome"] == "backed_up"
+    previous = backups_in(dest)
+    clock.now += timedelta(days=1)
+    active = True
+    sync = backup._sync_completed_backup
+
+    def end_at_publish(path, names):
+        nonlocal active
+        sync(path, names)
+        active = False
+
+    monkeypatch.setattr(backup, "_sync_completed_backup", end_at_publish)
+    assert checked(s.backup_now(owner_active=lambda: active))["refused"] == "backup_authority_ended"
+    assert backups_in(dest) == previous
+    assert not list(dest.glob(".incomplete-*"))
+    assert engine.verify(dest / previous[0]).ok
+
+
+def test_manual_backup_withdrawn_after_publish_never_prunes_the_older_verified_copy(setup, monkeypatch):
+    data, dest, clock, engine = setup
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "keep": 1})
+    assert s.backup_now()["last_outcome"] == "backed_up"
+    previous = backups_in(dest)
+    clock.now += timedelta(days=1)
+    active = True
+    verify = engine.verify
+
+    def end_at_verify(folder):
+        nonlocal active
+        result = verify(folder)
+        active = False
+        return result
+
+    monkeypatch.setattr(engine, "verify", end_at_verify)
+    outcome = checked(s.backup_now(owner_active=lambda: active))
+    assert outcome["refused"] == "backup_authority_ended"
+    folders = backups_in(dest)
+    assert len(folders) == 2 and folders[0] == previous[0]
+    assert all(verify(dest / folder).ok for folder in folders)

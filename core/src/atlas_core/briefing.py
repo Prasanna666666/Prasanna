@@ -9,7 +9,7 @@
   A source that is not permitted now is skipped and the briefing says so; one this Core does not have is reported as unavailable. Weather and live travel
   updates need the network, which the briefing never uses: they are always reported as unavailable, and nothing is fetched.
 * **Content-free at rest and in notifications.** The file holds the schedule, the period keys and, for each briefing, the keys of the items it listed
-  (a kind and record ids, as the notification file does): no title, amount, date or text. When the owner opens the briefing, each item's details are read
+  (opaque fingerprints): no item title, amount, time or source record id. When the owner opens the briefing, each item's details are read
   again through the same guarded paths, so a grant withdrawn since withholds that section, and an item resolved since is counted as resolved. The
   notification that a briefing is ready carries its kind and id only.
 * **Figures by code.** Every count, date difference and amount is computed by code from the records (amounts are the Finance calculation's exact
@@ -24,7 +24,8 @@ import hashlib
 import json
 import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as clock_time
 from pathlib import Path
@@ -37,14 +38,19 @@ from .watchers import Notification
 FILE = "briefing.json"
 CADENCES = ("daily", "weekdays", "weekly")
 AREAS = ("attention", "deadlines", "travel", "unusual_expenses", "changes", "weather", "travel_updates")
+OPTIONAL_AREAS = ("planned_bills", "priority_mail", "connected_weather", "connected_travel_updates")
+SCHEDULABLE_AREAS = (*AREAS, *OPTIONAL_AREAS)  # optional sources are never added to an existing schedule
 NETWORK_AREAS = frozenset({"weather", "travel_updates"})  # need the public network: never fetched by a briefing
 MAX_ITEMS = 20
 MAX_KEPT = 14  # briefings remembered (content-free)
+ITEM_KEY_FIELDS = 2
 MAX_REPORTED = 2000  # item keys remembered for "already reported"
 UNUSUAL_LOOKBACK_DAYS = 31
 OVERDUE_DAYS = 7  # a deadline missed this many days ago or less is still listed (urgent)
-REPORT_ONCE = frozenset({"unusual_expense"})
+REPORT_ONCE = frozenset({"unusual_expense", "priority_message", "trip_update"})
+START_SOON = {"calendar": timedelta(hours=2), "travel": timedelta(days=1)}
 RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,120}\Z")
+ITEM_ID = re.compile(r"i[0-9a-f]{31}\Z")
 
 Collector = Callable[[], dict[str, Any] | None]
 
@@ -56,6 +62,19 @@ def briefing_id(period: str) -> str:
 
 def item_id(key: str) -> str:
     return "i" + hashlib.sha256(key.encode()).hexdigest()[:31]
+
+
+def _opaque_key(value: str) -> str:
+    """Preserve existing opaque keys while accepting pre-migration journals."""
+    if ITEM_ID.fullmatch(value):
+        return value
+    kind, _, remainder = value.partition(":")
+    if kind in ("deadline", "event", "trip"):
+        record, _, recorded_at = remainder.partition(":")
+        moment = _moment(recorded_at)
+        if moment is not None:
+            value = f"{kind}:{record}:{moment.astimezone(UTC).isoformat()}"
+    return item_id(value)
 
 
 def _moment(text: object) -> datetime | None:
@@ -74,7 +93,7 @@ def _line(text: object) -> str:
 
 def _item(key: str, kind: str, record_id: str, **fields: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "key": key,
+        "key": _opaque_key(key),
         "kind": kind,
         "record_id": str(record_id)[:200],
         "title": "",
@@ -111,6 +130,46 @@ def horizon_days(cadence: str, today: date) -> int:
     return 1
 
 
+def _dated_record_deadlines(domain: str, record_id: str, title: str, fields: Mapping[str, Any], today: date, end: date) -> list[dict[str, Any]]:
+    """Owner-entered dates are local calendar days, never guessed clock times."""
+    if domain in ("admin", "projects", "commitments") and fields.get("status") != "open":
+        return []
+    if domain == "inventory" and fields.get("ownership_status") in ("returned", "sold"):
+        return []
+    kinds = {
+        "admin": (("due_on", "Administrative deadline"),),
+        "projects": (("due_on", "Application follow-up" if fields.get("application_stage") else "Project deadline"),),
+        "commitments": (("due_on", "Personal commitment"),),
+        "inventory": (("return_by", "Return by"), ("warranty_until", "Warranty ends")),
+    }[domain]
+    if domain == "inventory" and fields.get("repair_status") == "in_progress":
+        kinds = (*kinds, ("repair_due", "Repair follow-up"))
+    items = []
+    for field, label in kinds:
+        raw = fields.get(field)
+        if not isinstance(raw, str):
+            continue
+        try:
+            due = date.fromisoformat(raw.strip())
+        except ValueError:
+            continue
+        days = (due - today).days
+        if days < -OVERDUE_DAYS or due >= end:
+            continue
+        high_priority = domain == "commitments" and fields.get("follow_up_priority") == "high"
+        items.append(
+            _item(
+                f"{domain}:{field}:{record_id}:{due.isoformat()}",
+                "deadline",
+                record_id,
+                title=_line(f"{label} {due.isoformat()}: {title}"),
+                priority="urgent" if high_priority or days <= 1 else "normal",
+                days_until=days,
+            )
+        )
+    return items
+
+
 def upcoming_sections(
     records: list[tuple[str, str, str, Mapping[str, Any]]] | None, now: datetime, cadence: str, tz: tzinfo | None
 ) -> dict[str, dict[str, Any]]:
@@ -125,6 +184,11 @@ def upcoming_sections(
     deadlines: list[dict[str, Any]] = []
     travel: list[dict[str, Any]] = []
     for domain, record_id, title, fields in records:
+        if domain in ("inventory", "admin", "projects", "commitments"):
+            deadlines.extend(_dated_record_deadlines(domain, record_id, title, fields, local_now.date(), end.date()))
+            continue
+        if domain == "travel" and fields.get("journey_status") in ("visited", "not_taken"):
+            continue  # past/not-taking is the owner's record only; no external booking is modified
         due = _moment(fields.get("due"))
         if due is not None and now - timedelta(days=OVERDUE_DAYS) <= due < end:
             urgent = due - now <= timedelta(days=1)
@@ -147,6 +211,7 @@ def upcoming_sections(
                 kind,
                 record_id,
                 title=_line(title),
+                priority="urgent" if starts.astimezone(UTC) - now.astimezone(UTC) <= START_SOON[domain] else "normal",
                 at=starts.isoformat(),
                 days_until=(starts.astimezone(tz).date() - local_now.date()).days,
             )
@@ -199,6 +264,40 @@ def changes_section(summary: dict[str, Any] | None) -> dict[str, Any]:
     return {"state": state, "reason": None, "items": [], "counts": counts, "not_checked": sorted(summary.get("not_checked", []))}
 
 
+def planned_bill_section(finance: dict[str, Any] | None, now: datetime, cadence: str, tz: tzinfo | None) -> dict[str, Any]:
+    """Dates explicitly entered by the owner; never infer that a bill is unpaid."""
+    if finance is None:
+        return {"state": "unavailable", "reason": "not_configured", "items": []}
+    if finance.get("state") == "denied":
+        return {"state": "not_permitted", "reason": "not_permitted", "items": []}
+    if finance.get("state") == "failed":
+        return {"state": "unavailable", "reason": "not_configured", "items": []}
+    today = now.astimezone(tz).date()
+    horizon = horizon_days(cadence, today)
+    items = []
+    for row in finance.get("bills", []):
+        try:
+            due = date.fromisoformat(row["date"])
+            days = (due - today).days
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not -OVERDUE_DAYS <= days <= horizon:
+            continue
+        identity = row["id"]
+        items.append(
+            _item(
+                f"planned_bill:{identity}:{due.isoformat()}",
+                "bill_due",
+                identity,
+                title=_line(f"Review planned bill: {row['title']}"),
+                priority="urgent" if days <= 1 else "normal",
+                at=due.isoformat(),
+                days_until=days,
+            )
+        )
+    return {"state": "ready" if items else "empty", "reason": None, "items": items}
+
+
 class BriefingSources:
     """The collectors a briefing reads. Each returns None when this Core does not have that source; each checks its own grant."""
 
@@ -208,20 +307,56 @@ class BriefingSources:
         records: Callable[[], list[tuple[str, str, str, Mapping[str, Any]]]] | None = None,
         finance: Collector | None = None,
         changes: Collector | None = None,
+        bills: Collector | None = None,
+        finance_stamp: Callable[[], str | None] | None = None,
+        optional_sections: Mapping[str, Collector] | None = None,
     ) -> None:
         self.attention, self.records, self.finance, self.changes = attention, records, finance, changes
+        self.bills, self.finance_stamp = bills, finance_stamp
+        self.optional_sections = dict(optional_sections or {})
 
-    def collect(self, now: datetime, cadence: str, tz: tzinfo | None) -> dict[str, dict[str, Any]]:
-        sections = {"attention": attention_section(None if self.attention is None else self.attention())}
-        sections.update(upcoming_sections(None if self.records is None else self.records(), now, cadence, tz))
-        sections["unusual_expenses"] = unusual_section(_offered(self.finance), now, tz)
-        sections["changes"] = changes_section(None if self.changes is None else self.changes())
-        for area in NETWORK_AREAS:
-            sections[area] = {"state": "unavailable", "reason": "network_off", "items": []}  # never fetched: a briefing makes no network request
+    def collect(self, now: datetime, cadence: str, tz: tzinfo | None, selected: Iterable[str] = AREAS) -> dict[str, dict[str, Any]]:
+        wanted = set(selected)
+        restricted = wanted & {"unusual_expenses", "planned_bills"}
+        stamp = self.finance_stamp() if self.finance_stamp is not None and restricted else None
+        sections: dict[str, dict[str, Any]] = {}
+        if "attention" in wanted:
+            sections["attention"] = attention_section(None if self.attention is None else self.attention())
+        if wanted & {"deadlines", "travel"}:
+            upcoming = upcoming_sections(None if self.records is None else self.records(), now, cadence, tz)
+            sections.update({area: value for area, value in upcoming.items() if area in wanted})
+        if "unusual_expenses" in wanted:
+            sections["unusual_expenses"] = unusual_section(self._restricted_read(self.finance, stamp), now, tz)
+        if "planned_bills" in wanted:
+            sections["planned_bills"] = planned_bill_section(self._restricted_read(self.bills, stamp), now, cadence, tz)
+        if "changes" in wanted:
+            sections["changes"] = changes_section(None if self.changes is None else self.changes())
+        for area in wanted & NETWORK_AREAS:
+            sections[area] = {"state": "unavailable", "reason": "network_off", "items": []}
+        for area in wanted & (set(OPTIONAL_AREAS) - {"planned_bills"}):
+            sections[area] = _offered(self.optional_sections.get(area)) or {"state": "unavailable", "reason": "not_configured", "items": []}
+        if self.finance_stamp is not None and restricted and (stamp is None or self.finance_stamp() != stamp):
+            for area in restricted:
+                if sections[area]["state"] != "unavailable":
+                    sections[area] = {"state": "not_permitted", "reason": "not_permitted", "items": []}
         for section in sections.values():
-            section["items"] = [i for i in section["items"] if RECORD_ID.match(i["record_id"])]  # an id the contract cannot carry is not shown (never altered)
-            section["items"].sort(key=lambda i: (i["priority"] != "urgent", i["at"] or "", i["key"]))
+            section["items"] = [i for i in section["items"] if RECORD_ID.match(i["record_id"])]
+            section["items"].sort(key=_item_order)
         return sections
+
+    def _restricted_read(self, call: Collector | None, stamp: str | None) -> dict[str, Any] | None:
+        if call is not None and self.finance_stamp is not None and (stamp is None or self.finance_stamp() != stamp):
+            return {"state": "denied"}
+        return _offered(call)
+
+
+def _item_order(item: Mapping[str, Any]) -> tuple[bool, int, datetime, str]:
+    at = _moment(item.get("at"))
+    days = item.get("days_until")
+    day_order = days if type(days) is int else 10**9
+    # Keep date-only deadlines date-only on the wire, but sort their known day before applying tie-breaks.
+    moment_order = datetime.max.replace(tzinfo=UTC) if at is None else at.astimezone(UTC)
+    return item.get("priority") != "urgent", day_order, moment_order, str(item["key"])
 
 
 def _offered(call: Collector | None) -> dict[str, Any] | None:
@@ -240,14 +375,22 @@ def _valid_schedule(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict) or raw.get("cadence") not in CADENCES:
         return None
     hour, minute, weekday = raw.get("hour"), raw.get("minute", 0), raw.get("weekday")
-    if not (isinstance(hour, int) and 0 <= hour <= 23 and isinstance(minute, int) and 0 <= minute <= 59):  # noqa: PLR2004
+    if not (type(hour) is int and 0 <= hour <= 23 and type(minute) is int and 0 <= minute <= 59):  # noqa: PLR2004
         return None
     if raw["cadence"] == "weekly":
-        if not (isinstance(weekday, int) and 0 <= weekday <= 6):  # noqa: PLR2004
+        if not (type(weekday) is int and 0 <= weekday <= 6):  # noqa: PLR2004
             return None
     else:
         weekday = None
-    return {"cadence": raw["cadence"], "hour": hour, "minute": minute, "weekday": weekday}
+    schedule = {"cadence": raw["cadence"], "hour": hour, "minute": minute, "weekday": weekday}
+    if "areas" in raw:
+        areas = raw["areas"]
+        if not isinstance(areas, list) or not areas or not all(isinstance(area, str) and area in SCHEDULABLE_AREAS for area in areas):
+            return None
+        if len(set(areas)) != len(areas):
+            return None
+        schedule["areas"] = [area for area in SCHEDULABLE_AREAS if area in areas]
+    return schedule
 
 
 def period_of(schedule: Mapping[str, Any], day: date) -> str | None:
@@ -263,6 +406,28 @@ def period_of(schedule: Mapping[str, Any], day: date) -> str | None:
     return day.isoformat()
 
 
+def _restore_briefings(value: Any) -> list[dict[str, Any]]:
+    """Read old journals without retaining their raw source keys in the next saved snapshot."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for row in value[-MAX_KEPT:]:
+        if not isinstance(row, dict) or not isinstance(row.get("period"), str) or not isinstance(row.get("sections"), list):
+            continue
+        sections = []
+        for section in row["sections"]:
+            if not isinstance(section, dict) or section.get("area") not in SCHEDULABLE_AREAS or not isinstance(section.get("keys"), list):
+                continue
+            keys = [
+                [_opaque_key(entry[0]), bool(entry[1])]
+                for entry in section["keys"]
+                if isinstance(entry, list) and len(entry) == ITEM_KEY_FIELDS and isinstance(entry[0], str)
+            ]
+            sections.append({**section, "keys": keys})
+        out.append({**row, "sections": sections})
+    return out
+
+
 class BriefingService:
     """The owner's briefing schedule and the briefings it produced, persisted (content-free) in `data_dir/briefing.json`."""
 
@@ -276,10 +441,11 @@ class BriefingService:
     ) -> None:
         self._file, self._sources, self._clock, self._notify, self._tz = data_dir / FILE, sources, clock, notify, tz
         self._lock = threading.RLock()  # the tick thread and the API thread
+        self._retrying_notice = False
         self._state = self._load()
 
     def _load(self) -> dict[str, Any]:
-        state: dict[str, Any] = {"schedule": None, "set_at": None, "periods": [], "briefings": [], "reported": []}
+        state: dict[str, Any] = {"schedule": None, "set_at": None, "periods": [], "briefings": [], "reported": [], "pending_notice": None}
         try:
             stored = json.loads(self._file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -288,17 +454,34 @@ class BriefingService:
             state["schedule"] = _valid_schedule(stored.get("schedule"))
             state["set_at"] = stored.get("set_at") if _moment(stored.get("set_at")) else None
             for key in ("periods", "reported"):
-                state[key] = [p for p in stored.get(key, []) if isinstance(p, str)]
-            state["briefings"] = [b for b in stored.get("briefings", []) if isinstance(b, dict) and isinstance(b.get("period"), str)]
+                values = stored.get(key)
+                if isinstance(values, list):
+                    state[key] = [p for p in values if isinstance(p, str)]
+            state["reported"] = [_opaque_key(value) for value in state["reported"]]
+            state["briefings"] = _restore_briefings(stored.get("briefings"))
+            pending = stored.get("pending_notice")
+            if state["schedule"] and state["briefings"] and pending == state["briefings"][-1]["period"]:
+                state["pending_notice"] = pending
         return state
 
-    def _save(self) -> None:
-        save_json_state(self._file, self._state)
+    def _commit(self, changes: Mapping[str, Any]) -> None:
+        """Publish the new in-memory state only after the atomic snapshot succeeds (caller holds the lock)."""
+        candidate = {**self._state, **changes}
+        save_json_state(self._file, candidate)
+        self._state = candidate
 
     # ---- when ------------------------------------------------------------------------------------------------------------------------------------
     def _moment_on(self, schedule: Mapping[str, Any], day: date) -> datetime:
         local = datetime.combine(day, clock_time(schedule["hour"], schedule["minute"]))
-        return local.replace(tzinfo=self._tz) if self._tz is not None else local.astimezone()
+        if self._tz is None:
+            # System-local conversions honor the date's offset. A gap can normalize backward;
+            # choose the later round trip only when neither fold is the requested wall time.
+            choices = (local.astimezone(), local.replace(fold=1).astimezone())
+            exact = [choice for choice in choices if choice.replace(tzinfo=None) == local]
+            return min(exact, key=lambda value: value.astimezone(UTC)) if exact else max(choices, key=lambda value: value.astimezone(UTC))
+        # Fold 0 is the first occurrence of an autumn repeat. A spring gap normalizes
+        # forward by the gap, keeping the minute within the shifted hour.
+        return local.replace(tzinfo=self._tz).astimezone(UTC).astimezone(self._tz)
 
     def _due(self, now: datetime) -> tuple[str, datetime] | None:
         """The period whose time has come and that has not been produced, if any (the most recent one only: no backlog)."""
@@ -306,12 +489,13 @@ class BriefingService:
         if schedule is None or set_at is None:
             return None
         today = now.astimezone(self._tz).date()
+        current_utc, set_utc = now.astimezone(UTC), set_at.astimezone(UTC)
         for back in range(8):
             day = today - timedelta(days=back)
             period, at = period_of(schedule, day), self._moment_on(schedule, day)
-            if period is None or at > now:
+            if period is None or at.astimezone(UTC) > current_utc:
                 continue
-            if at < set_at or period in self._state["periods"]:
+            if at.astimezone(UTC) < set_utc or period in self._state["periods"]:
                 return None
             if schedule["cadence"] == "weekly" or back == 0:
                 return period, at
@@ -331,13 +515,49 @@ class BriefingService:
         for ahead in range(15):
             day = today + timedelta(days=ahead)
             period, at = period_of(schedule, day), self._moment_on(schedule, day)
-            if period is not None and at > now and period not in self._state["periods"]:
+            if period is not None and at.astimezone(UTC) > now.astimezone(UTC) and period not in self._state["periods"]:
                 return at
         return None
 
     # ---- running ---------------------------------------------------------------------------------------------------------------------------------
+    def _retry_latest_notice(self) -> None:
+        notify = self._notify
+        if notify is None:
+            return
+        with self._lock:
+            period = self._state["pending_notice"]
+            if period is None or self._retrying_notice:
+                return
+            self._retrying_notice = True
+        try:
+            identifier = briefing_id(period)
+            if self.permits_notice(identifier):
+                try:
+                    result = notify(Notification("briefing_ready", identifier, "normal", f"briefing:{period}"))
+                except OSError:
+                    return
+                if result == "unavailable":
+                    return
+            with self._lock, suppress(OSError):
+                if self._state["pending_notice"] == period:
+                    self._commit({"pending_notice": None})
+        finally:
+            with self._lock:
+                self._retrying_notice = False
+
+    def permits_notice(self, identifier: str) -> bool:
+        """A scheduled reminder stays current for one day; do not alert for earlier or disabled briefings."""
+        with self._lock:
+            briefings = self._state["briefings"]
+            since = _moment(self._state["set_at"])
+            if self._state["schedule"] is None or not briefings or since is None or briefings[-1]["id"] != identifier:
+                return False
+            generated = _moment(briefings[-1]["generated_at"])
+            return generated is not None and generated >= since.replace(microsecond=0) and timedelta(0) <= self._clock() - generated < timedelta(days=1)
+
     def tick(self) -> str | None:
         """Called by the Core's background work: produce the due period's briefing once. Returns its id when one was produced."""
+        self._retry_latest_notice()
         with self._lock:
             now = self._clock()
             due = self._due(now)
@@ -345,10 +565,11 @@ class BriefingService:
                 return None
             period, _at = due
             schedule = self._state["schedule"]
-            sections = self._sources.collect(now, schedule["cadence"], self._tz)
+            selected = schedule.get("areas", AREAS)
+            sections = self._sources.collect(now, schedule["cadence"], self._tz, selected)
             reported = set(self._state["reported"])
             stored, newly = [], []
-            for area in AREAS:
+            for area in selected:
                 section = sections[area]
                 keys: list[list[Any]] = []
                 already = 0
@@ -361,21 +582,23 @@ class BriefingService:
                         newly.append(item["key"])
                 stored.append({"area": area, "state": section["state"], "reason": section["reason"], "keys": keys, "already_reported": already})
             identifier = briefing_id(period)
-            self._state["periods"] = [*self._state["periods"], period][-200:]
-            self._state["reported"] = [*[k for k in self._state["reported"] if k not in set(newly)], *newly][-MAX_REPORTED:]
-            self._state["briefings"] = [
-                *self._state["briefings"],
+            new_keys = set(newly)
+            brief = {
+                "id": identifier,
+                "period": period,
+                "cadence": schedule["cadence"],
+                "generated_at": now.astimezone(UTC).replace(microsecond=0).isoformat(),
+                "sections": stored,
+            }
+            self._commit(
                 {
-                    "id": identifier,
-                    "period": period,
-                    "cadence": schedule["cadence"],
-                    "generated_at": now.astimezone(UTC).replace(microsecond=0).isoformat(),
-                    "sections": stored,
-                },
-            ][-MAX_KEPT:]
-            self._save()
-        if self._notify is not None:
-            self._notify(Notification("briefing_ready", identifier, "normal", f"briefing:{period}"))  # content-free: a kind and an id
+                    "periods": [*self._state["periods"], period][-200:],
+                    "reported": [*[k for k in self._state["reported"] if k not in new_keys], *newly][-MAX_REPORTED:],
+                    "briefings": [*self._state["briefings"], brief][-MAX_KEPT:],
+                    "pending_notice": period if self._notify is not None else None,
+                }
+            )
+        self._retry_latest_notice()
         return identifier
 
     # ---- what the owner sees and sets ------------------------------------------------------------------------------------------------------------
@@ -399,7 +622,7 @@ class BriefingService:
         for key, new in stored["keys"]:
             if key in by_key:
                 shown = {k: v for k, v in by_key[key].items() if k != "key"}
-                entry["items"].append({"id": item_id(key), **shown, "new": bool(new)})
+                entry["items"].append({"id": key, **shown, "new": bool(new)})
             else:
                 entry["resolved"] += 1
         if stored["state"] != "ready" and not stored["keys"] and area != "changes" and now_section["state"] == "ready":
@@ -419,8 +642,10 @@ class BriefingService:
             if not self._state["briefings"]:
                 return out
             latest = self._state["briefings"][-1]
-            live = self._sources.collect(now, latest["cadence"], self._tz)
-        sections = [self._section_view(stored, live[stored["area"]]) for stored in latest["sections"]]
+            enabled = set((self._state["schedule"] or {}).get("areas", AREAS))
+            selected = [stored for stored in latest["sections"] if stored["area"] in enabled]
+            live = self._sources.collect(now, latest["cadence"], self._tz, (stored["area"] for stored in selected))
+        sections = [self._section_view(stored, live[stored["area"]]) for stored in selected]
         skipped = [{"area": section["area"], "reason": section["reason"]} for section in sections if section["state"] in ("not_permitted", "unavailable")]
         out["latest"] = {
             "id": latest["id"],
@@ -434,14 +659,14 @@ class BriefingService:
         }
         return out
 
-    def set_schedule(self, body: Mapping[str, Any]) -> dict[str, Any]:
+    def set_schedule(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Set the schedule (`{"schedule": {...}}`) or turn it off (`{"schedule": null}`). A briefing already produced for a period stays the only one for it."""
         raw = body.get("schedule")
         schedule = None if raw is None else _valid_schedule(raw)
         if raw is not None and schedule is None:
             raise CoreError("invalid_request")
         with self._lock:
-            self._state["schedule"] = schedule
-            self._state["set_at"] = self._clock().isoformat() if schedule is not None else None
-            self._save()
+            if not owner_active():
+                raise CoreError("forbidden")
+            self._commit({"schedule": schedule, "set_at": self._clock().isoformat() if schedule is not None else None, "pending_notice": None})
         return self.view()

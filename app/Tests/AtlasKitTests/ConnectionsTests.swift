@@ -31,6 +31,8 @@ final class ConnectionsTests: XCTestCase {
 
     func testAnUnreadableAnswerFailsSafeAndAnEmptyCatalogueSaysSo() {
         guard case .unavailable(.unknownState) = ConnectionsOutcome.from([:]) else { return XCTFail() }
+        guard case .unavailable(.unknownState) = ConnectionsOutcome.from(["connectors": [row("new_state")]]) else { return XCTFail() }
+        guard case .unavailable(.unknownState) = ConnectionsOutcome.from(["connectors": [row(), row()]]) else { return XCTFail() }
         XCTAssertNotNil(ConnectionsOutcome.from(["connectors": []]).notice)
     }
 

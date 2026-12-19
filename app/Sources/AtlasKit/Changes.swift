@@ -15,6 +15,7 @@ public struct ChangeSummary: Equatable, Sendable {
         public let sourceID: String
         public let sourceType: String
         public let change: String
+        public let dated: String?
     }
 
     public let state: String
@@ -48,7 +49,7 @@ public struct ChangeSummary: Equatable, Sendable {
         }
         self.sources = (json["sources"] as? [[String: Any]] ?? []).compactMap { s in
             guard let id = s["source_id"] as? String, let type = s["source_type"] as? String, let change = s["change"] as? String else { return nil }
-            return SourceChange(sourceID: id, sourceType: type, change: change)
+            return SourceChange(sourceID: id, sourceType: type, change: change, dated: s["dated"] as? String)
         }
         self.notChecked = json["not_checked"] as? [String] ?? []
         self.truncated = json["truncated"] as? Bool ?? false
@@ -65,6 +66,7 @@ public struct ChangeSummary: Equatable, Sendable {
         case "contacts": return "contact"
         case "notes": return "note"
         case "travel": return "trip"
+        case "inventory", "admin", "projects", "commitments", "groceries": return "item"
         default: return "item"
         }
     }
@@ -79,10 +81,15 @@ public struct ChangeSummary: Equatable, Sendable {
     }
 
     /// The headline: what to say first.
+    public static func isChangeQuestion(_ question: String) -> Bool {
+        let prompt = question.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "?")))
+        return ["what changed", "what has changed", "what changed since i last looked"].contains(prompt)
+    }
+
     public var headline: String {
         switch state {
         case "no_baseline": return "Atlas has nothing to compare with yet. Mark this as seen, and next time Atlas tells you what changed since."
-        case "no_changes": return "Nothing has changed since you last looked."
+        case "no_changes": return notChecked.isEmpty ? "Nothing has changed since you last looked." : "No changes in what Atlas could check."
         default:
             let parts = [(added, "new"), (edited, "changed"), (removed, "removed")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
             return "Since you last looked: " + parts.joined(separator: ", ") + "."
@@ -92,7 +99,11 @@ public struct ChangeSummary: Equatable, Sendable {
     /// One line per change, in plain words, then what was not checked and whether the list was cut short.
     public var lines: [String] {
         var out = records.map { "\(Self.verb($0.change)) \(Self.kind($0.domain)): “\($0.title)”" }
-        out += sources.map { "\(Self.verb($0.change)) \(Self.kind($0.sourceType))" }
+        out += sources.map { row in
+            let when = row.dated.flatMap { value in value.count >= 10 ? String(value.prefix(10)) : nil }
+            let date = when.map { " (source dated \($0))" } ?? ""
+            return "\(Self.verb(row.change)) \(Self.kind(row.sourceType))" + date
+        }
         if !notChecked.isEmpty {
             out.append("Not checked now: " + notChecked.map { Self.kind($0) + "s" }.joined(separator: ", ") + ".")
         }

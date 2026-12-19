@@ -35,8 +35,8 @@ CATEGORIES = {
 # what pressure may do, by level; every entry pauses or warns, none deletes
 ACTIONS = {
     "ok": (),
-    "low": ("tell_owner", "pause_cache_rebuilds", "defer_new_backups_to_other_volume"),
-    "critical": ("tell_owner", "pause_cache_rebuilds", "pause_index_growth", "refuse_new_backups_here"),
+    "low": ("tell_owner", "defer_index_growth", "defer_new_backups_to_other_volume"),
+    "critical": ("tell_owner", "pause_index_growth", "refuse_new_backups_here"),
 }
 NEVER = ("delete_original", "delete_task", "delete_grant", "delete_backup")
 
@@ -73,6 +73,12 @@ def _size(path: Path) -> int:
         if stat.S_ISREG(mode):
             total += size
     return total
+
+
+def cache_bytes(data_dir: Path, source_type: str) -> int:
+    """Bytes of the named local derived database, including its sidecars; not the source originals."""
+    stem = f"{source_type}.db"
+    return sum(_size(data_dir / (stem + ending)) for ending in ("", "-wal", "-shm"))
 
 
 def pressure_of(free: int, total: int) -> str:

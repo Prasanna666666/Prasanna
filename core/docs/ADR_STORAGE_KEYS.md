@@ -1,26 +1,37 @@
 # ADR: storage, encryption and key boundary (Stage 4, G-O02)
 
-Status: **proposed by the developer for architect review and owner acceptance.** It describes what is built (`backup.py`, `storage.py`, `launchagent.py`, `recordstore.py`) and decides nothing that G-O05 reserves to the owner.
+**Engineering design specified; architect acceptance and target-device proof pending.** This is the technical decision and implemented inventory, not approval of an external backup destination, an owner data migration, or a shipped artifact.
 
-## Context
-The production host provisions separate Keychain-backed store/index keys from `host.KEY_NAMES`: `task-store`, `designation-store`, `documents-index`, `mail-index`, `edits-store`, `finance-records`, `finance-index`, `health-records`, `health-index`, plus one `{domain}-index` key for each native domain (Calendar, Contacts, Notes and Photos). The model registry's `model-record` key and the designation rollback anchor are additional Keychain items. The client registry (`clients.json`) contains public keys only and is mode 0600. `launchagent.py` only generates a LaunchAgent plist; it does not install or load it. The current app starts the Core as a child through Swift `CoreLauncher` and stops/reaps it on app termination. FileVault and owner-Mac reboot behaviour remain unverified.
+## Storage decision
 
-## Decisions
-1. **Separate stores, separate keys.** A store is opened only by the module that owns it, with the key it was given. No module opens another's file, and none opens a legacy application's database (a test enforces
-   this; `backup.py` is the one reader of other stores, and only to snapshot them into a new file).
-2. **Backup inventory (current implementation).** `backup.DB_FILES` contains `tasks.db`, `edits.db`, `designation.db`, `finance-records.db` and `health-records.db`. `LIVE_DBS` restores tasks, edits, Finance records and Health records as live stores; designation is restored as read-only history only (decision 4). `PLAIN_FILES` contains `clients.json` and `actions-audit.jsonl`. The document/Mail/native indexes and model folder are derived/reimported and are not backed up. The Core identity key and paired-device list are not backed up; devices pair again after restore.
-3. **A backup is a folder with a manifest.** Per-file size and SHA-256, per-table row counts, and an HMAC over the manifest made with a key derived (scrypt) from an owner-held recovery passphrase. The store keys travel
-   in `keys.enc`, wrapped with AES-256-GCM under the same derivation. Verification without the passphrase detects corruption; with it, tampering and unreadable databases.
-4. **Grants are never restored.** Restoring a designation snapshot is a rollback, which the external anchor exists to refuse; a revoked permission must not come back. The new Core starts with an empty, freshly
-   anchored designation store: every source is off until the owner turns it on again (the one Get Started step). Tasks come back, and their answers are withheld until a current grant covers their sources.
-5. **No silent deletion or overwrite.** Backups are written to a temporary folder and renamed when complete; a restore goes only into a place that does not exist or is empty and removes only what it created if it
-   fails. Disk pressure may pause derived work and warn; it may never delete an original, a task, a grant or a backup (`storage.NEVER`).
-6. **Keychain availability.** Before the owner signs in after a restart the Keychain gives no keys; the Core then exits with its own code (6) and the app says "Mac needs owner sign-in". No key is kept anywhere a
-   headless boot could read it, and auto-login stays off.
+Use independently keyed SQLCipher/SQLite stores inside the Mac-host Core. The task and evidence pipeline uses bounded deterministic word/postings indexes and exact text/version locators. Relational records preserve precise values, provenance and explicit relationships. The domain-specific connectors retain their own grants and key boundaries. A record is evidence only after the exact original snapshot and source scope are checked.
 
-## Not decided here (owner, G-O05)
-Where backups go (external volume, another Mac, a cloud store the owner controls), how often, whether the recovery passphrase is a memorised phrase or printed, and how the owner is reminded. The mechanism does not
-depend on the answer. Until G-O05 is decided and a restore drill has been run on the target Mac, **no release may rely on backup**.
+Reject a global vector or graph database. A future semantic index must be derived and partitioned by source, inherit its sensitivity and lifetime, remove stale or withdrawn entries, and pass target-machine retrieval/resource benchmarks. It must never be the authority for a claim. Reject hosted search over private content and one global encrypted database: either would make per-domain keys, revocation, migrations and partial recovery harder to enforce independently. Existing typed local relations meet present relationship queries without a remote graph service.
 
-## Consequences and limits
-Backup/verify/drill/restore are implemented as maintenance CLI operations and have tests; there is still no in-app backup/restore control or scheduled backup. The recovery-to-Keychain provisioning seam is injectable; its complete owner-Mac recovery flow and restore drill remain unverified. Real FileVault and power-loss behaviour remain unverified. The current Core lifecycle is child-process-based, not LaunchAgent-installed.
+## Production key and data boundaries
+
+| Recorded state | Authority or Keychain item | Backup/restart behavior |
+| --- | --- | --- |
+| tasks.db | task-store; signed owner/device scopes; evidence revalidated on use | Encrypted live snapshot; restored answers still require current grants and evidence |
+| designation.db | designation-store plus a separate rollback anchor | Encrypted history only. Active grants are never restored and the anchor is not copied |
+| edits.db | edits-store; local authored records and reversible write policy | Encrypted live snapshot; action replay journals remain separate |
+| memory.db | memory-store; governed values, corrections, retention and deletion | Excluded by default. An explicit saved-memory backup option can include this encrypted database and its wrapped store key. Replacement does not revive old source permissions, pairings or connector credentials. |
+| finance-records.db, health-records.db | finance-records, health-records; independent restricted grants | Separately encrypted live snapshots |
+| documents.db, mail.db | documents-index, mail-index | Derived contents omitted; the wrapped keys can be transported; indexes are rebuilt only under new grants |
+| Calendar, Contacts, Notes, Photos, Finance and Health indexes | calendar-index, contacts-index, notes-index, photos-index, finance-index, health-index | Derived contents omitted and rebuilt under their individual keys and grants |
+| models and any verified alternate | Pinned model release trust, per-file digests, model-record Keychain item | The wrapped model_record key is included; models and registration records are not and must be reinstalled from signed inputs |
+| clients.json | Public client identities only; mode 0600 | Included; not an export of the app/Core private identities or device pairing state |
+| actions-audit.jsonl, actions-idempotency.jsonl, actions-approvals.jsonl | Content-free audit, intent and approval journals | Included to prevent re-executing a resolved action after restore |
+| Connector tokens, originals, app/Core private identity and paired devices | macOS Keychain, designated sources and explicit pairings | Not included. Reconnect, authenticate and re-pair explicitly |
+| Preferences and local schedules | Their owning feature; metadata is not a source grant | Not restored by the database bundle unless listed explicitly |
+
+The implementation inventory is in host.KEY_NAMES, backup.DB_FILES, backup.LIVE_DBS, backup.PLAIN_FILES, maintenance.KEY_ITEMS and maintenance.BUNDLE_ITEMS. Originals are never copied by this backup. Backup manifests expose metadata such as component names, size and table counts; use a private destination. Past backups may still include task/edit data deleted after the snapshot.
+
+## Recovery behavior and acceptance
+
+- Only the correct owner data folder may use its Keychain values. Provisioning and recovery are serialized by the account lock. A blocked Keychain exits with code 6; a different installation's key ownership has a distinct refusal. An opt-in macOS Login Item opens Atlas after the user signs in. Local session resume may retry the existing owner identity without prompting for that identity, provisioning credentials or enabling auto-login. The separate LaunchAgent generator is not installed by Atlas.
+- Backups contain encrypted per-store snapshots, exact byte sizes, SHA-256 values and table counts. Scrypt derives distinct wrapping/MAC keys. AES-256-GCM protects keys.enc; HMAC authenticates the manifest. A no-phrase check is corruption screening, not authenticity. SQLite backup gives per-store consistency; it does not promise one global transaction across all databases and journals.
+- Settings require deliberate selection of destination, recovery phrase, cadence and retention. The mechanism does not choose a cloud destination or decide G-O05. A quiet report is not proof of a backup or of restore readiness.
+- Restore verifies and copies only into a new or empty data folder and validates the copies. Before the Keychain commit point a failure removes only what this attempt created. After it, a recoverable journal completes or resolves the key operation instead of mixing old and new keys. It never writes to a legacy original or reactivates an old source grant. Rehearsal validates a disposable folder, not the active profile.
+- Storage pressure pauses rebuild/work or returns a refusal. It never evicts originals, owner-authored records, verified backups or grants.
+- Native FileVault reboot, Keychain locking/unlocking without rotation, full signed target recovery, source re-designation and post-restore pairing/replay acceptance remain separate tests. This design grants none of those verdicts.

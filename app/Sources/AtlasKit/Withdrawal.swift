@@ -7,19 +7,37 @@ public enum Withdrawal {
     /// Shown instead of a result (or an error) that comes back after the owner changed access while it ran.
     public static let staleNotice = "Your sources changed while this ran. Ask again to get an answer from what is allowed now."
 
+    /// Permission is tied to a grant ID, not just a source name. Reconnecting Mail creates new access, not permission to show old results.
+    public static func withdrawnSources(before: [[String: Any]], after: [[String: Any]]) -> Set<String> {
+        let remainingIDs = Set(after.compactMap { $0["grant_id"] as? String })
+        return Set(before.compactMap { grant in
+            if let id = grant["grant_id"] as? String, remainingIDs.contains(id) { return nil }
+            return grant["source_type"] as? String
+        })
+    }
+
     /// The Library after `withdrawn` source types lost access: their results are gone; a page left with nothing says so.
     public static func library(_ state: LoadState<LibraryPage>, withdrawn: Set<String>) -> LoadState<LibraryPage> {
         guard !withdrawn.isEmpty else { return state }
+        let page: LibraryPage
         switch state {
-        case .loaded(let page):
-            let kept = LibraryPage(results: page.results.filter { !withdrawn.contains($0.sourceType) }, coverageLine: page.coverageLine)
-            return kept.results.isEmpty ? .empty : .loaded(kept)
-        case .partial(let page, let note):
-            let kept = LibraryPage(results: page.results.filter { !withdrawn.contains($0.sourceType) }, coverageLine: page.coverageLine)
-            return kept.results.isEmpty ? .empty : .partial(kept, note: note)
-        default:
-            return state
+        case .loaded(let shown), .partial(let shown, _): page = shown
+        case .empty:
+            return .partial(.init(results: [], coverageLine: nil), note: libraryAccessChanged)
+        default: return state
         }
+        let kept = LibraryPage(results: page.results.filter { !withdrawn.contains($0.sourceType) }, coverageLine: nil)
+        return .partial(kept, note: libraryAccessChanged)
+    }
+
+    private static let libraryAccessChanged = "Source access changed. Search again to check what Atlas can read now."
+
+    /// A citation list may be incomplete. Use the original search scope to protect uncited results; older history without
+    /// that scope must be reopened through the Core after a withdrawal before it can be displayed again.
+    public static func hidesScreenResult(requested: Set<String>?, withdrawn: Set<String>) -> Bool {
+        guard !withdrawn.isEmpty else { return false }
+        guard let requested else { return true }
+        return !requested.isDisjoint(with: withdrawn)
     }
 
     /// Whether an answer must be taken off the screen because it cites a source that is no longer allowed.

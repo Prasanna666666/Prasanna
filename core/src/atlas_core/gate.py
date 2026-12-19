@@ -9,11 +9,11 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 
-from .evidence import SourceStore
+from .evidence import CitationError, SourceStore, StoredSource, resolve_stored
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
 from .rules import Rules, load_rules
 from .values import LanguageIn
@@ -38,6 +38,35 @@ class SourceLabels:
         source = self._sources.get(claimed["source_id"])
         if source is None or source.source_type != claimed["source_type"]:
             return None
+        return self.of_source(source)
+
+    def exact(self, passage: dict[str, Any]) -> str | None:
+        """Resolve the claimed span against one current immutable snapshot and judge its label."""
+        return self._exact_in(passage, self._sources.get(passage["evidence"]["source_id"]))
+
+    def exact_batch(self, passages: Iterable[dict[str, Any]]) -> Iterator[str | None]:
+        """Resolve each source once for this check. Do not keep a snapshot across checks or routes."""
+        snapshots: dict[str, StoredSource | None] = {}
+        for passage in passages:
+            identifier = passage["evidence"]["source_id"]
+            if identifier not in snapshots:
+                snapshots[identifier] = self._sources.get(identifier)
+            yield self._exact_in(passage, snapshots[identifier])
+
+    def _exact_in(self, passage: dict[str, Any], source: StoredSource | None) -> str | None:
+        ref = passage["evidence"]
+        if source is None:
+            return None
+        try:
+            text = resolve_stored(ref, source)
+        except CitationError:
+            return None
+        # Older saved tasks deliberately retain references without passage text.
+        if "text" in passage and passage["text"] != text:
+            return None
+        return self.of_source(source)
+
+    def of_source(self, source: StoredSource) -> str | None:
         label = source.sensitivity or self._rules.sensitivity_of(source.source_type)
         return label if label in self._rules.raw["sensitivity_order"] else None
 
@@ -54,6 +83,7 @@ class ModelAnswer:
     citations: tuple[dict[str, Any], ...] = ()
     language: LanguageIn = field(default_factory=LanguageIn)
     identity: tuple[str, str, str] | None = None  # (model_id, role, runtime) of the model that produced it, set by the gateway; content-free
+    route_reason: str | None = None  # closed gateway reason, not output from model text
 
 
 class ModelGateway(Protocol):
@@ -61,22 +91,42 @@ class ModelGateway(Protocol):
 
 
 _TASK_MODE: ContextVar[str | None] = ContextVar("atlas_task_mode", default=None)
+_TASK_PRIORITY: ContextVar[str | None] = ContextVar("atlas_task_priority", default=None)
 
 
 @contextmanager
-def task_mode(mode: str | None) -> Iterator[None]:
+def task_mode(mode: str | None, *, priority: str | None = None) -> Iterator[None]:
     """UC-L09: the model mode a task was asked under, for the model calls made inside this block. A task keeps the mode that was selected when it was asked, so a switch by
     the owner applies to the next task only; a task asked before modes were recorded (None) follows the mode selected now."""
     token = _TASK_MODE.set(mode)
+    ordering = _TASK_PRIORITY.set(priority)
     try:
         yield
     finally:
+        _TASK_PRIORITY.reset(ordering)
         _TASK_MODE.reset(token)
 
 
 def pinned_mode() -> str | None:
     """The mode the task being answered right now was asked under, or None outside a task (or for a task that recorded none)."""
     return _TASK_MODE.get()
+
+
+def pinned_priority() -> str | None:
+    return _TASK_PRIORITY.get()
+
+
+@dataclass
+class ObservedGateway:
+    gateway: ModelGateway
+    seen: list[ModelContext] = field(default_factory=list)
+    identities: list[tuple[str, str, str] | None] = field(default_factory=list)
+
+    def generate(self, context: ModelContext) -> ModelAnswer:
+        self.seen.append(context)
+        answer = self.gateway.generate(context)
+        self.identities.append(answer.identity)
+        return answer
 
 
 @dataclass(frozen=True)
@@ -86,23 +136,40 @@ class ModelContext:
     truncated: bool
     permit_id: str = ""  # the authorisation this context was built under
     _mint: object = field(repr=False, default=None)
+    _revalidate: Callable[[], None] | None = field(repr=False, default=None)
+    _lease: Callable[[], None] | None = field(repr=False, default=None)
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:
             raise PolicyViolation("context_not_built_by_gate")
+
+    def revalidate(self) -> None:
+        if self._revalidate is not None:
+            self._revalidate()
+
+    def lease_is_current(self) -> bool:
+        """A low-cost check for a running model: it does not read a source document."""
+        if self._lease is None:
+            return True
+        try:
+            self._lease()
+        except PolicyViolation:
+            return False
+        return True
 
 
 @dataclass(frozen=True)
 class Retrieved:
     passages: list[dict[str, Any]]
     excluded_sensitive: int = 0  # items left out because they are more sensitive than the grant covers
+    searched_types: tuple[str, ...] = ()
 
 
 class GatedRetrieval:
     def __init__(self, labels: SourceLabels) -> None:
         self._labels = labels
 
-    def fetch(
+    def fetch(  # noqa: PLR0913 - the exact grant, clock and cancellable single-source restriction are explicit
         self,
         token: PermitToken,
         retriever: Retriever,
@@ -110,12 +177,19 @@ class GatedRetrieval:
         now: datetime,
         policy: PolicyEngine | None = None,
         clock: Callable[[], datetime] | None = None,
+        *,
+        only: str | None = None,
+        stopped: Callable[[], bool] | None = None,
     ) -> Retrieved:
         """Search each permitted source type. With a policy, the grants are re-checked immediately before EACH source is read (a revocation after the token was minted stops
         the next read), and items more sensitive than the grant covers are excluded and counted."""
         out: list[dict[str, Any]] = []
         excluded = 0
-        for source_type in sorted(token.permitted):
+        searched: list[str] = []
+        types = token.permitted if only is None else token.permitted.intersection({only})
+        for source_type in sorted(types):
+            if stopped is not None and stopped():
+                break
             moment = clock() if clock is not None else now
             if policy is not None:
                 current, denied = policy.revalidate(token, moment)
@@ -124,13 +198,16 @@ class GatedRetrieval:
             if not token.allows(source_type, moment):
                 continue
             for passage in retriever.search(source_type, query):
-                if not token.allows(passage["evidence"]["source_type"], moment):
+                if stopped is not None and stopped():
+                    break
+                if (only is not None and passage["evidence"]["source_type"] != only) or not token.allows(passage["evidence"]["source_type"], moment):
                     raise PolicyViolation("retriever_returned_denied_source")
                 if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), moment):
                     excluded += 1
                     continue
                 out.append(passage)
-        return Retrieved(out, excluded)
+            searched.append(source_type)
+        return Retrieved(out, excluded, tuple(searched))
 
 
 class ContextBuilder:
@@ -157,16 +234,80 @@ class GatedModel:
         self._model, self._labels, self._policy, self._clock = model, labels, policy, clock
 
     def generate(self, token: PermitToken, context: ModelContext, now: datetime) -> ModelAnswer:
+        def current() -> None:
+            self._authorize(token, context, now)
+
+        def lease() -> None:
+            self._check_scope(token, context, now)
+
+        current()
+        result = self._model.generate(replace(context, _revalidate=current, _lease=lease))
+        current()  # every gateway implementation, not just the built-in router, must pass the final handoff
+        return result
+
+    def _check_scope(self, token: PermitToken, context: ModelContext, now: datetime) -> datetime:
         moment = self._clock() if self._clock is not None else now
         if moment >= token.expires_at:
             raise PolicyViolation("token_expired")
         if context.permit_id != token.permit_id:
             raise PolicyViolation("context_built_under_another_authorisation")
-        for passage in context.passages:  # re-checked at the door itself: a context carried over from a broader token cannot pass
-            if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), moment):
-                raise PolicyViolation("passage_not_permitted")
         if self._policy is not None:
             current, denied = self._policy.revalidate(token, moment)
             if denied and any(p["evidence"]["source_type"] not in current for p in context.passages):
                 raise PermissionRevoked(denied)
-        return self._model.generate(context)
+        return moment
+
+    def _authorize(self, token: PermitToken, context: ModelContext, now: datetime) -> None:
+        moment = self._check_scope(token, context, now)
+        for passage, label in zip(context.passages, self._labels.exact_batch(context.passages), strict=True):
+            # A valid source ID and a current grant alone do not authorize altered text or a stale version.
+            if not token.allows_item(passage["evidence"]["source_type"], label, moment):
+                raise PolicyViolation("passage_not_permitted")
+        self._check_scope(token, context, moment)
+
+
+def answer_ephemeral_source(  # noqa: PLR0913 - explicit short-lived source, policy, budget and clock
+    model: ModelGateway,
+    labels: SourceLabels,
+    policy: PolicyEngine,
+    rules: Rules,
+    source_type: str,
+    question: str,
+    passages: Sequence[dict[str, Any]],
+    clock: Callable[[], datetime],
+) -> tuple[ModelAnswer, ModelContext]:
+    """One bounded verified-source answer through the same gate, without creating a durable task."""
+    return answer_ephemeral_sources(model, labels, policy, rules, (source_type,), question, passages, clock)
+
+
+def answer_ephemeral_sources(  # noqa: PLR0913 - explicit short-lived sources, policy, budget and clock
+    model: ModelGateway,
+    labels: SourceLabels,
+    policy: PolicyEngine,
+    rules: Rules,
+    source_types: tuple[str, ...],
+    question: str,
+    passages: Sequence[dict[str, Any]],
+    clock: Callable[[], datetime],
+) -> tuple[ModelAnswer, ModelContext]:
+    """Build one non-persistent context only while every explicitly selected source is eligible."""
+    now = clock()
+    _, token = policy.decide(source_types, now)
+    if token is None or token.permitted != frozenset(source_types):
+        raise PolicyViolation("passage_not_permitted")
+    context = ContextBuilder(labels, rules).build(token, question, passages, now)
+    if {passage["evidence"]["source_type"] for passage in context.passages} != set(source_types):
+        raise PolicyViolation("passage_not_permitted")
+    return generate_authorized_context(model, labels, policy, token, context, clock), context
+
+
+def generate_authorized_context(
+    model: ModelGateway,
+    labels: SourceLabels,
+    policy: PolicyEngine,
+    token: PermitToken,
+    context: ModelContext,
+    clock: Callable[[], datetime],
+) -> ModelAnswer:
+    """Reuse an existing permit; never mint a fresh grant after evidence was read."""
+    return GatedModel(model, labels, policy, clock).generate(token, context, clock())

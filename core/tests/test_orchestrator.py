@@ -218,3 +218,117 @@ def test_an_executor_that_returns_after_its_deadline_is_expired_and_its_result_i
 
     report = run([task("a")], registry(), {"research": late}, RunOptions(clock=lambda: now[0], total_seconds=3600))
     assert report.status == "expired" and report.tasks["a"].state == "expired" and report.tasks["a"].output is None
+
+
+def test_an_unverified_high_impact_output_never_reaches_its_dependent():
+    used = []
+
+    def execute(ctx):
+        used.append(ctx.contract.task_id)
+        return "untrusted result"
+
+    plan = [task("a", high_impact=True), task("b", depends_on=("a",))]
+    report = run(plan, registry(), {"research": execute}, RunOptions(verifier=lambda *_: False))
+    assert used == ["a"] and report.status == "partially_completed"
+    assert report.tasks["a"].output is None and report.tasks["a"].verified is False
+    assert report.tasks["b"].state == "skipped"
+
+
+def test_blocked_verification_cannot_hold_a_run_or_publish_the_value():
+    release = threading.Event()
+    try:
+        report = run(
+            [task("a", high_impact=True, seconds=0.1)],
+            registry(),
+            {"research": lambda _: "unverified secret"},
+            RunOptions(verifier=lambda *_: release.wait(5)),
+        )
+        assert report.status == "expired"
+        assert report.tasks["a"].code == "verification_expired"
+        assert report.tasks["a"].output is None
+    finally:
+        release.set()
+
+
+def test_retries_share_one_per_task_budget_instead_of_resetting_it():
+    now = [datetime(2026, 12, 17, 8, tzinfo=UTC)]
+    attempts = []
+
+    def execute(_):
+        attempts.append(1)
+        now[0] += timedelta(seconds=20)
+        raise Transient("try again")
+
+    report = run([task("a", seconds=30)], registry(), {"research": execute}, RunOptions(clock=lambda: now[0]))
+    assert report.status == "expired" and report.tasks["a"].attempts == 2
+    assert len(attempts) == 2
+
+
+def test_an_unsealed_registry_or_cyclic_parent_chain_never_runs():
+    with pytest.raises(PlanRejected, match="registry_not_sealed"):
+        run([task("a")], Registry(), {})
+    with pytest.raises(PlanRejected, match="parent_cycle"):
+        run([task("a", parent="b"), task("b", parent="a")], registry(), {})
+
+
+def test_production_review_never_displays_a_section_that_finished_after_its_deadline(monkeypatch):
+    from atlas_core import review
+
+    finished, release = threading.Event(), threading.Event()
+    original = review.run
+
+    def bounded(plan, agents, handlers, _options):
+        return original(plan, agents, handlers, RunOptions(total_seconds=0.15))
+
+    def late_finance():
+        release.wait(3)
+        finished.set()
+        return {"state": "ready", "latest": {"total": "123.45", "month": "2026-12"}, "currency": "EUR", "transaction_count": 1}
+
+    monkeypatch.setattr(review, "run", bounded)
+    try:
+        report = review.run_review(late_finance, lambda: {"state": "denied"}, None)
+        assert report["status"] == "expired"
+        assert next(t for t in report["tasks"] if t["task"] == "finance")["state"] == "expired"
+        release.set()
+        assert finished.wait(1)
+        assert "123.45" not in repr(report)
+        assert not any(s["area"] == "finance" for s in report["sections"])
+    finally:
+        release.set()
+
+
+def test_strict_execution_terms_reject_foreign_owner_and_cross_scope_inputs_before_running():
+    from atlas_core.orchestrator import ExecutionTerms
+
+    now = datetime.now(UTC)
+    terms = ExecutionTerms("owner", now + timedelta(seconds=10), 0, "source_results", "current_refs")
+    foreign = ExecutionTerms("different-owner", now + timedelta(seconds=10), 0, "source_results", "current_refs")
+    options = RunOptions(require_terms=True, output_check=lambda c, d: d == c.task_id)
+    called = []
+    executor = {"research": called.append}
+    with pytest.raises(PlanRejected, match="foreign_execution_owner"):
+        run([task("first", terms=terms), task("second", terms=foreign)], registry(), executor, options)
+    with pytest.raises(PlanRejected, match="dependency_exceeds_authority"):
+        run([task("first", terms=terms, sources=frozenset({"documents"})), task("second", terms=terms, depends_on=("first",))], registry(), executor, options)
+    assert not called
+    result = run([task("first", terms=terms)], registry(), {"research": lambda _ctx: "wrong"}, options)
+    assert result.status == "failed" and result.tasks["first"].output is None and result.tasks["first"].code == "invalid_output"
+
+
+def test_strict_terms_use_absolute_deadline_and_exact_retry_budget():
+    from atlas_core.orchestrator import ExecutionTerms
+
+    now = datetime.now(UTC)
+    call = []
+
+    def fail(_ctx):
+        call.append(True)
+        raise Transient()
+
+    options = RunOptions(require_terms=True, output_check=lambda *_: True, clock=lambda: now)
+    future = ExecutionTerms("owner", now + timedelta(seconds=3), 0, "source_results", "current_refs")
+    assert run([task("a", terms=future)], registry(), {"research": fail}, options).tasks["a"].attempts == 1
+    old = ExecutionTerms("owner", now - timedelta(seconds=1), 0, "source_results", "current_refs")
+    assert run([task("a", terms=old)], registry(), {"research": fail}, options).tasks["a"].state == "expired"
+    assert call == [True]

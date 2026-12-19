@@ -76,6 +76,12 @@ class CoreIdentity:
     def prove(self, device_key: Ed25519PublicKey, nonce: str) -> bytes:
         return self._key.sign(device_key.public_bytes_raw() + nonce.encode())
 
+    def sign_reply(self, message: bytes) -> bytes:
+        """Only the fixed, domain-separated Core reply encoder calls this."""
+        if not message.startswith(b"atlas-core-reply/v1\n"):
+            raise ValueError("invalid_reply_domain")
+        return self._key.sign(message)
+
 
 def verify_core(pinned_fingerprint: str, core_public_key: Ed25519PublicKey, proof: bytes, device_key: Ed25519PublicKey, nonce: str) -> bool:
     """Run by the DEVICE: the key the Core presented must hash to the fingerprint pinned from the offer, and must have signed this device's key and nonce."""
@@ -92,44 +98,53 @@ class DeviceDirectory:
     def __init__(self, registry: ClientRegistry, identity: CoreIdentity, path: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self._registry, self._identity, self._path, self._clock = registry, identity, path, clock
         self._lock = threading.Lock()
-        self._offer: tuple[str, datetime, int] | None = None  # (code hash, expiry, wrong guesses)
+        self._offer: tuple[str, datetime, int, str] | None = None  # hash, expiry, guesses, issuing owner
         self._devices: dict[str, dict[str, str | None]] = json.loads(path.read_text()) if path.exists() else {}
 
     def _save(self) -> None:
         write_durably(self._path, json.dumps(self._devices))
 
     def open_offer(self, by_client: str) -> Offer:
-        if not self._registry.is_owner(by_client):
-            raise DeviceError("owner_only")
-        code = secrets.token_urlsafe(12)
-        expires = self._clock() + OFFER_TTL
         with self._lock:
-            self._offer = (_hash(code), expires, 0)  # a new offer replaces any open one
+            if not self._registry.is_owner(by_client):
+                raise DeviceError("owner_only")
+            code = secrets.token_urlsafe(12)
+            expires = self._clock() + OFFER_TTL
+            self._offer = (_hash(code), expires, 0, by_client)  # a new offer replaces any open one
         return Offer(code, self._identity.fingerprint, expires)
 
     def pair(self, code: str, device_id: str, label: str, device_key: Ed25519PublicKey, nonce: str) -> bytes:
         """Register a device and return the Core's proof for it to verify. Every refusal is the same code, so a guess learns nothing."""
         with self._lock:
             offer = self._offer
-            if offer is None or offer[1] < self._clock() or offer[2] >= MAX_WRONG_CODES:
+            if offer is None or offer[1] <= self._clock() or offer[2] >= MAX_WRONG_CODES or not self._registry.is_owner(offer[3]):
                 raise DeviceError("no_open_offer")
             if not hmac.compare_digest(_hash(code), offer[0]):
-                self._offer = (offer[0], offer[1], offer[2] + 1)
+                self._offer = (offer[0], offer[1], offer[2] + 1, offer[3])
                 raise DeviceError("no_open_offer")
             self._offer = None  # single-use
-            if not self._registry.enrol(device_id, device_key):
+            if self._registry.known(device_id):
                 raise DeviceError("no_open_offer")
+            previous = self._devices.get(device_id)
             self._devices[device_id] = {"label": label[:60], "paired_at": self._clock().isoformat(), "revoked_at": None}
             try:
+                # Make the display row durable first. A power loss here can leave an inactive row,
+                # but cannot leave an authorised client that the owner cannot find or revoke.
                 self._save()
+                if not self._registry.enrol(device_id, device_key):
+                    raise DeviceError("no_open_offer")
             except BaseException:
-                self._devices.pop(device_id, None)  # pairing is all or nothing: the device is neither listed nor able to sign
-                self._registry.remove(device_id)
+                if previous is None:
+                    self._devices.pop(device_id, None)
+                else:
+                    self._devices[device_id] = previous
                 raise
         return self._identity.prove(device_key, nonce)
 
-    def devices(self) -> list[dict[str, str | None]]:
-        return [{"device_id": i, **d} for i, d in sorted(self._devices.items())]
+    def devices(self) -> list[dict[str, str | bool | None]]:
+        # The durable signing registry is authoritative even when the optional display timestamp wasn't saved.
+        with self._lock:
+            return [{"device_id": i, **d, "revoked": not self._registry.is_active(i)} for i, d in sorted(self._devices.items()) if self._registry.known(i)]
 
     def revoke(self, by_client: str, device_id: str) -> None:
         with self._lock:
@@ -139,7 +154,8 @@ class DeviceDirectory:
                 raise DeviceError("unknown_device")
             if self._registry.is_owner(device_id) and self._registry.owner_count() <= 1:
                 raise DeviceError("last_owner")  # revoking it would lock the owner out of their own Atlas
+            was_active = self._registry.is_active(device_id)
             self._registry.revoke(device_id)
-            if device_id in self._devices:
+            if device_id in self._devices and was_active and self._devices[device_id]["revoked_at"] is None:
                 self._devices[device_id]["revoked_at"] = self._clock().isoformat()
                 self._save()

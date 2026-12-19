@@ -10,6 +10,16 @@ public struct BackupView: Equatable {
     public let destinationReady: Bool
     public let dailyHour: Int?
     public let keep: Int
+    public let coverage: [BackupCoverage]
+    public let includeMemory: Bool
+    public let canIncludeMemory: Bool
+    public let memoryDestinationStamp: String?
+}
+
+public struct BackupCoverage: Equatable, Identifiable {
+    public let id: String
+    public let area: String
+    public let behavior: String
 }
 
 public enum BackupOutcome {
@@ -24,7 +34,26 @@ public enum BackupOutcome {
         let scheduleLine = hour.map { "A backup is made every day after \(clock($0))." } ?? "Backups are made only when you ask."
         let keepLine = "Atlas keeps the newest \(keep) backup\(keep == 1 ? "" : "s") that check out, and has \(verified) now. A backup that does not check out is never deleted."
         let lastLine = (response["last_outcome"] as? String).map(outcome) ?? "No backup has been made yet."
-        return .loaded(BackupView(destinationLine: destinationLine, scheduleLine: scheduleLine, keepLine: keepLine, lastLine: lastLine, destinationReady: state == "ready", dailyHour: hour, keep: keep))
+        return .loaded(BackupView(destinationLine: destinationLine, scheduleLine: scheduleLine, keepLine: keepLine, lastLine: lastLine,
+                                  destinationReady: state == "ready", dailyHour: hour, keep: keep, coverage: coverage(response["storage_inventory"]),
+                                  includeMemory: response["include_memory"] as? Bool == true,
+                                  canIncludeMemory: response["can_include_memory"] as? Bool == true,
+                                  memoryDestinationStamp: response["memory_destination_stamp"] as? String))
+    }
+
+    private static func coverage(_ raw: Any?) -> [BackupCoverage] {
+        let names = [
+            "conversation_history": "Question history", "owner_records": "Local records and edits", "access_history": "Past access decisions",
+            "finance_records": "Finance records", "health_records": "Health records", "public_identity_and_action_journals": "Public IDs and action history",
+            "governed_memory": "Saved memory", "source_indexes": "Search indexes", "models": "Offline model files", "original_sources": "Original files and mail",
+            "pairing_and_connector_secrets": "Phone pairing and connection credentials"
+        ]
+        let modes = ["restored_encrypted": "Encrypted; restored when present", "audit_only": "History only; no permissions restored", "not_copied": "Not backed up"]
+        var seen = Set<String>()
+        return (raw as? [[String: String]] ?? []).compactMap { row in
+            guard let key = row["area"], let title = names[key], let mode = row["mode"], let label = modes[mode], seen.insert(key).inserted else { return nil }
+            return BackupCoverage(id: key, area: title, behavior: label)
+        }
     }
 
     /// The hour in a plain 24-hour form, e.g. "03:00".
@@ -44,7 +73,10 @@ public enum BackupOutcome {
 
     /// Why a chosen folder was refused; nothing was changed.
     public static func refusal(_ code: String) -> String {
-        destinationState(code.hasPrefix("destination_") ? String(code.dropFirst("destination_".count)) : code) + " Nothing was changed."
+        if code == "backup_destination_changed" { return "The backup folder changed. Review it again before including saved memory." }
+        if code == "memory_not_available" { return "Saved memory is unavailable on this installation. Nothing was changed." }
+        if code == "backup_authority_ended" { return "Atlas can no longer confirm this owner session. Nothing was changed." }
+        return destinationState(code.hasPrefix("destination_") ? String(code.dropFirst("destination_".count)) : code) + " Nothing was changed."
     }
 
     /// What happened last, in plain words.
@@ -57,7 +89,13 @@ public enum BackupOutcome {
         case "destination_not_set": return "No backup was made because no folder is chosen."
         case "destination_not_writable", "destination_not_a_folder", "destination_not_absolute", "destination_inside_data_folder": return "No backup was made because the folder cannot be used."
         case "not_enough_space": return "The last backup was not made because the folder's disk is too full."
+        case "backup_destination_changed": return "Your backup folder changed. Atlas did not copy your saved memory. Review the folder and enable it again."
+        case "memory_not_available": return "This backup could not include saved memory, so Atlas did not create an incomplete backup."
+        case "access_history_unavailable": return "Atlas couldn’t preserve earlier access history. It kept the existing backups and did not create an incomplete one."
+        case "recovery_phrase_not_set": return "No backup was made. Set your recovery phrase in Keychain using the Atlas backup setup command."
         case "weak_passphrase", "bad_passphrase": return "The last backup could not use your recovery passphrase."
+        case "action_state_mismatch":
+            return "The backup contains mismatched action history. Atlas did not restore it."
         case "missing_file", "size_mismatch", "hash_mismatch", "bad_manifest", "manifest_not_authentic", "db_unreadable", "integrity_failed", "count_mismatch", "verification_failed":
             return "The newest backup did not check out. It was kept, and the next backup will be a fresh one."
         default: return "The last backup could not be completed."

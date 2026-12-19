@@ -7454,8 +7454,8 @@
    "review": {
     "verdict": null
    },
-   "recorded_status": "DEFERRED / OUT OF SCOPE",
-   "open_gap": "Correctly not implemented in current single-user scope."
+   "recorded_status": "CODED / LOCAL CANDIDATE",
+   "open_gap": "Native Mac Settings export and a disconnected clean-Mac recipient walkthrough remain unverified. Copies already delivered cannot be recalled; a packet does not grant live account access."
   },
   {
    "id": "UC-046",

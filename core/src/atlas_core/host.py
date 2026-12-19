@@ -9,8 +9,13 @@ Source type names (which folder is "documents", which is "mail") come from the c
 
 from __future__ import annotations
 
+import importlib.util
+import os
+import plistlib
+import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,20 +24,28 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import keyrestore
+from . import access_history_backup, device_backup, keyrestore
 from .access import GRANTED, PermissionEvidence
 from .app import CoreConfig
+from .backup import BackupError
+from .backup_schedule import KeyedBackups
+from .document_worker import NativeDocumentOCR
+from .egress import EgressGateway, PublicRequestBudget, UrllibTransport, public_search_template
 from .finance_calc import MONEY_DOMAIN
+from .gguf_runtime import GgufRuntime, LocalModelRuntimes
 from .health_calc import HEALTH_DOMAIN
 from .intelligence import ModelRuntime
 from .isolated import IsolatedEngine
-from .macos import EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError, KeychainItems, KeychainSecrets, Runner
+from .macos import EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError, KeychainItems, KeychainSecrets, Runner, connector_installation_scope
 from .macos_sources import DOMAINS as NATIVE_DOMAINS
 from .macos_sources import MacPermissions, NativeRecords, ObjcPlatform, Platform
+from .maintenance import BACKUP_PHRASE_ITEM, BUNDLE_ITEMS, KEY_ITEMS
 from .mlx_runtime import MlxRuntime
 from .models import Manifest, ModelRejected
 from .recordstore import RecordStore, StoredRecords
-from .updater import Installer, UpdateOperations
+from .sandbox import SandboxUnavailable, WorkerReadScope
+from .updater import Installer, UpdateError, UpdateOperations
+from .x_timeline import TimelineSession
 
 
 class HostUnavailable(RuntimeError):
@@ -49,6 +62,10 @@ class KeychainLocked(HostUnavailable):
     says so with its own exit code, and the app shows "Mac needs owner sign-in"."""
 
 
+class LocalRuntimeUnavailable(HostUnavailable):
+    """The explicitly requested owner-managed runtime could not be configured."""
+
+
 @dataclass
 class HostOptions:
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, the folder designated for it)
@@ -56,6 +73,16 @@ class HostOptions:
     manifest_pubkey: Path | None = None  # the installed public key (32 raw bytes) that signed the model manifest
     update_root: Path | None = None  # where the app's own versions live (`versions/`, `current`, `previous`); without it the Core offers no update screen
     update_pubkey: Path | None = None  # the installed public key (32 raw bytes) that signs releases
+    public_search_url: str | None = None  # explicit credential-free endpoint; no default provider
+    hold_apple_sources: bool = False  # restored Mac account-review hold before background reads
+    running_release_version: str | None = None  # bundled app's declared version, to prevent installing older siblings
+    allow_signed_gguf: bool = False  # owner-managed local host only; never enabled by the packaged app
+    document_ocr_helper: Path | None = None
+    request_qualified_mail_review: bool = False
+    require_strict_local_model: bool = False
+    gmail_desktop_client: str | None = None
+    outlook_desktop_client: str | None = None
+    allow_metered_x_reads: bool = False
 
 
 @dataclass
@@ -103,12 +130,141 @@ def _restricted_stores(data_dir: Path, keys: dict[str, str]) -> tuple[dict[str, 
     return records, tuple(closers)
 
 
-def _updates(options: HostOptions) -> UpdateOperations | None:
-    """Updates are offered only when the host was told both where the app's versions live and which key signs releases."""
-    if options.update_root is None or options.update_pubkey is None:
+_ATLAS_RELEASE_REQUIREMENT = (
+    '=anchor apple generic and identifier "invalid.atlas.app" '
+    "and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
+    "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+)
+
+
+def _signed_mac_update(bundle: Path) -> bool:
+    """Verify Apple's Developer ID Application signature without launching the candidate."""
+    if sys.platform != "darwin":
+        return False
+    checks = (
+        ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)],
+        ["/usr/bin/codesign", "--verify", "-R", _ATLAS_RELEASE_REQUIREMENT, str(bundle)],
+    )
+    try:
+        # Apply the explicit app identifier requirement to the app itself, not to nested Python binaries.
+        return all(
+            subprocess.run(  # noqa: S603 - fixed system executable; bundle path is a file operand
+                check,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            ).returncode
+            == 0
+            for check in checks
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _update_core_help(executable: Path) -> bool:
+    """Smoke the signed bundled Core's imports, not the live owner profile or the app UI."""
+    if sys.platform != "darwin" or not executable.is_absolute():
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix="atlas-update-smoke-") as isolated:
+            completed = subprocess.run(  # noqa: S603 - fixed flags on an already authenticated bundled executable
+                [str(executable), "-I", "-B", "-m", "atlas_core.serve", "--help"],
+                cwd=isolated,
+                env={"HOME": isolated, "TMPDIR": isolated, "PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            # --help exits before bootstrap, data ownership, Keychain, network or socket setup.
+            return completed.returncode == 0 and b"--data-dir" in completed.stdout and b"--socket" in completed.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _release_bundle_version(staging: Path, version: str) -> bool:
+    info = staging / "Atlas.app" / "Contents" / "Info.plist"
+    try:
+        if info.stat().st_size > 64 * 1024:
+            return False
+        metadata = plistlib.loads(info.read_bytes())
+        return isinstance(metadata, dict) and metadata.get("CFBundleShortVersionString") == version
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return False
+
+
+def _update_bundle_preflight(staging: Path, *, boot_core: bool = False, require_strict_local_model: bool = False) -> bool:
+    """Check on-disk shape/signatures, and for installs optionally prove bundled Core imports."""
+
+    bundle = staging / "Atlas.app"
+    contents = bundle / "Contents"
+    try:
+        info = contents / "Info.plist"
+        if info.stat().st_size > 64 * 1024:
+            return False
+        metadata = plistlib.loads(info.read_bytes())
+        if not isinstance(metadata, dict) or metadata.get("CFBundleExecutable") != "Atlas" or metadata.get("CFBundlePackageType") != "APPL":
+            return False
+        if metadata.get("AtlasRequiresBundledCore") is not True:
+            return False
+        if require_strict_local_model and metadata.get("AtlasRequiresStrictLocalModel") is not True:
+            return False
+        resources = contents / "Resources"
+        executable_files = (contents / "MacOS" / "Atlas", resources / "python" / "bin" / "python3")
+        shape = all(file.is_file() and os.access(file, os.X_OK) for file in executable_files) and any(
+            resource.is_dir() for resource in resources.glob("*_AtlasKit.bundle")
+        )
+        return shape and _signed_mac_update(bundle) and (not boot_core or _update_core_help(executable_files[1]))
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return False
+
+
+_UPDATE_KEY_BYTES = 32
+
+
+def _update_key(path: Path) -> Ed25519PublicKey | None:
+    """Invalid provisioning disables Updates without preventing an otherwise healthy Core from starting."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_mode & 0o022 or before.st_size != _UPDATE_KEY_BYTES:
+                return None
+            raw = stream.read(_UPDATE_KEY_BYTES + 1)
+            after = os.fstat(stream.fileno())
+            if (before.st_mtime_ns, before.st_ctime_ns, before.st_size) != (after.st_mtime_ns, after.st_ctime_ns, after.st_size):
+                return None
+            return Ed25519PublicKey.from_public_bytes(raw)
+    except (OSError, ValueError):
         return None
-    key = Ed25519PublicKey.from_public_bytes(options.update_pubkey.read_bytes())
-    return UpdateOperations(Installer(options.update_root), key)
+
+
+def _updates(options: HostOptions) -> UpdateOperations | None:
+    """Updates are offered only after an update release key is properly provisioned."""
+    if options.update_root is None or options.update_pubkey is None or (key := _update_key(options.update_pubkey)) is None:
+        return None
+
+    policy = {"require_strict_local_model": True} if options.require_strict_local_model else {}
+
+    def boot(path: Path) -> bool:
+        return _update_bundle_preflight(path, boot_core=True, **policy)
+
+    def locate(path: Path) -> bool:
+        return _update_bundle_preflight(path, **policy)
+
+    try:
+        return UpdateOperations(
+            Installer(options.update_root),
+            key,
+            healthy=boot,
+            rollback_healthy=boot,
+            locate_healthy=locate,
+            version_matches=_release_bundle_version,
+            running_version=options.running_release_version,
+        )
+    except (OSError, UpdateError):
+        return None
 
 
 KEY_NAMES = (
@@ -139,16 +295,116 @@ def _native(env: HostEnv, keys: dict[str, str], folders: Any, own: frozenset[str
     return MacPermissions(platform, inner), sources, platform.request
 
 
-def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, options: HostOptions | None = None, env: HostEnv | None = None) -> CoreConfig:
-    options, env = options or HostOptions(), env or HostEnv()
-    if env.platform != "darwin":
-        raise HostUnavailable("the real platform providers exist only for macOS")
-    items = KeychainItems(env.account, env.runner)
+def _backups(data_dir: Path, keys: dict[str, str], record_key: bytes, items: KeychainItems) -> KeyedBackups:
+    def phrase() -> str:
+        # Never provision a random phrase: only the owner can supply the phrase needed to restore on another Mac.
+        try:
+            secret = items.read(BACKUP_PHRASE_ITEM)
+        except KeychainError:
+            raise BackupError("recovery_phrase_not_set") from None
+        if not secret:
+            raise BackupError("recovery_phrase_not_set")
+        return secret
+
+    def read_history() -> dict[str, str]:
+        try:
+            values = {
+                label: value
+                for label, item in keyrestore.HISTORY_BUNDLE_ITEMS.items()
+                if label != device_backup.KEY_LABEL and (data_dir / "history").is_dir() and (value := items.read(f"atlas-{item}"))
+            }
+            service = keyrestore.HISTORY_BUNDLE_ITEMS[device_backup.KEY_LABEL]
+            if devices := device_backup.retained_value(data_dir, lambda: items.read(f"atlas-{service}")):
+                values[device_backup.KEY_LABEL] = devices
+            return values
+        except (KeychainError, ValueError, access_history_backup.AccessHistoryError):
+            raise BackupError("access_history_unavailable") from None
+
+    bundle = keys | {"model-record": record_key.hex()}
+    return KeyedBackups(
+        data_dir,
+        {db: keys[name] for db, name in KEY_ITEMS.items() if name in keys},
+        {label: bundle[name] for label, name in BUNDLE_ITEMS.items()},
+        phrase,
+        history_keys=read_history,
+    )
+
+
+def _model_configuration(data_dir: Path, options: HostOptions, env: HostEnv) -> tuple[Manifest, ModelRuntime]:
+    """The selected product ships MLX. An explicitly configured owner host can admit a second local adapter."""
+    manifest = load_manifest(data_dir / "models", options.manifest_pubkey)
+    if env.runtime is not None:
+        if options.allow_signed_gguf:
+            raise LocalRuntimeUnavailable("alternate local runtime cannot be combined with a test runtime")
+        return manifest, env.runtime
+    scope = WorkerReadScope(str(data_dir), tuple(str(entry[1]) for entry in (options.documents, options.mail) if entry is not None))
+    if options.require_strict_local_model and options.allow_signed_gguf:
+        raise LocalRuntimeUnavailable("the packaged local model cannot select an alternate worker profile")
+    mlx = MlxRuntime(IsolatedEngine("mlx", owner_scope=scope, strict_mlx_candidate=options.require_strict_local_model))
+    if options.allow_signed_gguf:
+        if options.running_release_version is not None or options.update_root is not None or options.manifest_pubkey is None:
+            raise LocalRuntimeUnavailable("alternate local runtime requires an owner-managed host and a model signing key")
+        if importlib.util.find_spec("llama_cpp") is None:
+            raise LocalRuntimeUnavailable("the requested alternate local runtime is not installed")
+        admitted = Manifest(entry for entry in manifest.entries() if entry.runtime in {"mlx", "llama_cpp"})
+        if not any(entry.runtime == "llama_cpp" for entry in admitted.entries()):
+            raise LocalRuntimeUnavailable("no signed alternate local model is approved for this host")
+        return admitted, LocalModelRuntimes(mlx, GgufRuntime(owner_scope=scope))
+    admitted = Manifest(entry for entry in manifest.entries() if entry.runtime == "mlx")
+    return admitted, mlx
+
+
+_MAX_BUNDLE_METADATA = 64_000
+
+
+def _bundled_resources() -> Path | None:
+    return next((root for root in Path(sys.executable).resolve().parents if root.name == "Resources" and root.parent.name == "Contents"), None)
+
+
+def _mail_review_qualified(requested: bool) -> bool:
+    if not requested:
+        return False
+    resources = _bundled_resources()
+    if resources is None:
+        raise HostUnavailable("The selected Mail review guard is not present in the bundle")
+    try:
+        info = resources.parent / "Info.plist"
+        if info.is_symlink() or info.stat().st_size > _MAX_BUNDLE_METADATA:
+            raise OSError
+        with info.open("rb") as stream:
+            metadata = plistlib.load(stream)
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        raise HostUnavailable("The selected Mail review guard could not be verified") from None
+    if not isinstance(metadata, dict) or metadata.get("AtlasMailAttachmentReviewQualified") is not True:
+        raise HostUnavailable("The selected Mail review package has not been qualified")
+    return True
+
+
+def _automatic_document_ocr(helper: Path | None) -> NativeDocumentOCR | None:
+    if helper is None:
+        return None
+    resources = _bundled_resources()
+    if resources is None or helper.is_symlink() or helper.resolve() != resources.parent / "MacOS" / "AtlasDocumentOCR" or not helper.is_file():
+        raise HostUnavailable("The automatic OCR worker is not the fixed bundled helper")
+    try:
+        return NativeDocumentOCR(helper.resolve())
+    except SandboxUnavailable:
+        raise HostUnavailable("The automatic OCR worker could not be verified") from None
+
+
+def _connector_secrets(data_dir: Path, items: KeychainItems) -> KeychainSecrets | None:
+    try:
+        return KeychainSecrets(items, connector_installation_scope(data_dir))
+    except KeychainError:
+        return None  # a damaged or unsafe connection scope must not block local-only Atlas or open older credentials
+
+
+def _read_installed_keys(items: KeychainItems, data_dir: Path, restore_lock: Path | None) -> tuple[dict[str, str], bytes]:
     try:
         # under the account-wide restore lock: an interrupted restore is finished or undone, this folder's ownership of the keys is verified,
         # and only then are the keys read
-        keys, record_key = keyrestore.open_keys(
-            items, data_dir, env.restore_lock, lambda: ({name: items.secret(name) for name in KEY_NAMES}, bytes.fromhex(items.secret("model-record")))
+        return keyrestore.open_keys(
+            items, data_dir, restore_lock, lambda: ({name: items.secret(name) for name in KEY_NAMES}, bytes.fromhex(items.secret("model-record")))
         )
     except keyrestore.KeyRestoreError as error:
         if error.code in ("not_owner", "busy"):
@@ -156,35 +412,78 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         raise KeychainLocked("the Keychain could not provide the store keys") from None
     except KeychainError:
         raise KeychainLocked("the Keychain could not provide the store keys") from None
+
+
+def _configured_search_url(raw: str | None) -> str | None:
+    try:
+        return None if raw is None else public_search_template(raw)
+    except ValueError:
+        raise HostUnavailable("the public search endpoint configuration is invalid") from None
+
+
+def _replacement_anchor_scope(data_dir: Path, designation_key: str) -> str | None:
+    try:
+        return keyrestore.replacement_anchor_namespace(data_dir, designation_key)
+    except keyrestore.KeyRestoreError:
+        raise HostUnavailable("The replacement access scope could not be verified.") from None
+
+
+def _desktop_mail_clients(options: HostOptions) -> dict[str, str]:
+    providers = (("gmail", options.gmail_desktop_client), ("outlook", options.outlook_desktop_client))
+    return {name: value for name, value in providers if value is not None}
+
+
+def _configured_desktop_connectors(options: HostOptions) -> dict[str, Any]:
+    return {"mail_public_clients": _desktop_mail_clients(options), "x_timeline": TimelineSession() if options.allow_metered_x_reads else None}
+
+
+def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, options: HostOptions | None = None, env: HostEnv | None = None) -> CoreConfig:
+    options, env = options or HostOptions(), env or HostEnv()
+    if env.platform != "darwin":
+        raise HostUnavailable("the real platform providers exist only for macOS")
+    search_url = _configured_search_url(options.public_search_url)
+    manifest, runtime = _model_configuration(data_dir, options, env)
+    items = KeychainItems(env.account, env.runner)
+    keys, record_key = _read_installed_keys(items, data_dir, env.restore_lock)
     folders = dict(entry for entry in (options.documents, options.mail) if entry is not None)
+    web_budget = PublicRequestBudget()
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    anchor_scope = _replacement_anchor_scope(data_dir, keys["designation-store"])
     records, closers = _restricted_stores(data_dir, keys)
     permissions, native_sources, requester = _native(env, keys, folders, frozenset({MONEY_DOMAIN, HEALTH_DOMAIN}))
     records.update(native_sources)
+    calendar = native_sources.get("calendar")
+    native_calendar = calendar[0].local_calendar_port() if calendar is not None and isinstance(calendar[0], NativeRecords) else None
     return CoreConfig(
+        **_configured_desktop_connectors(options),
+        native_calendar=native_calendar,
         data_dir=data_dir,
         socket_path=socket_path,
         task_key=keys["task-store"],
         designation_key=keys["designation-store"],
         documents_key=keys["documents-index"],
         mail_key=keys["mail-index"],
-        anchor=KeychainAnchor(items),
+        anchor=KeychainAnchor(items, anchor_scope),
         os_permissions=permissions,
         os_requester=requester,
-        secrets=KeychainSecrets(items),
+        secrets=_connector_secrets(data_dir, items),
         records=records,
         closers=closers,
-        manifest=load_manifest(data_dir / "models", options.manifest_pubkey),
+        manifest=manifest,
         model_record_key=record_key,
-        runtime=env.runtime or MlxRuntime(IsolatedEngine("mlx")),
+        runtime=runtime,
         documents=options.documents,
         mailbox=None if options.mail is None else (options.mail[0], EmlxMailbox(options.mail[1])),
-        edits_key=keys[
-            "edits-store"
-        ],  # the owner's own edits store: Calendar, Contacts and Notes actions and device sync. No sender and no eraser are provided, so sending and permanent erasure do not exist here
+        automatic_document_ocr=_automatic_document_ocr(options.document_ocr_helper),
+        qualified_mail_attachment_review=_mail_review_qualified(options.request_qualified_mail_review),
+        edits_key=keys["edits-store"],  # reversible local edits; no sender or permanent eraser
         memory_key=keys["memory-store"],  # the owner's governed memory (UC-028): its own encrypted store and key
         require_restore_drill=True,  # Finance and Health wait for a passed restore drill (G-O05)
         bootstrap_code=bootstrap_code,
         updates=_updates(options),
-        web_engine=None,  # web reading stays OFF in the production host until the browser worker runs under OS-enforced confinement (architect review, P1); the engine and the route exist and are tested
+        backups=_backups(data_dir, keys, record_key, items),
+        egress=None if search_url is None else EgressGateway(UrllibTransport(), search_url=search_url, lock_search_host=True, budget=web_budget),
+        live_network=search_url is not None,
+        account_review_on_start=options.hold_apple_sources,
+        web_public_pages=EgressGateway(UrllibTransport(), budget=web_budget),  # no network until the owner explicitly allows a site or requests one page
     )

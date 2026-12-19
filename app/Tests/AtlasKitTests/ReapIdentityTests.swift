@@ -40,7 +40,7 @@ final class ReapIdentityTests: XCTestCase {
         try JSONEncoder().encode(value).write(to: pidFile)
     }
 
-    private func reap() throws { try CoreLauncher(executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: []).reapLeftovers(socket: socket) }
+    private func reap() throws { try CoreLauncher(executable: URL(fileURLWithPath: "/usr/bin/false"), arguments: []).reapLeftovers(socket: socket, dataDir: dataDir) }
 
     func testTheCoreThisAppStartedForThisSocketAndFolderIsStopped() throws {
         let p = try lookalike(dataDir: dataDir, socket: socket)
@@ -52,7 +52,7 @@ final class ReapIdentityTests: XCTestCase {
 
     func testAReusedPidOrAnotherCoreOrABrokenRecordIsNeverSignalled() throws {
         let other = try lookalike(dataDir: base.appendingPathComponent("elsewhere").path, socket: socket)
-        try record(for: other)  // the pid and start are right, but it was started for a different data folder
+        try record(for: other, dataDir: base.appendingPathComponent("elsewhere").path)  // the pid and start are right, but it was started for a different data folder
         try reap()
         XCTAssertTrue(other.isRunning, "another Core with a different data folder must be left alone")
 
@@ -70,6 +70,20 @@ final class ReapIdentityTests: XCTestCase {
             try reap()
             XCTAssertTrue(mine.isRunning, "an untrusted pid file (\(junk.prefix(8))) kills nothing")
         }
+    }
+
+    func testAValidLookingPIDRecordViaSymlinkIsNotReadOrReplaced() throws {
+        let p = try lookalike(dataDir: dataDir, socket: socket)
+        let now = try XCTUnwrap(CoreLauncher.identify(p.processIdentifier))
+        let oldRecord = CoreLauncher.Recorded(pid: p.processIdentifier, started: now.started, socket: socket, dataDir: dataDir)
+        let target = base.appendingPathComponent("unrelated.json")
+        let bytes = try JSONEncoder().encode(oldRecord)
+        try bytes.write(to: target)
+        try FileManager.default.createSymbolicLink(at: pidFile, withDestinationURL: target)
+        try reap()
+        XCTAssertTrue(p.isRunning)
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: pidFile.path), target.path)
     }
 
     func testAProcessThatChangesBetweenTheGentleAndTheForcefulSignalIsNeverKilled() throws {

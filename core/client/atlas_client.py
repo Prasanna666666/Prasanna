@@ -119,8 +119,12 @@ class AtlasClient:
         """An exact computation done by code (never by a model): arithmetic, convert, days_between, add_days, add_months, weekday (API 1.1)."""
         return self._json("POST", "/v1/compute", {"kind": kind, "args": list(args)})
 
+    def public_only_search(self, query: str) -> dict[str, Any]:
+        """Send an explicitly entered public query without opening any local task."""
+        return self._json("POST", "/v1/web/search", {"query": query})
+
     def research(self, task_id: str, query: str) -> dict[str, Any]:
-        """A public web search for one task (API 1.1; owner client only; refused unless the Core's live-network gate is on). The result is untrusted data, never evidence."""
+        """Legacy task-attached request shape; production Core refuses this operation."""
         return self._json("POST", f"/v1/tasks/{task_id}/research", {"task_id": task_id, "query": query})
 
     def act(self, action: str, payload: dict[str, Any], idempotency_key: str | None = None, approval_id: str | None = None) -> dict[str, Any]:
@@ -422,6 +426,18 @@ def _locator(evidence: dict[str, Any]) -> str:
         return str(kinds["span_only"])
 
 
+def _model_line(model, catalogue):
+    if model is None:
+        return catalogue["model_line_unknown"]
+    label = catalogue["model_line"].format(model_id=model["model_id"], role=catalogue["model_roles"].get(model["role"], model["role"]))
+    details = {
+        "deep_model": "Atlas used the local research model.",
+        "fallback_model": "Atlas used an approved local fallback because the first choice was unavailable.",
+        "memory_fallback": "Atlas used an approved local fallback because the first choice did not fit in memory.",
+    }
+    return " ".join(filter(None, (label, details.get(model.get("route_reason")))))
+
+
 def render(answer: dict[str, Any]) -> dict[str, Any]:
     """The view model of an answer: text, how far to trust it, which model wrote it, what was searched and what was not, and each citation with its quote."""
     cat = CATALOGUE
@@ -434,9 +450,7 @@ def render(answer: dict[str, Any]) -> dict[str, Any]:
     return {
         "text": answer["answer"],
         "trust": cat["verification"][answer["verification"]["status"]],
-        "model_line": cat["model_line"].format(model_id=model["model_id"], role=cat["model_roles"].get(model["role"], model["role"]))
-        if model
-        else cat["model_line_unknown"],
+        "model_line": _model_line(model, cat),
         "coverage_line": searched_line,
         "notices": [cat["limitations"][x] for x in answer["limitations"]],
         "not_searched": [

@@ -113,7 +113,7 @@ def test_a_tampered_or_stale_summary_is_refused():
         ({"amount": "12.50", "currency": "EUR", "kind": "expense", "colour": "red"}, "unknown_field"),
     ],
 )
-def test_an_amount_is_two_exact_decimals_and_a_record_that_does_not_fit_is_refused_with_a_code(fields, code):
+def test_a_record_outside_the_exact_amount_contract_is_refused_with_a_code(fields, code):
     with pytest.raises(RecordError) as e:
         Record("bad", "finance", "2026-10-01", "x", fields)
     assert e.value.code == code
@@ -293,7 +293,7 @@ def test_a_statement_reconciles_exactly_over_its_inclusive_period_or_states_the_
     [
         ("2026-10-31", "2026-10-01", "1.00", "1.00", "bad_period"),
         ("2026-10", "2026-10-31", "1.00", "1.00", "bad_period"),
-        ("2026-10-01", "2026-10-31", "1.001", "1.00", "bad_amount"),  # never rounded silently
+        ("2026-10-01", "2026-10-31", "1.0000001", "1.00", "bad_amount"),  # outside recorded precision; never silently rounded
         ("2026-10-01", "2026-10-31", 1.0, "1.00", "not_exact"),  # a float is refused, never converted
         ("2026-10-01", "2026-10-31", "", "1.00", "bad_amount"),
         ("2026-10-01", "2026-10-31", "NaN", "1.00", "bad_amount"),
@@ -395,3 +395,39 @@ def test_exact_money_never_takes_a_float_or_rounds_silently():
         with pytest.raises(CalcError) as e:
             exact_money(value)
         assert e.value.code == code
+
+
+def test_repeated_identity_is_counted_once_but_conflicting_versions_never_produce_a_total():
+    original = tx("repeat-id", "2026-09-03", "19.95", merchant="Fixture Shop")
+    equal_purchase = tx("another-id", "2026-09-03", "19.95", merchant="Fixture Shop")
+    assert total(transactions([original, original])) == Decimal("19.95")
+    assert total(transactions([original, equal_purchase])) == Decimal("39.90")
+    changed = tx("repeat-id", "2026-09-03", "29.95", merchant="Fixture Shop")
+    with pytest.raises(CalcError, match="conflicting_transaction_versions"):
+        transactions([original, changed])
+
+
+def test_cross_period_or_income_expense_operations_refuse_a_different_currency():
+    from atlas_core.finance_calc import Tx, cash_flow, month_over_month
+
+    eur = Tx("a", "2026-09-10", Decimal("9.00"), "expense", "food", "merchant", "EUR")
+    kwd = Tx("b", "2026-10-03", Decimal("1.234"), "expense", "food", "merchant", "KWD")
+    inbound = Tx("c", "2026-10-03", Decimal("1.111111"), "income", "food", "merchant", "EUR")
+    with pytest.raises(CalcError, match="mixed_currency"):
+        month_over_month([eur, kwd], "2026-10")
+    with pytest.raises(CalcError, match="mixed_currency"):
+        cash_flow([kwd, inbound], "2026-10")
+
+
+def test_typed_finance_proof_never_trusts_a_repeated_or_malformed_contributor_list():
+    from dataclasses import replace
+
+    from atlas_core.finance_calc import verify_summary
+
+    original = Record("r1", "finance", "2026-10-01", "record", {"amount": "1.000001", "currency": "BHD", "kind": "expense", "category": "grocery"})
+    valid = summary_records([original])[0]
+    assert verify_summary(valid, [original])
+    altered = replace(valid, fields={**valid.fields, "amount": "2.000002", "note": "computed by code from 2 transactions: r1, r1"})
+    assert not verify_summary(altered, [original])
+    malformed = replace(valid, fields={**valid.fields, "note": "computed by code from a record"})
+    assert not verify_summary(malformed, [original])

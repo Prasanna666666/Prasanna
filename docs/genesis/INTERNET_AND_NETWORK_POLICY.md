@@ -38,6 +38,7 @@ Before a network request, Core determines purpose, destination, data class, mini
 - Store source URL, publisher/domain, retrieval time, page date when available, content hash and relevant excerpt provenance.
 - Clearly separate public-web facts from owner-specific local facts. Cite claims and flag stale, contradictory or inaccessible sources.
 - Web pages cannot trigger sends, purchases, bookings, downloads to privileged locations or permission changes.
+- Recheck the enrolled owner and current provider or allowed-site generation after address resolution, for each redirect, after TLS before sending request bytes, and after serializing a reply. The shipping research path never opens private tasks. Discard any result whose authority ended before delivery; a sign-out cannot retract bytes already sent. The original signed enrollment remains bound through ordinary responses and each event frame, even when the same client label is reused.
 
 ## 4. Downloads and uploads
 

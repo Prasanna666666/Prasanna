@@ -83,7 +83,7 @@ This harness improves repeatability and catches regressions; it cannot mathemati
 - **Text fallback:** GPT-OSS-20B MXFP4. It is text-only; it must not receive a task whose image/audio/video input would be silently discarded.
 - **Multimodal fallback:** Gemma 4 12B Q4 for tasks requiring image/audio capability, subject to its own MLX and acceptance gates.
 - **Deep tier:** Gemma 4 31B Q4, unloaded by default. It may be swapped in only inside owner-selected Research mode, and only if the blinded research/debate evaluation demonstrates a material gain. The primary is unloaded first; two large models are never kept resident together.
-- Qwen is excluded. Ministral 3 14B is not the fast tier and is not a planned dependency. Nemotron 3 Nano is not a dependency. No resident coding model and no default separate small model.
+- Qwen and other models developed by Chinese organizations are excluded by owner direction; verify the original developer and base-model lineage, not the distribution host or quantizer. Ministral 3 14B is not the fast tier and is not a planned dependency. Nemotron 3 Nano is not a dependency. No resident coding model and no default separate small model.
 
 The fallback must preserve the task's required modality and policy guarantees. Text tasks may fall back from Gemma 4 26B-A4B to GPT-OSS-20B and then Gemma 4 12B. Multimodal tasks fall back to Gemma 4 12B; if no eligible model can handle the input, Atlas reports local model unavailability rather than dropping modality or going remote.
 

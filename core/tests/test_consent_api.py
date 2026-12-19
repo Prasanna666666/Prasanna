@@ -455,3 +455,153 @@ def test_unreadable_details_cannot_cross_a_replaced_documents_grant(world, monke
         assert client.unreadable_files() == {"files": [], "truncated": False}
     fresh = core.access.grant_id("documents")
     assert fresh is not None and fresh != previous_grant
+
+
+def test_unsupported_format_never_appears_up_to_date_and_owner_can_identify_the_file(world):
+    """Signed handler with an actual encrypted index over a synthetic unsupported file."""
+    hidden_name = "unreadable-name-sentinel.atlas-example"
+    target = world.docs / hidden_name
+    target.write_bytes(b"Unsupported-content-sentinel")
+    core = world.build()
+    world.os.set("documents", "granted")
+
+    def get(path, key=world.owner_key, client=OWNER):
+        response = call(core, world, key, client, "GET", path)
+        return response.status, json.loads(response.body)
+
+    assert call(core, world, world.owner_key, OWNER, "POST", "/v1/consent", b'{"sources":["documents"]}').status == 201
+    index = core.indexes["documents"]
+    index.scan()
+    while index.run(20)["pending"]:
+        pass
+
+    status, summary = get("/v1/index/status")
+    assert status == 200 and summary["state"] == "needs_attention"
+    contracts.validate("IndexStatus", summary, "1.1")
+    assert summary["total"] == summary["indexed"] + 1 and summary["sources"][0]["state"] == "needs_attention"
+    assert summary["failed"] == [{"reason_code": "unsupported_format", "count": 1}]
+    assert index.coverage()["complete"] is False
+    assert hidden_name not in json.dumps(summary)
+
+    status, files = get("/v1/index/unreadable")
+    assert status == 200 and files["truncated"] is False and hidden_name not in json.dumps(files)
+    contracts.validate("UnreadableFiles", files, "1.1")
+    (item,) = files["files"]
+    assert item["reason_code"] == "unsupported_format"
+    identify = "/v1/index/unreadable/" + item["file_id"]
+    assert get(identify, world.key, "client-mac-0001")[0] == 403
+    assert get(identify) == (200, {"file_id": item["file_id"], "relative_path": hidden_name})
+    assert index.search("documents", "Unsupported-content-sentinel") == []
+
+    search = json.dumps({"query": "Unsupported-content-sentinel", "scope": ["documents"]}).encode()
+    response = call(core, world, world.owner_key, OWNER, "POST", "/v1/library/search", search)
+    assert response.status == 200
+    view = json.loads(response.body)
+    contracts.validate("LibraryResult", view, "1.1")
+    assert view["state"] == "partial_no_results" and view["results"] == []
+    assert view["coverage"] == [{"source_type": "documents", "total": summary["total"], "searched": summary["indexed"], "complete": False}]
+
+    target.unlink()
+    index.scan()
+    assert get(identify)[0] == 404
+    assert get("/v1/index/status")[1]["state"] == "idle"
+    assert get("/v1/index/unreadable") == (200, {"files": [], "truncated": False})
+
+
+def test_owner_can_retry_only_one_transient_extraction_failure_without_reading_inline(world, monkeypatch):
+    from atlas_core.documents import ExtractionError
+
+    core = world.build()
+    core.config.disk_usage = lambda path: (500 << 30, 50 << 30, 450 << 30)
+    (world.docs / "transient.txt").write_text("Local synthetic retry fixture.", encoding="utf-8")
+    index = next(iter(core.indexes.values()))
+    real_read = index.scanner.read
+    attempted = []
+
+    def interrupted(path):
+        if path == "transient.txt":
+            attempted.append(path)
+            raise ExtractionError("timeout")
+        return real_read(path)
+
+    monkeypatch.setattr(index.scanner, "read", interrupted)
+    world.enable(core, "documents")
+    core.tick()
+    failure = next(row for row in core.consent.unreadable_files()["files"] if row["reason_code"] == "timeout")
+    route = "/v1/index/unreadable/retry"
+    body = json.dumps({"file_id": failure["file_id"]}).encode()
+    assert call(core, world, world.key, "client-mac-0001", "POST", route, body).status == 403
+    reply = call(core, world, world.owner_key, OWNER, "POST", route, body)
+    assert reply.status == 200 and json.loads(reply.body) == {"file_id": failure["file_id"], "state": "queued"}
+    assert attempted == ["transient.txt"]
+    assert call(core, world, world.owner_key, OWNER, "POST", route, body).status == 404
+    monkeypatch.setattr(index.scanner, "read", real_read)
+    core.tick()
+    assert index.coverage()["failed"] == 0
+    assert (world.docs / "transient.txt").read_text() == "Local synthetic retry fixture."
+
+
+def test_signed_mail_failure_triage_lists_only_opaque_metadata_and_disappears_on_withdrawal(world):
+    from test_app import MAIL_MESSAGE
+
+    from atlas_core.mail import InMemoryMailbox, source_id_for
+
+    message = {**MAIL_MESSAGE, "body": "PRIVATE-SYNTHETIC-BODY " * 60_000, "attachments": ["PRIVATE-SYNTHETIC-ATTACHMENT"]}
+    world.mailbox = InMemoryMailbox([message])
+    core = world.build()
+    world.enable(core, "mail")
+    index = core.indexes["mail"]
+    index.scan()
+    assert index.run(20)["failed"] == 1
+    route = "/v1/index/unreadable"
+    response = call(core, world, world.owner_key, OWNER, "GET", route)
+    assert response.status == 200
+    data = json.loads(response.body)
+    contracts.validate("UnreadableFiles", data, "1.1")
+    (row,) = data["files"]
+    assert row == {
+        "source_type": "mail",
+        "format": "message",
+        "file_id": source_id_for(message["message_id"]),
+        "size_bytes": None,
+        "modified": None,
+        "reason_code": "too_large",
+        "message_date": message["date"].replace("+00:00", "Z"),
+    }
+    assert message["message_id"] not in json.dumps(data) and "PRIVATE-SYNTHETIC-" not in json.dumps(data)
+    assert world.mailbox.attachment_reads == 0
+    assert call(core, world, world.key, "client-mac-0001", "GET", route).status == 403
+    assert call(core, world, world.owner_key, OWNER, "GET", route + "/" + row["file_id"]).status == 404
+    core.designation.withdraw("mail", "withdraw-synthetic-mail-failure")
+    response = call(core, world, world.owner_key, OWNER, "GET", route)
+    assert json.loads(response.body) == {"files": [], "truncated": False}
+
+
+def test_signed_unreadable_combines_newest_sources_without_exceeding_shared_bound(world, monkeypatch):
+    from atlas_core.mail import InMemoryMailbox
+
+    world.mailbox = InMemoryMailbox([])
+    core = world.build()
+    world.enable(core, "documents", "mail")
+    docs = [
+        {"file_id": f"d{n:024x}", "format": "other", "reason_code": "unsupported_format", "size_bytes": 1, "modified": "2026-03-01T10:00:00Z"}
+        for n in range(120)
+    ]
+    broken = [
+        {
+            "file_id": f"m{n:024x}",
+            "format": "message",
+            "reason_code": "corrupt",
+            "size_bytes": None,
+            "modified": None,
+            "message_date": "2026-03-01T10:00:00.500000Z",
+        }
+        for n in range(120)
+    ]
+    monkeypatch.setattr(core.indexes["documents"], "unreadable", lambda: (docs, False))
+    monkeypatch.setattr(core.indexes["mail"], "unreadable", lambda: (broken, False))
+    response = call(core, world, world.owner_key, OWNER, "GET", "/v1/index/unreadable")
+    assert response.status == 200
+    view = json.loads(response.body)
+    assert view["truncated"] is True and len(view["files"]) == 200
+    assert [r["source_type"] for r in view["files"]] == ["mail"] * 120 + ["documents"] * 80

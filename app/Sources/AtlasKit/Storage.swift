@@ -3,6 +3,22 @@ import Foundation
 /// The Settings view of what Atlas keeps on this Mac (UC-044, UC-L24), from the Core's signed storage report. Everything is in plain words: the level,
 /// the sizes and what Atlas is doing about it are never shown as their codes, and a code this app does not know is left out rather than shown raw.
 public struct StorageView: Equatable {
+    public struct Rebuild: Identifiable, Equatable {
+        public let id: String
+        public let state: String
+        public let size: String
+        public var canQueue: Bool { state == "idle" || state == "finished" }
+        public var line: String {
+            switch state {
+            case "queued": return "Queued; waits if space or memory is low."
+            case "rebuilding": return "Rebuilding local search data."
+            case "finished": return "Rebuild finished."
+            default: return "Available."
+            }
+        }
+    }
+
+    public var rebuilds: [Rebuild] = []
     public struct Row: Equatable {
         public let label: String
         public let size: String
@@ -39,6 +55,7 @@ public enum StorageSummary {
 
     static let actions: [String: String] = [
         "pause_cache_rebuilds": "Rebuilding caches is paused until there is more room.",
+        "defer_index_growth": "Atlas is indexing new items more slowly. What it already read can still be searched.",
         "pause_index_growth": "Reading new items is paused. What Atlas has already read can still be searched.",
         "defer_new_backups_to_other_volume": "New backups wait for another disk or for more room here.",
         "refuse_new_backups_here": "No new backups are made on this disk until there is more room.",
@@ -71,6 +88,13 @@ public enum StorageSummary {
         let rows = categories.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }.map { StorageView.Row(label: $0.0, size: size($0.1)) }
         var doing = (raw["doing"] as? [String] ?? []).compactMap { actions[$0] }
         if raw["over_budget"] as? Bool == true { doing.append(overBudget) }
-        return StorageView(headline: headline, rows: rows, doing: doing, never: never, needsAttention: pressure != "ok")
+        let rebuilds: [StorageView.Rebuild] = (raw["index_rebuilds"] as? [[String: Any]] ?? []).compactMap { row in
+            guard let source = row["source_type"] as? String, ["documents", "mail"].contains(source),
+                  let state = row["state"] as? String, ["idle", "queued", "rebuilding", "finished"].contains(state),
+                  let bytes = row["bytes"] as? Int, bytes >= 0 else { return nil }
+            return .init(id: source, state: state, size: size(bytes))
+        }
+        let unique = Set(rebuilds.map(\.id)).count == rebuilds.count ? rebuilds : []
+        return StorageView(rebuilds: unique, headline: headline, rows: rows, doing: doing, never: never, needsAttention: pressure != "ok")
     }
 }

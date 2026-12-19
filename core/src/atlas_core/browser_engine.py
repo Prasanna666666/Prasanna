@@ -191,7 +191,7 @@ class WorkerBrowser:
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
         config = json.dumps({"hosts": sorted(hosts), "schemes": sorted(schemes), "no_sandbox": no_sandbox, "executable": executable, "pins": pins or {}})
-        self._proc = subprocess.Popen(
+        self._proc = subprocess.Popen(  # noqa: S603 - fixed interpreter and module; worker config is passed as data
             [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

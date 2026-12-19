@@ -82,7 +82,9 @@ class PolicyEngine:
     def __init__(self, grants: GrantSource, rules: Rules | None = None) -> None:
         self._grants, self._rules = grants, rules or load_rules()
 
-    def decide(self, requested: Sequence[str], now: datetime, purpose: str = PURPOSE) -> tuple[dict[str, Any], PermitToken | None]:
+    def decide(
+        self, requested: Sequence[str], now: datetime, purpose: str = PURPOSE, *, original_grants: Mapping[str, tuple[str, ...]] | None = None
+    ) -> tuple[dict[str, Any], PermitToken | None]:
         """A PolicyDecision for the requested source types and, when something is allowed, the token that proves it. Default is deny."""
         permitted: list[str] = []
         denied: list[dict[str, str]] = []
@@ -90,6 +92,8 @@ class PolicyEngine:
         bound: dict[str, tuple[str, str]] = {}
         for source_type in dict.fromkeys(requested):
             reason, grant_id, ceiling = self._judge(source_type, now, purpose)
+            if reason == "granted" and original_grants is not None and original_grants.get(source_type) != (grant_id, ceiling):
+                reason = "grant_revoked"
             if reason == "granted":
                 permitted.append(source_type)
                 grant_ids.append(grant_id or "")

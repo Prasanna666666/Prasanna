@@ -159,3 +159,50 @@ def test_nothing_in_the_term_table_is_readable_without_the_key(tmp_path):
     build_docs(index)
     index.close()
     assert b"secretword9" not in Path(tmp_path / "index.db").read_bytes()
+
+
+def test_one_common_mail_term_preserves_recency_ties_without_loading_every_body(tmp_path):
+    messages = [
+        {
+            "message_id": f"m{i:04d}@example.invalid",
+            "sender": "owner@example.invalid",
+            "date": f"2026-{1 + i % 12:02d}-{1 + i % 27:02d}T12:00:00+00:00",
+            "subject": "sharedtoken",
+            "body": "sharedtoken",
+        }
+        for i in range(600)
+    ]
+    mailbox = InMemoryMailbox(messages)
+    index = MailIndex(tmp_path / "m.db", KEY, mailbox, "mail", access=AllowAll())
+    index.scan()
+    while index.run(100)["pending"]:
+        pass
+    sizes = []
+    real = index._fetch
+    index._fetch = lambda keys: (sizes.append(len(keys)), real(keys))[1]  # type: ignore[method-assign]
+    want = brute_force_mail(index, "sharedtoken")
+    assert want == index.search("mail", "sharedtoken")
+    assert len(sizes) == 1 and sum(sizes) < len(messages) // 2
+
+
+def test_foreground_recency_bounds_are_recomputed_after_a_background_write(tmp_path):
+    files = {f"d{i:03d}.txt": "samequery" for i in range(240)}
+    index = make_docs(tmp_path, files, times=dict.fromkeys(files, 1_700_000_000))
+    build_docs(index)
+    fetch = index._fetch
+    revisions = []
+
+    def boundary(keys):
+        rows = fetch(keys)
+        if not revisions:
+            revisions.append(index._triage_revision)
+            # Update after the first bound adopts the previous order. A retry must
+            # now read this old late key even though the first optimistic rule would stop.
+            index._transaction(lambda: index._conn.execute("UPDATE docs SET mtime=mtime+1 WHERE rel_path='d239.txt'"))
+        return rows
+
+    index._fetch = boundary  # type: ignore[method-assign]
+    ranked = index.search("documents", "samequery")
+    assert revisions and index._triage_revision == revisions[0] + 1
+    assert ranked == brute_force_docs(index, "samequery")
+    assert ranked[0]["evidence"]["source_id"] == index._conn.execute("SELECT source_id FROM docs WHERE rel_path='d239.txt'").fetchone()[0]

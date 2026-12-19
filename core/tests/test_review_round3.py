@@ -10,7 +10,7 @@ import pytest
 from conftest import CORPUS, T0, FixtureStore, StubModel, World, grant, labels, passage, request
 
 from atlas_core.errors import CoreError
-from atlas_core.gate import GatedModel, GatedRetrieval
+from atlas_core.gate import ContextBuilder, GatedModel, GatedRetrieval
 from atlas_core.policy import InMemoryGrants, PermissionRevoked, PolicyEngine
 from atlas_core.service import SimulatedCrash
 from atlas_core.tasks import TERMINAL
@@ -93,8 +93,6 @@ def test_the_gate_never_reads_a_sensitivity_from_the_passage_itself(tmp_path):
     token = PolicyEngine(w.grants).decide(["documents"], T0)[1]
     assert token is not None
     forged = {**passage(DOC, 0, 10), "sensitivity": "low"}  # a passage carrying its own low label
-    from atlas_core.gate import ContextBuilder
-
     with pytest.raises(Exception, match="passage_not_permitted"):
         ContextBuilder(labels(w.sources)).build(token, "q", [forged], T0)
     model = StubModel()
@@ -122,8 +120,6 @@ def test_a_revoke_and_a_new_grant_ends_the_old_authority_even_though_the_type_is
         GatedRetrieval(labels()).fetch(token, spy, "q", T0, engine)
     assert spy.calls == []  # nothing was read under the stale authority
     model = StubModel()
-    from atlas_core.gate import ContextBuilder
-
     context = ContextBuilder(labels()).build(token, "q", [passage(DOC, 0, 10)], T0)
     with pytest.raises(PermissionRevoked):
         GatedModel(model, labels(), engine).generate(token, context, T0)
@@ -140,8 +136,6 @@ def test_a_ceiling_changed_in_place_ends_the_authority_the_model_gets_nothing(tm
     w.grants._grants[0]["max_sensitivity"] = "medium"  # the same grant, scope lowered (replaced) between mint and use
     assert engine.revalidate(token, T0) == (frozenset(), [{"source_type": "documents", "reason_code": "grant_revoked"}])
     model = StubModel()
-    from atlas_core.gate import ContextBuilder
-
     context = ContextBuilder(labels()).build(token, "q", [passage(DOC, 0, 10)], T0)  # built from the minted authority
     with pytest.raises(PermissionRevoked):
         GatedModel(model, labels(), engine).generate(token, context, T0)
@@ -461,3 +455,41 @@ def test_a_finished_answer_is_withheld_after_a_regrant_or_lower_ceiling_even_wit
         w.grants._grants[0]["max_sensitivity"] = "medium"
     served = json.dumps([w.service.answer(record["task_id"]), w.service.events_after(record["task_id"], 0)])
     assert "1250.50" not in served and SENTINEL_DOC not in served
+
+
+@pytest.mark.parametrize("change", ["text", "span", "revision"])
+def test_model_door_rejects_tampered_text_and_stale_snapshots(change):
+    store = FixtureStore()
+    permit = PolicyEngine(InMemoryGrants([grant("documents")])).decide(["documents"], T0)[1]
+    assert permit is not None
+    text = passage(DOC, 0, 10)
+    context = ContextBuilder(labels(store)).build(permit, "q", [text], T0)
+    if change == "text":
+        text["text"] = "This prose is not the referenced source text."
+    elif change == "span":
+        text["evidence"]["span"]["end"] = 9
+    else:
+        store.sources[DOC.source_id] = dataclasses.replace(DOC, text=DOC.text + " Source changed.")
+    model = StubModel()
+    with pytest.raises(Exception, match="passage_not_permitted"):
+        GatedModel(model, labels(store)).generate(permit, context, T0)
+    assert model.calls == []
+
+
+def test_exact_validation_reads_shared_source_once_per_batch_but_does_not_reuse_it_on_model_retry():
+    store = FixtureStore()
+    observed = []
+    get = store.get
+
+    def counted(source_id):
+        observed.append(source_id)
+        return get(source_id)
+
+    store.get = counted
+    gate = labels(store)
+    refs = [passage(DOC, 0, 8), passage(DOC, 8, 14), passage(DOC, 10, 20)]
+    assert list(gate.exact_batch(refs)) == ["medium", "medium", "medium"]
+    assert observed == [DOC.source_id]
+    store.sources[DOC.source_id] = dataclasses.replace(DOC, text=DOC.text + "Edited.")
+    assert list(gate.exact_batch(refs)) == [None, None, None]
+    assert observed == [DOC.source_id, DOC.source_id]

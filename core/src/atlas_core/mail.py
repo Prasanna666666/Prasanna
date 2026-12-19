@@ -8,7 +8,7 @@
   is a separate `body` part, so text inside a body that looks like "From: ..." can never be cited as the sender: a sender/date citation resolves only into the headers part.
 * **Exact evidence.** One passage = one stored header line (locator `message_part: headers`) or one paragraph of the body (locator `message_part: body`), each with its exact span and
   the hash of the whole stored text as the version. A message that changed or disappeared is unresolvable (re-read and re-hashed on every resolution).
-* **Attachments do not exist here.** Only five fields are ever taken from the adapter (id, sender, date, subject, body); anything else it returns is ignored and never stored, listed,
+* **Attachments do not exist in the index.** Only five fields are ever taken from the ordinary adapter (id, sender, date, subject, body); anything else it returns is ignored and never stored, listed,
   counted or exposed. Attachment content is the separate G-O18 package; the answer discloses `attachments_not_searched` through the existing rule.
 * **Hostile content is data.** A body can say anything; it widens no scope, changes no grant and triggers nothing (there is no action path here at all).
 """
@@ -29,8 +29,19 @@ from typing import Any, Protocol
 from kit.db import connect
 
 from .access import AccessCheck
+from .attachment_review import (
+    MAX_REVIEW_MESSAGE_BYTES,
+    AttachmentRefused,
+    AttachmentSnapshotChanged,
+    MailboxAttachmentTarget,
+    ReviewedAttachment,
+    SelectedAttachment,
+    list_selected_attachments,
+    review_selected_attachment,
+    search_mailbox_snapshot,
+)
 from .document_formats import paragraph_blocks
-from .documents import FETCH_CHUNK, IndexStore, terms
+from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, terms
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
 from .policy import PermissionRevoked
@@ -47,6 +58,10 @@ MAX_LIST_WORK = 200_000  # the most listing entries examined in one scan, whatev
 SCHEMA_VERSION = 5  # 2: the postings table (term -> message); 3: unspaced scripts indexed as bigrams (documents._tokens); 4 and 5: kept equal to documents.SCHEMA_VERSION, which the shared postings upgrade writes (5: single unspaced characters, NFKC)
 _ID = re.compile(r"[A-Za-z0-9._@<>+=-]{1,200}\Z")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class _ListingDeferred(Exception):
+    """The owner has foreground work; leave the last committed mailbox snapshot intact."""
 
 
 class MailError(Exception):
@@ -70,6 +85,31 @@ class Listed:
 class ListPage:
     items: list[Listed]
     next_cursor: str | None  # None: this was the last page
+    coverage_limited: bool = False  # the provider reached a bound or sampled only a window
+    window: tuple[str, str] | None = None  # exact UTC Calendar window used by the adapter, never a date inferred from its rows
+
+
+_WINDOW_ENDPOINTS = 2
+
+
+def _valid_window(window: object) -> bool:
+    if not isinstance(window, tuple) or len(window) != _WINDOW_ENDPOINTS or not all(isinstance(value, str) and value.endswith("Z") for value in window):
+        return False
+    try:
+        start, end = (datetime.fromisoformat(value) for value in window)
+        return start < end
+    except (ValueError, TypeError):
+        return False
+
+
+def _valid_page(page: object) -> bool:
+    return (
+        isinstance(page, ListPage)
+        and isinstance(page.items, (list, tuple))
+        and type(page.coverage_limited) is bool
+        and (page.next_cursor is None or isinstance(page.next_cursor, str))
+        and (page.window is None or (page.coverage_limited and _valid_window(page.window)))
+    )
 
 
 class Mailbox(Protocol):
@@ -137,7 +177,7 @@ class Parsed:
     date: str
     subject: str
     body: str
-    sort_ts: float
+    sort_ts: float | None
 
     def text(self) -> str:
         return "\n".join((f"From: {self.sender}", f"Date: {self.date}", f"Subject: {self.subject}", self.body))
@@ -178,18 +218,22 @@ def _epoch_or_floor(stamp: Any) -> float:
         return float("-inf")
 
 
-def parse(raw: dict[str, Any] | None) -> Parsed:
+def parse(raw: dict[str, Any] | None, *, allow_unknown_date: bool = False) -> Parsed:
     """Strict and bounded. Only five fields are read; a missing, mistyped, oversized, control-character or unparseable-date record is an explicit outcome, never repaired."""
     if not isinstance(raw, dict):
         raise MailError("unreadable")
     message_id = _field(raw, "message_id", limit=200)
     if not _ID.match(message_id):
         raise MailError("malformed_message")
-    date = _field(raw, "date", limit=64)
-    try:
-        stamp = to_epoch(date)
-    except ValueError:
-        raise MailError("malformed_message") from None
+    stamp: float | None
+    if allow_unknown_date and raw.get("date") == "":
+        date, stamp = "Not recorded", None
+    else:
+        date = _field(raw, "date", limit=64)
+        try:
+            stamp = to_epoch(date)
+        except (ValueError, OverflowError, OSError):
+            raise MailError("malformed_message") from None
     body = raw.get("body")
     if not isinstance(body, str):
         raise MailError("malformed_message")
@@ -219,13 +263,41 @@ class _Guarded:
     def __init__(self, mailbox: Mailbox, guard: Callable[[], None]) -> None:
         self._mailbox, self._guard = mailbox, guard
 
-    def list_page(self, cursor: str | None, limit: int) -> ListPage:
-        self._guard()
-        return self._mailbox.list_page(cursor, limit)
+    def list_page(self, cursor: str | None, limit: int, yield_to: Callable[[], bool] | None = None) -> ListPage:
+        def checkpoint() -> None:
+            self._guard()
+            if yield_to is not None and yield_to():
+                raise _ListingDeferred
+
+        checkpoint()
+        method = getattr(self._mailbox, "list_page_guarded", None)
+        page = method(cursor, limit, checkpoint) if callable(method) else self._mailbox.list_page(cursor, limit)
+        checkpoint()
+        return page
 
     def read(self, message_id: str) -> dict[str, Any] | None:
         self._guard()
-        return self._mailbox.read(message_id)
+        method = getattr(self._mailbox, "read_guarded", None)
+        message = method(message_id, self._guard) if callable(method) else self._mailbox.read(message_id)
+        self._guard()
+        return message
+
+    def supports_attachment_snapshot(self) -> bool:
+        return callable(getattr(self._mailbox, "attachment_snapshot", None))
+
+    def review_snapshot(self, message_id: str, version: str, checkpoint: Callable[[], None]) -> bytes:
+        """Separate capability; ordinary listing and reading cannot call it."""
+        self._guard()
+        checkpoint()
+        reader = getattr(self._mailbox, "attachment_snapshot", None)
+        if not callable(reader):
+            raise AttachmentRefused("attachment_message_unavailable")
+        raw = reader(message_id, version, checkpoint=checkpoint)
+        checkpoint()
+        self._guard()
+        if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_REVIEW_MESSAGE_BYTES:
+            raise AttachmentRefused("attachment_message_oversized")
+        return raw
 
 
 _SCHEMA = """
@@ -240,7 +312,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 class MailIndex(IndexStore):
     """The encrypted, restart-safe index of one mailbox. A message's state change (and its stored fields) commits as ONE transaction; re-running any step is harmless."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - separate source permissions and selected-attachment authority
         self,
         path: Path,
         key: str | None,
@@ -250,12 +322,15 @@ class MailIndex(IndexStore):
         sensitivity: str | None = None,
         *,
         access: AccessCheck,
+        attachment_permitted: Callable[[], bool] | None = None,
     ) -> None:
         rules = rules or load_rules()
         label = sensitivity or rules.sensitivity_of(source_type)
         if label not in rules.raw["sensitivity_order"]:
             raise ValueError("unknown sensitivity")
         self.source_type, self.label, self._access = source_type, label, access
+        self._attachment_scope = rules.attachment_type if source_type == rules.mail_index_source else None
+        self._attachment_permitted = attachment_permitted
         self._mailbox = _Guarded(mailbox, self._require)
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
@@ -281,17 +356,23 @@ class MailIndex(IndexStore):
             raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
 
     # -- scanning: what the mailbox lists now (identities, change markers, dates: no body) ---------------------------------------------------------------------
-    def scan(self) -> None:
+    def scan(self, *, yield_to: Callable[[], bool] | None = None) -> bool:
         """Record what the mailbox holds now: at most MAX_MESSAGES, the newest. New or changed messages become pending (their stored text is dropped at once), vanished ones are
         forgotten, and the scan counts as complete only when this whole step has committed. The (possibly slow) listing runs OUTSIDE the index lock, and every write re-checks
         access inside its own transaction, so a revocation during the listing can never leave listed metadata behind."""
         self._require()
         self._transaction(lambda: self._set_meta("scan_state", "running"))
         self._hit("scan:begin")
-        listed, malformed, cut_off = self._list_bounded()
-        self._transaction(lambda: self._apply_scan(listed, malformed, cut_off))
+        try:
+            report = self._list_bounded(yield_to=yield_to)
+            if report is None or (yield_to is not None and yield_to()):
+                return False
+            self._transaction(lambda: self._apply_scan(*report, yield_to=yield_to))
+        except _ListingDeferred:
+            return False  # keep the previous generation and don't infer deletions from preemption
+        return True
 
-    def _list_bounded(self) -> tuple[list[Listed], int, bool]:
+    def _list_bounded(self, *, yield_to: Callable[[], bool] | None = None) -> tuple[list[Listed], int, bool, tuple[str, str] | None] | None:
         """The newest MAX_MESSAGES VALID entries of the mailbox, by consuming bounded pages, plus how many entries were malformed, plus whether the mailbox was NOT fully admitted.
         Memory is bounded by MAX_MESSAGES and work by MAX_LIST_WORK (and the number of pages by a fixed count), whatever the adapter returns. Everything the adapter returns is
         untrusted: a page of the wrong shape ends the scan with a non-content error before anything is written; an entry of the wrong shape or type is counted, never used.
@@ -303,12 +384,19 @@ class MailIndex(IndexStore):
         cursor: str | None = None
         work = pages = malformed = 0
         over, exhausted = False, False
+        window: tuple[str, str] | None = None
         while pages <= 2 * (MAX_LIST_WORK // PAGE_SIZE) + 2:
+            if yield_to is not None and yield_to():
+                return None
+            self._require()
             pages += 1
-            page = self._mailbox.list_page(cursor, PAGE_SIZE)
-            if not (isinstance(page, ListPage) and isinstance(page.items, (list, tuple)) and (page.next_cursor is None or isinstance(page.next_cursor, str))):
+            page = self._mailbox.list_page(cursor, PAGE_SIZE, yield_to)
+            if not _valid_page(page):
                 raise MailError("malformed_listing")  # nothing has been written: the previous index stands, and this scan never completes
-            over = over or len(page.items) > PAGE_SIZE  # a page larger than asked for is never consumed past the limit
+            if (page.window is not None and self.source_type != "calendar") or (pages > 1 and page.window != window):
+                raise MailError("malformed_listing")
+            window = page.window
+            over = over or page.coverage_limited or len(page.items) > PAGE_SIZE  # a larger page is never consumed past the limit
             for raw in page.items[:PAGE_SIZE]:
                 work += 1
                 item = _valid_entry(raw)
@@ -325,19 +413,31 @@ class MailIndex(IndexStore):
             if work >= MAX_LIST_WORK:
                 break
         newest = [entry[3] for entry in sorted(heap, key=lambda e: (e[0], e[1], e[2]), reverse=True)]
-        return newest, malformed, not exhausted or over or work - malformed > MAX_MESSAGES
+        return newest, malformed, not exhausted or over or work - malformed > MAX_MESSAGES, window
 
-    def _apply_scan(self, listed: list[Listed], malformed: int, cut_off: bool) -> None:
+    def _apply_scan(
+        self, listed: list[Listed], malformed: int, cut_off: bool, window: tuple[str, str] | None, *, yield_to: Callable[[], bool] | None = None
+    ) -> None:
+        def checkpoint() -> None:
+            if yield_to is not None and yield_to():
+                raise _ListingDeferred
+
         gen = int(self._meta("generation", "0")) + 1
         for item in listed:
+            checkpoint()
             self._note(item, gen)
+            self._hit("scan:staged")
         for ordinal in range(min(malformed, MAX_MALFORMED_ROWS)):
+            checkpoint()
             self._note_malformed(ordinal, gen)  # a failed row with a synthetic identity: the malformed value itself is never stored
+        checkpoint()
         self._hit("scan:mid")
         self._conn.execute("DELETE FROM postings WHERE key IN (SELECT message_id FROM msgs WHERE seen_gen < ?)", (gen,))
         self._conn.execute("DELETE FROM msgs WHERE seen_gen < ?", (gen,))
         self._set_meta("generation", str(gen))
         self._set_meta("scan_cut_off", "1" if cut_off or malformed > MAX_MALFORMED_ROWS else "0")
+        self._set_meta("scan_window_start", window[0] if window is not None else "")
+        self._set_meta("scan_window_end", window[1] if window is not None else "")
         self._set_meta("scan_state", "done")
 
     def _note_malformed(self, ordinal: int, gen: int) -> None:
@@ -392,7 +492,7 @@ class MailIndex(IndexStore):
         parsed: Parsed | None = None
         status, reason = "indexed", None
         try:
-            parsed = parse(self._mailbox.read(message_id))
+            parsed = parse(self._mailbox.read(message_id), allow_unknown_date=self.source_type in {"notes", "contacts"})
             if parsed.message_id != message_id:
                 raise MailError("malformed_message")  # a record that is not the one asked for
         except MailError as error:
@@ -406,12 +506,18 @@ class MailIndex(IndexStore):
         if parsed is not None:
             fields = (sha256_text(parsed.text()), parsed.sort_ts, parsed.sender, parsed.date, parsed.subject, parsed.body)
         changed = self._conn.execute(
-            "UPDATE msgs SET status=?, reason=?, content_sha=?, sort_ts=COALESCE(?, sort_ts), sender=?, date=?, subject=?, body=? WHERE message_id=? AND status='pending'",
-            (status, reason, *fields, message_id),
+            "UPDATE msgs SET status=?, reason=?, content_sha=?, sort_ts=CASE WHEN ?='indexed' THEN ? ELSE sort_ts END, "
+            "sender=?, date=?, subject=?, body=? WHERE message_id=? AND status='pending'",
+            (status, reason, fields[0], status, *fields[1:], message_id),
         ).rowcount
         if changed and parsed is not None:
             self._post(message_id, parsed.text())
         self._hit("msg:mid_commit")
+
+    def _discard_cached_text(self) -> None:
+        self._conn.execute(
+            "UPDATE msgs SET status='pending', reason=NULL, content_sha=NULL, sender=NULL, date=NULL, subject=NULL, body=NULL WHERE status='indexed'"
+        )
 
     def purge(self) -> None:
         """Drop every stored message and status: used when the source is revoked or re-designated."""
@@ -434,7 +540,10 @@ class MailIndex(IndexStore):
             }
             missing = self._conn.execute("SELECT count(*) AS n FROM msgs WHERE sort_ts IS NULL AND status != 'failed'").fetchone()["n"]
             newest = self._conn.execute("SELECT max(sort_ts) AS t FROM msgs WHERE status='indexed'").fetchone()["t"]
-            scan_done = self._meta("scan_state") == "done" and self._meta("scan_cut_off") != "1"
+            listing_finished = self._meta("scan_state") == "done"
+            limited = listing_finished and self._meta("scan_cut_off") == "1"
+            scan_done = listing_finished and not limited
+            start, end = self._meta("scan_window_start"), self._meta("scan_window_end")
             paused = self._meta("paused") or None
         out = {
             "total": sum(counts.values()),
@@ -445,11 +554,35 @@ class MailIndex(IndexStore):
             "reasons": reasons,
             "failed_reasons": failed_reasons,
             "scan_complete": scan_done,
+            **({"coverage_limited": True} if limited else {}),
+            **({"coverage_window": {"starts_at": start, "ends_at": end}} if limited and start and end else {}),
             "paused": paused,
             "newest_ts": None if newest is None else float(newest),  # seconds since the epoch, UTC: compared as numbers, formatted only for display
         }
         out["complete"] = scan_done and paused is None and out["pending"] == 0 and out["failed"] == 0
         return out
+
+    def unreadable(self, limit: int = TRIAGE_LIMIT, *, offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
+        """Failed message bodies, not attachments. Return no mailbox IDs, envelope fields, paths or body text."""
+        if not self._access.permitted(self.source_type):
+            return [], False
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source_id, reason, sort_ts FROM msgs WHERE status='failed' ORDER BY sort_ts DESC, source_id LIMIT ? OFFSET ?",
+                (limit + 1, offset),
+            ).fetchall()
+        reasons = {"malformed_message": "corrupt", "corrupt": "corrupt", "oversized": "too_large"}
+        return [
+            {
+                "file_id": r["source_id"], "format": "message",
+                "reason_code": reasons.get(r["reason"], "extraction_failed"),
+                "size_bytes": None, "modified": None, "message_date": iso_utc(r["sort_ts"]),
+            }
+            for r in rows[:limit]
+        ], len(rows) > limit  # fmt: skip
+
+    def _unreadable_count(self) -> int:
+        return int(self._conn.execute("SELECT COUNT(*) FROM msgs WHERE status='failed'").fetchone()[0])
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
         """UC-005: every indexed item's content hash and date, by source id (no content). None while this source is not permitted."""
@@ -473,9 +606,146 @@ class MailIndex(IndexStore):
             return None
         return StoredSource(row["source_id"], self.source_type, parsed.text(), parts=parsed.parts(), sensitivity=self.label, dated=_dated(row["sort_ts"]))
 
+    def priority_metadata(self, source_id: str) -> tuple[str, str, str] | None:
+        """Read only one currently verified message's subject, date and exact version for an owner mark."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM msgs WHERE source_id=? AND status='indexed'", (source_id,)).fetchone()
+        parsed = self._current(row) if row is not None else None
+        if parsed is None or not self._access.permitted(self.source_type):
+            return None
+        return parsed.subject, parsed.date, str(row["content_sha"])
+
+    def attachment_review_available(self, current_authority: Callable[[], bool]) -> bool:
+        return self._mailbox.supports_attachment_snapshot() and self._attachment_allowed(current_authority)
+
+    def review_attachment_choices(self, source_id: str, expected_body: str, current_authority: Callable[[], bool]) -> dict[str, Any]:
+        """Owner request only: list one chosen message's quarantined choices; never add them to the index."""
+        raw = self._attachment_bytes(source_id, expected_body, current_authority)
+        choices, blocked = list_selected_attachments(raw)
+        self._require_attachment(current_authority)
+        return {
+            "message_sha256": hashlib.sha256(raw).hexdigest(),
+            "choices": [{"path": list(path), "name": label} for path, label in choices],
+            "blocked": blocked,
+        }
+
+    def review_attachment(
+        self,
+        source_id: str,
+        expected_body: str,
+        selection: SelectedAttachment,
+        current_authority: Callable[[], bool],
+    ) -> ReviewedAttachment:
+        """Read only one exact selected MIME part with an independent, still-current review grant."""
+        return review_selected_attachment(
+            selection,
+            read_message_snapshot=lambda: self._attachment_bytes(source_id, expected_body, current_authority),
+            current_authority=lambda: self._attachment_allowed(current_authority),
+        )
+
+    def attachment_search_targets(self, limit: int, current_authority: Callable[[], bool]) -> tuple[tuple[MailboxAttachmentTarget, ...], bool]:
+        self._require_attachment(current_authority)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source_id,content_sha,version FROM msgs WHERE status='indexed' AND content_sha IS NOT NULL AND version IS NOT NULL "
+                "ORDER BY sort_ts DESC,message_id LIMIT ?",
+                (limit + 1,),
+            ).fetchall()
+        self._require_attachment(current_authority)
+        partial = len(rows) > limit or not self.coverage()["complete"]
+        return tuple(MailboxAttachmentTarget(str(row["source_id"]), str(row["content_sha"]), str(row["version"])) for row in rows[:limit]), partial
+
+    def search_attachment_message(
+        self,
+        target: MailboxAttachmentTarget,
+        pattern: re.Pattern[str],
+        current_authority: Callable[[], bool],
+        before_deadline: Callable[[], bool],
+    ) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]], bool]:
+        raw = self._attachment_bytes(target.source_id, target.body_version, current_authority, expected_listing=target.listing_version)
+        found, scans, partial = search_mailbox_snapshot(raw, pattern, lambda: self._attachment_allowed(current_authority), before_deadline)
+        row = self._attachment_row(target.source_id)
+        self._require_attachment(current_authority)
+        if row is None or row["content_sha"] != target.body_version or row["version"] != target.listing_version:
+            raise AttachmentRefused("attachment_message_changed")
+        return str(row["subject"] or ""), hashlib.sha256(raw).hexdigest(), found, scans, partial
+
+    def inspect_mailbox_attachment(
+        self,
+        target: MailboxAttachmentTarget,
+        selection: SelectedAttachment,
+        current_authority: Callable[[], bool],
+    ) -> ReviewedAttachment:
+        return review_selected_attachment(
+            selection,
+            read_message_snapshot=lambda: self._attachment_bytes(
+                target.source_id,
+                target.body_version,
+                current_authority,
+                expected_listing=target.listing_version,
+            ),
+            current_authority=lambda: self._attachment_allowed(current_authority),
+        )
+
+    def _attachment_allowed(self, current_authority: Callable[[], bool]) -> bool:
+        # The caller binds the active owner and the grant generations; the
+        # data layer also requires both scopes independently at every byte boundary.
+        return (
+            self._attachment_scope is not None
+            and current_authority()
+            and self._access.permitted(self.source_type)
+            and (self._attachment_permitted() if self._attachment_permitted is not None else self._access.permitted(self._attachment_scope))
+        )
+
+    def _require_attachment(self, current_authority: Callable[[], bool]) -> None:
+        if not self._attachment_allowed(current_authority):
+            raise AttachmentRefused("attachment_permission_changed")
+
+    def _attachment_row(self, source_id: str):
+        with self._lock:
+            return self._conn.execute("SELECT * FROM msgs WHERE source_id=? AND status='indexed'", (source_id,)).fetchone()
+
+    def _attachment_bytes(
+        self,
+        source_id: str,
+        expected_body: str,
+        current_authority: Callable[[], bool],
+        *,
+        expected_listing: str | None = None,
+    ) -> bytes:
+        def checkpoint() -> None:
+            self._require_attachment(current_authority)
+
+        checkpoint()
+        row = self._attachment_row(source_id)
+        if (
+            row is None
+            or row["content_sha"] != expected_body
+            or not row["version"]
+            or (expected_listing is not None and row["version"] != expected_listing)
+            or self._current(row) is None
+        ):
+            checkpoint()
+            raise AttachmentRefused("attachment_message_changed")
+        try:
+            raw = self._mailbox.review_snapshot(row["message_id"], row["version"], checkpoint)
+        except PermissionRevoked:
+            raise AttachmentRefused("attachment_permission_changed") from None
+        except AttachmentSnapshotChanged:
+            raise AttachmentRefused("attachment_message_changed") from None
+        except OSError:
+            raise AttachmentRefused("attachment_message_unavailable") from None
+        if self._current(row) is None or self._attachment_row(source_id) != row:
+            checkpoint()
+            raise AttachmentRefused("attachment_message_changed")
+        checkpoint()
+        return raw
+
     def _current(self, row: Any) -> Parsed | None:
         try:
-            parsed = parse(self._mailbox.read(row["message_id"]))
+            parsed = parse(self._mailbox.read(row["message_id"]), allow_unknown_date=self.source_type in {"notes", "contacts"})
         except (MailError, PermissionRevoked):
             return None
         if parsed.message_id == row["message_id"] and sha256_text(parsed.text()) != row["content_sha"]:
@@ -503,7 +773,14 @@ class MailIndex(IndexStore):
         if source_type != self.source_type or not words:
             return []
         self._require()
-        return self._rank(words, self._fetch, self._passages, lambda row: (-(row["sort_ts"] or 0.0), row["message_id"]), lambda sid: self.get(sid) is not None)
+        return self._rank(
+            words,
+            self._fetch,
+            self._passages,
+            lambda row: (-(row["sort_ts"] or 0.0), row["message_id"]),
+            lambda sid: self.get(sid) is not None,
+            ordered=lambda value: self._ordered_bounds(value, "JOIN msgs m ON m.message_id=p.key", "m.sort_ts"),
+        )
 
     def _fetch(self, keys: list[str]) -> list[Any]:
         rows: list[Any] = []

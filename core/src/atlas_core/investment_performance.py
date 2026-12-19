@@ -1,0 +1,139 @@
+"""Read-only portfolio returns from explicit valuations at every external cash flow."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from fractions import Fraction
+from typing import Any
+
+from .investment_snapshot import BASIS_POINTS, AllocationSnapshot, SnapshotError
+
+MAX_PERIODS = 120
+MAX_AMOUNT = 10**15
+MAX_BENCHMARK_LABEL = 64
+_FIELDS = {"start", "end", "opening_minor", "before_flow_minor", "external_flow_minor"}
+
+
+@dataclass(frozen=True)
+class Drawdown:
+    drop_bps: int
+    peak: str | None
+    trough: str | None
+
+
+@dataclass(frozen=True)
+class Performance:
+    start: str
+    end: str
+    currency: str
+    period_count: int
+    return_bps: int
+    net_external_flow_minor: int
+    deposited_minor: int
+    withdrawn_minor: int
+    value_change_excluding_flows_minor: int
+    drawdown: Drawdown
+
+
+def _date(value: Any) -> date:
+    try:
+        if isinstance(value, str):
+            day = date.fromisoformat(value)
+            if day.isoformat() == value:
+                return day
+    except ValueError:
+        pass
+    raise SnapshotError("invalid_performance_date")
+
+
+def _amount(value: Any, minimum: int) -> int:
+    if type(value) is not int or not minimum <= value <= MAX_AMOUNT:
+        raise SnapshotError("invalid_performance_amount")
+    return value
+
+
+def _round_bps(value: Fraction) -> int:
+    numerator = abs(value.numerator) * BASIS_POINTS
+    magnitude = (2 * numerator + value.denominator) // (2 * value.denominator)
+    if magnitude > MAX_AMOUNT:
+        raise SnapshotError("performance_out_of_range")
+    return -magnitude if value < 0 else magnitude
+
+
+def time_weighted(value: Any, snapshot: AllocationSnapshot) -> Performance:
+    """Compound each period's pre-flow value over its opening; require the full chain to reconcile."""
+    if snapshot.reporting_currency is None:
+        raise SnapshotError("performance_requires_one_currency")
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_PERIODS:
+        raise SnapshotError("invalid_performance_periods")
+    first = previous = None
+    closing = deposited = withdrawn = value_change = 0
+    ratio = peak = Fraction(1)
+    largest_drop = Fraction(0)
+    peak_day = drop_high = drop_low = None
+    for row in value:
+        if not isinstance(row, dict) or set(row) != _FIELDS:
+            raise SnapshotError("invalid_performance_period")
+        start, end = _date(row["start"]), _date(row["end"])
+        opening, before = _amount(row["opening_minor"], 1), _amount(row["before_flow_minor"], 0)
+        flow = _amount(row["external_flow_minor"], -MAX_AMOUNT)
+        if start >= end or (previous is not None and (start != previous or opening != closing)):
+            raise SnapshotError("performance_does_not_reconcile")
+        first = first or start
+        previous = end
+        closing = before + flow
+        if not 0 <= closing <= MAX_AMOUNT:
+            raise SnapshotError("invalid_performance_amount")
+        deposited += max(flow, 0)
+        withdrawn += max(-flow, 0)
+        value_change += before - opening
+        ratio *= Fraction(before, opening)
+        peak_day = peak_day or start
+        if ratio > peak:
+            peak, peak_day = ratio, end
+        drop = (peak - ratio) / peak
+        if drop > largest_drop:
+            largest_drop, drop_high, drop_low = drop, peak_day, end
+    if first is None or previous != snapshot.priced_on or closing != snapshot.total_minor:
+        raise SnapshotError("performance_does_not_reconcile")
+    return Performance(
+        first.isoformat(),
+        snapshot.priced_on.isoformat(),
+        snapshot.reporting_currency,
+        len(value),
+        _round_bps(ratio - 1),
+        deposited - withdrawn,
+        deposited,
+        withdrawn,
+        value_change,
+        Drawdown(_round_bps(largest_drop), drop_high.isoformat() if drop_high else None, drop_low.isoformat() if drop_low else None),
+    )
+
+
+@dataclass(frozen=True)
+class Benchmark:
+    label: str
+    return_bps: int
+    portfolio_minus_bps: int
+
+
+def compare_benchmark(raw: Any, history: Performance | None) -> Benchmark:
+    """Compare user-supplied total-return levels only over the same dates and currency."""
+    fields = {"label", "currency", "start", "end", "opening_level", "closing_level"}
+    if history is None or not isinstance(raw, dict) or set(raw) != fields:
+        raise SnapshotError("invalid_benchmark")
+    if (raw["currency"], raw["start"], raw["end"]) != (history.currency, history.start, history.end):
+        raise SnapshotError("unaligned_benchmark")
+    label = raw["label"]
+    if (
+        not isinstance(label, str)
+        or not 1 <= len(label) <= MAX_BENCHMARK_LABEL
+        or not label.isascii()
+        or not all(c.isalnum() or c in " ._-" for c in label)
+        or not label.strip()
+    ):
+        raise SnapshotError("invalid_benchmark")
+    opening, closing = _amount(raw["opening_level"], 1), _amount(raw["closing_level"], 0)
+    bps = _round_bps(Fraction(closing, opening) - 1)
+    return Benchmark(label, bps, history.return_bps - bps)

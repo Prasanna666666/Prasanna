@@ -5,6 +5,7 @@ Linux (SO_PEERCRED) is exercised here. The macOS branch (LOCAL_PEERCRED) is NOT 
 
 from __future__ import annotations
 
+import errno
 import http.client
 import json
 import os
@@ -233,13 +234,68 @@ def test_a_live_sockets_path_is_never_unlinked_but_a_stale_one_is_replaced(tmp_p
         probe.close()
     finally:
         live.close()
-    # now it is stale (a bound socket file with nothing listening), and a plain leftover file is stale too
+    # Only a stale owned socket can be replaced; an ordinary file is never a socket.
     assert path.exists()
     server = serve_unix(path, object())  # type: ignore[arg-type]
     server.server_close()
     path.unlink()
     path.write_text("leftover")
-    serve_unix(path, object()).server_close()  # type: ignore[arg-type]
+    with pytest.raises(OSError, match="left unchanged"):
+        serve_unix(path, object())  # type: ignore[arg-type]
+    assert path.read_text() == "leftover"
+
+
+def test_unconfirmed_or_symbolic_socket_path_is_preserved_without_binding(tmp_path, monkeypatch):
+    from atlas_core import transport
+
+    path = tmp_path / "core.sock"
+    original = tmp_path / "protected-file"
+    original.write_text("owner file")
+    path.symlink_to(original)
+    with pytest.raises(OSError, match="symbolic link"):
+        serve_unix(path, object())  # type: ignore[arg-type]
+    assert path.is_symlink() and original.read_text() == "owner file"
+    path.unlink()
+    path.write_text("unknown socket node")
+    with pytest.raises(OSError, match="not a socket owned"):
+        serve_unix(path, object())  # type: ignore[arg-type]
+    assert path.read_text() == "unknown socket node"
+    # Synthetic socket node in the portable environment: no real bind is required
+    # to assert an inconclusive probe must not replace the path.
+    monkeypatch.setattr(transport, "_owned_socket_node", lambda _: True)
+
+    class Probe:
+        def settimeout(self, _):
+            pass
+
+        def connect_ex(self, _):
+            return errno.EACCES
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(transport.socket, "socket", lambda *_args: Probe())
+    with pytest.raises(OSError, match="could not be checked safely"):
+        serve_unix(path, object())  # type: ignore[arg-type]
+    assert path.read_text() == "unknown socket node"
+
+
+def test_replaced_socket_name_is_not_unlinked_after_the_stale_file_check(tmp_path, monkeypatch):
+    from atlas_core import transport
+
+    path, moved = tmp_path / "core.sock", tmp_path / "old.sock"
+    path.write_text("stale test node")
+
+    def replace(name):
+        name.rename(moved)
+        name.write_text("replacement")
+        return False
+
+    monkeypatch.setattr(transport, "_owned_socket_node", lambda _: True)
+    monkeypatch.setattr(transport, "_answers", replace)
+    with pytest.raises(OSError, match="changed while it was being checked"):
+        serve_unix(path, object())  # type: ignore[arg-type]
+    assert path.read_text() == "replacement" and moved.read_text() == "stale test node"
 
 
 def test_close_waits_for_a_request_in_flight_and_reports_one_that_outlasts_the_deadline(served):
@@ -370,3 +426,60 @@ def test_an_already_open_signed_stream_closes_when_the_core_begins_to_shut_down(
     events, closed = _events_until_closed(response)
     conn.close()
     assert closed and events == []
+
+
+def test_private_socket_directory_symlink_is_refused_without_changing_target(tmp_path):
+    target = tmp_path / "destination"
+    target.mkdir(mode=0o755)
+    before = target.stat().st_mode
+    alias = tmp_path / "socket-parent"
+    alias.symlink_to(target, target_is_directory=True)
+    with pytest.raises(OSError):
+        serve_unix(alias / "s", None)
+    assert target.stat().st_mode == before
+    assert list(target.iterdir()) == []
+
+
+def test_private_socket_closes_bound_server_without_removing_a_replacement(tmp_path, monkeypatch):
+    from atlas_core import transport
+
+    closed = []
+
+    class BoundServer:
+        def __init__(self, path, *_args):
+            Path(path).write_text("replacement")
+
+        def server_close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(transport, "UnixServer", BoundServer)
+    path = tmp_path / "s"
+    with pytest.raises(OSError, match="replaced after binding"):
+        serve_unix(path, None)
+    assert closed == [True]
+    assert path.read_text() == "replacement"
+
+
+def test_local_transport_calls_delivery_guard_before_emitting_any_headers_or_private_bytes():
+    from io import BytesIO
+
+    from atlas_core.api import Response
+    from atlas_core.errors import CoreError
+    from atlas_core.transport import LocalHandler
+
+    events = []
+    handler = object.__new__(LocalHandler)
+    handler.wfile = BytesIO()
+    handler.send_response = lambda status: events.append(("status", status))
+    handler.send_header = lambda key, value: events.append((key, value))
+    handler.end_headers = lambda: events.append(("end", None))
+
+    def refused():
+        events.append(("control", "checked"))
+        raise CoreError("source_denied")
+
+    LocalHandler._reply(handler, Response(200, {"private-header": "private value"}, b"known private fixture", delivery_guard=refused))
+    assert events[:2] == [("control", "checked"), ("status", 403)]
+    assert not any(key == "private-header" for key, _value in events)
+    assert b"known private fixture" not in handler.wfile.getvalue()
+    assert json.loads(handler.wfile.getvalue())["code"] == "source_denied"

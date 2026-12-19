@@ -20,7 +20,7 @@ from atlas_core.access import GRANTED, MISSING, UNKNOWN, AllowAll
 from atlas_core.designation import AnchorError, DesignationStore, Intent, OnboardingDecision
 from atlas_core.host import HostEnv, HostOptions, HostUnavailable, build_config, load_manifest
 from atlas_core.macos import MAX_EMLX_BYTES, EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError, KeychainItems
-from atlas_core.mail import MailIndex
+from atlas_core.mail import MailError, MailIndex
 from atlas_core.models import canonical
 
 
@@ -380,6 +380,43 @@ def test_a_whole_core_built_by_the_host_indexes_documents_and_apple_mail_after_c
         shutil.rmtree(short, ignore_errors=True)
 
 
+def test_host_round_keeps_attachment_review_unavailable_with_only_a_mail_body_grant(tmp_path):
+    from conftest import SENTINEL_QUESTION  # noqa: F401
+    from core_factory import StubRuntime
+
+    from atlas_core.app import Core
+    from atlas_core.attachment_review import AttachmentRefused
+    from atlas_core.mail import source_id_for
+
+    root = tmp_path / "Mail"
+    emlx(root / "INBOX.mbox/Messages/2.emlx", MULTI, 1_700_000_100)
+    config = build_config(
+        tmp_path / "data",
+        tmp_path / "not-started.sock",
+        "boot-code-0123456789abc",
+        HostOptions(mail=("mail", root)),
+        HostEnv("darwin", FakeSecurity(), "owner", runtime=StubRuntime()),
+    )
+    core = Core(config)
+    try:
+        assert core.api._selected_attachments is None  # the shipped host still cannot expose draft review routes
+        core.designation.apply(OnboardingDecision(enable=frozenset({"mail"})), "request-host-mail-only")
+        for _ in range(10):
+            core.tick()
+            if core.indexes["mail"].coverage()["complete"]:
+                break
+        index = core.indexes["mail"]
+        source_id = source_id_for("<m2@example.invalid>")
+        stored = index.get(source_id)
+        assert stored is not None and "Body words here." in stored.text and "secret-name" not in stored.text
+        with pytest.raises(AttachmentRefused, match="attachment_permission_changed"):
+            index.review_attachment_choices(source_id, stored.version_sha256, lambda: True)
+        core.designation.withdraw("mail", "request-host-mail-withdraw")
+        assert index.get(source_id) is None and index.coverage()["total"] == 0
+    finally:
+        core.close()
+
+
 # --- path confinement: no pathname is validated and then reopened (review 6012871766) ---------------------------------------------------------------------------
 
 OUTSIDE = (
@@ -479,7 +516,8 @@ def test_the_size_limit_and_a_fifo_and_a_symlinked_root_are_handled_without_foll
     assert box.read("<q1@example.invalid>")["subject"] == "Quote"
     link = tmp_path / "RootLink"
     link.symlink_to(root)
-    assert EmlxMailbox(link).list_page(None, 10).items == []  # a designated root that is itself a link is not followed
+    with pytest.raises(MailError, match="source_unavailable"):
+        EmlxMailbox(link).list_page(None, 10)  # a linked root is refused, not reported empty
 
 
 def test_a_value_that_is_not_plain_is_encoded_before_it_reaches_the_security_command_parser_and_decoded_on_read():
@@ -781,8 +819,8 @@ def test_a_delimiter_of_an_enclosing_multipart_while_an_inner_one_is_open_ends_t
     )  # not one byte after the premature delimiter line
 
 
-def test_a_same_size_edit_that_keeps_the_mtime_is_refused_at_once_and_indexed_again_without_a_new_marker(tmp_path):
-    """ATLAS-MAIL-024: the change marker (size and mtime) cannot see this edit; the guarded read can, so the row goes back to pending and the new text becomes searchable."""
+def test_a_same_size_edit_that_keeps_the_mtime_is_refused_before_rescan_and_indexed_again(tmp_path):
+    """ATLAS-MAIL-024: even before a rescan observes the changed inode metadata, the guarded read refuses an edited body and requeues it."""
     path = emlx(tmp_path / "x/1.emlx", PLAIN, 1_700_000_000)
     index = MailIndex(tmp_path / "mail.db", KEY, EmlxMailbox(tmp_path / "x"), "mail", access=AllowAll())
     index.scan()
@@ -799,3 +837,493 @@ def test_a_same_size_edit_that_keeps_the_mtime_is_refused_at_once_and_indexed_ag
         pass
     found = list(index.search("mail", "total due euro"))
     assert found and "1250.99" in found[0]["text"] and "1250.50" not in found[0]["text"]
+
+
+def test_scheduled_backup_engine_requires_an_explicit_keychain_phrase_and_does_not_rotate_it(tmp_path):
+    from atlas_core.backup import BackupError
+    from atlas_core.maintenance import BACKUP_PHRASE_ITEM, configure_backup_phrase
+
+    data = tmp_path / "atlas"
+    lock = tmp_path / "account-lock"
+    security = FakeSecurity()
+    env = HostEnv("darwin", security, "owner", runtime=object(), restore_lock=lock)
+    config = build_config(data, tmp_path / "socket", None, env=env)
+    items = KeychainItems("owner", security)
+    try:
+        assert config.backups is not None
+        assert items.read(BACKUP_PHRASE_ITEM) is None
+        folder = tmp_path / "backups"
+        with pytest.raises(BackupError) as missing:
+            config.backups.make(folder)
+        assert missing.value.code == "recovery_phrase_not_set" and not folder.exists()
+        phrase = "synthetic testing recovery phrase"
+        configure_backup_phrase(data, phrase, items=items, lock=lock)
+        configure_backup_phrase(data, phrase, items=items, lock=lock)
+        with pytest.raises(BackupError) as rotation:
+            configure_backup_phrase(data, "different synthetic recovery phrase", items=items, lock=lock)
+        assert rotation.value.code == "phrase_already_configured"
+        from atlas_core.tasks import TaskStore
+
+        tasks = TaskStore(data / "tasks.db", config.task_key)
+        tasks.close()
+        folder.mkdir()
+        bundle = config.backups.make(folder)
+        assert config.backups.verify(bundle).authenticated
+    finally:
+        for closer in config.closers:
+            closer()
+
+
+def test_signed_host_pressure_pauses_background_indexing_and_resumes_after_recovery(tmp_path):
+    import json
+
+    from test_operations_api import OpsWorld
+
+    from atlas_core.api import Request
+    from atlas_core.identity import sign_request
+
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents")
+        docs = core.indexes["documents"]
+        path = "/v1/app/host-pressure"
+
+        def send(level, owner=True):
+            body = json.dumps({"pressure": level}).encode()
+            client, key = ("client-mac-0001", world.key) if owner else ("phone-device-0001", world.device_key)
+            signed = sign_request(key, client, "POST", path, body, world.clock(), version="1.1")
+            return core.api.handle(Request("POST", path, signed, body)).status
+
+        assert send("critical", owner=False) == 403
+        assert send("malformed") == 400
+        assert docs.coverage()["total"] == 0
+        assert send("critical") == 200 and core.gateway._host_background_hold is True
+        core.tick()
+        assert docs.coverage()["paused"] == "memory_pressure" and docs.coverage()["total"] == 0
+        assert send("normal") == 200 and core.gateway._host_background_hold is False
+        core.tick()
+        assert docs.coverage()["paused"] is None and docs.coverage()["total"] > 0
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://search.example.invalid/?q={query}",
+        "https://user:secret@search.example.invalid/?q={query}",
+        "https://search.example.invalid/?q={query}&key=secret",
+        "https://search.example.invalid/?q={query}#other",
+        "https://search.example.invalid/{query}",
+        "https://{query}.example.invalid/",
+    ],
+)
+def test_public_search_host_rejects_bad_endpoint_before_opening_stores(tmp_path, endpoint):
+    sec = FakeSecurity()
+    with pytest.raises(HostUnavailable, match="endpoint configuration is invalid"):
+        build_config(tmp_path / "data", tmp_path / "s", None, HostOptions(public_search_url=endpoint), HostEnv("darwin", sec, "owner"))
+    assert not (tmp_path / "data").exists()
+
+
+def test_public_search_host_has_no_default_and_only_configures_explicit_endpoint(tmp_path):
+    sec = FakeSecurity()
+    env = HostEnv("darwin", sec, "owner", runtime=object())
+    config = build_config(tmp_path / "data", tmp_path / "s", None, HostOptions(), env)
+    assert config.egress is None and not config.live_network and config.web_public_pages is not None and config.web_engine is None
+    for close in config.closers:
+        close()
+    options = HostOptions(public_search_url="https://search.example.invalid/?q={query}")
+    configured = build_config(tmp_path / "data", tmp_path / "s", None, options, env)
+    try:
+        assert configured.live_network and configured.web_public_pages is not None and configured.egress is not None and configured.web_engine is None
+    finally:
+        for close in configured.closers:
+            close()
+
+
+def test_native_mail_listing_yields_inside_first_page_without_swapping_the_snapshot(tmp_path):
+    from atlas_core.mail import MailIndex
+
+    root = tmp_path / "Mail"
+    root.mkdir()
+
+    def put(name):
+        message = b"Message-ID: <" + name.encode() + b">\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\n\r\nText\r\n"
+        (root / f"{name}.emlx").write_bytes(str(len(message)).encode() + b"\n" + message)
+
+    put("retained")
+    box = EmlxMailbox(root)
+    index = MailIndex(tmp_path / "mail.db", KEY, box, "mail", access=AllowAll())
+    try:
+        assert index.scan()
+        (root / "retained.emlx").unlink()
+        for name in ("one", "two", "three"):
+            put(name)
+        opens = []
+        box._before_open = lambda phase, parts: opens.append(parts)
+        assert not index.scan(yield_to=lambda: bool(opens))
+        assert len(opens) == 1
+        assert [row.message_id for row in box.list_page("0", 10).items] == ["<retained>"]
+        assert index.scan()
+        assert {row.message_id for row in box.list_page("0", 10).items} == {"<one>", "<two>", "<three>"}
+    finally:
+        index.close()
+
+
+def test_native_mail_fallback_discovery_rechecks_current_consent_before_read(tmp_path):
+    root = tmp_path / "Mail"
+    root.mkdir()
+    emlx(root / "1.emlx", PLAIN, 1_700_000_000)
+    box = EmlxMailbox(root)
+    opens = []
+    box._before_open = lambda phase, parts: opens.append(parts)
+
+    def guard():
+        if opens:
+            raise PermissionError("test withdrawal")
+
+    with pytest.raises(PermissionError, match="test withdrawal"):
+        box.read_guarded("<not-cached>", guard)
+    assert len(opens) == 1
+    assert box.list_page("0", 10).items == []
+
+
+def test_quarantined_attachment_snapshot_is_only_the_exact_guarded_message_and_never_its_plist(tmp_path):
+    path = emlx(tmp_path / "INBOX.mbox/Messages/2.emlx", MULTI)
+    box = EmlxMailbox(tmp_path)
+    chosen = box.list_page(None, 1).items[0]
+    body = box.read(chosen.message_id)
+    assert body is not None and "ATTACH-SENTINEL" not in body["body"]
+
+    def denied():
+        raise PermissionError("both source grants are required")
+
+    with pytest.raises(PermissionError):
+        box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=denied)
+    assert box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=lambda: None) == MULTI
+    emlx(path, MULTI.replace(b"secret-name.pdf", b"new-secret-name.pdf"))
+    with pytest.raises(OSError, match="snapshot unavailable"):
+        box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=lambda: None)
+
+
+def test_quarantined_attachment_never_follows_a_swapped_path(tmp_path):
+    root, outside = tmp_path / "mail", tmp_path / "outside"
+    chosen_path = emlx(root / "2.emlx", MULTI)
+    external = emlx(outside / "other.emlx", MULTI)
+    box = EmlxMailbox(root)
+    chosen = box.list_page(None, 1).items[0]
+    chosen_path.unlink()
+    chosen_path.symlink_to(external)
+    with pytest.raises(OSError):
+        box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=lambda: None)
+
+
+@pytest.mark.parametrize("failure", ["root_moved", "root_replaced", "directory_unreadable"])
+def test_failed_native_mail_discovery_keeps_last_generation_without_claiming_complete(tmp_path, monkeypatch, failure):
+    import errno
+
+    import atlas_core.macos as adapter
+
+    root = tmp_path / "Mail"
+    emlx(root / "INBOX.mbox/Messages/1.emlx", PLAIN, 1_700_000_000)
+    box = EmlxMailbox(root)
+    index = MailIndex(tmp_path / "mail.db", KEY, box, "mail", access=AllowAll())
+    try:
+        index.scan()
+        index.run(10)
+        assert index.coverage()["complete"] and index.coverage()["searched"] == 1
+        if failure == "root_moved":
+            root.rename(tmp_path / "moved")
+        elif failure == "root_replaced":
+
+            def replace_root(_stage, _parts):
+                if not (tmp_path / "moved").exists():
+                    root.rename(tmp_path / "moved")
+                    root.mkdir()
+
+            box._before_open = replace_root
+        else:
+            monkeypatch.setattr(adapter.os, "scandir", lambda _fd: (_ for _ in ()).throw(PermissionError(errno.EACCES, "synthetic unreadable")))
+        with pytest.raises(MailError, match="source_unavailable"):
+            index.scan()
+        assert index.coverage()["searched"] == 1 and not index.coverage()["complete"]
+        assert [row.message_id for row in box.list_page("0", 10).items] == ["<q1@example.invalid>"]
+    finally:
+        index.close()
+
+
+def test_native_mail_tree_limit_is_reported_as_partial_without_opening_the_rest(tmp_path, monkeypatch):
+    from atlas_core import macos
+    from atlas_core.mail import MailIndex
+
+    root = tmp_path / "Mail"
+    root.mkdir()
+    for pos in range(8):
+        emlx(root / f"{pos}.emlx", PLAIN.replace(b"q1@", f"tree{pos}@".encode()), 1_700_000_000 + pos)
+    monkeypatch.setattr(macos, "MAX_MAIL_TREE_ENTRIES", 3)
+    box = EmlxMailbox(root)
+    opened = []
+    box._before_open = lambda _phase, parts: opened.append(parts)
+    page = box.list_page(None, 10)
+    assert page.coverage_limited and len(page.items) == len(opened) == 3 and page.next_cursor is None
+    index = MailIndex(tmp_path / "mail.db", KEY, box, "mail", access=AllowAll())
+    try:
+        assert index.scan()
+        index.run(20)
+        report = index.coverage()
+        assert report["searched"] == 3 and report["coverage_limited"] and not report["complete"]
+    finally:
+        index.close()
+
+
+def test_native_mail_never_combines_a_cursor_with_a_replacement_snapshot(tmp_path):
+    from atlas_core.mail import MailError
+
+    for pos in range(3):
+        emlx(tmp_path / f"{pos}.emlx", PLAIN.replace(b"q1@", f"snapshot{pos}@".encode()), 1_700_000_000 + pos)
+    box = EmlxMailbox(tmp_path)
+    stale = box.list_page(None, 1).next_cursor
+    (tmp_path / "2.emlx").unlink()
+    current = box.list_page(None, 1)
+    assert current.next_cursor != stale
+    with pytest.raises(MailError, match="source_unavailable"):
+        box.list_page(stale, 1)
+    assert len(box.list_page(current.next_cursor, 2).items) == 1
+
+
+def test_native_mail_does_not_hold_open_all_sibling_directories(tmp_path, monkeypatch):
+    for pos in range(20):
+        emlx(tmp_path / f"mailbox-{pos}" / "entry.emlx", PLAIN.replace(b"q1@", f"mailbox{pos}@".encode()), 1_700_000_000 + pos)
+    box = EmlxMailbox(tmp_path)
+    original = box._open_dir
+    seen = set()
+    live_before_open = []
+
+    def spy(root_fd, parts):
+        live = 0
+        for fd in seen:
+            try:
+                os.fstat(fd)
+            except OSError:
+                continue
+            live += 1
+        live_before_open.append(live)
+        opened = original(root_fd, parts)
+        seen.add(opened)
+        return opened
+
+    monkeypatch.setattr(box, "_open_dir", spy)
+    page = box.list_page(None, 100)
+    assert len(page.items) == 20 and not page.coverage_limited
+    assert len(live_before_open) == 21 and max(live_before_open) == 0
+
+
+def test_mail_ids_with_distinct_punctuation_are_not_collapsed(tmp_path):
+    first = PLAIN.replace(b"<q1@", b"<quoted!tag@").replace(b"Subject: Quote", b"Subject: First")
+    second = PLAIN.replace(b"<q1@", b"<quoted#tag@").replace(b"Subject: Quote", b"Subject: Second")
+    emlx(tmp_path / "Mail" / "1.emlx", first, 1_700_000_000)
+    emlx(tmp_path / "Mail" / "2.emlx", second, 1_700_000_001)
+    box = EmlxMailbox(tmp_path / "Mail")
+    listing = box.list_page(None, 10)
+    ids = {row.message_id for row in listing.items}
+    assert len(ids) == 2 and not listing.coverage_limited and all(identity.startswith("emlx.mid.") for identity in ids)
+    assert {box.read(identity)["subject"] for identity in ids} == {"First", "Second"}
+
+
+def test_mail_with_contradictory_visible_headers_is_withheld_instead_of_trusting_the_newer_duplicate(tmp_path):
+    root = tmp_path / "Mail"
+    emlx(root / "1.emlx", PLAIN, 1_700_000_000)
+    emlx(root / "2.emlx", PLAIN.replace(b"Subject: Quote", b"Subject: Contradictory quote"), 1_700_000_001)
+    emlx(root / "3.emlx", PLAIN, 1_700_000_002)
+    emlx(root / "4.emlx", PLAIN.replace(b"q1@", b"other@"), 1_700_000_003)
+    box = EmlxMailbox(root)
+    listing = box.list_page(None, 10)
+    assert listing.coverage_limited
+    assert [row.message_id for row in listing.items] == ["<other@example.invalid>"]
+    assert box.read("<q1@example.invalid>") is None
+
+
+def test_selected_attachment_refuses_identical_headers_from_multiple_mail_files(tmp_path):
+    emlx(tmp_path / "inbox/a.emlx", MULTI, 1_700_000_000)
+    emlx(tmp_path / "sent/b.emlx", MULTI, 1_700_000_400)
+    box = EmlxMailbox(tmp_path)
+    [chosen] = box.list_page(None, 10).items
+    assert box.read(chosen.message_id) is not None  # ordinary text is not an attachment capability
+    with pytest.raises(OSError, match="not selected"):
+        box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=lambda: None)
+
+
+def test_selected_attachment_refuses_same_size_same_mtime_replacement_inode(tmp_path, monkeypatch):
+    chosen_file = emlx(tmp_path / "inbox/a.emlx", MULTI, 1_700_000_000)
+    box = EmlxMailbox(tmp_path)
+    [chosen] = box.list_page(None, 10).items
+    replacement = emlx(tmp_path / "other.emlx", MULTI, 1_700_000_000)
+    replacement.replace(chosen_file)
+    reads = _Reads(monkeypatch)
+    with pytest.raises(OSError, match="snapshot unavailable"):
+        box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=lambda: None)
+    assert SENT not in reads.everything
+
+
+def test_selected_attachment_withholds_bytes_when_mail_root_is_replaced_during_read(tmp_path):
+    root = tmp_path / "old-mail"
+    emlx(root / "inbox/a.emlx", MULTI, 1_700_000_000)
+    box = EmlxMailbox(root)
+    [chosen] = box.list_page(None, 10).items
+    observed = 0
+
+    def replace_before_reply():
+        nonlocal observed
+        observed += 1
+        if observed == 4:
+            root.rename(tmp_path / "retained-root")
+            emlx(root / "inbox/a.emlx", MULTI, 1_700_000_000)
+
+    with pytest.raises(OSError, match="mailbox changed"):
+        box.attachment_snapshot(chosen.message_id, chosen.version, checkpoint=replace_before_reply)
+    assert observed == 4
+
+
+def test_connectors_use_local_keychain_scope_and_never_adopt_old_credentials_on_replacement(tmp_path):
+    from atlas_core.macos import KeychainSecrets, connector_installation_scope
+
+    keychain = KeychainItems("owner", FakeSecurity())
+    keychain.write("atlas-connector-home", "old unscoped secret")
+    first = tmp_path / "first"
+    first.mkdir(mode=0o700)
+    original_scope = connector_installation_scope(first)
+    current = KeychainSecrets(keychain, original_scope)
+    assert current.get("connector-home") is None
+    current.set("connector-home", "current private secret")
+    assert connector_installation_scope(first) == original_scope
+    assert KeychainSecrets(keychain, connector_installation_scope(first)).get("connector-home") == "current private secret"
+
+    replacement = tmp_path / "replacement"
+    replacement.mkdir(mode=0o700)
+    (replacement / "connector-installation").write_bytes((first / "connector-installation").read_bytes())
+    (replacement / "connector-installation").chmod(0o600)
+    second_scope = connector_installation_scope(replacement)
+    assert second_scope != original_scope
+    newer = KeychainSecrets(keychain, second_scope)
+    assert newer.get("connector-home") is None
+    newer.set("connector-home", "new independent secret")
+    newer.delete("connector-home")
+    assert current.get("connector-home") == "current private secret"
+    assert keychain.read("atlas-connector-home") == "old unscoped secret"
+
+
+def test_invalid_local_connector_scope_fails_closed_without_rewriting_it(tmp_path):
+    from atlas_core.host import _connector_secrets
+
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    fake = FakeSecurity()
+    items = KeychainItems("owner", fake)
+    marker = data / "connector-installation"
+    outside = tmp_path / "other-installation"
+    outside.write_bytes(b"a" * 32)
+    marker.symlink_to(outside)
+    assert _connector_secrets(data, items) is None
+    assert marker.is_symlink() and outside.read_bytes() == b"a" * 32
+    marker.unlink()
+    marker.write_bytes(b"malformed")
+    marker.chmod(0o600)
+    assert _connector_secrets(data, items) is None
+    assert marker.read_bytes() == b"malformed"
+
+
+def test_replacement_access_anchor_uses_recovered_installation_without_changing_original_anchor(tmp_path):
+    from atlas_core.backup import _replacement_access_bundle
+    from atlas_core.keyrestore import REPLACEMENT_ANCHOR_FILE, KeyRestoreError, replacement_anchor_namespace
+
+    keychain = KeychainItems("owner", FakeSecurity())
+    original = KeychainAnchor(keychain)
+    original.initialize(0, "old genesis")
+    original.prepare(1, "old grant", None)
+    original.commit(1, "old grant")
+    before = keychain.read(KeychainAnchor.SERVICE)
+
+    recovered = _replacement_access_bundle(tmp_path, {}, {"db:designation.db": KEY})
+    fresh = recovered["db:designation.db"]
+    assert recovered["designation_history"] == KEY and fresh != KEY
+    scope = replacement_anchor_namespace(tmp_path, fresh)
+    assert scope is not None
+    replacement = KeychainAnchor(keychain, scope)
+    assert replacement.read() is None
+    replacement.initialize(0, "new genesis")
+    assert KeychainAnchor(keychain, replacement_anchor_namespace(tmp_path, fresh)).read().head == "new genesis"
+    assert keychain.read(KeychainAnchor.SERVICE) == before
+
+    with pytest.raises(KeyRestoreError, match="replacement_anchor_invalid"):
+        replacement_anchor_namespace(tmp_path, KEY)
+    marker = tmp_path / REPLACEMENT_ANCHOR_FILE
+    shadow = tmp_path / "shadow"
+    marker.rename(shadow)
+    marker.symlink_to(shadow)
+    with pytest.raises(KeyRestoreError, match="replacement_anchor_invalid"):
+        replacement_anchor_namespace(tmp_path, fresh)
+    assert keychain.read(KeychainAnchor.SERVICE) == before
+
+
+def test_packaged_local_model_cannot_select_a_weaker_or_alternate_worker(monkeypatch, tmp_path):
+    from atlas_core import host
+    from atlas_core.host import LocalRuntimeUnavailable
+
+    selected = []
+    real_engine = host.IsolatedEngine
+
+    def remember(name, **options):
+        selected.append((name, options["strict_mlx_candidate"]))
+        return real_engine(name, **options)
+
+    monkeypatch.setattr(host, "IsolatedEngine", remember)
+    opts = HostOptions(documents=None, mail=None, require_strict_local_model=True)
+    host._model_configuration(tmp_path, opts, HostEnv())
+    assert selected == [("mlx", True)]
+    opts.allow_signed_gguf = True
+    with pytest.raises(LocalRuntimeUnavailable, match="cannot select an alternate"):
+        host._model_configuration(tmp_path, opts, HostEnv())
+    assert selected == [("mlx", True)]
+
+
+def test_command_line_carries_strict_release_policy_independently_of_updates(monkeypatch):
+    import io
+
+    from atlas_core import serve
+
+    seen = []
+
+    def fixture(_args, _code, options):
+        seen.append((options.require_strict_local_model, options.update_root))
+        return 2
+
+    monkeypatch.setattr(serve, "_open_core", fixture)
+    monkeypatch.setattr(serve.sys, "stdin", io.StringIO(""))
+    assert serve.main(["--data-dir", "/fixture", "--socket", "/fixture/socket", "--require-strict-local-model"]) == 2
+    assert seen == [(True, None)]
+
+
+def test_strict_release_wont_accept_or_locate_an_older_weaker_signed_bundle(monkeypatch, tmp_path):
+    import plistlib
+
+    from atlas_core import host
+
+    contents = tmp_path / "Atlas.app/Contents"
+    resources = contents / "Resources"
+    (resources / "AtlasApp_AtlasKit.bundle").mkdir(parents=True)
+    for executable in (contents / "MacOS/Atlas", resources / "python/bin/python3"):
+        executable.parent.mkdir(parents=True)
+        executable.write_bytes(b"synthetic executable")
+        executable.chmod(0o700)
+    metadata = {"CFBundleExecutable": "Atlas", "CFBundlePackageType": "APPL", "AtlasRequiresBundledCore": True}
+    plist = contents / "Info.plist"
+    plist.write_bytes(plistlib.dumps(metadata))
+    monkeypatch.setattr(host, "_signed_mac_update", lambda *_: True)
+    monkeypatch.setattr(host, "_update_core_help", lambda *_: True)
+    assert host._update_bundle_preflight(tmp_path, boot_core=True)
+    assert not host._update_bundle_preflight(tmp_path, boot_core=True, require_strict_local_model=True)
+    assert not host._update_bundle_preflight(tmp_path, require_strict_local_model=True)
+    plist.write_bytes(plistlib.dumps(metadata | {"AtlasRequiresStrictLocalModel": True}))
+    assert host._update_bundle_preflight(tmp_path, boot_core=True, require_strict_local_model=True)
+    assert host._update_bundle_preflight(tmp_path, require_strict_local_model=True)

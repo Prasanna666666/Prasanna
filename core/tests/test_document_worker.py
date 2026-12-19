@@ -52,3 +52,145 @@ print('blocked')
 def test_parser_transport_refuses_invalid_passage_offsets_and_text(reply):
     with pytest.raises(ExtractionError, match=r"^unreadable$"):
         document_worker._decode(reply)
+
+
+def test_parser_worker_refuses_text_for_a_page_marked_unreadable():
+    payload = b'{"text":"actual content","blocks":[[0,14]],"pages":[0],"review_pages":[1]}'
+    with pytest.raises(ExtractionError, match="unreadable"):
+        document_worker._decode(payload)
+
+
+def test_parser_worker_refuses_a_passage_that_crosses_a_pdf_page_boundary():
+    payload = b'{"text":"One\\n\\nTwo","blocks":[[0,8]],"pages":[0,5]}'
+    with pytest.raises(ExtractionError, match="unreadable"):
+        document_worker._decode(payload)
+
+
+def test_mac_parser_profile_does_not_allow_whole_user_or_virtual_environment_directories(tmp_path):
+    from atlas_core.sandbox import mac_document_profile
+
+    parser = tmp_path / "site-packages" / "atlas_core"
+    trusted = tmp_path / "parser-library.dylib"
+    binary = tmp_path / "bin" / "python"
+    profile = mac_document_profile([str(parser)], [str(trusted)], str(binary))
+    assert "(deny file-read-data)(allow file-read-data " in profile
+    assert f'(subpath "{parser}")' in profile
+    assert f'(subpath "{parser.parent}")' not in profile
+    assert f'(subpath "{tmp_path}")' not in profile
+    assert f'(literal "{trusted}")' in profile
+    assert "(deny network*)(deny mach-lookup)" in profile
+    assert "(deny file-write*)" in profile
+
+
+def test_runtime_paths_scope_third_party_dependencies_to_their_own_packages():
+    roots, files, imports = document_worker._runtime_paths()
+    assert any(root.endswith("/atlas_core") for root in roots)
+    assert any(root.endswith("/defusedxml") for root in roots)
+    assert not set(roots) & set(imports)
+    assert all(not root.endswith(("/site-packages", "/dist-packages")) for root in roots)
+    assert any(path.endswith("/os.py") for path in files)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="shipping macOS parser profile only")
+def test_mac_parser_rejects_a_readable_synthetic_file_outside_its_runtime(tmp_path):
+    canary = tmp_path / "synthetic-not-a-document.txt"
+    canary.write_text("only a test fixture", encoding="utf-8")
+    script = """
+import sys
+from pathlib import Path
+from atlas_core.sandbox import install_network_deny
+install_network_deny(allow_unix=False)
+try:
+    Path(sys.argv[1]).read_bytes()
+except PermissionError:
+    print('refused')
+else:
+    raise AssertionError('parser read a file it was not given')
+"""
+    roots, files, imports = document_worker._runtime_paths()
+    prefix = document_worker.sandbox.document_launch_prefix(roots, files, sys.executable)
+    command = [*prefix, sys.executable, "-P", "-S", "-c", script, str(canary)]
+    assert document_worker._exchange(command, b"", import_paths=imports) == b"refused\n"
+
+
+def test_mixed_pdf_page_can_keep_its_text_only_when_also_marked_for_review():
+    from atlas_core.document_worker import _decode
+
+    good = b'{"text":"actual content","blocks":[[0,14]],"pages":[0],"review_pages":[1],"review_text_pages":[1]}'
+    assert _decode(good).review_pages == (1,)
+    for bad in (
+        good.replace(b'"review_pages":[1]', b'"review_pages":[]'),
+        good.replace(b'"review_text_pages":[1]', b'"review_text_pages":[]'),
+        good.replace(b'"actual content"', b'"              "'),
+    ):
+        with pytest.raises(ExtractionError, match="unreadable"):
+            _decode(bad)
+
+
+def test_native_document_ocr_candidate_cannot_substitute_a_page_or_return_invalid_geometry():
+    import hashlib
+    import json
+
+    from atlas_core.document_worker import _ocr_lines
+
+    pdf = b"synthetic version-bound PDF bytes"
+    digest = hashlib.sha256(pdf).hexdigest()
+    line = {"text": "Draft text", "confidence": 0.96, "region": [0.1, 0.1, 0.5, 0.15]}
+
+    def report(line_info=None, **extra):
+        value = {"sha256": digest, "page": 2, "lines": [line if line_info is None else line_info]} | extra
+        return json.dumps(value).encode()
+
+    assert _ocr_lines(report(), pdf, 2) == [line]
+    for bad in (
+        report(page=3),
+        report(sha256="0" * 64),
+        report(line | {"confidence": float("nan")}),
+        report(line | {"region": [0.8, 0.1, 0.5, 0.15]}),
+        report(line | {"text": "bad\u202eorder"}),
+    ):
+        with pytest.raises(ExtractionError, match=r"^unreadable$"):
+            _ocr_lines(bad, pdf, 2)
+
+
+def test_native_document_ocr_qualification_uses_the_same_sandbox_for_a_fixed_fixture(monkeypatch, tmp_path):
+    import hashlib
+    import json
+
+    from atlas_core import sandbox
+
+    helper = tmp_path / "AtlasDocumentOCR"
+    helper.write_text("synthetic binary placeholder", encoding="utf-8")
+    helper.chmod(0o700)
+    fixture = b"%PDF-1.7 synthetic raster fixture"
+    expected_text = "ATLAS OCR 4729"
+    attempts = []
+
+    def launch(read_roots, read_files, executable):
+        assert read_roots == [] and read_files == [] and executable == str(helper)
+        return ["fixture-sandbox"]
+
+    def exchange(command, payload, **_):
+        assert command[0] == "fixture-sandbox" and command[1] == str(helper)
+        attempts.append(command[2])
+        if command[2] == "--fixed-qualification-pdf":
+            assert payload == b""
+            return fixture
+        assert payload == fixture and command[2] == "1"
+        return json.dumps(
+            {
+                "sha256": hashlib.sha256(fixture).hexdigest(),
+                "page": 1,
+                "lines": [{"text": expected_text, "confidence": 0.92, "region": [0, 0, 1, 1]}],
+            }
+        ).encode()
+
+    monkeypatch.setattr(document_worker.sys, "platform", "darwin")
+    monkeypatch.setattr(sandbox, "document_launch_prefix", launch)
+    monkeypatch.setattr(document_worker, "_exchange", exchange)
+    adapter = document_worker.NativeDocumentOCR(helper)
+    adapter.qualify()
+    assert attempts == ["--fixed-qualification-pdf", "1"]
+    expected_text = "WRONG OCR"
+    with pytest.raises(ExtractionError, match=r"^unreadable$"):
+        adapter.qualify()

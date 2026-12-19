@@ -11,6 +11,7 @@ dependencies = ["cryptography>=42", "defusedxml>=0.7.1", "jsonschema>=4.20"]
 
 [project.optional-dependencies]
 secure = ["sqlcipher3-binary>=0.5"]
+gguf = ["llama-cpp-python>=0.3.8,<0.4"]  # optional CPU runtime for approved standalone GGUF
 pdf = ["pypdf>=4"]  # PDF text with page locators in the document index (without it a PDF is reported as unsupported)
 browser = ["playwright>=1.45"]  # the isolated browser for reading pages the owner allowed
 macos = ["pyobjc-framework-EventKit>=10", "pyobjc-framework-Contacts>=10", "pyobjc-framework-Photos>=10"]  # the real Calendar, Contacts and Photos sources
@@ -24,6 +25,7 @@ atlas_core = ["*.json"]
 
 [tool.setuptools.data-files]
 "share/atlas/contracts" = ["contracts/*.json", "contracts/*.yaml"]
+"share/atlas/evals" = ["evals/set_v4.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

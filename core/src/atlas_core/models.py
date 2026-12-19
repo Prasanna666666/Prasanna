@@ -30,8 +30,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from .state_file import save_json_state
 
 MANIFEST_VERSION = 1
-ROLES = ("primary", "text_fallback", "multimodal_fallback", "deep")
-RUNTIMES = ("mlx", "stub")
+EVERYDAY_ROLES = ("primary", "multimodal_fallback", "text_fallback")
+ROLES = (*EVERYDAY_ROLES, "deep")
+RUNTIMES = ("mlx", "llama_cpp", "stub")
 CAPABILITIES = ("text", "image", "audio")
 ALLOWED_SUFFIXES = (
     ".safetensors",
@@ -90,8 +91,9 @@ def _file(raw: Any) -> FileDigest:
     path, digest, size = raw["path"], raw["sha256"], raw["size"]
     if not (isinstance(path, str) and isinstance(digest, str) and _HEX.match(digest) and isinstance(size, int) and not isinstance(size, bool) and size >= 0):
         raise ModelRejected("bad_manifest")
-    parts = Path(path).parts
-    if not parts or Path(path).is_absolute() or ".." in parts or "\x00" in path:
+    relative = Path(path)
+    parts = relative.parts
+    if not parts or relative.is_absolute() or relative.as_posix() != path or ".." in parts or "\x00" in path:
         raise ModelRejected("bad_manifest")
     if not path.lower().endswith(ALLOWED_SUFFIXES):
         raise ModelRejected("bad_format")  # pickle, code, archives: never
@@ -120,7 +122,8 @@ def parse_entry(raw: Any) -> ManifestEntry:
         and raw["runtime"] in RUNTIMES
         and isinstance(capabilities, list)
         and bool(capabilities)
-        and set(capabilities) <= set(CAPABILITIES)
+        and all(isinstance(value, str) and value in CAPABILITIES for value in capabilities)
+        and len(set(capabilities)) == len(capabilities)
         and "text" in capabilities
         and isinstance(raw["files"], list)
         and bool(raw["files"])
@@ -134,8 +137,14 @@ def parse_entry(raw: Any) -> ManifestEntry:
     if jurisdiction in EXCLUDED_JURISDICTIONS:
         raise ModelRejected("lineage_excluded")
     files = tuple(_file(f) for f in raw["files"])
+    if len({item.path for item in files}) != len(files):
+        raise ModelRejected("bad_manifest")
     if not any(f.path.lower().endswith(WEIGHT_SUFFIXES) for f in files):
         raise ModelRejected("bad_format")
+    if raw["runtime"] == "llama_cpp":
+        weights = [f.path for f in files if f.path.lower().endswith(WEIGHT_SUFFIXES)]
+        if raw["role"] not in {"text_fallback", "deep"} or capabilities != ["text"] or len(weights) != 1 or not weights[0].lower().endswith(".gguf"):
+            raise ModelRejected("bad_format")
     texts = {
         k: _text(raw, k) for k in ("developer", "upstream_id", "upstream_revision", "licence_name", "lineage_disclosure", "quantisation", "conversion_chain")
     }
@@ -148,6 +157,11 @@ def parse_entry(raw: Any) -> ManifestEntry:
 
 def canonical(manifest: dict[str, Any]) -> bytes:
     return json.dumps({"manifest_version": manifest["manifest_version"], "entries": manifest["entries"]}, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _valid_manifest_header(raw: dict[str, Any]) -> bool:
+    version = raw.get("manifest_version")
+    return type(version) is int and version == MANIFEST_VERSION and isinstance(raw.get("entries"), list)
 
 
 class Manifest:
@@ -166,7 +180,7 @@ class Manifest:
             manifest = json.loads(document)
         except ValueError:
             raise ModelRejected("bad_manifest") from None
-        if not (isinstance(manifest, dict) and manifest.get("manifest_version") == MANIFEST_VERSION and isinstance(manifest.get("entries"), list)):
+        if not isinstance(manifest, dict) or not _valid_manifest_header(manifest):
             raise ModelRejected("bad_manifest")
         entries = [parse_entry(e) for e in manifest["entries"]]
         if len({e.model_id for e in entries}) != len(entries):
@@ -352,6 +366,29 @@ class ModelStore:
         except ModelRejected:
             return False
         return matches_entry
+
+    def is_available(self, model_id: str) -> bool:
+        """Fast fail-closed readiness: only the authenticated, unchanged imported files count. Loading still verifies them."""
+        try:
+            entry = self._manifest.get(model_id)
+            known, matches_entry = self._recorded(entry)
+            if not matches_entry:
+                return False
+            root = self._model_fd(entry)
+            try:
+                for item in entry.files:
+                    fd = _open_confined(root, item.path)
+                    try:
+                        stat = os.fstat(fd)
+                        if not _read_only_mode(stat) or tuple(_identity_of(stat)) != known.get(item.path):
+                            return False
+                    finally:
+                        os.close(fd)
+            finally:
+                os.close(root)
+        except (OSError, ModelRejected):
+            return False
+        return True
 
     def verify_for_load(self, model_id: str) -> VerifiedModel:
         """Check the model in the store against the signed manifest and the import record (no staging yet)."""

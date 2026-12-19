@@ -146,3 +146,94 @@ def test_compute_refuses_a_bad_request_with_a_short_code(kind, args):
 
     with pytest.raises(ExactError):
         compute(kind, args)
+
+
+def test_explicit_grouping_is_validated_without_rejecting_indian_grouping():
+    assert calculate("12,34,567.89 + 0.11").exact_decimal == "1234568"
+    assert calculate("12.34.567,89 + 0,11").exact_decimal == "1234568"
+    assert calculate("1,234,567 + 1").exact_decimal == "1234568"
+    assert calculate(",5 + .5").exact_decimal == "1"
+    assert calculate("0.125 + 1250.125").exact_decimal == "1250.25"
+    assert calculate("1250,50 + 0.50").exact_decimal == "1251"
+    assert convert("-12,50", "cm", "m").exact_decimal == "-0.125"
+    for expression in ("1,,000", "1,23,456,789", "12,34.56", "1.2.3,4", "1.250.", "1.,25", "1..000"):
+        assert code(calculate, expression) == "bad_number"
+    for value in ("USD 20", "12 kg 3", "1 000", "1e3", "2" * 201):
+        assert code(convert, value, "cm", "m") == "bad_number"
+
+
+def test_exact_result_contract_does_not_truncate_a_long_terminating_decimal():
+    from atlas_core import contracts
+    from atlas_core.exact import compute
+
+    expression = "1/(" + "*".join(["2^64"] * 20) + ")"
+    result = compute("arithmetic", [expression], explain=True)
+    contracts.validate("ComputeResult", result, "1.1")
+    assert len(result["value"]) == 1282
+    assert Fraction(result["value"]) == Fraction(1, 2**1280)
+    assert result["exact"] and result["approximate"] is None
+    assert result["basis"] == {"rule": "rational_expression", "method": "exact_code_v1"}
+
+
+def test_exact_offset_instants_distinguish_repeated_hours_and_microseconds():
+    from atlas_core import contracts
+    from atlas_core.exact import compute, elapsed_seconds
+
+    a, b = "2026-10-25T02:30:00.750000+02:00", "2026-10-25T02:30:00.800000+01:00"
+    result = compute("elapsed_seconds", [a, b])
+    contracts.validate("ComputeResult", result, "1.1")
+    assert result["value"] == "3600.05" and result["basis"]["rule"] == "offset_instant_seconds"
+    assert elapsed_seconds(b, a).exact_decimal == "-3600.05"
+    assert elapsed_seconds("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.000001Z").exact_decimal == "0.000001"
+    for bad in ("2026-10-25T02:30:00", "2026-10-25T02:30:00-00:00", "2026-10-25T02:30:00+14:30", "2026-10-25T02:30:60Z"):
+        assert code(elapsed_seconds, bad, b) == "bad_instant"
+
+
+def test_money_preserves_currency_labels_and_precision_without_inventing_a_rate():
+    from atlas_core import contracts
+    from atlas_core.exact import apply_rate, compute, money_sum
+
+    result = compute("apply_rate", ["10.005", "EUR", "INR", "87.1234", "2026-12-18"])
+    contracts.validate("ComputeResult", result, "1.1")
+    assert result["value"] == "871.669617"
+    assert result["basis"] == {
+        "method": "exact_code_v1",
+        "rule": "owner_dated_rate",
+        "source_currency": "EUR",
+        "target_currency": "INR",
+        "multiplier": "435617/5000",
+        "rate_date": "2026-12-18",
+    }
+    for kind, a, b, expected in (("JPY", "1", "2", "3"), ("BHD", "1.0001", "0.0009", "1.001"), ("INR", "-99.00001", "0.00001", "-99")):
+        total = compute("money_sum", [kind, a, b])
+        contracts.validate("ComputeResult", total, "1.1")
+        assert total["value"] == expected and total["basis"]["target_currency"] == kind
+    assert code(apply_rate, "1", "EUR", "EUR", "1.0", "2026-12-18") == "bad_currency"
+    assert code(apply_rate, "1", "EUR", "INR", "0", "2026-12-18") == "bad_rate"
+    assert code(apply_rate, "1", "EUR", "INR", "100.0", "2026-02-30") == "bad_date"
+    assert code(money_sum, "JPY", "1,234", "1") == "bad_number"
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "value", "factor"),
+    [
+        ("gal_imp", "l", "4.54609", "454609/100000"),
+        ("ft2", "m2", "0.09290304", "145161/1562500"),
+        ("kwh", "kj", "3600", "3600"),
+        ("mph", "mps", "0.44704", "1397/3125"),
+        ("ha", "m2", "10000", "10000"),
+    ],
+)
+def test_unit_conversion_accepts_more_dimensions_and_returns_its_exact_rule(source, target, value, factor):
+    from atlas_core.exact import compute
+
+    result = compute("convert", ["1", source, target], explain=True)
+    assert result["value"] == value
+    assert result["basis"] == {
+        "method": "exact_code_v1",
+        "rule": "exact_affine_units",
+        "source_unit": source,
+        "target_unit": target,
+        "multiplier": factor,
+        "addend": "0",
+    }

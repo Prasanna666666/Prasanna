@@ -30,12 +30,24 @@ final class TaskEndingTests: XCTestCase {
         let ending = TaskEnding.answered(.completedWithLimitations, answer: raw)
         XCTAssertEqual(ending.kind, .insufficientEvidence)
         XCTAssertEqual(ending.headline, "No answer: not enough evidence")
-        XCTAssertTrue(ending.detail?.contains("found nothing that answers this") ?? false)
+        XCTAssertTrue(ending.detail?.contains("didn’t find enough usable evidence") ?? false)
         XCTAssertNotNil(ending.nextStep)
         noCodes(ending)
         // a cited partial answer with the same limit is still an answer with limitations, and an uncited completed one is completed
         XCTAssertEqual(TaskEnding.answered(.completedWithLimitations, answer: ["citations": [["quote": "q"]], "limitations": ["partial_work"]]).kind, .completedWithLimitations)
         XCTAssertEqual(TaskEnding.answered(.completed, answer: ["citations": [], "limitations": ["partial_work"]]).kind, .completed)
+    }
+
+    func testNoEvidenceKeepsIndexLimitButNeverIncludesAnswerText() {
+        let raw: [String: Any] = [
+            "answer": "not for display", "citations": [], "limitations": ["partial_work"],
+            "coverage": ["sources": [["source_type": "documents", "state": "indexing", "searched": 1, "total": 2]]],
+        ]
+        let ending = TaskEnding.answered(.completedWithLimitations, answer: raw)
+        XCTAssertEqual(ending.kind, .insufficientEvidence)
+        XCTAssertEqual(ending.evidenceNotes.count, 1)
+        XCTAssertTrue(ending.evidenceNotes[0].contains("1 of 2 indexed"))
+        XCTAssertFalse(ending.evidenceNotes.joined().contains("not for display"))
     }
 
     func testEveryFailureReasonHasItsOwnWordsAndNextStep() throws {
@@ -86,6 +98,8 @@ final class RestartingCore: QuestionClient, SearchOnlyClient {
     var cancelled: [String] = []
     var cancelAttempts = 0
     var answers = 0
+    var downForAnswers = 0
+    var answerRefused = false
     var polledTaskIDs: [String] = []
     var answeredTaskIDs: [String] = []
     var onAsk: () -> Void = {}
@@ -108,6 +122,8 @@ final class RestartingCore: QuestionClient, SearchOnlyClient {
     func answer(_ taskID: String) throws -> [String: Any] {
         answers += 1
         answeredTaskIDs.append(taskID)
+        if downForAnswers > 0 { downForAnswers -= 1; throw AtlasError.local("unreachable") }
+        if answerRefused { throw AtlasError.core(code: "source_denied") }
         return ["answer": "done", "citations": [["quote": "q"]], "limitations": []]
     }
     func failureReason(_ taskID: String) throws -> String? { reason }
@@ -131,6 +147,38 @@ final class QuestionRestartTests: XCTestCase {
         XCTAssertEqual(core.answeredTaskIDs, ["saved-task"])
         XCTAssertTrue(core.cancelled.isEmpty)
         XCTAssertNil(stop.taskID)
+    }
+
+    func testReopeningHistoryRetriesTheSameAnswerIfCoreRestartsAfterCompletion() async throws {
+        let core = RestartingCore(downForPolls: 0, states: ["completed"])
+        core.downForAnswers = 2
+        core.onAsk = { XCTFail("Reading the saved answer must never submit a new question") }
+        let result = try await QuestionRunner.resume(
+            client: core, id: "saved-task", stop: StopSignal(), pollNanoseconds: 1_000, reconnectPolls: 2
+        )
+        guard case .answered(.completed, let raw) = result else { return XCTFail("Expected the saved answer") }
+        XCTAssertEqual(raw["answer"] as? String, "done")
+        XCTAssertEqual(core.polledTaskIDs, ["saved-task"])
+        XCTAssertEqual(core.answeredTaskIDs, ["saved-task", "saved-task", "saved-task"])
+    }
+
+    func testReadingTheCompletedAnswerHasABoundedRetryAndNeverRetriesARefusal() async throws {
+        let core = RestartingCore(downForPolls: 0, states: ["completed", "completed"])
+        core.downForAnswers = 10
+        do {
+            _ = try await QuestionRunner.resume(client: core, id: "saved-task", stop: StopSignal(), pollNanoseconds: 1_000, reconnectPolls: 1)
+            XCTFail("The reconnect budget should be exhausted")
+        } catch AtlasError.local(_) {}
+        XCTAssertEqual(core.answers, 2)
+        core.downForAnswers = 0
+        core.answerRefused = true
+        do {
+            _ = try await QuestionRunner.resume(client: core, id: "saved-task", stop: StopSignal(), pollNanoseconds: 1_000, reconnectPolls: 3)
+            XCTFail("The Core refused the answer")
+        } catch AtlasError.core(let code) {
+            XCTAssertEqual(code, "source_denied")
+        }
+        XCTAssertEqual(core.answers, 3)
     }
 
     func testACoreRestartWhileTheTaskRunsIsWaitedOutAndTheTaskEndsAsTheCoreSays() async throws {

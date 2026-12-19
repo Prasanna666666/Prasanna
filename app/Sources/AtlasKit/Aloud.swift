@@ -9,7 +9,7 @@ public enum AloudText {
 
 public protocol Speaker: AnyObject {
     var isSpeaking: Bool { get }
-    func speak(_ text: String, finished: @escaping () -> Void)
+    func speak(_ text: String, finished: @escaping (Bool) -> Void)
     func stop()
 }
 
@@ -23,11 +23,26 @@ public final class AloudSession {
 
     public init(speaker: Speaker) { self.speaker = speaker }
 
-    public func toggle(_ text: String) {
-        if state == .speaking { speaker.stop(); state = .idle; return }
+    private var playback: UUID?
+
+    public func stop() {
+        playback = nil
+        if state == .speaking { speaker.stop() }
+        state = .idle
+    }
+
+    public func toggle(_ text: String, onComplete: @escaping () -> Void = {}) {
+        if state == .speaking { stop(); return }
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty else { return }
+        let id = UUID()
+        playback = id
         state = .speaking
-        speaker.speak(said) { [weak self] in self?.state = .idle }
+        speaker.speak(said) { [weak self] completed in
+            guard let self, self.playback == id else { return }
+            self.playback = nil
+            self.state = .idle
+            if completed { onComplete() }
+        }
     }
 }

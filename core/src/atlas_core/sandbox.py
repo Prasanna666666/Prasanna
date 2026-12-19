@@ -15,6 +15,7 @@ import platform
 import struct
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from . import confinement
 
@@ -36,7 +37,18 @@ ARCHES = {  # machine -> (AUDIT_ARCH, number of the socket syscall)
 # data lives (every user's home folder with Documents, Mail and browser data, external volumes, the temporary folders and root's home) except the model folder and the Python runtime's own
 # folders, no executing a program that is not part of the Python runtime, and no Mach lookup except a measured list of ten services; known network-capable services are excluded, but proxy behaviour is not proven. NOT a least-privilege
 # profile: reading system files outside those places, IOKit and signals stay allowed.
-PRIVATE_READ_ROOTS = ("/Users", "/Volumes", "/private/tmp", "/private/var/folders", "/private/var/root", "/home")
+PRIVATE_READ_ROOTS = (
+    "/Users",
+    "/Volumes",
+    "/private/tmp",
+    "/private/var/tmp",
+    "/private/var/folders",
+    "/private/var/root",
+    "/home",
+    "/Library/Keychains",
+    "/private/var/db/dslocal",
+    "/Library/Logs/DiagnosticReports",
+)
 # The Mach services the sandboxed MLX worker may look up: MEASURED on a macOS runner (the CI macos-mlx job records
 # the lookups used by load plus generation, then requires generation to succeed under a deny-all-lookups profile with
 # only these allowed). The known network-capable services in NETWORK_SERVICES are not in this allowlist. This does not
@@ -70,13 +82,136 @@ def _real(path: str) -> str:
     return os.path.realpath(path)
 
 
-def mac_profile(read_roots: Sequence[str] = ()) -> str:
+@dataclass(frozen=True)
+class WorkerReadScope:
+    state: str
+    sources: tuple[str, ...] = ()
+
+
+def _paths(paths: Sequence[str]) -> str:
+    return "".join(f"(subpath {json.dumps(path)})" for path in paths)
+
+
+def _private_data_rules(scope: WorkerReadScope, reads: Sequence[str]) -> str:
+    state = _real(scope.state)
+    sources = tuple(sorted(set(map(_real, scope.sources))))
+    staged = os.path.join(state, "models", ".load")
+    if _real(staged) != staged:
+        raise SandboxUnavailable("model_staging_path_untrusted")
+    exact = tuple(sorted(set(map(_real, reads))))
+    for root in exact:
+        if os.path.dirname(root) != staged:
+            raise SandboxUnavailable("model_staging_path_untrusted")
+        if any(os.path.commonpath((root, source)) in {source, root} for source in sources):
+            raise SandboxUnavailable("model_staging_source_overlap")
+    protected = _paths((state, *sources))
+    # A model is an approved data file, not an executable library. A read exception
+    # must not silently grant executable mappings of its directory or elsewhere in owner storage.
+    deny = f"(deny file-map-executable {protected})(deny file-read-data {protected})"
+    return deny + ("(allow file-read-data " + _paths(exact) + ")" if exact else "")
+
+
+def _python_executables(python: str) -> tuple[str, ...]:
+    """Interpreter and real framework launcher only, never every binary in the runtime tree."""
+    roots = {_real(sys.prefix), _real(sys.base_prefix)}
+    launchers = (os.path.join(root, "Resources", "Python.app", "Contents", "MacOS", "Python") for root in roots)
+    real_python = _real(python)
+    framework = {candidate for candidate in launchers if _real(candidate) == candidate and os.path.isfile(candidate)}
+    return tuple(sorted({real_python, *framework}))
+
+
+def mac_cpu_candidate_profile(
+    read_roots: Sequence[str],
+    *,
+    module_roots: Sequence[str],
+    owner_scope: WorkerReadScope,
+    python: str,
+) -> str:
+    """Unqualified native CPU test profile. Never use as a silent replacement for the production MLX profile."""
+    try:
+        return _mac_strict_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python)
+    except SandboxUnavailable as exc:
+        if str(exc) != "unbounded_strict_worker_scope":
+            raise
+        raise SandboxUnavailable("unbounded_cpu_worker_scope") from None
+
+
+# Read-only shader support, without user caches, extensions, preferences daemons,
+# networking, or the broad hardware rules used by a browser GPU process.
+# Initial candidate, not native evidence:
+# https://chromium.googlesource.com/chromium/src/sandbox/+/a2a1b9493bf10ad47e7bdcebad257082ea4488a1
+METAL_CANDIDATE_RULES = (
+    '(allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService")'
+    '(global-name "com.apple.MTLCompilerService"))'
+    '(allow iokit-open (iokit-connection "IOGPU")(iokit-connection "IOAccelerator")'
+    '(iokit-user-client-class "AGXDeviceUserClient"))'
+    '(allow sysctl-read (sysctl-name "hw.model")(sysctl-name "hw.machine")'
+    '(sysctl-name "hw.cachelinesize")'
+    '(sysctl-name "kern.osproductversion"))'
+)
+
+
+def mac_mlx_candidate_profile(
+    read_roots: Sequence[str],
+    *,
+    module_roots: Sequence[str],
+    owner_scope: WorkerReadScope,
+    python: str,
+) -> str:
+    """An explicit MLX qualification candidate, with no silent broad fallback."""
+    return _mac_strict_profile(
+        read_roots,
+        module_roots=module_roots,
+        owner_scope=owner_scope,
+        python=python,
+        gpu_rules=METAL_CANDIDATE_RULES,
+        system_roots=("/System/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/OS"),
+    )
+
+
+def _mac_strict_profile(
+    read_roots: Sequence[str],
+    *,
+    module_roots: Sequence[str],
+    owner_scope: WorkerReadScope,
+    python: str,
+    gpu_rules: str = "",
+    system_roots: tuple[str, ...] = (),
+) -> str:
+    runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *module_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld", *system_roots}))
+    data_roots = (*runtime, *map(_real, read_roots), "/usr/share/zoneinfo.default")
+    if "/" in data_roots:
+        raise SandboxUnavailable("unbounded_strict_worker_scope")
+    executables = "".join(f"(literal {json.dumps(path)})" for path in _python_executables(python))
+    return "".join(
+        (
+            "(version 1)(deny default)(deny network*)",
+            "(allow file-read-metadata)",  # dyld/Python may inspect ancestors without consuming their data
+            "(allow file-read-data " + _paths(data_roots) + ")",
+            "(allow file-map-executable " + _paths(runtime) + ")",
+            '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
+            '(allow file-write-data (literal "/dev/null"))',
+            "(allow process-exec* " + executables + ")",
+            '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
+            '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease"))',
+            '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd"))',
+            gpu_rules,
+            _private_data_rules(owner_scope, read_roots),
+        )
+    )
+
+
+def mac_profile(
+    read_roots: Sequence[str] = (),
+    *,
+    module_roots: Sequence[str] = (),
+    owner_scope: WorkerReadScope | None = None,
+    python: str | None = None,
+) -> str:
     """The sandbox-exec profile text (rules are evaluated last-match-wins, so the exceptions follow the denials they relax)."""
-    runtime = {_real(p) for p in (sys.prefix, sys.base_prefix, *(q for q in sys.path if q and os.path.isdir(q)))}
-    readable = sorted({*runtime, *map(_real, read_roots)})
-    python = sorted(
-        {_real(sys.prefix), _real(sys.base_prefix), _real(os.path.dirname(sys.executable))}
-    )  # the framework's `python` may re-execute a binary inside its own Python.app
+    runtime = {_real(p) for p in (sys.prefix, sys.base_prefix)}
+    readable = sorted({*runtime, *map(_real, read_roots), *map(_real, module_roots)})
+    executables = _python_executables(python or sys.executable)
     quote = json.dumps  # an SBPL string is a double-quoted string with C-style escapes
     parts = [
         "(version 1)(allow default)",
@@ -86,12 +221,41 @@ def mac_profile(read_roots: Sequence[str] = ()) -> str:
         "(allow file-read-data "
         + "".join(f"(subpath {quote(p)})" for p in readable)
         + ")",  # explicit exceptions for denied private roots; allow-default still permits other reads
-        "(deny process-exec*)(allow process-exec* " + "".join(f"(subpath {quote(p)})" for p in python) + ")",  # only programs inside the Python runtime
+        "(deny process-exec*)(allow process-exec* " + "".join(f"(literal {quote(p)})" for p in executables) + ")",
         "(deny mach-lookup)(allow mach-lookup "
         + "".join(f"(global-name {quote(n)})" for n in MACH_ALLOWED)
         + ")",  # every lookup denied except the measured list
     ]
+    if owner_scope is not None:
+        # Apply AFTER ordinary runtime allowances, then allow only the live staged signed model folder.
+        parts.append(_private_data_rules(owner_scope, read_roots))
     return "".join(parts)
+
+
+def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> str:
+    """Narrow byte-parser profile; unlike the model worker it needs no user or model data."""
+    quote = json.dumps
+    roots = sorted({_real(p) for p in read_roots} | {"/System/Library", "/usr/lib"})
+    files = sorted({_real(p) for p in (*read_files, python)} | {"/dev/null"})
+    read = "".join(f"(subpath {quote(p)})" for p in roots) + "".join(f"(literal {quote(p)})" for p in files)
+    return "".join(
+        (
+            "(version 1)(allow default)",
+            "(deny network*)(deny mach-lookup)",
+            '(deny file-write*)(allow file-write* (literal "/dev/null"))',
+            "(deny file-read-data)(allow file-read-data " + read + ")",
+            "(deny process-exec*)(allow process-exec* (literal " + quote(_real(python)) + "))",
+        )
+    )
+
+
+def document_launch_prefix(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> list[str]:
+    if sys.platform == "darwin":
+        exe = "/usr/bin/sandbox-exec"
+        if not os.access(exe, os.X_OK):
+            raise SandboxUnavailable("sandbox-exec")
+        return [exe, "-p", mac_document_profile(read_roots, read_files, python)]
+    return launch_prefix()
 
 
 class SandboxUnavailable(RuntimeError):
@@ -157,14 +321,36 @@ def verify_launcher_sandbox(checks: dict[str, Callable[[], object]] | None = Non
         raise SandboxUnavailable(str(failure)) from None
 
 
-def launch_prefix(read_roots: Sequence[str] = ()) -> list[str]:
+def launch_prefix(
+    read_roots: Sequence[str] = (),
+    *,
+    module_roots: Sequence[str] = (),
+    owner_scope: WorkerReadScope | None = None,
+    python: str | None = None,
+    strict_cpu_candidate: bool = False,
+    strict_mlx_candidate: bool = False,
+) -> list[str]:
     """What must precede the worker's command line so the OS confines it from the start. Empty on Linux (the worker confines itself); `sandbox-exec` on macOS with a profile that lets the
     worker read none of the private places except `read_roots` (the staged model folder) and its Python runtime (network and write denial CI-verified on a macOS runner; allow-default still permits other system-file reads)."""
+    if strict_cpu_candidate and strict_mlx_candidate:
+        raise SandboxUnavailable("conflicting_model_sandbox_profiles")
     if sys.platform == "darwin":
         exe = "/usr/bin/sandbox-exec"
         if not os.access(exe, os.X_OK):
             raise SandboxUnavailable("sandbox-exec")
-        return [exe, "-p", mac_profile(read_roots)]
+        if strict_mlx_candidate:
+            if owner_scope is None:
+                raise SandboxUnavailable("unbounded_strict_worker_scope")
+            return [exe, "-p", mac_mlx_candidate_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python or sys.executable)]
+        if strict_cpu_candidate:
+            if owner_scope is None:
+                raise SandboxUnavailable("unbounded_cpu_worker_scope")
+            return [exe, "-p", mac_cpu_candidate_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python or sys.executable)]
+        return [exe, "-p", mac_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python)]
+    if strict_mlx_candidate:
+        raise SandboxUnavailable("strict_mlx_candidate_requires_macos")
+    if strict_cpu_candidate:
+        raise SandboxUnavailable("strict_cpu_candidate_requires_macos")
     if sys.platform.startswith("linux"):
         return []
     raise SandboxUnavailable("platform")

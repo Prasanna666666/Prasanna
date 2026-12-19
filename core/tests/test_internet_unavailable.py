@@ -83,13 +83,13 @@ def test_offline_local_answers_are_unaffected_research_says_offline_and_it_recov
     world, core, network, events = offline
     _first, online_answer = _answer(world, core)
     network.drop(connections_only)
-    task_id, offline_answer = _answer(world, core)
+    _offline_task, offline_answer = _answer(world, core)
     assert (
         offline_answer == online_answer and offline_answer["verification"]["status"] == "verified"
     )  # the same local answer, the same checks, the same local model
     client = world.client()
     with pytest.raises(Exception) as e:
-        client.research(task_id, "museum opening hours Amsterdam")
+        client.public_only_search("museum opening hours Amsterdam")
     assert getattr(e.value, "code", "") == "network_unavailable"
     assert "cannot reach the Internet" in str(e.value) and "own files" in str(e.value)  # in plain words: offline, and local answers still work
     contracts.validate("ErrorCode", "network_unavailable", "1.1")
@@ -98,7 +98,7 @@ def test_offline_local_answers_are_unaffected_research_says_offline_and_it_recov
     assert [x["reason_code"] for x in denials] == ["failed"] and "museum" not in json.dumps(events)  # content-free audit
     # the network comes back: the same running Core researches again, nothing restarted, nothing re-enabled
     network.up, network.transport.fail = True, False
-    result = client.research(task_id, "museum opening hours Amsterdam")
+    result = client.public_only_search("museum opening hours Amsterdam")
     assert "museum opens at nine" in result["text"] and (result["trust"], result["authority"]) == ("untrusted", "none")
     assert len(world.cores) == 1 and _answer(world, core)[1] == online_answer
 
@@ -117,3 +117,37 @@ def test_the_offline_error_is_a_1_1_code_with_a_retryable_user_safe_message():
     error = user_error("network_unavailable", "task0001")
     assert error["retryable"] is True and "Internet" in error["message"]
     assert not any(c in error["message"] for c in "/\\{}<>")
+
+
+def test_signed_public_research_outage_and_explicit_recovery_do_not_change_personal_answer(tmp_path):
+    from conftest import request
+    from test_first_use_workflow import _api
+
+    network = Network()
+    world = OfflineWorld(tmp_path, network, SafeLog(lambda _: None))
+    try:
+        core = world.build()
+        world.enable(core, "documents")
+        index = core.indexes["documents"]
+        index.scan()
+        while index.run(20)["pending"]:
+            pass
+        question, scope = world.question("en-total")
+        call = _api(world, core)
+        task = call("POST", "/v1/tasks", request(scope=scope, objective=question), status=201)
+        task_id = task["task_id"]
+        core.service.run(task_id)
+        route = f"/v1/tasks/{task_id}"
+        local_answer = call("GET", f"{route}/answer")
+        assert local_answer["citations"]
+        public_query = {"query": "museum opening hours Amsterdam"}
+        network.drop()
+        assert call("POST", "/v1/web/search", public_query, status=503)["code"] == "network_unavailable"
+        assert not network.transport.calls and local_answer == call("GET", f"{route}/answer")
+        network.up, network.transport.fail = True, False
+        page = call("POST", "/v1/web/search", public_query)
+        assert page["domain"] == "search.example.invalid" and page["retrieved_at"]
+        assert "museum opens at nine" in page["text"] and "museum" not in local_answer["answer"]
+        assert page["trust"] == "untrusted" and local_answer == call("GET", f"{route}/answer")
+    finally:
+        world.close()

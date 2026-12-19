@@ -891,3 +891,318 @@ def test_receipts_survive_a_restart_list_each_outcome_honestly_and_an_undo_after
         assert (replayed.status, replayed.action_id) == ("done", sent.action_id) and outbox.sent == []  # the send is not repeated
     finally:
         store.close()
+
+
+def test_approval_journal_will_never_replay_a_decline_as_granted(tmp_path):
+    from atlas_core.actions import Approval, ApprovalFile
+
+    book = ApprovalFile(tmp_path / "approvals.jsonl")
+    expiry = datetime(2026, 12, 14, 20, tzinfo=UTC)
+    pending = Approval("a1a1a1a1a1a1a1a1", "b" * 64, 1, expiry)
+    book.append(pending)
+    book.append(Approval(pending.approval_id, pending.binding, 1, expiry, declined=True))
+    assert book.load()[pending.approval_id].declined
+    book.append(Approval(pending.approval_id, pending.binding, 1, expiry, granted=True))
+    with pytest.raises(ValueError, match="approval_state_corrupt"):
+        book.load()
+
+
+@pytest.mark.parametrize("stage", ["create", "grant", "decline", "consume"])
+def test_failed_approval_journal_never_starts_an_effect_or_accepts_another_decision(stage, tmp_path):
+    from atlas_core.actions import ApprovalFile
+
+    class BrokenBook(ApprovalFile):
+        fail = False
+
+        def append(self, item):
+            if self.fail:
+                raise OSError("synthetic disk failure")
+            super().append(item)
+
+    book = BrokenBook(tmp_path / "approvals.jsonl")
+    gateway, outbox = ActionGateway(approvals=book), Outbox()
+    gateway.register(ActionSpec("test.send", frozenset({"external_send"}), outbox))
+    payload = {"to": "example.invalid"}
+    book.fail = stage == "create"
+    draft = own(gateway, "test.send", payload, "draft")
+    if stage != "create":
+        assert draft.status == "needs_approval"
+        book.fail = stage == "grant"
+        assert gateway.grant(draft.approval_id, by_owner=True) == (stage != "grant")
+        if stage == "decline":
+            book.fail = True
+            assert not gateway.decline(draft.approval_id, by_owner=True)
+    book.fail = stage == "consume"
+    outcome = gateway.propose("test.send", payload, origin="owner_request", idempotency_key="submit", approval_id=draft.approval_id)
+    assert (outcome.status, outcome.code) == ("failed", "approval_state_unavailable")
+    assert outbox.sent == []
+    book.fail = False
+    assert own(gateway, "test.send", payload, "fresh").code == "approval_state_unavailable"
+
+
+def test_workflow_never_calls_an_unconfirmed_effect_rolled_back_or_continues(rig):
+    gateway, store, _, _ = rig
+    calls = []
+
+    def lost_reply(_payload):
+        calls.append("sent")
+        raise TimeoutError
+
+    gateway.register(ActionSpec("fixture.effect", frozenset({"local_reversible"}), lost_reply, lambda _p, _r: calls.append("undone"), connector="fixture"))
+    gateway.register(ActionSpec("fixture.read", frozenset({"read"}), lambda _: {"seen": True}))
+    steps = [
+        ("fixture.read", {}),
+        ("calendar.create", event()),
+        ("fixture.effect", {}),
+        ("notes.create", {"id": "n1", "title": "Never runs"}),
+    ]
+    report = run_workflow(gateway, steps, key="uncertain")
+    assert report.status == "failed_partial" and report.detail == "outcome_unknown"
+    assert report.completed == ["fixture.read", "calendar.create"]
+    assert report.compensated == ["calendar.create"] and report.uncertain == ["fixture.effect"] and report.stuck == []
+    assert store.in_domain("calendar") == [] and store.in_domain("notes") == []
+    assert calls == ["sent"]
+
+
+def test_workflow_does_not_attempt_to_undo_a_successful_read(rig):
+    gateway = rig[0]
+    gateway.register(ActionSpec("fixture.read", frozenset({"read"}), lambda _: {"seen": True}))
+    report = run_workflow(gateway, [("fixture.read", {}), ("missing.step", {})], key="read-aborted")
+    assert report.status == "failed_rolled_back"
+    assert report.completed == ["fixture.read"] and report.compensated == report.stuck == report.uncertain == []
+
+
+def test_workflow_does_not_resume_from_a_compensated_step_after_restart(tmp_path):
+    from atlas_core.actions import IdempotencyFile
+
+    def start():
+        store = RecordStore(tmp_path / "workflow.db", KEY + "e", frozenset({"calendar", "contacts", "notes"}))
+        gateway = ActionGateway(idempotency=IdempotencyFile(tmp_path / "workflow.jsonl"), receipts=store)
+        register_record_actions(gateway, store)
+        return gateway, store
+
+    gateway, store = start()
+    steps = [("calendar.create", event()), ("fixture.unavailable", {})]
+    failed = run_workflow(gateway, steps, key="previous")
+    assert failed.compensated == ["calendar.create"] and store.in_domain("calendar") == []
+    store.close()
+
+    restarted, store = start()
+    unexpected = []
+    restarted.register(ActionSpec("fixture.unavailable", frozenset({"read"}), lambda _: unexpected.append(True) or {}))
+    again = run_workflow(restarted, steps, key="previous")
+    assert again.status == "refused" and again.detail == "workflow_step_undone"
+    assert again.completed == [] and unexpected == [] and store.in_domain("calendar") == []
+    store.close()
+
+
+def test_workflow_can_continue_after_owner_grants_the_exact_pending_step(rig):
+    gateway, store, outbox, _ = rig
+    invitation = {"to": "fixture@example.invalid"}
+    steps = [("calendar.create", event()), ("calendar.send_invitation", invitation)]
+    pending = run_workflow(gateway, steps, key="approval-run")
+    assert pending.status == "needs_approval" and pending.approval is not None
+    assert pending.approval.step_index == 1
+    approval = pending.approval.outcome
+    assert approval.approval_id is not None and approval.approval_expires_at is not None
+    assert approval.exact_payload == invitation and outbox.sent == []
+    receipt = {pending.approval.step_index: approval.approval_id}
+    assert not gateway.grant(approval.approval_id, by_owner=False)
+    assert run_workflow(gateway, steps, key="approval-run", approvals=receipt).status == "needs_approval"
+    assert outbox.sent == []
+    assert gateway.grant(approval.approval_id, by_owner=True)
+    done = run_workflow(gateway, steps, key="approval-run", approvals=receipt)
+    assert done.status == "completed" and done.approval is None
+    assert len(store.in_domain("calendar")) == 1 and outbox.sent == [invitation]
+
+
+def test_workflow_plan_is_bound_before_effects_and_approvals_do_not_transfer(tmp_path):
+    from atlas_core.actions import ApprovalFile, IdempotencyFile
+
+    calls = []
+
+    def start():
+        gateway = ActionGateway(
+            idempotency=IdempotencyFile(tmp_path / "workflow.jsonl"),
+            approvals=ApprovalFile(tmp_path / "approvals.jsonl"),
+        )
+        gateway.register(ActionSpec("fixture.read", frozenset({"read"}), lambda _: calls.append("read") or {}))
+        gateway.register(ActionSpec("fixture.send", frozenset({"external_send"}), lambda _: calls.append("send") or {}))
+        return gateway
+
+    payload = {"to": "private-fixture@example.invalid"}
+    steps = [("fixture.send", payload), ("fixture.read", {})]
+    gateway = start()
+    paused = run_workflow(gateway, steps, key="private-plan-key")
+    assert paused.approval is not None
+    approval = paused.approval.outcome.approval_id
+    assert approval is not None and gateway.grant(approval, by_owner=True)
+    gateway = start()
+    changed = run_workflow(gateway, list(reversed(steps)), key="private-plan-key", approvals={1: approval})
+    assert changed.status == "refused" and changed.detail == "workflow_plan_changed"
+    assert gateway.propose("fixture.send", payload, origin="owner_request", idempotency_key="single", approval_id=approval).status == "needs_approval"
+    assert run_workflow(gateway, steps, key="unrelated", approvals={0: approval}).status == "needs_approval"
+    assert calls == [] and gateway.receipts() == []
+    journal = (tmp_path / "workflow.jsonl").read_text()
+    assert "private-plan-key" not in journal and payload["to"] not in journal
+    assert run_workflow(gateway, steps, key="private-plan-key", approvals={0: approval}).status == "completed"
+    assert calls == ["send", "read"]
+    assert {row["action"] for row in gateway.receipts()} == {"fixture.send", "fixture.read"}
+
+
+def test_workflow_same_key_is_not_started_twice_until_the_first_run_releases_it(rig):
+    gateway = rig[0]
+    observed = []
+    steps = [("fixture.read", {})]
+
+    def read(_payload):
+        observed.append(run_workflow(gateway, steps, key="running"))
+        return {}
+
+    gateway.register(ActionSpec("fixture.read", frozenset({"read"}), read))
+    assert run_workflow(gateway, steps, key="running").status == "completed"
+    assert [(r.status, r.detail) for r in observed] == [("refused", "workflow_running")]
+    assert run_workflow(gateway, steps, key="running").status == "completed" and len(observed) == 1
+
+
+def test_workflow_stop_after_pause_recovers_prior_effects_and_never_resumes(tmp_path):
+    from atlas_core.actions import ApprovalFile, IdempotencyFile
+
+    outbox = Outbox()
+
+    def start():
+        store = RecordStore(tmp_path / "workflow.db", KEY + "e", frozenset({"calendar", "contacts", "notes"}))
+        gateway = ActionGateway(
+            idempotency=IdempotencyFile(tmp_path / "workflow.jsonl"),
+            approvals=ApprovalFile(tmp_path / "approvals.jsonl"),
+            receipts=store,
+        )
+        register_record_actions(gateway, store, outbox)
+        return gateway, store
+
+    gateway, store = start()
+    steps = [("calendar.create", event()), ("calendar.send_invitation", {"to": "fixture@example.invalid"})]
+    paused = run_workflow(gateway, steps, key="stop-paused")
+    assert paused.approval is not None
+    approval = paused.approval.outcome.approval_id
+    assert approval is not None and gateway.grant(approval, by_owner=True)
+    store.close()
+
+    gateway, store = start()
+    stopped = run_workflow(gateway, steps, key="stop-paused", cancelled=lambda: True)
+    assert stopped.status == "cancelled" and stopped.compensated == ["calendar.create"]
+    assert store.in_domain("calendar") == [] and outbox.sent == []
+    store.close()
+
+    gateway, store = start()
+    retried = run_workflow(gateway, steps, key="stop-paused", approvals={1: approval})
+    assert retried.status == "cancelled" and retried.compensated == ["calendar.create"]
+    assert store.in_domain("calendar") == [] and outbox.sent == []
+    store.close()
+
+
+def test_workflow_stop_after_confirmed_completion_does_not_take_back_completed_changes(rig):
+    gateway, store, _, _ = rig
+    steps = [("calendar.create", event())]
+    assert run_workflow(gateway, steps, key="complete").status == "completed"
+    late = run_workflow(gateway, steps, key="complete", cancelled=lambda: True)
+    assert late.status == "completed" and late.compensated == []
+    assert len(store.in_domain("calendar")) == 1
+
+
+def test_workflow_stop_never_compensates_through_a_revoked_connector(rig):
+    gateway = rig[0]
+    calls = []
+    gateway.register(
+        ActionSpec(
+            "fixture.remote",
+            frozenset({"local_reversible"}),
+            lambda _: calls.append("write") or {},
+            lambda _payload, _result: calls.append("undo"),
+            connector="fixture",
+        )
+    )
+    gateway.register(
+        ActionSpec(
+            "fixture.later",
+            frozenset({"external_send"}),
+            lambda _: calls.append("send") or {},
+        )
+    )
+    steps = [("fixture.remote", {}), ("fixture.later", {})]
+    assert run_workflow(gateway, steps, key="revoked-undo").status == "needs_approval"
+    gateway.revoke_connector("fixture")
+    assert gateway.receipts()[0]["undo"] == "unavailable"
+    stopped = run_workflow(gateway, steps, key="revoked-undo", cancelled=lambda: True)
+    assert stopped.status == "failed_partial" and stopped.stuck == ["fixture.remote"]
+    assert calls == ["write"] and stopped.compensated == []
+
+
+def test_permission_or_approval_expiry_during_intent_write_never_starts_the_action(tmp_path):
+    from atlas_core.actions import ApprovalFile, IdempotencyFile
+
+    now = [datetime(2026, 12, 18, 8, tzinfo=UTC)]
+    owner_scope = [True]
+    mode = ["expires"]
+    effects = []
+
+    class SlowIntent(IdempotencyFile):
+        def append(self, name, key, digest, outcome, at=None):
+            super().append(name, key, digest, outcome, at)
+            if outcome.code != "outcome_unknown":
+                return
+            if mode[0] == "expires":
+                now[0] += timedelta(hours=1)
+            elif mode[0] == "revokes":
+                owner_scope[0] = False
+
+    journal = SlowIntent(tmp_path / "intents.jsonl")
+    approvals = ApprovalFile(tmp_path / "approvals.jsonl")
+    gateway = ActionGateway(clock=lambda: now[0], idempotency=journal, approvals=approvals)
+    gateway.register(ActionSpec("test.send", frozenset({"external_send"}), lambda p: effects.append(p) or {"status": "sent"}))
+    payload = {"to": "synthetic@example.invalid", "text": "test fixture"}
+
+    def proposal(key, approval=None):
+        return gateway.propose(
+            "test.send", payload, origin="owner_request", idempotency_key=key, approval_id=approval, dispatch_condition=lambda: owner_scope[0]
+        )
+
+    for state, key in (("expires", "expiring-intent"), ("revokes", "revoked-intent")):
+        mode[0] = state
+        owner_scope[0] = True
+        pending = proposal(key)
+        assert gateway.grant(pending.approval_id, by_owner=True)
+        refused = proposal(key, pending.approval_id)
+        assert refused.status == "refused" and refused.code == "approval_state_changed" and not effects
+        assert journal.load().get(("test.send", key)) is None
+        assert not gateway.grant(pending.approval_id, by_owner=True)
+    mode[0] = "unchanged"
+    owner_scope[0] = True
+    fresh = proposal("revoked-intent")
+    assert gateway.grant(fresh.approval_id, by_owner=True)
+    assert proposal("revoked-intent", fresh.approval_id).status == "done"
+    assert effects == [payload]
+
+
+def test_automatic_workflow_compensation_cannot_act_after_owner_is_revoked(monkeypatch):
+    from atlas_core.actions import ActionGateway, ActionSpec, run_workflow
+
+    gateway = ActionGateway()
+    committed, reversed_calls = [], []
+    active = True
+
+    def fail(_):
+        raise ValueError("synthetic refused write")
+
+    def undo_lost_owner(action, *, owner_active=lambda: True):
+        nonlocal active
+        active = False
+        return undo(action, owner_active=owner_active)
+
+    undo = gateway.undo
+    gateway.register(ActionSpec("first.local", frozenset({"local_reversible"}), lambda _: committed.append(True) or {}, lambda *_: reversed_calls.append(True)))
+    gateway.register(ActionSpec("second.local", frozenset({"local_reversible"}), fail, lambda *_: None))
+    monkeypatch.setattr(gateway, "undo", undo_lost_owner)
+    report = run_workflow(gateway, [("first.local", {}), ("second.local", {})], key="fixture-owner-loss-in-rollback", owner_active=lambda: active)
+    assert report.status == "failed_partial" and report.stuck == ["first.local"]
+    assert committed == [True] and not reversed_calls

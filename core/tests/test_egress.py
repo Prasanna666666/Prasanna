@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import socket
 import ssl
 from threading import Event, Timer
+from time import monotonic
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -39,6 +41,23 @@ def private_context() -> TaintSet:
     taint.add(f"Invoice {SENTINEL_DOC}: the total due is 1250.50 euro to {SENTINEL_EMAIL} account 4929 1234 5678 9010")
     taint.add("what is the secret total of my purchase", question=True)
     return taint
+
+
+def test_bounded_web_resolution_distinguishes_a_missing_host_from_a_dns_outage():
+    def fail_with(code):
+        def resolve(_):
+            raise socket.gaierror(code, "synthetic DNS result")
+
+        return resolve
+
+    def check(resolver):
+        return egress.resolve_public_addresses("museum.example.invalid", resolver, monotonic() + 2)
+
+    assert check(fail_with(socket.EAI_NONAME)) == []
+    assert check(lambda _: [PUBLIC, "192.168.1.5"]) == []
+    assert check(lambda _: [PUBLIC]) == [PUBLIC]
+    with pytest.raises(Denied, match="network_unavailable"):
+        check(fail_with(socket.EAI_AGAIN))
 
 
 @pytest.mark.criterion(11)
@@ -460,3 +479,100 @@ def test_the_taint_set_keeps_fingerprints_not_text():
     named = TaintSet()
     named.add("Alexandra Janssen booked an oncology appointment")
     assert "alexandra" not in repr(named.names) + repr(named.shingles)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        '<meta property="article:modified_time" content="2026-12-16T10:00:00Z">',
+        '<meta property="article:published_time" content="2027-03-22T10:00:00Z">',
+        '<meta property="article:published_time" content="2026-12-16">',
+        '<meta property="article:published_time" content="2026-12-16T10:00:00Z"><meta property="article:published_time" content="2026-12-15T10:00:00Z">',
+    ],
+)
+def test_publication_time_is_never_invented_from_an_update_or_ambiguous_metadata(metadata):
+    from datetime import UTC, datetime
+
+    from atlas_core.egress import _parse_public_text
+
+    text, publication = _parse_public_text(
+        (metadata + "<p>Archive notice.</p>").encode(),
+        "text/html",
+        datetime(2026, 12, 17, 9, tzinfo=UTC),
+    )
+    assert "Archive notice." in text and publication is None
+
+
+def test_real_transport_sends_no_http_bytes_if_authority_ends_during_tls(monkeypatch):
+    raw, tls = MagicMock(), MagicMock()
+    raw.__enter__.return_value = raw
+    tls.__enter__.return_value = tls
+    authorized = True
+
+    def handshake():
+        nonlocal authorized
+        authorized = False
+
+    def check():
+        if not authorized:
+            raise Denied("request_authorization_ended")
+
+    tls.do_handshake.side_effect = handshake
+    context = Mock()
+    context.wrap_socket.return_value = tls
+    connection = Mock()
+    monkeypatch.setattr(egress.socket, "create_connection", Mock(return_value=raw))
+    monkeypatch.setattr(ssl, "create_default_context", Mock(return_value=context))
+    monkeypatch.setattr(http.client, "HTTPSConnection", Mock(return_value=connection))
+
+    gateway = EgressGateway(UrllibTransport(), resolve=lambda _host: [PUBLIC])
+    with pytest.raises(Denied, match="request_authorization_ended"):
+        gateway.search("museum opening hours", TaintSet(), still_allowed=check)
+
+    tls.do_handshake.assert_called_once_with()
+    connection.request.assert_not_called()
+    connection.getresponse.assert_not_called()
+    connection.close.assert_called_once_with()
+    raw.__exit__.assert_called_once()
+
+
+def test_public_budget_limits_requests_before_dns_and_expires_without_keeping_query_text():
+    from atlas_core.egress import PublicRequestBudget
+
+    current = [100.0]
+    resolver_calls = []
+    transport = FakeTransport()
+    budget = PublicRequestBudget(limit=1, seconds=60, now=lambda: current[0])
+    gate = EgressGateway(transport, resolve=lambda host: (resolver_calls.append(host), [PUBLIC])[1], budget=budget)
+    gate.search("museum first fixture", TaintSet())
+    with pytest.raises(Denied, match="network_busy"):
+        gate.search("museum second fixture", TaintSet())
+    assert len(transport.calls) == len(resolver_calls) == 1
+    assert "museum" not in repr(budget._hosts)
+    current[0] += 60
+    assert gate.search("museum explicitly retried fixture", TaintSet()).text
+    assert len(transport.calls) == len(resolver_calls) == 2
+
+
+def test_remote_public_limit_stops_other_requests_to_same_provider_until_cooldown():
+    from atlas_core.egress import PublicRequestBudget
+
+    current = [100.0]
+    requests = []
+
+    class Provider:
+        def get(self, url, *_args, **_kwargs):
+            requests.append(url)
+            if len(requests) == 1:
+                return Response(429, "text/plain", b"untrusted provider text")
+            return Response(200, "text/plain", b"Public fixture")
+
+    budget = PublicRequestBudget(now=lambda: current[0])
+    gate = EgressGateway(Provider(), resolve=lambda _: [PUBLIC], budget=budget)
+    with pytest.raises(Denied, match="network_busy"):
+        gate.search("museum opening hours", TaintSet())
+    with pytest.raises(Denied, match="network_busy"):
+        gate.fetch("https://search.example.invalid/another", TaintSet())
+    assert len(requests) == 1
+    current[0] += 60
+    assert gate.fetch("https://search.example.invalid/another", TaintSet()).text == "Public fixture"

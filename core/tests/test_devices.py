@@ -116,9 +116,14 @@ def test_no_module_of_the_core_binds_an_internet_address_or_opens_a_public_port(
     src = Path(__file__).resolve().parents[1] / "src" / "atlas_core"
     for path in src.glob("*.py"):
         text = path.read_text()
-        assert not re.search(r"AF_INET|AF_INET6|\.bind\(\(|0\.0\.0\.0|create_server|HTTPServer\(", text), (
-            path.name
-        )  # the Core serves one owner-only Unix socket; a remote channel is a seam in front of it
+        if path.stem == "provider_mail_loopback":
+            # The only callback exception is an anonymous local-only port, never a request-controlled bind.
+            assert re.findall(r"^HOST = (.+)$", text, re.M) == ['"127.0.0.1"']
+            assert re.findall(r"\.bind\(([^\n]+)", text) == ["(HOST, 0))"]
+            assert text.count("socket.AF_INET") == 1 and "socket.AF_INET6" not in text
+            assert not re.search(r"\.connect(?:_ex)?\(|create_server|HTTPServer\(", text)
+            continue
+        assert not re.search(r"AF_INET|AF_INET6|\.bind\(\(|(?<![0-9.])0\.0\.0\.0|create_server|HTTPServer\(", text), path.name
     assert "AF_UNIX" in (src / "transport.py").read_text()
 
 
@@ -187,3 +192,41 @@ def test_a_failed_durable_write_never_reports_a_revocation_or_pairing_as_done(ri
     monkeypatch.setattr(identity, "write_durably", lambda path, text: (_ for _ in ()).throw(OSError("fsync failed")))
     with pytest.raises(OSError):
         rig.directory.revoke("owner-mac-0001", "durable-phone")  # the owner is told it did not complete
+
+
+def test_an_offer_is_refused_at_expiry_and_if_its_issuing_owner_loses_access(rig):
+    offer = rig.directory.open_offer("owner-mac-0001")
+    rig.now[0] = offer.expires_at
+    with pytest.raises(DeviceError, match="no_open_offer"):
+        rig.pair(offer=offer)
+    offer = rig.directory.open_offer("owner-mac-0001")
+    rig.registry.register("second-owner", Ed25519PrivateKey.generate().public_key(), owner=True)
+    rig.directory.revoke("second-owner", "owner-mac-0001")
+    with pytest.raises(DeviceError, match="no_open_offer"):
+        rig.pair(offer=offer)
+    assert not rig.registry.known("iphone-0001")
+
+
+def test_device_inventory_cannot_show_access_after_revocation_even_if_saving_the_display_time_fails(rig, monkeypatch):
+    rig.pair()
+
+    def metadata_unavailable():
+        raise OSError("fixture storage failure")
+
+    monkeypatch.setattr(rig.directory, "_save", metadata_unavailable)
+    with pytest.raises(OSError):
+        rig.directory.revoke("owner-mac-0001", "iphone-0001")
+    reloaded = ClientRegistry(path=rig.tmp / "clients.json")
+    assert not reloaded.is_active("iphone-0001")
+    directory = DeviceDirectory(reloaded, rig.identity, rig.tmp / "devices.json")
+    row = directory.devices()[0]
+    assert row["revoked_at"] is None and row["revoked"] is True  # no invented timestamp
+
+
+def test_repeating_a_revocation_does_not_rewrite_its_original_time(rig):
+    rig.pair()
+    rig.directory.revoke("owner-mac-0001", "iphone-0001")
+    initial = rig.directory.devices()[0]["revoked_at"]
+    rig.now[0] += timedelta(days=1)
+    rig.directory.revoke("owner-mac-0001", "iphone-0001")
+    assert initial is not None and rig.directory.devices()[0]["revoked_at"] == initial

@@ -238,13 +238,19 @@ def test_an_unsupported_arrival_is_reported_by_reason_and_never_read(tmp_path, m
 def test_removals_are_never_inferred_from_a_cut_off_or_partly_unreadable_listing():
     known = {"a.txt": (1, T0, "file"), "sub/b.txt": (1, T0, "file"), "c.txt": (1, T0, "file")}
     listed = [Found("a.txt", 1, T0, "file")]
-    assert diff_snapshot(known, listed, cut_off=True) == []
+    assert diff_snapshot(known, listed, cut_off=True) == [
+        Change("c.txt", "withheld", 1, T0, "unobserved"),
+        Change("sub/b.txt", "withheld", 1, T0, "unobserved"),
+    ]
     partial = [*listed, Found("sub", 0, None, "unreadable_directory")]
     assert diff_snapshot(known, partial, cut_off=False) == [
         Change("sub", "added", 0, None, "unreadable_directory"),
         Change("c.txt", "removed", 0, None, "file"),
-    ]  # c.txt is gone; sub/b.txt is behind an unreadable directory, so it is not taken as removed
-    assert diff_snapshot(known, [Found(".", 0, None, "unreadable_directory")], cut_off=False) == [Change(".", "added", 0, None, "unreadable_directory")]
+        Change("sub/b.txt", "withheld", 1, T0, "unobserved"),
+    ]
+    blind = diff_snapshot(known, [Found(".", 0, None, "unreadable_directory")], cut_off=False)
+    assert blind[0] == Change(".", "added", 0, None, "unreadable_directory")
+    assert len(blind) == 4 and all(change.change == "withheld" for change in blind[1:])
 
 
 # ---- UC-L26: unspaced-language retrieval ----------------------------------------------------------------------------------------------------------
@@ -327,3 +333,29 @@ def test_the_signed_index_status_carries_the_real_newest_indexed_time_of_each_so
         assert [s["source_type"] for s in after["sources"]] == ["documents"]  # a withdrawn source is not described at all
     finally:
         w.close()
+
+
+def test_background_limited_snapshot_withholds_previous_index_and_restores_it_once_seen(tmp_path):
+    index = open_index(tmp_path)
+    root = tmp_path / "docs"
+    put(root, "first.txt", "maple receipt", T0)
+    put(root, "last.txt", "amber invoice", T0 + 1)
+    index.scan()
+    index.run()
+    assert index.coverage()["complete"] and found(index, "amber")
+    index.scanner._max_files = 1
+    assert index.detect_arrivals() == 1
+    assert index.detect_arrivals() == 0  # its unobserved event is journaled exactly once
+    assert index.apply_arrivals() == 1
+    progress = index.coverage()
+    assert (progress["coverage_limited"], progress["complete"], progress["searched"], progress["total"]) == (True, False, 1, 1)
+    assert found(index, "amber") == [] and (root / "last.txt").read_text() == "amber invoice"
+    index.close()
+    index = open_index(tmp_path)
+    index.scanner._max_files = 1
+    assert index.detect_arrivals() == 0 and not found(index, "amber")
+    index.scanner._max_files = 10
+    assert index.detect_arrivals() == 1
+    drain(index)
+    assert index.coverage()["complete"] and found(index, "amber")
+    index.close()

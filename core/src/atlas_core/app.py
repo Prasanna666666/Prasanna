@@ -9,66 +9,99 @@ this file is verified on Linux with the deterministic fakes and the Mac pieces p
 from __future__ import annotations
 
 import contextlib
-import fcntl
+import hashlib
+import inspect
 import os
 import shutil
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
 from .access import OSPermissionProvider, SourceAccess
-from .actions import GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
+from .account_review import AccountReview
+from .actions import APPROVAL_SCHEMA_VERSION, GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
+from .attachment_answer import answer_attachment_question, answer_offline_sample, answer_picked_text, answer_provider_message, compare_provider_and_picked_text
+from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
 from .briefing import BriefingService, BriefingSources
+from .briefing_inputs import PriorityBriefingMail, connected_travel, connected_weather
+from .briefing_inputs import unavailable as briefing_unavailable
+from .calendar_plan import Window as CalendarWindow
+from .calendar_plan import selection as calendar_selection
+from .calendar_plan import suggestions as calendar_suggestions
 from .capabilities import CoreState, asks_first, registry
 from .changes import ChangeLog
+from .connected_portfolio import summarize as connected_portfolio_summary
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService
+from .cricket_import import export_snapshot
+from .cricket_stats import query_stats
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
+from .device_backup import PUBLIC_CORE
 from .devices import CoreIdentity, DeviceDirectory
-from .documents import ARRIVAL_BATCH, DocumentIndex
+from .documents import ARRIVAL_BATCH, BackgroundYield, DocumentIndex, OCRWorker
 from .documents import SCHEMA_VERSION as documents_schema
 from .egress import EgressGateway
 from .errors import CoreError
 from .events import SafeLog
 from .evidence import StoredSource
-from .finance_calc import MONEY_DOMAIN
+from .finance_calc import MONEY_DOMAIN, CalcError, currently_confirmed_bills, transactions, unusual
+from .finance_entry import owner_finance_entry
+from .folder_lock import take as take_folder_lock
+from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
-from .identity import BootstrapGate, ClientRegistry
+from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
+from .heating_schedule import HeatingSchedule
+from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, Router, Signals
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
-from .models import Manifest, ModelRejected, ModelStore
+from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore
+from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
-from .policy import PolicyEngine
+from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
+from .photo_timeline import PhotoPageChanged
+from .photo_timeline import timeline as photos_timeline
+from .policy import PermissionRevoked, PolicyEngine
+from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
+from .provider_mail_search import ProviderMailSearch
+from .provider_mail_session import ProviderMailSession
 from .record_actions import register_record_actions
-from .records import Record
+from .records import LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
-from .recordstore import RecordStore, StoreError
+from .recordstore import RecordStore, StoredRecords, StoreError
+from .research_settings import ResearchSettings
+from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
 from .service import Deps, ResearchGate, TaskService
-from .source_watch import DEFAULT_CADENCE_MINUTES, SourceWatchers
-from .storage import StorageReport, pressure_of
+from .source_watch import DEFAULT_CADENCE_MINUTES, EXTERNAL_PREFIX, SourceWatchers
+from .sports_centre import parse_query as parse_sports_query
+from .sports_centre import sports_report, sports_snapshot
+from .statement_reconcile import reconcile_statement
+from .storage import StorageReport, cache_bytes, pressure_of
 from .storage import report as storage_report
 from .storage import status as storage_status
 from .sync import SyncService
 from .tasks import SCHEMA_VERSION as tasks_schema
 from .tasks import TaskStore
-from .transport import UnixServer, serve_unix
+from .transport import PrivateSocketUnavailable, UnixServer, serve_unix
 from .updater import UpdateOperations
 from .watchers import Notification, NotificationCenter, storage_pressure
 from .web import EngineFactory, WebReader
+from .workspace import Workspace
+from .x_timeline import TimelineSession
 
 INDEX_SLICE = 20
+LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 RESCAN_SECONDS = DEFAULT_CADENCE_MINUTES * 60  # how often a permitted source is listed again to notice changes, by default (each watcher has its own cadence)
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
@@ -99,12 +132,14 @@ class CoreConfig:
     clients: ClientRegistry | None = None  # None: a durable registry in the data folder (the normal case); tests inject one
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, folder)
     mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
+    automatic_document_ocr: OCRWorker | None = None  # optional qualified native adapter
+    qualified_mail_attachment_review: bool = False  # independently qualified G-O18 package only
     records: Mapping[str, tuple[Mailbox, str]] = field(
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     allowed_uids: Iterable[int] | None = None
-    egress: EgressGateway | None = None  # public-web research; None (the default) means the Core makes no outbound request at all
+    egress: EgressGateway | None = None  # public-web task research is off without an explicitly configured search service
     memory_key: str | None = None  # the key of the owner's governed memory store (UC-028); None means the Core keeps no memory and serves no memory routes
     edits_key: str | None = None  # the key of the owner's own edits store (Calendar, Contacts, Notes); None means the Core has no owner actions and no sync
     outbox: Callable[[dict[str, Any]], dict[str, Any]] | None = (
@@ -112,9 +147,13 @@ class CoreConfig:
     )
     erase: Callable[[str], None] | None = None  # the platform's irreversible removal behind the approval-gated `*.erase` actions (None: they do not exist)
     disk_usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage  # (total, used, free) of the data folder's disk; tests inject a nearly full one
-    web_engine: EngineFactory | None = None  # makes an isolated browser for one allowed host; without it no web reading is offered
+    web_engine: EngineFactory | None = None  # injected experiment, not used by the shipping host
+    web_public_pages: EgressGateway | None = None  # owner-entered URLs on explicitly allowed public sites only
     secrets: SecretStore | None = None  # where connector credentials live (the Keychain on the Mac); without it no connectors are offered
+    mail_public_clients: Mapping[str, str] = field(default_factory=dict)  # signed desktop bundle public OAuth app IDs
     connector_adapters: Mapping[str, Adapter] | None = None  # vendor adapters that replace the bundled one, by integration id
+    x_timeline: TimelineSession | None = None  # separately opted-in native setting; no startup, scheduled or implicit reads
+    native_calendar: LocalCalendarPort | None = None
     os_requester: Callable[[str], None] | None = None  # asks the operating system for a source's permission when the owner turns it on
     updates: UpdateOperations | None = None  # the app's own install, when the Core manages one (the update screen is hidden without it)
     backups: BackupEngine | None = (
@@ -122,6 +161,7 @@ class CoreConfig:
     )
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
+    account_review_on_start: bool = False  # enforce a previously observed macOS identity change before any source reader can run
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
     notify: Callable[[dict[str, str]], None] | None = (
         None  # the platform's notification centre: given only a content-free payload (a kind and a record id); None keeps notifications in the app only
@@ -131,8 +171,7 @@ class CoreConfig:
 
 
 def current_schemas() -> dict[str, int]:
-    """The schema version of each of the Core's stores as THIS code writes it. Every store upgrades itself (additively) to this version when it is opened and refuses a newer one, so while this Core runs
-    the data folder's stores are at exactly these versions (what a rollback target must understand)."""
+    """The formats this Core may write while running. Signed update and rollback targets must declare that they can read each format, even when a particular file has not yet been written."""
     return {
         "tasks": tasks_schema,
         "designation": designation_schema,
@@ -140,6 +179,7 @@ def current_schemas() -> dict[str, int]:
         "document_index": documents_schema,
         "mail_index": mail_schema,
         "memory": memory_schema,
+        "approval_journal": APPROVAL_SCHEMA_VERSION,
     }
 
 
@@ -148,13 +188,10 @@ class CoreAlreadyRunning(RuntimeError):
 
 
 def _lock_data_dir(data_dir: Path) -> int:
-    fd = os.open(data_dir / "core.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released by the OS if the holder dies, so a crash never leaves a stale lock
+        return take_folder_lock(data_dir, create=True)
     except OSError:
-        os.close(fd)
-        raise CoreAlreadyRunning("another Core owns this data folder") from None
-    return fd
+        raise CoreAlreadyRunning("the Atlas data folder cannot be locked safely") from None
 
 
 def acquire_data_dir(data_dir: Path) -> int:
@@ -233,16 +270,45 @@ class Core:
             except Exception:  # noqa: BLE001,S112
                 continue
 
+    def _mail_attachment_authority(self, c: CoreConfig) -> MailAttachmentAuthority | None:
+        rules = load_rules()
+        if not c.qualified_mail_attachment_review or c.mailbox is None or c.mailbox[0] != rules.mail_index_source:
+            return None
+        return MailAttachmentAuthority(rules.mail_index_source, rules.attachment_type, lambda: self.access.grant_id(rules.mail_index_source))
+
+    def _mail_attachment_permitted(self) -> bool:
+        authority = self.mail_attachment_authority
+        return authority is not None and authority.grant_id(load_rules().attachment_type) is not None
+
+    def _mail_attachment_port(self) -> SelectedMailReviewPort | None:
+        rules = load_rules()
+        index = self.indexes.get(rules.mail_index_source)
+        authority = self.mail_attachment_authority
+        if not isinstance(index, MailIndex) or authority is None:
+            return None
+        return SelectedMailReviewPort(
+            index,
+            rules.mail_index_source,
+            rules.attachment_type,
+            authority.grant_id,
+            authority.retain,
+            answer=lambda item, question, current: answer_attachment_question(item, question, current, self.gateway, self.clock),
+        )
+
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
         """One encrypted, guarded index per configured source type: documents, Mail, and the Stage 5 domains (the same exact, purgeable index as Mail, one store and one key per type)."""
         indexes: dict[str, Any] = {}
         try:
             if c.documents is not None:
                 name, root = c.documents
-                indexes[name] = DocumentIndex(c.data_dir / "documents.db", c.documents_key, root, name, access=self.access)
+                indexes[name] = DocumentIndex(
+                    c.data_dir / "documents.db", c.documents_key, root, name, access=self.access, automatic_ocr=c.automatic_document_ocr
+                )
             if c.mailbox is not None:
                 name, adapter = c.mailbox
-                indexes[name] = MailIndex(c.data_dir / "mail.db", c.mail_key, adapter, name, access=self.access)
+                authority = self.mail_attachment_authority
+                allowed = None if authority is None else self._mail_attachment_permitted
+                indexes[name] = MailIndex(c.data_dir / "mail.db", c.mail_key, adapter, name, access=self.access, attachment_permitted=allowed)
             for name, (source, key) in c.records.items():
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, source, name, access=self.access)
         except BaseException:
@@ -251,22 +317,62 @@ class Core:
         return indexes
 
     def _build(self, c: CoreConfig) -> None:
+        self._build_local_sources(c)
+        self._build_task_services(c)
+        self._build_host_services(c)
+        self._initialize_runtime_locks()
+
+    def _build_local_sources(self, c: CoreConfig) -> None:
         self.mode = _Mode(self._mode_ready)
         self.egress = c.egress
         self.config, self.clock = c, c.clock
         self.designation = DesignationStore(c.data_dir / "designation.db", c.designation_key, c.clock, anchor=c.anchor)
         self.designation.verify()
-        self.access = SourceAccess(self.designation, c.os_permissions, c.clock)
+        self.account_review = AccountReview(c.data_dir / "account-review")
+        if c.account_review_on_start:
+            self.account_review.change(True, lambda: False)
+        self.access = SourceAccess(self.designation, c.os_permissions, c.clock, account_review_pending=self.account_review.pending)
+        self.mail_attachment_authority = self._mail_attachment_authority(c)
         self.indexes = self._build_indexes(c)
+        self.designation.allow_configured_sources(self.indexes)
         self._refresh_adapter_types()
         self.tasks = TaskStore(c.data_dir / "tasks.db", c.task_key)
+        self._host_pressure = "normal"
+
+    def _build_task_services(self, c: CoreConfig) -> None:
         models = ModelStore(c.data_dir / "models", c.manifest, c.model_record_key)
         self.models = models
-        self.notifications = NotificationCenter(c.data_dir / "notifications.json", c.notify, c.clock)
+        self.notifications = NotificationCenter(
+            c.data_dir / "notifications.json", c.notify, lambda: c.clock().astimezone(c.timezone), self._notification_grant_current
+        )
+        self._external_watch_ids = tuple(sorted(catalogue())) if c.secrets is not None and c.edits_key is not None else ()
+        watch_sources = [*self.indexes, *(EXTERNAL_PREFIX + name for name in self._external_watch_ids)]
         self.source_watch = SourceWatchers(
-            c.data_dir, self.indexes, self.access.permitted, c.clock, self.notifications.offer, c.timezone
+            c.data_dir,
+            watch_sources,
+            self._watcher_permitted,
+            c.clock,
+            self.notifications.offer,
+            c.timezone,
+            current_binding=self._watcher_binding,
+            prepare_sources=frozenset({load_rules().document_index_source, load_rules().mail_index_source} & self.indexes.keys()),
+            prepare_review=self._prepare_watch_review,
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
-        self.gateway = Gateway(models, Router(c.manifest.entries()), c.runtime, signals=lambda: Signals(mode=self.mode.get()), log=c.log)
+        self.gateway = Gateway(
+            models,
+            Router(c.manifest.entries()),
+            c.runtime,
+            signals=lambda: Signals(mode=self.mode.get()),
+            log=c.log,
+            foreground_waiting=self._foreground_requested,
+            warm_background_only=True,
+            max_parallel=1,  # the packaged runtime speaks one framed stream to one isolated worker
+        )
+        self.public_research = ResearchSettings(
+            c.data_dir / "public-research.json",
+            ResearchGate(c.egress, c.live_network),
+            budget=None if c.web_public_pages is None else c.web_public_pages.request_budget,
+        )
         self.service = TaskService(
             Deps(
                 self.tasks,
@@ -277,75 +383,286 @@ class Core:
                 c.log,
                 clock=c.clock,
                 coverage={t: index.coverage for t, index in self.indexes.items()},
-                research=ResearchGate(c.egress, c.live_network),
+                research_current=self.public_research.snapshot,
                 finance_records=self._domain_records(c, MONEY_DOMAIN),
+                finance_for_review=self._finance_for_review(c),
                 health_records=self._domain_records(c, HEALTH_DOMAIN),
                 scope=self._open_scope,
                 mode=self.mode.get,
+                personal_source_priority=self._personal_source_priority,
+                owner_client_active=self._active_owner_client,
+                watch_current=self.source_watch.preparation_current,
+                watch_fingerprints=self._watch_fingerprints,
+                derived_read_versions={t: index.ocr_review_version for t, index in self.indexes.items() if isinstance(index, DocumentIndex)},
             )
         )
+
+    def _build_host_services(self, c: CoreConfig) -> None:
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it
             self.designation.register_purge(source_type, self._purger(source_type, index))
         self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester)
         self.clients = c.clients or ClientRegistry(path=c.data_dir / "clients.json")
         self.operations = self._build_operations(c)
-        self.web = None if (self.action_gateway is None or c.web_engine is None) else WebReader(c.data_dir, c.web_engine, self.action_gateway, clock=c.clock)
-        self.connectors = None if (self.action_gateway is None or c.secrets is None) else ConnectorHub(self.action_gateway, c.secrets, c.connector_adapters)
+        text_egress = c.web_public_pages
+        self.web = (
+            None
+            if text_egress is None and (self.action_gateway is None or c.web_engine is None)
+            else WebReader(c.data_dir, c.web_engine, self.action_gateway, clock=c.clock, text_egress=text_egress)
+        )
+        self.connectors = (
+            None
+            if (self.action_gateway is None or c.secrets is None)
+            else ConnectorHub(
+                self.action_gateway,
+                c.secrets,
+                c.connector_adapters,
+                stop_watch=self.source_watch.disconnect_external,
+                clock=c.clock,
+                owner_is_active=self.clients.is_owner,
+            )
+        )
+        mail_sessions = ProviderMailSession(ProviderMailSearch())
+        self.direct_mail = DesktopMailPort(
+            c.mail_public_clients,
+            mail_sessions,
+            ProviderMailConnect(mail_sessions),
+            answer=lambda text, snap, question, current: answer_provider_message(text, snap, question, current, self.gateway, self.clock),
+            compare=lambda mail, mail_sha, doc, doc_sha, question, current: compare_provider_and_picked_text(
+                mail, mail_sha, doc, doc_sha, question, current, self.gateway, self.clock
+            ),
+            domain=self._answer_mail_domain,
+        )
+        if self.action_gateway is not None:
+            self.action_gateway.seal_registry()
         self.device_operations = self._build_devices(c)
         self._build_owner_services(c)
+        self.heating_schedule = (
+            HeatingSchedule(
+                gateway=self.action_gateway,
+                read=self.connectors.home_device_state,
+                binding=lambda: self._watcher_binding(EXTERNAL_PREFIX + "home"),
+                clock=c.clock,
+                load=self.edits.read_heating_program,
+                save=self.edits.write_heating_program,
+                owner_is_active=self.clients.is_owner,
+            )
+            if self.action_gateway is not None and self.connectors is not None and self.edits is not None
+            else None
+        )
+        self._cricket_import_lock = threading.Lock()
         self.api = self._build_api(c)
+
+    def _initialize_runtime_locks(self) -> None:
         self.server: UnixServer | None = None
         self._scanned: dict[str, datetime] = {}
         self._watched: float | None = None
+        self._task_lock = threading.Lock()
+        self._maintenance_lock = threading.Lock()
+        self._interactive_running = threading.Event()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._lifecycle_lock = threading.RLock()
+        self._listener: threading.Thread | None = None
+        self._listener_stop: threading.Thread | None = None
+        self._remaining_closers: list[Callable[[], None]] | None = None
 
     def _build_owner_services(self, c: CoreConfig) -> None:
-        self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock)
+        self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock, self.access)
+        mail = next((index for index in self.indexes.values() if isinstance(index, MailIndex)), None)
+        self.priority_briefing_mail = (
+            PriorityBriefingMail(self.edits, lambda: self.access.grant_id(mail.source_type), mail.priority_metadata, c.clock)
+            if self.edits is not None and isinstance(mail, MailIndex)
+            else None
+        )
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
-        self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock)
-        self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, known_source=self._memory_source_available)
+        self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock, tz=c.timezone, storage_allows=self._backup_storage_allows)
+        self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, source_binding=self._memory_source_binding)
         if c.updates is not None:
             c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
             c.updates.backup = (
                 None if self.backups is None else self.backups.backup_for_update
             )  # the pre-update backup policy: an update is installed only after a verified backup
 
-    def _memory_source_available(self, source_id: str) -> bool:
+    def _answer_reviewed_domain(
+        self,
+        body: dict[str, Any],
+        owner_current: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        request = ReviewedDomainRequest(body["text"], body["original_sha256"], body["question"], body["domain"], body["grant_id"])
+        return self._reviewed_domain(request.domain).answer(request, owner_current)
+
+    def _answer_mail_domain(
+        self,
+        text: str,
+        original: str,
+        body: dict[str, Any],
+        current: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        document = ReviewedDocument(body["document_text"], body["document_sha256"]) if "document_text" in body else None
+        request = ReviewedDomainRequest(text, original, body["question"], body["domain"], body["grant_id"], document)
+        result, valid = self._reviewed_domain(request.domain).answer(request, current, provider_message=True)
+        return {key: value for key, value in result.items() if key != "file_quotes"} | {"mail_quotes": result["file_quotes"]}, valid
+
+    def _reviewed_domain(self, domain: str) -> ReviewedDomainAsk:
+        scoped = {kind: index for kind, index in self.indexes.items() if kind == domain and load_rules().is_restricted(kind)}
+        return ReviewedDomainAsk(_Sources(scoped), PolicyEngine(self.access), _Retriever(scoped), self.gateway, self.clock)
+
+    def _active_owner_client(self, client: str) -> bool:
+        return self.clients.is_owner(client)
+
+    def _personal_source_priority(self, question: str, eligible: frozenset[str]) -> tuple[str, ...]:
+        return self.memory.context_source_priority(question, eligible) if self.memory is not None else ()
+
+    def _memory_source_binding(self, source_id: str) -> tuple[str, str] | None:
         for source_type, index in self.indexes.items():
-            if self.access.permitted(source_type) and index.get(source_id) is not None:
-                return self.access.permitted(source_type)
-        return False
+            grant = self.access.grant_id(source_type)
+            if grant is None:
+                continue
+            source = index.get(source_id)
+            if source is not None and source_type in self.access.retain_granted({source_type: grant}):
+                return grant, source.version_sha256
+        return None
+
+    def _bootstrap_gate(self, c: CoreConfig) -> BootstrapGate | None:
+        if self.clients.has_owner():
+            return None
+        if c.bootstrap_code is None and not c.open_bootstrap:
+            raise ValueError("no owner client is enrolled: start the Core with a one-time bootstrap code")
+        return BootstrapGate(c.bootstrap_code) if c.bootstrap_code is not None else None
+
+    def _public_read_api_ports(self) -> dict[str, Any]:
+        return {"web": self.web, "research_settings": self.public_research.status, "set_research_settings": self.public_research.set}
 
     def _build_api(self, c: CoreConfig) -> CoreApi:
-        """The edge: the API over the service, the client registry and the optional consent, actions and device parts. With no owner enrolled it starts only with a one-time code (or the development stand-in)."""
-        gate = None
-        if not self.clients.has_owner():
-            if c.bootstrap_code is None and not c.open_bootstrap:
-                raise ValueError("no owner client is enrolled: start the Core with a one-time bootstrap code")  # fail closed
-            gate = BootstrapGate(c.bootstrap_code) if c.bootstrap_code is not None else None
+        """Wire the service ports and single-owner startup gate into the API edge."""
         return CoreApi(
             self.service,
             self.clients,
             c.log,
             c.clock,
             consent=self.consent,
-            bootstrap=gate,
+            bootstrap=self._bootstrap_gate(c),
             mode=self.mode,
             ops=self.operations,
             devices=self.device_operations,
             updates=c.updates,
             connectors=self.connectors,
-            web=self.web,
+            direct_mail=self.direct_mail,
+            picked_text_answer=lambda text, snap, question, current: answer_picked_text(text, snap, question, current, self.gateway, self.clock),
+            offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
+            reviewed_domain_ask=self._answer_reviewed_domain,
+            **self._public_read_api_ports(),
             storage=self._storage_status,
+            index_rebuild=self._request_index_rebuild,
+            photo_timeline=self._photo_timeline,
+            finance_entry=self._finance_entry,
+            saved_portfolio=self._saved_portfolio,
+            connected_portfolio=self._connected_portfolio,
+            connected_sports=self._connected_sports,
+            heating_schedule=self.heating_schedule,
+            health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
+            restricted_grant=self.access.grant_id,
+            cricket_stats=lambda question: query_stats(c.data_dir / "cricket-results.json", question, c.clock().date()),
+            cricket_import=self._import_cricket_archive,
+            x_timeline=c.x_timeline,
+            calendar_plan=self._calendar_windows if self.edits is not None else None,
+            native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
+            reveal_source=self._reveal_document,
+            diagnostics=lambda: status_payload(self, c.disk_usage),
+            host_pressure=self._set_host_pressure,
+            reconcile_statement=self._reconcile_statement,
+            account_review=self._change_account_review,
             notifications=self.notifications,
             capabilities=self.capabilities,
+            selected_attachments=self._mail_attachment_port(),
+            mail_attachment_access=None if self.mail_attachment_authority is None else self.mail_attachment_authority.status,
             changes=self.changes,
             backups=self.backups,
             briefing=self.briefing,
+            briefing_authority=self._briefing_reply_authority,
+            briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
             memory=self.memory,
+            workspace=Workspace(self.tasks, self.service, self.edits, lambda: self.clock().astimezone(c.timezone), self.access.grant_id),
         )
+
+    def _change_account_review(self, hold: bool | None) -> dict[str, bool]:
+        def can_clear() -> bool:
+            active = self.designation.active_grant_ids(self.clock())
+            return not load_rules().account_bound_sources.intersection(active)
+
+        return self.account_review.change(hold, can_clear)
+
+    def _import_cricket_archive(self, location: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        path = Path(location)
+        if not path.is_absolute():
+            raise CoreError("invalid_request")
+        if not self._cricket_import_lock.acquire(blocking=False):
+            raise CoreError("conflict")
+        try:
+            return export_snapshot(path, self.config.data_dir / "cricket-results.json", replace=True, owner_active=owner_active)
+        finally:
+            self._cricket_import_lock.release()
+
+    def _reveal_document(self, task_id: str, index: int, expected_version: str) -> str:
+        cited = self.service.passage(task_id, index)["evidence"]
+        kind = load_rules().document_index_source
+        source = self.indexes.get(kind)
+        if cited["source_type"] != kind or not isinstance(source, DocumentIndex):
+            raise CoreError("not_found")
+        if cited["version_sha256"] != expected_version:
+            raise CoreError("conflict")
+        grant = self.access.grant_id(kind)
+        if grant is None:
+            raise CoreError("source_denied")
+        path = source.reveal_path(cited["source_id"], expected_version)
+        if path is None:
+            raise CoreError("conflict")
+        if kind not in self.access.retain_granted({kind: grant}):
+            raise CoreError("source_denied")
+        if self.service.passage(task_id, index)["evidence"] != cited or kind not in self.access.retain_granted({kind: grant}):
+            raise CoreError("source_denied")
+        return path
+
+    def _calendar_windows(self, request: dict[str, Any]) -> dict[str, Any]:
+        if self.edits is None:
+            raise CoreError("not_found")
+        requested = calendar_selection(request, self.clock())
+        own = [(row.record.fields.get("starts"), row.record.fields.get("ends")) for row in self.edits.in_domain("calendar")]
+        if not requested.apple:
+            return calendar_suggestions(requested, own, None)
+        grant = self.access.grant_id("calendar")
+        busy = self._native_calendar_windows(requested) if grant is not None else None
+        body = calendar_suggestions(requested, own, busy)
+        if grant is None or "calendar" not in self.access.retain_granted({"calendar": grant}):
+            return calendar_suggestions(requested, own, None)
+        return body
+
+    def _native_calendar_windows(self, requested: CalendarWindow) -> list[tuple[str, str]] | None:
+        target = self.config.records.get("calendar")
+        native = getattr(target[0], "busy_snapshot", None) if target is not None else None
+        if not callable(native):
+            return None
+        try:
+            return native(requested.starts, requested.ends)
+        except Exception:  # noqa: BLE001 - no provider error or event text is surfaced to the planner
+            return None  # no native availability was established
+
+    def _briefing_reply_authority(self) -> Callable[[], bool]:
+        """Capture metadata only; rechecking never rereads a briefing's source records."""
+        changes_current = self.changes.authorization_snapshot() if self.changes is not None else (lambda: True)
+
+        def binding() -> tuple[str | None, ...]:
+            hub = self.connectors
+            return (
+                self.access.grant_id(MONEY_DOMAIN),
+                self.access.grant_id(load_rules().mail_index_source),
+                None if hub is None else hub.watcher_binding("weather"),
+                None if hub is None else hub.watcher_binding("travel"),
+            )
+
+        original = binding()
+        return lambda: changes_current() and binding() == original
 
     def _briefing_sources(self, c: CoreConfig) -> BriefingSources:
         """What a briefing reads (UC-014, UC-029): the attention list, the owner's own calendar, notes and travel records, unusual expenses through the
@@ -356,7 +673,7 @@ class Core:
             assert edits is not None
             return [
                 (s.record.domain, s.record.record_id, s.record.title, dict(s.record.fields))
-                for d in ("calendar", "notes", "travel")
+                for d in ("calendar", "notes", "travel", "inventory", "admin", "projects", "commitments")
                 for s in edits.in_domain(d)
             ]
 
@@ -365,7 +682,206 @@ class Core:
             records=None if edits is None else own_records,
             finance=self.service.finance_summary if MONEY_DOMAIN in c.records else None,
             changes=None if self.changes is None else self.changes.summary,
+            bills=self._briefing_bills if MONEY_DOMAIN in c.records else None,
+            finance_stamp=lambda: self.access.grant_id(MONEY_DOMAIN),
+            optional_sections={
+                "priority_mail": self.priority_briefing_mail.collect if self.priority_briefing_mail is not None else briefing_unavailable,
+                "connected_weather": lambda: self._connected_briefing("weather"),
+                "connected_travel_updates": lambda: self._connected_briefing("travel"),
+            },
         )
+
+    def _connected_sports(
+        self,
+        question: str,
+        local_snapshot: str | None,
+        owner_active: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        query = parse_sports_query(question)
+        if query is None:
+            return {"status": "unsupported_question"}, owner_active
+        if local_snapshot is not None:
+            return sports_snapshot(local_snapshot, query, self.clock()), owner_active
+        hub = self.connectors
+        scope = hub.watcher_binding("sports_feed") if hub is not None else None
+        if hub is None or scope is None:
+            return {"status": "not_connected"}, owner_active
+
+        def current() -> bool:
+            return hub.watcher_binding("sports_feed") == scope and owner_active()
+
+        if not current():
+            return {"status": "not_connected"}, current
+        raw = hub.sports_centre_report()  # fixed read scope; the question and filters stay local
+        report = sports_report(raw, query, self.clock())
+        return (report if current() else {"status": "not_connected"}), current
+
+    def _connected_portfolio(self, owner_active: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        hub, grant = self.connectors, self.access.grant_id(MONEY_DOMAIN)
+        if grant is None:
+            return {"status": "not_permitted"}, owner_active
+        binding = hub.watcher_binding("brokerage") if hub is not None else None
+        if hub is None or binding is None:
+            return {"status": "not_connected"}, owner_active
+
+        def current() -> bool:
+            return hub.watcher_binding("brokerage") == binding and MONEY_DOMAIN in self.access.retain_granted({MONEY_DOMAIN: grant}) and owner_active()
+
+        if not current():
+            return {"status": "not_permitted"}, current
+        raw = hub.investment_report()
+        if raw is None:
+            return {"status": "unavailable"}, current
+        result = connected_portfolio_summary(raw, self.clock())
+        if not current():
+            return {"status": "not_permitted"}, current
+        return result, current
+
+    def _connected_briefing(self, connector: str) -> dict[str, Any]:
+        hub = self.connectors
+        if hub is None:
+            return briefing_unavailable()
+        binding = hub.watcher_binding(connector)
+        if binding is None:
+            return briefing_unavailable()
+        reply = hub.briefing_status(connector)
+        now = self.clock()
+        view = connected_weather(reply, now) if connector == "weather" else connected_travel(reply, now)
+        return view if hub.watcher_binding(connector) == binding else briefing_unavailable("not_permitted")
+
+    def _briefing_bills(self) -> dict[str, Any] | None:
+        read = self._domain_records(self.config, MONEY_DOMAIN)
+        if read is None:
+            return None
+        grant = self.access.grant_id(MONEY_DOMAIN)
+        if grant is None:
+            return {"state": "denied"}
+        review = self._finance_for_review(self.config)
+        records, links = review() if review is not None else (read(), {})
+        confirmed: set[str] = set()
+        if links:
+            try:
+                confirmed = currently_confirmed_bills(records, transactions(records), links)
+            except CalcError:
+                confirmed = set()  # do not hide a bill if the underlying payment evidence is inconsistent
+        rows = [
+            {"id": row.record_id, "date": row.date, "title": row.title}
+            for row in records
+            if row.domain == MONEY_DOMAIN and row.fields.get("kind") == "planned_bill" and row.record_id not in confirmed
+        ]
+        if MONEY_DOMAIN not in self.access.retain_granted({MONEY_DOMAIN: grant}):
+            return {"state": "denied"}
+        return {"state": "ready", "bills": rows}
+
+    @staticmethod
+    def _finance_for_review(config: CoreConfig) -> Callable[[], Any] | None:
+        source = config.records.get(MONEY_DOMAIN)
+        return source[0].finance_for_review if source is not None and isinstance(source[0], StoredRecords) else None
+
+    def _saved_portfolio(
+        self,
+        expected: int | None,
+        digest: str | None,
+        document: bytes | None,
+        grant: str,
+        owner_active: Callable[[], bool],
+    ) -> dict[str, Any]:
+        configured = self.config.records.get(MONEY_DOMAIN)
+        if configured is None or not isinstance(configured[0], StoredRecords):
+            raise CoreError("not_found")
+        source = configured[0]
+
+        def current() -> bool:
+            return MONEY_DOMAIN in self.access.retain_granted({MONEY_DOMAIN: grant}) and owner_active()
+
+        def commit_if_current(commit: Callable[[], None]) -> bool:
+            def active_commit() -> None:
+                if not owner_active():
+                    raise CoreError("forbidden")
+                commit()
+
+            return current() and self.designation.commit_if_current(MONEY_DOMAIN, grant, active_commit)
+
+        today = self.clock().astimezone(self.config.timezone).date()
+        if expected is None:
+            revision, document = source.saved_portfolio()
+            preview = None if document is None else self.service.portfolio_preview(document, today)
+        else:
+            if document is not None and hashlib.sha256(document).hexdigest() != digest:
+                raise CoreError("conflict")
+            preview = None if document is None else self.service.portfolio_preview(document, today)
+            try:
+                revision = source.change_saved_portfolio(expected, document, commit_if_current)
+            except StoreError as error:
+                raise CoreError(error.code if error.code == "source_denied" else "conflict") from None
+        if not current():
+            raise CoreError("source_denied")
+        return {"revision": revision, "preview": preview}
+
+    def _finance_entry(self, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, str]:
+        source = self.config.records.get(MONEY_DOMAIN)
+        if source is None or not isinstance(source[0], StoredRecords):
+            raise CoreError("not_found")
+
+        def can_commit(commit: Callable[[], None]) -> bool:
+            def active_commit() -> None:
+                if not owner_active():
+                    raise CoreError("forbidden")
+                commit()
+
+            return (
+                owner_active()
+                and MONEY_DOMAIN in self.access.retain_granted({MONEY_DOMAIN: grant})
+                and self.designation.commit_if_current(MONEY_DOMAIN, grant, active_commit)
+            )
+
+        if "payment_review" in body:
+            try:
+                receipt = source[0].change_bill_payment(body, grant, can_commit)
+            except StoreError as error:
+                raise CoreError(error.code if error.code == "source_denied" else "conflict") from None
+            if MONEY_DOMAIN not in self.access.retain_granted({MONEY_DOMAIN: grant}):
+                raise CoreError("source_denied")
+            return receipt
+        today = self.clock().astimezone(self.config.timezone).date()
+        return owner_finance_entry(source[0], body, today=today, commit_if_permitted=can_commit)
+
+    def _add_health_reading(self, config: CoreConfig, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        configured = config.records.get(HEALTH_DOMAIN)
+        if configured is None or not isinstance(configured[0], StoredRecords):
+            raise CoreError("not_found")
+
+        def permitted() -> bool:
+            return HEALTH_DOMAIN in self.access.retain_granted({HEALTH_DOMAIN: grant}) and owner_active()
+
+        def commit_if_permitted(commit: Callable[[], None]) -> bool:
+            def active_commit() -> None:
+                if not owner_active():
+                    raise CoreError("forbidden")
+                commit()
+
+            return permitted() and self.designation.commit_if_current(HEALTH_DOMAIN, grant, active_commit)
+
+        if "wellness_plan" in body:
+            return owner_wellness_plan(configured[0], body["wellness_plan"], permitted=permitted, commit_if_permitted=commit_if_permitted)
+        if "medication_log" in body:
+            return owner_medication_log(
+                configured[0], body["medication_log"], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted
+            )
+        if "health_export" in body:
+            return import_owner_health_export(
+                configured[0], body["health_export"], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted
+            )
+        if "csv" in body:
+            return import_owner_health_csv(configured[0], body["csv"], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted)
+        return save_owner_health_reading(configured[0], body, c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted)
+
+    @staticmethod
+    def _reconcile_statement(document: bytes, today: date) -> dict[str, Any]:
+        try:
+            return reconcile_statement(document, today)
+        except ValueError:
+            raise CoreError("invalid_request") from None
 
     def _storage_report(self) -> StorageReport:
         paths = self.backups.usage_paths() if self.backups is not None else None
@@ -373,7 +889,57 @@ class Core:
 
     def _storage_status(self) -> dict[str, Any]:
         """The owner's storage view (UC-044, UC-L24): sizes by category, free space, pressure and what Atlas does about it. Nothing is deleted to make room."""
-        return storage_status(self._storage_report())
+        report = storage_status(self._storage_report())
+        report["index_rebuilds"] = [
+            {"source_type": source_type, "state": self.indexes[source_type].rebuild_state(), "bytes": cache_bytes(self.config.data_dir, source_type)}
+            for source_type in sorted(load_rules().cache_rebuild_sources)
+            if source_type in self.indexes and self.access.permitted(source_type)
+        ]
+        return report
+
+    def _request_index_rebuild(self, source_type: str) -> dict[str, Any]:
+        index = self.indexes.get(source_type)
+        if source_type not in load_rules().cache_rebuild_sources or index is None:
+            raise CoreError("not_found")
+        if not self.access.permitted(source_type):
+            raise CoreError("source_denied")
+        try:
+            state = index.request_cache_rebuild()
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+        return {"source_type": source_type, "state": state}
+
+    def _photo_timeline(self, filters: dict[str, str]) -> dict[str, Any]:
+        source = load_rules().photo_timeline_source
+        entry = self.config.records.get(source)
+        if entry is None:
+            raise CoreError("not_found")
+        grant = self.access.grant_id(source)
+        if grant is None:
+            raise CoreError("source_denied")
+        try:
+            records = self._read_photo_snapshot(entry[0], source, filters)
+            report = photos_timeline(records, source, self.clock(), filters, grant=grant)
+        except PhotoPageChanged:
+            if source not in self.access.retain_granted({source: grant}):
+                raise CoreError("source_denied") from None
+            raise CoreError("conflict") from None
+        except PermissionError:
+            raise CoreError("source_denied") from None
+        except OSError:
+            report = {"state": "unavailable"}
+        if source not in self.access.retain_granted({source: grant}):
+            raise CoreError("source_denied")
+        return report
+
+    def _read_photo_snapshot(self, adapter: Any, source: str, filters: dict[str, str]) -> list[Record]:
+        filtered = getattr(adapter, "photo_metadata_snapshot", None)
+        if callable(filtered):
+            return filtered(filters)[:PHOTO_MAX_INPUT]
+        snapshot = getattr(adapter, "metadata_snapshot", None) or self._domain_records(self.config, source)
+        if not callable(snapshot):
+            raise CoreError("not_found")
+        return snapshot()[:PHOTO_MAX_INPUT]
 
     def _storage_alerts(self) -> list[Notification]:
         """A content-free attention item while the disk is low or critical on space (its kind and level only)."""
@@ -386,39 +952,110 @@ class Core:
         c, rules = self.config, load_rules()
         readable = frozenset(self.indexes)
         listed = {} if self.connectors is None else {row["id"]: row["state"] for row in self.connectors.listing()["connectors"]}
+        actions = [] if self.action_gateway is None else self.action_gateway.specs()
+        granted = frozenset(t for t in readable if self.access.permitted(t))
+        entries = c.manifest.entries()
+        models = {e.model_id: self.models.is_available(e.model_id) for e in entries}
+        features = self._feature_states(granted, listed)
+        everyday = any(models[e.model_id] and e.role in EVERYDAY_ROLES and "text" in e.capabilities for e in entries)
+        features["everyday_local_model"] = "available" if everyday else "not_installed"
+        if self.mail_attachment_authority is not None:
+            features["selected_mail_attachment_access"] = "available"
+        docs = self.indexes.get(rules.document_index_source)
+        if isinstance(docs, DocumentIndex) and docs.ocr_drafts_available:
+            features["automatic_document_ocr_drafts"] = "available"
+        research = self.public_research.snapshot()
         state = CoreState(
             offered={name: rules.deferred_to(name) is not None for name in rules.raw["source_types"]},
             readable=readable,
-            turned_on=frozenset(t for t in readable if self.access.permitted(t)),
-            own_records=() if self.edits is None else ("calendar", "contacts", "notes", "travel"),
+            turned_on=granted,
+            own_records=() if self.edits is None else tuple(sorted(LOCAL_EDIT_DOMAINS)),
             summaries={MONEY_DOMAIN: MONEY_DOMAIN in c.records, HEALTH_DOMAIN: HEALTH_DOMAIN in c.records},
             connectors=None if self.connectors is None else listed,
             catalogue=tuple(sorted(catalogue())),
-            research_configured=c.egress is not None,
-            research_live=c.egress is not None and c.live_network,
+            research_configured=research.gateway is not None,
+            research_live=research.gateway is not None and research.enabled,
             browser=self.web is not None,
-            models={e.model_id: self.models.is_imported(e.model_id) for e in c.manifest.entries()},
-            actions={} if self.action_gateway is None else asks_first((spec.name, spec.category) for spec in self.action_gateway.specs()),
+            models=models,
+            actions=asks_first((spec.name, spec.category) for spec in actions),
+            action_connector={spec.name: spec.connector for spec in actions if spec.connector is not None},
+            features=features,
         )
         return registry(state)
+
+    def _feature_states(self, granted: frozenset[str], connectors: Mapping[str, str]) -> dict[str, str]:
+        features = dict.fromkeys(
+            (
+                "calculator",
+                "travel_quote_comparison",
+                "portfolio_snapshot_preview",
+                "ingredient_label_check",
+                "historical_cricket_lookup",
+                "news_catalogue_briefing",
+                "local_time_preview",
+                "conversation_history",
+            ),
+            "available",
+        )
+        features["governed_memory"] = "available" if self.memory is not None else "not_set_up"
+        features["scheduled_backups"] = "available" if self.backups is not None else "not_set_up"
+        features["phone_pairing"] = "available" if self.device_operations is not None else "not_set_up"
+        health = self.config.records.get(HEALTH_DOMAIN)
+        readable_health = health is not None and isinstance(health[0], StoredRecords) and HEALTH_DOMAIN in self.indexes
+        features["local_health_csv"] = ("available" if HEALTH_DOMAIN in granted else "off") if readable_health else "not_set_up"
+        home_state = connectors.get("home", "not_connected") if self.connectors is not None else "not_set_up"
+        features["home_energy_report"] = "available" if home_state == "connected" else home_state
+        return features
 
     def watch(self) -> int:
         """One round of the watchers: what needs the owner's attention becomes a content-free notification, kept durably and offered once (quiet hours hold
         what is not urgent). Returns how many were delivered now."""
-        delivered = self.notifications.release_held()
+        delivered = self.notifications.release_held() + self.source_watch.retry_notifications()
         if self.operations is None:
-            return delivered
+            return delivered + self._watch_unusual_spending()
         for item in self.operations.attention()["items"]:
             n = Notification(item["kind"], item["record_id"], item["priority"], item["key"])
             delivered += self.notifications.offer(n) == "delivered"
+        return delivered + self._watch_unusual_spending()
+
+    def _notification_grant_current(self, kind: str, record: str, grant: str | None) -> bool:
+        if kind == "source_changed":
+            return grant is not None and self._watcher_binding(record) == grant and self.source_watch.permits_notification(record)
+        if kind == "unusual_transaction":
+            return grant is not None and MONEY_DOMAIN in self.access.retain_granted({MONEY_DOMAIN: grant})
+        if kind == "briefing_ready":
+            return grant is None and self.briefing.permits_notice(record)
+        return grant is None
+
+    def _watch_unusual_spending(self) -> int:
+        kind = "unusual_transaction"
+        if not self.notifications.enabled(kind):
+            return 0
+        grant = self.access.grant_id(MONEY_DOMAIN)
+        read = self._domain_records(self.config, MONEY_DOMAIN)
+        if grant is None or read is None or not self._notification_grant_current(kind, "", grant):
+            return 0
+        try:
+            found = unusual(transactions(read()))
+        except (CalcError, OSError):
+            return 0
+        today = self.clock().astimezone(self.config.timezone).date()
+        earliest, latest = (today - timedelta(days=1)).isoformat(), today.isoformat()
+        recent = [row for row in found if earliest <= row.day <= latest][-10:]
+        delivered = 0
+        for row in recent:
+            marker = hashlib.sha256(row.record_id.encode()).hexdigest()
+            notice = Notification(kind, marker[:32], "normal", f"unusual:{marker}", grant_id=grant)
+            delivered += self.notifications.offer(notice) == "delivered"
         return delivered
 
     @staticmethod
     def _domain_records(c: CoreConfig, domain: str) -> Callable[[], list[Record]] | None:
-        """The records of a restricted domain (Finance, Health), if this Core has a source that can list them (read only when the service has checked the grant)."""
+        """Inspect the adapter without evaluating records. Only the returned read port may materialize records after consent."""
         entry = c.records.get(domain)
-        records = getattr(entry[0], "records", None) if entry else None
-        return None if records is None else (lambda: list(entry[0].records.values()))  # type: ignore[index, union-attr]
+        if entry is None or inspect.getattr_static(entry[0], "records", None) is None:
+            return None
+        return lambda: list(entry[0].records.values())  # type: ignore[attr-defined]  # statically inspected above, read only on consent
 
     def _mode_ready(self, mode: str) -> bool:
         """Whether `mode` can be selected now (UC-L09): `default` always can (it is the primary and its fallbacks, checked again at every load); `research` only while a deep-tier model
@@ -443,7 +1080,9 @@ class Core:
     def _build_devices(self, c: CoreConfig) -> DeviceOperations:
         """Device pairing and revocation: the Core's own identity key (created once, mode 0600) and the directory of paired devices."""
         identity = CoreIdentity(c.data_dir / "identity.key")
-        return DeviceOperations(DeviceDirectory(self.clients, identity, c.data_dir / "devices.json", c.clock), identity.public_key)
+        # A non-secret fingerprint can be archived; the live signing key never is.
+        write_durably(c.data_dir / PUBLIC_CORE, identity.fingerprint)
+        return DeviceOperations(DeviceDirectory(self.clients, identity, c.data_dir / "devices.json", c.clock), identity.public_key, identity.sign_reply)
 
     @staticmethod
     def _recover_action_audit(audit: AuditFile, edits: RecordStore) -> list[AuditEntry] | None:
@@ -465,9 +1104,15 @@ class Core:
         """The owner's own edits store, the Action Gateway over it and the sync service: present only when the Core was given a key for the store."""
         self.edits: RecordStore | None = None
         self.action_gateway: ActionGateway | None = None
+        self.native_calendar_blocks: NativeCalendarBlocks | None = None
         if c.edits_key is None:
             return None
-        self.edits = RecordStore(c.data_dir / "edits.db", c.edits_key, frozenset({"calendar", "contacts", "notes", "travel"}), c.clock)
+        self.edits = RecordStore(
+            c.data_dir / "edits.db",
+            c.edits_key,
+            LOCAL_EDIT_DOMAINS,
+            c.clock,
+        )
         audit = AuditFile(c.data_dir / "actions-audit.jsonl")
         history = self._recover_action_audit(audit, self.edits)
         if history is None:
@@ -478,22 +1123,18 @@ class Core:
             self.edits = None
             return None
         try:
-            gateway = ActionGateway(
-                c.clock,
-                audit,
-                history,
-                IdempotencyFile(c.data_dir / "actions-idempotency.jsonl"),
-                receipts=self.edits,
-                approvals=ApprovalFile(c.data_dir / "actions-approvals.jsonl"),
-                anchor=self.edits.set_audit_anchor,
-            )
-        except ValueError:  # approval state that does not replay cleanly: no actions are served (as for a damaged audit)
+            gateway = self._action_gateway_from_history(c, audit, history, self.edits)
+        except (ValueError, OSError, StoreError):  # damaged approval or intent state must not serve actions
             c.log.emit("api.request", "service", "actions-approvals", error_code="internal_error")
             self.edits.close()
             self.edits = None
             return None
         self.action_gateway = gateway
+        gateway.configure_reversible_policy(self.edits.reversible_writes, self.edits.set_reversible_writes)
         register_record_actions(gateway, self.edits, c.outbox, c.erase)
+        if c.native_calendar is not None:
+            self.native_calendar_blocks = NativeCalendarBlocks(c.native_calendar, lambda: self.access.grant_id("calendar"))
+            self.native_calendar_blocks.install(gateway)
         edits = self.edits
 
         def version_of(record_id: str) -> int | None:
@@ -502,7 +1143,36 @@ class Core:
             except StoreError:
                 return None
 
-        return Operations(gateway, SyncService(gateway, self.clients, version_of, c.data_dir / "sync-receipts.jsonl"), self.edits, self._storage_alerts)
+        return Operations(
+            gateway,
+            SyncService(gateway, self.clients, version_of, c.data_dir / "sync-receipts.jsonl"),
+            self.edits,
+            self._storage_alerts,
+            connector_binding=lambda connector: self._watcher_binding(EXTERNAL_PREFIX + connector),
+            travel_quote=lambda quote_id: self.connectors.travel_booking_preview(quote_id, c.clock) if self.connectors else {"status": "unavailable"},
+        )
+
+    @staticmethod
+    def _action_gateway_from_history(c: CoreConfig, audit: AuditFile, history: list[AuditEntry], edits: RecordStore) -> ActionGateway:
+        return ActionGateway(
+            c.clock,
+            audit,
+            history,
+            IdempotencyFile(
+                c.data_dir / "actions-idempotency.jsonl",
+                read_anchor=edits.action_intent_anchor,
+                save_anchor=edits.set_action_intent_anchor,
+                prior_actions=edits.has_action_receipts() or any(entry.outcome == "done" or entry.code == "outcome_unknown" for entry in history),
+            ),
+            receipts=edits,
+            approvals=ApprovalFile(
+                c.data_dir / "actions-approvals.jsonl",
+                read_anchor=edits.action_approval_anchor,
+                save_anchor=edits.set_action_approval_anchor,
+                prior_actions=any(entry.approval_id is not None for entry in history),
+            ),
+            anchor=edits.set_audit_anchor,
+        )
 
     def _purger(self, source_type: str, index: Any) -> Callable[[], None]:
         def purge() -> None:
@@ -514,66 +1184,193 @@ class Core:
         return purge
 
     # -- running -------------------------------------------------------------------------------------------------------------------------------
+    def _start_worker(self, target: Callable[[], None]) -> threading.Thread:
+        thread = threading.Thread(target=target, daemon=True)
+        thread.start()
+        self._threads.append(thread)
+        return thread
+
     def start(self) -> str:
-        """Finish owed purges, recover interrupted tasks, bind the socket and start the worker. Returns the socket path."""
-        self.designation.run_pending_purges()
-        self.service.recover()
-        self.server = serve_unix(self.config.socket_path, self.api, self.config.allowed_uids)
-        if self.connectors is not None:
-            checker = threading.Thread(
-                target=self.connectors.verify_all, daemon=True
-            )  # connected services are checked in the background; none may act before it answers ok
-            checker.start()
-            self._threads.append(checker)
-        for target in (self.server.serve_forever, self._work):
-            thread = threading.Thread(target=target, daemon=True)
-            thread.start()
-            self._threads.append(thread)
-        return str(self.config.socket_path)
+        """Finish owed purges, recover interrupted tasks, and start one local listener."""
+        with self._lifecycle_lock:
+            if self._stop.is_set():
+                raise PrivateSocketUnavailable("private_socket_unavailable")
+            if self._listener is not None and self._listener.is_alive():
+                return str(self.config.socket_path)
+            if self.server is not None:
+                raise PrivateSocketUnavailable("private_socket_unavailable")
+            self.designation.run_pending_purges()
+            self.service.recover()
+            try:
+                self.server = serve_unix(self.config.socket_path, self.api, self.config.allowed_uids)
+                self._listener = self._start_worker(self.server.serve_forever)
+                self._start_worker(self._work)
+                self._start_worker(self._maintenance_loop)
+                if self.connectors is not None:
+                    self._start_worker(self.connectors.verify_all)
+                    self._start_worker(self._external_watch_loop)
+            except (OSError, RuntimeError):
+                self.close()  # a bound listener may not have had a chance to start
+                raise PrivateSocketUnavailable("private_socket_unavailable") from None
+            return str(self.config.socket_path)
 
     def tick(self) -> None:
-        """One round of background work: expire what is overdue, run a queued task, and take one bounded slice of each index that is currently permitted."""
-        self.service.expire_due()
-        for task_id in self.tasks.ids_in(("queued",)):
-            self.service.run(task_id)
+        """One explicit Core round, also used with a deterministic driver in tests."""
+        self._task_round()
+        self._maintenance_round()
+
+    def _foreground_requested(self) -> bool:
+        return self._interactive_running.is_set() or self.tasks.next_work(foreground_only=True) is not None
+
+    def _task_round(self) -> None:
+        if not self._task_lock.acquire(blocking=False):
+            return
+        try:
+            self.service.expire_due()
+            queued = self.tasks.next_work(foreground_only=self._host_pressure != "normal")
+            if queued is not None:
+                task_id, background = queued
+                if not background:
+                    self._interactive_running.set()
+                try:
+                    self.service.run(task_id)
+                finally:
+                    self._interactive_running.clear()
+        finally:
+            self._task_lock.release()
+
+    def _maintenance_round(self) -> None:
+        if self._foreground_requested() or not self._maintenance_lock.acquire(blocking=False):
+            return
+        try:
+            self._maintain_without_foreground()
+        finally:
+            self._maintenance_lock.release()
+
+    def _maintain_without_foreground(self) -> None:
+        if self._foreground_requested():
+            return
         if self._watched is None or time.monotonic() - self._watched >= WATCH_SECONDS:
             self._watched = time.monotonic()
             self.watch()
         self._refresh_adapter_types()
-        if self.backups is not None:
-            with contextlib.suppress(OSError):  # a destination that fails part way is reported by the next status; the rest of the round still runs
+        if self._foreground_requested():
+            return
+        if self.backups is not None and self._host_pressure == "normal":
+            with contextlib.suppress(OSError):
                 self.backups.tick()
-        with contextlib.suppress(OSError):  # a briefing that cannot be written now is produced on a later tick of the same period
-            self.briefing.tick()
+        if self._foreground_requested():
+            return
+        if self._host_pressure == "normal":
+            with contextlib.suppress(OSError):
+                self.briefing.tick()
+        if self.heating_schedule is not None and self._host_pressure == "normal" and not self._foreground_requested():
+            with contextlib.suppress(OSError):
+                self.heating_schedule.tick()
         if self.memory is not None:
-            self.memory.purge_expired()  # an expired memory is deleted for good even when nobody reads memory
-        critical = self._disk_critical()
+            self.memory.purge_expired()
+        if self.operations is not None:
+            self.operations.sweep_approval_previews()
+        self._index_slice()
+
+    def _prepare_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str]) -> None:
+        day = self.clock().astimezone(self.config.timezone).strftime("%Y%m%d")
+        self.service.enqueue_watch_review(source, grant, rule, raw_refs, day)
+
+    def _watch_fingerprints(self, source: str) -> dict[str, tuple[str, str | None]] | None:
+        index = self.indexes.get(source)
+        return index.fingerprints() if index is not None else None
+
+    def _watcher_permitted(self, source: str) -> bool:
+        if not source.startswith(EXTERNAL_PREFIX):
+            return self.access.permitted(source)
+        return self.connectors is not None and self.connectors.may_watch(source.removeprefix(EXTERNAL_PREFIX))
+
+    def _watcher_binding(self, source: str) -> str | None:
+        if not source.startswith(EXTERNAL_PREFIX):
+            return self.access.grant_id(source) if source in self.indexes else None
+        return self.connectors.watcher_binding(source.removeprefix(EXTERNAL_PREFIX)) if self.connectors is not None else None
+
+    def _poll_external_watchers(self) -> None:
+        if self.connectors is None or self._host_pressure != "normal" or self._disk_pressure(self.config.data_dir) == "critical":
+            return
+        for connector_id in self._external_watch_ids:
+            if self._stop.is_set() or self._foreground_requested():
+                return
+            watcher = EXTERNAL_PREFIX + connector_id
+            now = self.clock()
+            if self.source_watch.due(watcher, now):
+                binding = self._watcher_binding(watcher)
+                if binding is None:
+                    continue
+                stamp = self.connectors.watcher_revision(connector_id)
+                if self._watcher_binding(watcher) != binding:
+                    continue
+                self.source_watch.polled(watcher, None if stamp is None else {connector_id: (stamp, None)}, stamp is not None, now, grant_id=binding)
+
+    def _external_watch_loop(self) -> None:
+        while not self._stop.wait(WATCH_SECONDS):
+            try:
+                self._poll_external_watchers()
+            except Exception:  # noqa: BLE001 - malformed/unavailable optional providers do not stop the worker or leak error details
+                self.config.log.emit("api.request", "service", "connector-watch", error_code="internal_error")
+
+    def _set_host_pressure(self, level: str) -> dict[str, Any]:
+        self._host_pressure = level
+        self.gateway.set_host_background_hold(level != "normal")
+        return {"pressure": level}
+
+    def _index_slice(self) -> None:
+        pressure = self._disk_pressure(self.config.data_dir)
+        batch = LOW_DISK_INDEX_SLICE if pressure == "low" or self._host_pressure == "warning" else INDEX_SLICE
         for source_type, index in self.indexes.items():
-            if self.tasks.has_queued():
+            if self._foreground_requested():
                 return  # a question that arrived during maintenance gets the next round before any more indexing
             if not self.access.permitted(source_type):  # nothing is scanned or read without a current grant and platform permission
                 self._scanned.pop(source_type, None)
                 self.source_watch.stop(source_type, "not_permitted")
                 continue
-            if critical:  # the disk is nearly full: no new items are taken in (the pause is shown in coverage); nothing already stored is touched, and questions are still answered
+            if (
+                pressure == "critical"
+            ):  # the disk is nearly full: no new items are taken in (the pause is shown in coverage); nothing already stored is touched, and questions are still answered
                 index.pause_growth("disk_pressure")
+                continue
+            if self._host_pressure == "critical":
+                index.pause_growth("memory_pressure")
                 continue
             now = self.clock()
             arrivals = hasattr(index, "watch_arrivals")  # UC-039: a designated folder's arrivals are journalled once and applied a bounded batch per round
-            if self.source_watch.due(source_type, now):  # its watcher's cadence and daily budget (UC-038); permission is checked again first
-                with contextlib.suppress(
-                    MailError
-                ):  # the source did not answer (or answered nonsense): the index stands as it was, and the next try comes after the cadence
-                    if arrivals:
-                        index.detect_arrivals()  # what changed since the stored snapshot is journalled once, not a full rescan
-                    else:
-                        index.scan()
-                self._scanned[source_type] = now
-                prints = index.fingerprints() if hasattr(index, "fingerprints") else None
-                self.source_watch.polled(source_type, prints, bool(index.coverage()["complete"]), now)
+            if self.source_watch.due(source_type, now) and not self._scan_source(source_type, index, now):
+                return
             if arrivals:
-                index.apply_arrivals(ARRIVAL_BATCH)
-            index.run(INDEX_SLICE, yield_to=self.tasks.has_queued)
+                index.apply_arrivals(ARRIVAL_BATCH, yield_to=self._foreground_requested)
+            if self._foreground_requested():
+                return
+            rebuildable = source_type in load_rules().cache_rebuild_sources
+            if rebuildable and pressure == "ok" and self._host_pressure == "normal" and not self._foreground_requested():
+                index.begin_cache_rebuild()
+            index.run(batch, yield_to=lambda: self._foreground_requested() or self._host_pressure == "critical")
+            if rebuildable and index.rebuild_state() == "rebuilding":
+                index.finish_cache_rebuild(index.coverage()["pending"])
+
+    def _scan_source(self, source_type: str, index: DocumentIndex | MailIndex, now: datetime) -> bool:
+        binding = self._watcher_binding(source_type)
+        if binding is None:
+            return True
+        try:
+            if isinstance(index, DocumentIndex):
+                index.detect_arrivals(yield_to=self._foreground_requested)
+            elif not index.scan(yield_to=self._foreground_requested):
+                return False
+        except BackgroundYield:
+            return False  # an interrupted listing doesn't spend the watcher's cadence
+        except MailError:
+            pass  # the previous index stands; the source can retry on its normal cadence
+        self._scanned[source_type] = now
+        prints = index.fingerprints() if hasattr(index, "fingerprints") else None
+        if self._watcher_binding(source_type) == binding:
+            self.source_watch.polled(source_type, prints, bool(index.coverage()["complete"]), now, grant_id=binding)
+        return True
 
     def _refresh_adapter_types(self) -> None:
         """The record domains the owner may designate: all of them, except that Finance and Health wait for a passed restore drill when the Core was told to require one."""
@@ -582,16 +1379,31 @@ class Core:
         held_back = c.require_restore_drill and not drill_passed(c.data_dir, c.clock)
         self.designation.allow_adapter_types(name for name in c.records if not (held_back and rules.is_restricted(name)))
 
-    def _disk_critical(self) -> bool:
-        total, _used, free = self.config.disk_usage(self.config.data_dir)
-        return pressure_of(free, total) == "critical"
+    def _disk_pressure(self, path: Path) -> str:
+        total, _used, free = self.config.disk_usage(path)
+        return pressure_of(free, total)
+
+    def _backup_storage_allows(self, destination: Path) -> bool:
+        try:
+            same_disk = destination.stat().st_dev == self.config.data_dir.stat().st_dev
+            return self._disk_pressure(self.config.data_dir if same_disk else destination) == "ok"
+        except OSError:
+            return False  # a disappeared or unmeasurable disk never gets a new backup
 
     def _work(self) -> None:
         while not self._stop.is_set():
             try:
-                self.tick()
-            except Exception:  # noqa: BLE001  (the worker never dies; a failing round is simply tried again)
+                self._task_round()
+            except Exception:  # noqa: BLE001  (the task worker never dies)
                 self.config.log.emit("api.request", "service", "worker-loop", error_code="internal_error")
+            self._stop.wait(0.05)
+
+    def _maintenance_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self._maintenance_round()
+            except Exception:  # noqa: BLE001  (indexing errors should not stop the task worker)
+                self.config.log.emit("api.request", "service", "maintenance-loop", error_code="internal_error")
             self._stop.wait(0.05)
 
     def _release_lock(self) -> None:
@@ -600,34 +1412,70 @@ class Core:
             os.close(fd)
 
     def close(self, drain_seconds: float = CLOSE_DRAIN_SECONDS) -> bool:
-        """Stop and release. Active work is stopped first and waited for, within `drain_seconds` in total (requests and workers share the one deadline). Returns True when everything has finished and the stores and the data-directory lock were released.
-        Returns False, with the stores still open and the lock still held, when a request or worker could still be using them: closing them under live work is worse than staying owned, so the caller
-        ends the whole process (which releases both) instead of continuing."""
-        deadline = time.monotonic() + max(drain_seconds, 0.0)  # one total bound for the whole wait, not a fresh allowance for each step
-        self._stop.set()
-        self.api.begin_shutdown()  # open streams end at their next step
-        stalled = False
-        if self.server is not None:
-            self.server.shutdown()  # no new request is accepted
-            self.server.server_close()
-            stalled = not self.server.drain(max(deadline - time.monotonic(), 0.0))
-        for thread in self._threads:
-            thread.join(max(deadline - time.monotonic(), 0.0))  # the worker and the connector check finish before any store they use is closed
-            stalled = stalled or thread.is_alive()
-        if stalled:
-            self.config.log.emit(
-                "api.request", "service", "shutdown", error_code="internal_error"
-            )  # incomplete shutdown: reported, nothing closed under live work
+        """Stop all work before touching stores. Keep the data-folder lock until cleanup is confirmed."""
+        deadline = time.monotonic() + max(drain_seconds, 0.0)
+        if not self._lifecycle_lock.acquire(timeout=max(deadline - time.monotonic(), 0.0)):
             return False
-        for index in self.indexes.values():
-            index.close()
-        for closer in self.config.closers:
-            closer()
-        self.tasks.close()
-        if self.edits is not None:
-            self.edits.close()
-        if self.memory is not None:
-            self.memory.close()
-        self.designation.close()
+        try:
+            if self._lock_fd < 0:
+                return True
+            return self._close_owned(deadline)
+        finally:
+            self._lifecycle_lock.release()
+
+    def _close_owned(self, deadline: float) -> bool:
+        self._stop.set()
+        self.api.begin_shutdown()
+        self.direct_mail.close()
+        stalled = not self._stop_listener(deadline)
+        for thread in self._threads:
+            thread.join(max(deadline - time.monotonic(), 0.0))
+            stalled = stalled or thread.is_alive()
+        if stalled or not self._close_drained_stores():
+            self.config.log.emit("api.request", "service", "shutdown", error_code="internal_error")
+            return False
         self._release_lock()
         return True
+
+    def _stop_listener(self, deadline: float) -> bool:
+        if self.server is None:
+            return True
+        listener = self._listener
+        # BaseServer.shutdown waits for serve_forever. Use a single helper so
+        # an unresponsive listener cannot eat the entire shutdown indefinitely.
+        if listener is not None and listener.is_alive():
+            if self._listener_stop is None:
+                stop = threading.Thread(target=self.server.shutdown, daemon=True)
+                try:
+                    stop.start()
+                except RuntimeError:
+                    return False
+                self._listener_stop = stop
+            self._listener_stop.join(max(deadline - time.monotonic(), 0.0))
+            listener.join(max(deadline - time.monotonic(), 0.0))
+            if self._listener_stop.is_alive() or listener.is_alive():
+                return False
+        self.server.server_close()
+        return self.server.drain(max(deadline - time.monotonic(), 0.0))
+
+    def _close_drained_stores(self) -> bool:
+        if self._remaining_closers is None:
+            internal = [
+                self.tasks,
+                self.edits,
+                self.memory,
+                self.designation,
+            ]
+            self._remaining_closers = [
+                *(index.close for index in self.indexes.values()),
+                *self.config.closers,
+                *(store.close for store in internal if store is not None),
+            ]
+        failed = []
+        for close in self._remaining_closers:
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - attempt each resource; retry only failures, retaining the lock
+                failed.append(close)
+        self._remaining_closers = failed
+        return not failed

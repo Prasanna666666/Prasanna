@@ -63,6 +63,11 @@ def health(core: Any, usage: Callable[[Path], tuple[int, int, int]] = shutil.dis
     return checks
 
 
+def status_payload(core: Any, usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage) -> dict[str, Any]:
+    """The owner screen receives only check names and closed status codes, never a log or record."""
+    return {"checks": [{"name": check.name, "status": check.status, "code": check.code} for check in health(core, usage)]}
+
+
 def diagnostics(core: Any, home: Path, versions: dict[str, str] | None = None, usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage) -> str:
     """A JSON document of allow-listed fields only, redacted."""
     disk = storage_report(core.config.data_dir, usage=usage)

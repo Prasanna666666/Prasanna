@@ -93,6 +93,25 @@ def test_missing_mlx_and_library_errors_become_content_free_failures(tmp_path):
     assert str(e.value) == "inference_failed"
 
 
+def test_runtime_never_offers_invalid_local_stages_to_the_model_library(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    indirect = tmp_path / "indirect"
+    indirect.symlink_to(stage, target_is_directory=True)
+    file = tmp_path / "not-a-stage"
+    file.write_bytes(b"fixture")
+    monkeypatch.chdir(tmp_path)
+
+    for path in ("owner/online-repository", "https://example.invalid/inference", "stage", str(tmp_path / "absent"), str(file), str(indirect)):
+        importer = Mock(side_effect=AssertionError("An invalid stage must not reach the model library"))
+        engine = MlxEngine(importer)
+        with pytest.raises(RuntimeFailure, match="load_failed"):
+            engine.load(path)
+        importer.assert_not_called()
+
+
 def test_complete_before_load_fails():
     with pytest.raises(RuntimeFailure, match="not_loaded"):
         runtime(FakeMlx()).complete("m1", ctx(), 32768)
@@ -141,3 +160,43 @@ def test_through_the_gateway_the_model_identity_is_mlx(tmp_path):
     assert (
         a.identity == ("primary-1", "primary", "mlx") and a.text == "Due 1250.50" and len(fake.runs) == 1 and fake.loads[0][1] == {"trust_remote_code": False}
     )
+
+
+@pytest.mark.parametrize("citations", [17, True, 2.5, {"passage": 1}, "passage 1", None, [1, False, "passage 1"]])
+def test_malformed_citation_container_cannot_crash_or_turn_into_evidence(citations):
+    raw = json.dumps({"answer": "Here is an answer.", "citations": citations})
+    answer = parse_answer(raw, ctx())
+    assert answer.text == "Here is an answer."
+    assert answer.citations == ()
+
+
+@pytest.mark.parametrize(
+    ("tag", "confidence", "expected"),
+    [
+        ("nl-NL", 0.9, ("nl-nl", 0.9)),
+        ("ja", 0.25, ("ja", 0.25)),
+        ("x private data", 0.9, (None, None)),
+        ("und", 0.9, (None, None)),
+        ("kn", True, ("kn", None)),
+        ("te", float("inf"), ("te", None)),
+        ("ml", 9, ("ml", None)),
+    ],
+)
+def test_local_runtime_hints_at_languages_but_cannot_claim_support(tag, confidence, expected):
+    import json
+
+    response = parse_answer(
+        json.dumps(
+            {
+                "answer": "local fixture",
+                "citations": [],
+                "detected_language": tag,
+                "language_confidence": confidence,
+                "support_status": "measured",
+                "requested_language": "en",
+            }
+        ),
+        ctx(),
+    )
+    assert (response.language.detected, response.language.confidence) == expected
+    assert response.language.requested is None and not response.language.path_unsupported

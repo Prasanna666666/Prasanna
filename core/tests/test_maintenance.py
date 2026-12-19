@@ -105,6 +105,7 @@ def test_the_commands_take_the_passphrase_only_from_standard_input():
 
 
 def test_the_legacy_finance_database_is_imported_through_the_command_and_the_original_is_untouched(tmp_path):
+    import hashlib
     import sqlite3
 
     from atlas_core.recordstore import RecordStore, StoredRecords
@@ -113,6 +114,10 @@ def test_the_legacy_finance_database_is_imported_through_the_command_and_the_ori
     conn = sqlite3.connect(str(legacy))
     conn.executescript("CREATE TABLE transactions (id INTEGER PRIMARY KEY, day TEXT, amount_minor INTEGER, kind TEXT, category TEXT, note TEXT);")
     conn.execute("INSERT INTO transactions VALUES (1, '2026-10-15', 41230, 'expense', 'rent', 'October')")
+    conn.execute("CREATE TABLE statement_files (sha256 TEXT, name TEXT)")
+    conn.execute("INSERT INTO statement_files VALUES ('unstructured', 'Do not expose')")
+    conn.execute("CREATE TABLE audit_log (detail TEXT)")
+    conn.execute("INSERT INTO audit_log VALUES ('Also do not expose')")
     conn.commit()
     conn.close()
     before = legacy.read_bytes()
@@ -126,14 +131,18 @@ def test_the_legacy_finance_database_is_imported_through_the_command_and_the_ori
 
     out = io.StringIO()
     code = run(
-        ["import-finance", str(legacy), str(tmp_path / "core")],
+        ["import-finance", str(legacy), str(tmp_path / "core"), hashlib.sha256(before).hexdigest()],
         stdin=io.StringIO("\n"),
         out=out,
         read_key=ITEM_KEYS.__getitem__,
         write_keys=lambda b: None,
         open_sink=open_sink,
     )
-    assert (code, out.getvalue()) == (0, "import-finance: ok 1 records\n") and legacy.read_bytes() == before
+    assert code == 0 and legacy.read_bytes() == before
+    assert out.getvalue() == (
+        "import-finance: ok 1 records; 1 files without statement balances and periods kept only in the original;"
+        " 1 other legacy rows kept only in the original\n"
+    )
     assert stores[0].get("legacy-tx-1").record.fields["amount"] == "412.30"
     stores[0].close()
     out2 = io.StringIO()
@@ -149,6 +158,45 @@ def test_the_legacy_finance_database_is_imported_through_the_command_and_the_ori
         == 1
     )
     assert out2.getvalue() == "import-finance: refused missing_source\n"
+
+
+def test_reviewed_finance_import_checks_before_opening_a_destination(tmp_path):
+    import hashlib
+    import sqlite3
+
+    source = tmp_path / "old.db"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE transactions (id INTEGER PRIMARY KEY, day TEXT, amount_minor INTEGER, kind TEXT, category TEXT, note TEXT)")
+        db.execute("INSERT INTO transactions VALUES (1, '2026-12-01', 120, 'expense', 'rent', '')")
+    db.close()
+    reviewed = hashlib.sha256(source.read_bytes()).hexdigest()
+    destination = tmp_path / "new"
+
+    def invoke(digest, sink):
+        answer = io.StringIO()
+        code = run(
+            ["import-finance", str(source), str(destination), digest],
+            stdin=io.StringIO("\n"),
+            out=answer,
+            read_key=ITEM_KEYS.__getitem__,
+            write_keys=lambda _: None,
+            open_sink=sink,
+        )
+        return code, answer.getvalue()
+
+    def refuse_open(_):
+        pytest.fail("opened the live destination before the source passed its review")
+
+    assert invoke("not-a-digest", refuse_open) == (1, "import-finance: refused invalid_review_digest\n")
+    with sqlite3.connect(source) as db:
+        db.execute("UPDATE transactions SET note='changed after review'")
+    db.close()
+    assert invoke(reviewed, refuse_open) == (1, "import-finance: refused original_changed\n")
+    assert not destination.exists()
+    destination.mkdir()
+    (destination / "finance-records.db").hardlink_to(source)
+    current = hashlib.sha256(source.read_bytes()).hexdigest()
+    assert invoke(current, refuse_open) == (1, "import-finance: refused source_is_destination\n")
 
 
 class _Items:
@@ -205,6 +253,38 @@ class _Items:
 
     def live(self):
         return {k: v for k, v in self.store.items() if not k.startswith("atlas-staged-") and k != "atlas-restore-journal"}
+
+
+def test_finance_sink_opens_only_enrolled_existing_encrypted_store(tmp_path):
+    from atlas_core.maintenance import open_owner_finance_sink
+    from atlas_core.migration import MigrationError
+    from atlas_core.recordstore import RecordStore
+
+    active, other, lock = tmp_path / "active", tmp_path / "other", tmp_path / "account.lock"
+    active.mkdir()
+    key = ITEM_KEYS["finance-records"]
+    items = _Items({keyrestore.OWNER_ITEM: str(active.resolve()), "finance-records": key})
+    for candidate, reason in ((other, "not_owner"), (active, "finance_store_unavailable")):
+        with pytest.raises(MigrationError, match=reason):
+            open_owner_finance_sink(candidate, items, lock)
+    target = active / "finance-records.db"
+    assert not other.exists() and not target.exists() and items.writes == 0
+    RecordStore(target, key, frozenset({"finance"})).close()
+    interrupted = _Items(items.store | {keyrestore.JOURNAL_ITEM: "pending restore"})
+    with pytest.raises(MigrationError, match="restore_in_progress"):
+        open_owner_finance_sink(active, interrupted, lock)
+    wrong = _Items(items.store | {"finance-records": "wrong synthetic key"})
+    with pytest.raises(MigrationError, match="finance_store_unavailable"):
+        open_owner_finance_sink(active, wrong, lock)
+    sink, close = open_owner_finance_sink(active, items, lock)
+    try:
+        assert sink.records == {} and items.writes == 0
+        with pytest.raises(keyrestore.KeyRestoreError, match="busy"), keyrestore.guard(lock, wait=0):
+            pytest.fail("the finance sink released the account lock before its transaction")
+    finally:
+        close()
+    with keyrestore.guard(lock, wait=0):
+        assert interrupted.writes == wrong.writes == 0
 
 
 @pytest.fixture
@@ -377,7 +457,7 @@ def test_restores_are_serialized_account_wide(tmp_path):
     class Racing(_Items):
         def add_if_absent(self, service, value):
             if service == "atlas-restore-journal":
-                self.store[service] = '{"tx": "theirs", "state": "staging", "services": [], "target": "/elsewhere", "promoted": []}'
+                self.store[service] = '{"tx": "abcdefabcdefabcd", "state": "staging", "services": ["atlas-task-store"], "target": "/elsewhere", "promoted": []}'
             super().add_if_absent(service, value)
 
     racing = Racing(OLD)
@@ -462,3 +542,257 @@ def test_a_start_of_a_folder_that_does_not_own_the_keys_is_refused_before_any_ke
     (owner / "tasks.db").unlink()
     keyrestore.open_keys(items, other, lock, lambda: reads.append("read"))
     assert reads == ["read"] and items.store["atlas-installation"] == str(other.resolve())
+
+
+def test_selected_backup_verifies_offline_without_touching_live_keys_or_files(tmp_path):
+    from kit.db import connect
+
+    from atlas_core.backup import create_backup
+
+    live = tmp_path / "synthetic"
+    live.mkdir()
+    key = ITEM_KEYS["task-store"]
+    conn = connect(live / "tasks.db", key)
+    try:
+        conn.execute("CREATE TABLE example (name TEXT NOT NULL)")
+        conn.execute("INSERT INTO example VALUES ('private synthetic row')")
+        conn.commit()
+    finally:
+        conn.close()
+    folder = create_backup(live, tmp_path / "backups", db_keys={"tasks.db": key}, keys={}, passphrase=PASS)
+    recorded = {p.name: p.read_bytes() for p in folder.iterdir()}
+    assert cli(["verify", str(folder)], passphrase="") == (0, "verify: ok\n", {})
+    assert cli(["verify", str(folder)]) == (0, "verify: ok authenticated\n", {})
+    assert cli(["verify", str(folder)], passphrase="another synthetic phrase") == (1, "verify: refused bad_passphrase\n", {})
+    assert recorded == {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def test_selected_backup_refuses_linked_or_unbounded_manifest(tmp_path):
+    from atlas_core.backup import MAX_MANIFEST_BYTES, verify_backup
+
+    folder = tmp_path / "selected"
+    folder.mkdir()
+    path = folder / "manifest.json"
+    target = tmp_path / "owner-file"
+    target.write_text("synthetic untouched")
+    path.symlink_to(target)
+    assert verify_backup(folder).problems == ("bad_manifest",)
+    path.unlink()
+    path.write_bytes(b" " * (MAX_MANIFEST_BYTES + 1))
+    assert verify_backup(folder).problems == ("bad_manifest",)
+    assert target.read_text() == "synthetic untouched"
+
+
+def test_rehearsal_restores_encrypted_data_into_disposable_storage_only(tmp_path, monkeypatch):
+    from kit.db import connect
+
+    from atlas_core.backup import create_backup
+
+    live, temp = tmp_path / "live", tmp_path / "scratch"
+    live.mkdir()
+    temp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(temp))
+    conn = connect(live / "tasks.db", KEY)
+    conn.execute("CREATE TABLE example (name TEXT NOT NULL)")
+    conn.execute("INSERT INTO example VALUES ('private synthetic row')")
+    conn.commit()
+    conn.close()
+    folder = create_backup(live, tmp_path / "backups", db_keys={"tasks.db": KEY}, keys={}, passphrase=PASS)
+    recorded = {p: p.read_bytes() for root in (folder, live) for p in root.iterdir()}
+    checked = []
+    from atlas_core import backup, maintenance
+
+    manifests = []
+    read_manifest = backup._load_manifest
+
+    def record_manifest_read(source):
+        manifests.append(source)
+        return read_manifest(source)
+
+    monkeypatch.setattr(backup, "_load_manifest", record_manifest_read)
+    real_restore = maintenance.restore_backup
+
+    def observe_copy(source, phrase, target, *, provision_keys):
+        result = real_restore(source, phrase, target, provision_keys=provision_keys)
+        conn = connect(target / "tasks.db", KEY)
+        try:
+            checked.extend(conn.execute("SELECT name FROM example").fetchone())
+        finally:
+            conn.close()
+        return result
+
+    monkeypatch.setattr(maintenance, "restore_backup", observe_copy)
+    assert cli(["rehearse", str(folder)]) == (0, "rehearse: ok\n", {})
+    assert checked == ["private synthetic row"] and manifests == [folder]
+    assert cli(["rehearse", str(folder)], passphrase="")[1] == "rehearse: refused recovery_phrase_required\n"
+    assert cli(["rehearse", str(folder)], passphrase=PASS + " incorrect")[1] == "rehearse: refused bad_passphrase\n"
+    assert cli(["rehearse", str(folder), str(live)])[0] == 64
+    assert {p: p.read_bytes() for root in (folder, live) for p in root.iterdir()} == recorded
+    assert not list(temp.iterdir())
+
+
+def _journal_fixture(tmp_path, **override):
+    return {
+        "tx": "abcdefabcdefabcd",
+        "state": "committing",
+        "services": ["atlas-task-store", "atlas-edits-store"],
+        "target": str(tmp_path.resolve()),
+        "promoted": [],
+    } | override
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"tx": "pending"},
+        {"state": "completed"},
+        {"target": "relative/atlas"},
+        {"target": "/tmp/path/../elsewhere"},
+        {"target": "/tmp/invalid-\ud800"},
+        {"services": ["atlas-unknown"]},
+        {"services": ["atlas-task-store", "atlas-task-store"]},
+        {"services": []},
+        {"promoted": ["atlas-edits-store"]},
+        {"promoted": ["atlas-task-store", "atlas-edits-store", "atlas-model-record"]},
+        {"state": "staging", "promoted": ["atlas-task-store"]},
+    ],
+)
+def test_bad_restore_journal_is_preserved_and_no_live_or_staged_item_is_touched(tmp_path, override):
+    state = {
+        **OLD,
+        keyrestore.JOURNAL_ITEM: json.dumps(_journal_fixture(tmp_path, **override)),
+        "atlas-staged-abcdefabcdefabcd-task-store": "staged fixture value",
+    }
+    items = _Items(state.copy())
+    with pytest.raises(keyrestore.KeyRestoreError, match="journal_unreadable"):
+        keyrestore.recover(items)
+    assert items.store == state and items.writes == 0
+
+
+def test_duplicate_journal_identity_is_not_silently_resolved(tmp_path):
+    raw = json.dumps(_journal_fixture(tmp_path))[:-1] + ', "state": "staging"}'
+    items = _Items({**OLD, keyrestore.JOURNAL_ITEM: raw})
+    with pytest.raises(keyrestore.KeyRestoreError, match="journal_unreadable"):
+        keyrestore.recover(items)
+    assert items.store == {**OLD, keyrestore.JOURNAL_ITEM: raw}
+
+
+def test_only_the_backup_key_set_can_be_staged(tmp_path):
+    items = _Items(OLD.copy())
+    with pytest.raises(keyrestore.KeyRestoreError, match="unsafe_restore_scope"):
+        keyrestore.provision(items, {"atlas-unrelated": "not a backup key"}, tmp_path, tmp_path / "lock")
+    assert items.store == OLD and items.writes == 0
+
+
+@pytest.mark.parametrize("kind", ["symlink", "fifo", "shared", "hard_link"])
+def test_account_lock_requires_private_owned_regular_file(tmp_path, kind):
+    canary = tmp_path / "unrelated"
+    canary.write_text("unchanged", encoding="utf-8")
+    canary.chmod(0o600)
+    lock = tmp_path / "account.lock"
+    if kind == "symlink":
+        lock.symlink_to(canary)
+    elif kind == "fifo":
+        os.mkfifo(lock, 0o600)
+    elif kind == "shared":
+        lock.write_text("", encoding="utf-8")
+        lock.chmod(0o664)
+    else:
+        os.link(canary, lock)
+    with pytest.raises(keyrestore.KeyRestoreError, match="unsafe_lock"), keyrestore.guard(lock, wait=0):
+        pytest.fail("the unsafe account lock was acquired")
+    assert canary.read_text(encoding="utf-8") == "unchanged"
+
+
+@pytest.mark.parametrize("change", ["different staged value", "different promoted value", "missing promoted value"])
+def test_restore_never_advances_if_the_recovery_key_no_longer_matches(tmp_path, change):
+    from atlas_core.maintenance import provision_staged
+
+    lock = tmp_path / "lock"
+    staged = change == "different staged value"
+    items = _Items(OLD.copy(), fail_write_at=6 if staged else 8)
+    with pytest.raises(keyrestore.KeyCommitIncomplete):
+        provision_staged(items, BUNDLE, tmp_path / "restored", lock)
+    journal = json.loads(items.store[keyrestore.JOURNAL_ITEM])
+    assert len(journal["key_proof"]) == len(BUNDLE) and "new-task-key" not in items.store[keyrestore.JOURNAL_ITEM]
+    if staged:
+        address = f"atlas-staged-{journal['tx']}-edits-store"  # not the first key
+        items.store[address] = "changed staged fixture"
+    elif change == "missing promoted value":
+        del items.store["atlas-task-store"]
+    else:
+        items.store["atlas-task-store"] = "changed live fixture"
+    before, writes = items.store.copy(), items.writes
+    items.fail_write_at = None
+    with keyrestore.guard(lock), pytest.raises(keyrestore.KeyRestoreError, match=r"key_proof_mismatch|promoted_missing"):
+        keyrestore.recover(items)
+    assert items.store == before and items.writes == writes
+    assert items.store[keyrestore.OWNER_ITEM] == GONE
+
+
+def test_a_valid_legacy_journal_without_fingerprints_can_still_finish(tmp_path):
+    record = _journal_fixture(tmp_path, promoted=["atlas-task-store"])
+    tx = record["tx"]
+    items = _Items(
+        {
+            **OLD,
+            keyrestore.JOURNAL_ITEM: json.dumps(record),
+            "atlas-task-store": "new-task-key",
+            f"atlas-staged-{tx}-edits-store": "new-edits-key",
+        }
+    )
+    assert keyrestore.recover(items) == "completed"
+    assert items.store["atlas-task-store"] == "new-task-key"
+    assert items.store["atlas-edits-store"] == "new-edits-key"
+    assert items.store[keyrestore.OWNER_ITEM] == str(tmp_path.resolve())
+
+
+def test_recovery_refuses_a_replacement_folder_and_keeps_the_verified_restore(tmp_path):
+    from atlas_core.maintenance import provision_staged
+
+    target, saved = tmp_path / "restored", tmp_path / "original-restored"
+    lock = tmp_path / "account.lock"
+    reservation = keyrestore.reserve(target)
+    try:
+        items = _Items(OLD.copy(), fail_write_at=6)
+        with keyrestore.bind_reserved_target(target, reservation), pytest.raises(keyrestore.KeyCommitIncomplete):
+            provision_staged(items, BUNDLE, target, lock, require_reservation=True)
+    finally:
+        os.close(reservation)
+    target.rename(saved)
+    other = keyrestore.reserve(target)
+    try:
+        items.fail_write_at = None
+        before = items.store.copy()
+        with keyrestore.guard(lock), pytest.raises(keyrestore.KeyRestoreError, match="restore_target_changed"):
+            keyrestore.recover(items)
+        assert items.store == before
+    finally:
+        os.close(other)
+    target.rename(tmp_path / "unrelated")
+    saved.rename(target)
+    with keyrestore.guard(lock):
+        assert keyrestore.recover(items) == "completed"
+    assert items.store == _after(target)
+
+
+def test_required_key_provision_checks_the_already_held_reservation(tmp_path):
+    from atlas_core.maintenance import provision_staged
+
+    target, other = tmp_path / "restored", tmp_path / "other"
+    lock = tmp_path / "account.lock"
+    items = _Items(OLD.copy())
+    other_reservation = keyrestore.reserve(other)
+    restored_reservation = keyrestore.reserve(target)
+    try:
+        with pytest.raises(keyrestore.KeyRestoreError, match="restore_target_changed"):
+            provision_staged(items, BUNDLE, target, lock, require_reservation=True)
+        with pytest.raises(keyrestore.KeyRestoreError, match="restore_target_changed"), keyrestore.bind_reserved_target(target, other_reservation):
+            pytest.fail("another folder's lock cannot authorize this restore")
+        assert items.store == OLD
+        with keyrestore.bind_reserved_target(target, restored_reservation):
+            provision_staged(items, BUNDLE, target, lock, require_reservation=True)
+    finally:
+        os.close(other_reservation)
+        os.close(restored_reservation)
+    assert items.store == _after(target)

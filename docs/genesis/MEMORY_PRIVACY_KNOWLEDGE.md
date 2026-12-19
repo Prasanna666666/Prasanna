@@ -31,6 +31,8 @@ Every important fact should record, where available:
 - Sensitivity and access classification.
 - Links to contradictory or superseding evidence.
 
+On Mac, saving a fact from a checked answer citation is an explicit owner action. The fact is user-written; the app does not imply the passage automatically proves it. The encrypted memory retains the exact source reference, hash, locator, span and original grant, but not a second copy of the passage. The owner can reopen the exact original for a current or earlier memory version, even after restart. A changed source, expired memory, withdrawn or replaced grant, or older memory with only a manually entered label has no exact preview. The memory and its sources are not published or sent to a model by this action.
+
 A newer source does not automatically make an older fact false. Preserve temporal history and distinguish “current”, “historical”, “superseded” and “disputed”.
 
 ## 4. Memory lifecycle and owner controls

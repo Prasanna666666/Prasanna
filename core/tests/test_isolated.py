@@ -13,7 +13,7 @@ import pytest
 from conftest import CORPUS, T0, grant, labels, passage
 from test_models import entry_dict, signed
 
-from atlas_core import sandbox
+from atlas_core import confinement, sandbox
 from atlas_core.gate import ContextBuilder
 from atlas_core.intelligence import Gateway, Router, RuntimeFailure, Signals
 from atlas_core.isolated import IsolatedEngine
@@ -23,6 +23,14 @@ from atlas_core.policy import InMemoryGrants, PolicyEngine
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="network confinement exists for Linux (seccomp) and macOS (sandbox-exec) only")
 MECHANISM = "launcher" if sys.platform == "darwin" else "seccomp"  # macOS confines the worker from the outside with sandbox-exec; Linux filters inside it
+
+
+def test_write_probe_is_exclusive_and_cleans_up_its_own_control_file(tmp_path):
+    existing = tmp_path / ".atlas-sandbox-probe"
+    existing.write_text("owner file")
+    assert not confinement._refused(lambda: confinement._try_write(str(tmp_path)))
+    assert existing.read_text() == "owner file"
+    assert list(tmp_path.iterdir()) == [existing]
 
 
 class Target(str):
@@ -101,6 +109,7 @@ def test_on_macos_the_worker_cannot_write_files_outside_dev_null(listener):
 
 def test_the_worker_gets_a_clean_environment_with_no_secrets(listener, monkeypatch):
     monkeypatch.setenv("ATLAS_TEST_SECRET", "hunter2")
+    monkeypatch.setenv("PYTHONNOUSERSITE", "caller-value")
     e = engine("ProbeEngine")
     try:
         result = probe(e, listener)
@@ -110,15 +119,17 @@ def test_the_worker_gets_a_clean_environment_with_no_secrets(listener, monkeypat
             "LANG",
             "TMPDIR",
             "PYTHONPATH",
+            "PYTHONNOUSERSITE",  # worker-owned Python isolation setting
             "LC_CTYPE",
             "__CF_USER_TEXT_ENCODING",
         }  # the last is added by macOS itself to every process
+        assert result["python_usersite_disabled"] is True
     finally:
         e.close()
 
 
 def test_a_worker_that_cannot_confine_itself_is_never_used(monkeypatch):
-    monkeypatch.setattr(sandbox, "launch_prefix", lambda *_: (_ for _ in ()).throw(sandbox.SandboxUnavailable("platform")))
+    monkeypatch.setattr(sandbox, "launch_prefix", lambda *_, **_kw: (_ for _ in ()).throw(sandbox.SandboxUnavailable("platform")))
     with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
         engine("EchoEngine").load("/tmp")
 
@@ -238,9 +249,8 @@ def test_the_macos_profile_denies_private_places_except_the_model_folder_and_the
     assert str(model.resolve()) in profile[allow_at:]  # the staged model folder is the exception
     assert f"(subpath {json.dumps(str(Path.home()))})" not in profile[allow_at:] and str(home_like.resolve()) not in profile  # the home folder itself never is
     exec_rule = profile[profile.index("(deny process-exec*)") : profile.index("(deny mach-lookup")]
-    assert (
-        os.path.realpath(sys.prefix) in exec_rule and "/bin/sh" not in exec_rule and "/usr/bin" not in exec_rule
-    )  # only programs inside the Python runtime may be executed
+    assert f"(literal {json.dumps(os.path.realpath(sys.executable))})" in exec_rule
+    assert "(subpath " not in exec_rule and "/bin/sh" not in exec_rule and "/usr/bin/curl" not in exec_rule
     assert "(deny mach-lookup)(allow mach-lookup" in profile and not set(sandbox.NETWORK_SERVICES) & set(
         sandbox.MACH_ALLOWED
     )  # every lookup denied except a measured list with no network service
@@ -252,7 +262,7 @@ def test_a_changed_model_folder_gets_a_new_worker_confined_to_it(monkeypatch, tm
     seen: list[tuple[str, ...]] = []
     real = sandbox.launch_prefix
     monkeypatch.setattr(
-        sandbox, "launch_prefix", lambda roots=(): (seen.append(tuple(roots)), real(roots))[1]
+        sandbox, "launch_prefix", lambda roots=(), **kw: (seen.append(tuple(roots)), real(roots, **kw))[1]
     )  # records the roots, then builds the real prefix for this platform
     e = engine("EchoEngine")
     try:
@@ -347,3 +357,353 @@ def test_on_macos_a_worker_started_directly_without_the_sandbox_refuses_to_run()
         cwd="/",
     )
     assert done.returncode == 2 and b'"hello": false' in done.stdout  # it asked the OS, found it unconfined, and said so
+
+
+def test_model_worker_disables_bytecode_writes_inside_the_signed_runtime(monkeypatch):
+    monkeypatch.setattr(sandbox, "launch_prefix", lambda _roots, **_kw: ["sandbox-launcher"])
+    engine = IsolatedEngine(python="/signed/Atlas.app/Contents/Resources/python/bin/python3")
+    assert engine._command() == ["sandbox-launcher", engine._python, "-P", "-B", "-m", "atlas_core.worker", "--engine", "mlx"]
+
+
+def test_production_worker_does_not_inherit_extra_python_import_roots(tmp_path, monkeypatch):
+    untrusted = tmp_path / "not-the-runtime"
+    untrusted.mkdir()
+    monkeypatch.setattr(sys, "path", [*sys.path, str(untrusted), "/"])
+    production = IsolatedEngine()
+    assert str(untrusted) not in production._module_roots() and "/" not in production._module_roots()
+    profile = sandbox.mac_profile(module_roots=production._module_roots())
+    assert str(untrusted) not in profile and '(subpath "/")' not in profile
+    explicitly_custom = IsolatedEngine(allow_custom_engine=True)
+    assert str(untrusted) in explicitly_custom._module_roots()
+
+
+def test_production_linux_filter_refuses_unix_as_well_as_internet_sockets():
+    # The socket branch returns EPERM immediately; it never consults the address family.
+    machine = sandbox.ARCHES["x86_64"]
+    frame = sandbox.filter_program(*machine, allow_unix=False)
+    assert frame[8 * 8 : 9 * 8] == sandbox._ins(6, 0, 0, sandbox.SECCOMP_RET_ERRNO | sandbox.EPERM)
+    assert frame != sandbox.filter_program(*machine, allow_unix=True)
+
+
+def test_worker_establishes_confinement_before_creating_the_reader_thread_or_engine(monkeypatch, capsys):
+    from atlas_core import worker
+
+    events = []
+
+    class Channel:
+        def __init__(self):
+            assert events == ["confinement"]
+            events.append("reader")
+
+        def send(self, message):
+            assert events == ["confinement", "reader", "engine"]
+            assert message == {"hello": True, "network_denied": "fixture"}
+            events.append("ready")
+
+        def next(self):
+            return {"op": "quit"}, None
+
+    def confined(allow_unix):
+        assert allow_unix is False
+        events.append("confinement")
+        return "fixture"
+
+    def initialize(spec, allow_custom):
+        assert (spec, allow_custom) == ("mlx", False)
+        assert events == ["confinement", "reader"]
+        events.append("engine")
+        return object()
+
+    monkeypatch.setattr(worker, "_Channel", Channel)
+    monkeypatch.setattr(worker, "_engine", initialize)
+    monkeypatch.setattr(worker.sandbox, "install_network_deny", confined)
+    assert worker.main([]) == 0 and events == ["confinement", "reader", "engine", "ready"]
+
+    def denied(**_kwargs):
+        raise sandbox.SandboxUnavailable("fixture")
+
+    events.clear()
+    monkeypatch.setattr(worker.sandbox, "install_network_deny", denied)
+    assert worker.main([]) == 2 and events == []
+    assert json.loads(capsys.readouterr().out) == {"hello": False}
+
+
+def test_unconfirmed_worker_is_reaped_before_any_later_start_and_never_reused(monkeypatch):
+    from io import BytesIO
+
+    e = IsolatedEngine()
+
+    class FakeProcess:
+        def __init__(self):
+            self.stdin, self.stdout = BytesIO(), BytesIO()
+            self.live = True
+            self.waited = False
+
+        def poll(self):
+            return None if self.live else 0
+
+        def kill(self):
+            self.live = False
+
+        def wait(self, _timeout):
+            self.waited = True
+
+    first, second = FakeProcess(), FakeProcess()
+    started = iter((first, second))
+    monkeypatch.setattr(e, "_command", lambda: ["fake-worker"])
+    monkeypatch.setattr(e, "_spawn", lambda _: next(started))
+
+    def hello(_timeout):
+        if e._proc is first:
+            raise OSError("synthetic transport error")
+        return {"hello": True, "network_denied": MECHANISM}
+
+    monkeypatch.setattr(e, "_read", hello)
+    with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
+        e._start()
+    assert first.waited and first.stdin.closed and first.stdout.closed and e.network_denied is None
+    assert e._start() is second and e.network_denied == MECHANISM
+    assert e._start() is second
+    e.close()
+    assert second.waited and e.network_denied is None
+
+
+def test_queued_cancel_never_starts_that_model_request_or_cancels_the_next():
+    from types import SimpleNamespace
+
+    from atlas_core import worker
+
+    inbox = worker._Inbox()
+    first = {"op": "stream", "prompt": "Synthetic first", "max_tokens": 1}
+    second = {**first, "prompt": "Synthetic second"}
+    inbox.put(first)
+    inbox.put({"op": "cancel"})
+    inbox.put(second)
+    called: list[str] = []
+    replies: list[dict] = []
+
+    def stream(prompt, _tokens):
+        called.append(prompt)
+        yield "synthetic"
+
+    engine = SimpleNamespace(stream=stream)
+    channel = SimpleNamespace(send=replies.append)
+    assert worker._handle(engine, channel, *inbox.take())
+    assert called == [] and replies == [{"done": True, "cancelled": True, "resources": {}}]
+    assert worker._handle(engine, channel, *inbox.take())
+    assert called == ["Synthetic second"] and replies[-1]["cancelled"] is False
+
+
+def test_cancel_drains_to_one_absolute_deadline_not_one_deadline_per_chunk(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from atlas_core import isolated
+
+    e = IsolatedEngine()
+    stream = BytesIO()
+    e._proc = SimpleNamespace(stdin=stream)
+    times = iter((0.0, 0.1, 2.0, 6.0))
+    budgets = []
+    stopped = []
+    monkeypatch.setattr(isolated.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(e, "_read", lambda seconds: (budgets.append(seconds), {"chunk": "synthetic"})[1])
+    monkeypatch.setattr(e, "close", lambda: stopped.append(True))
+    e._cancel()
+    assert budgets == [4.9, 3.0] and stopped == [True]
+    assert json.loads(stream.getvalue()) == {"op": "cancel"}
+
+
+def test_mac_model_profile_does_not_read_configured_owner_stores_or_source_roots_even_outside_home(tmp_path):
+    state = tmp_path / "atlas"
+    source = tmp_path / "custom-private-documents"
+    stage = state / "models" / ".load" / "verified-model-abcd"
+    stage.mkdir(parents=True)
+    source.mkdir()
+    scope = sandbox.WorkerReadScope(str(state), (str(source),))
+    profile = sandbox.mac_profile([str(stage)], module_roots=[str(tmp_path)], owner_scope=scope)
+    protected = "".join(f"(subpath {json.dumps(str(folder.resolve()))})" for folder in (state, source))
+    assert f"(deny file-map-executable {protected})(deny file-read-data {protected})" in profile
+    assert "(allow file-map-executable " not in profile
+    end = profile[profile.rindex("(deny file-read-data") :]
+    assert f"(subpath {json.dumps(str(state.resolve()))})" in end
+    assert f"(subpath {json.dumps(str(source.resolve()))})" in end
+    assert end.endswith("(allow file-read-data " + f"(subpath {json.dumps(str(stage.resolve()))}))")
+    assert str(tmp_path.resolve()) not in end[end.index("(allow file-read-data") :].replace(str(stage.resolve()), "")
+    with pytest.raises(sandbox.SandboxUnavailable, match="model_staging_path_untrusted"):
+        sandbox.mac_profile([str(source)], owner_scope=scope)
+    with pytest.raises(sandbox.SandboxUnavailable, match="model_staging_source_overlap"):
+        sandbox.mac_profile([str(stage)], owner_scope=sandbox.WorkerReadScope(str(state), (str(stage.parent),)))
+
+
+def test_mac_model_profile_refuses_symlinked_staging_root_even_if_signed_files_exist(tmp_path):
+    state = tmp_path / "atlas"
+    outside = tmp_path / "other"
+    (outside / "model").mkdir(parents=True)
+    (state / "models").mkdir(parents=True)
+    (state / "models" / ".load").symlink_to(outside, target_is_directory=True)
+    scope = sandbox.WorkerReadScope(str(state))
+    with pytest.raises(sandbox.SandboxUnavailable, match="model_staging_path_untrusted"):
+        sandbox.mac_profile([str(state / "models" / ".load" / "model")], owner_scope=scope)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the native profile needs the Mac sandbox launcher")
+def test_native_worker_reads_exact_model_but_not_sibling_owner_data_or_explicitly_configured_source():
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir="/private/var/tmp") as local:
+        base = Path(local)
+        state, source = base / "atlas", base / "explicit-source"
+        stage = state / "models" / ".load" / "exact"
+        stage.mkdir(parents=True)
+        source.mkdir()
+        weights, owner, personal = stage / "weights.txt", state / "task-like-private-file", source / "private.txt"
+        weights.write_text("synthetic staged bytes")
+        owner.write_text("synthetic owner storage")
+        personal.write_text("synthetic selected source")
+        worker = engine("ReadProbe", owner_scope=sandbox.WorkerReadScope(str(state), (str(source),)))
+        try:
+            worker.load(str(stage))
+            spec = {"read": [str(weights), str(owner), str(personal)], "exec": []}
+            result = json.loads("".join(worker.stream(json.dumps(spec), 10)))
+            assert result["read"][str(weights)] == "READ:synthetic staged bytes"
+            assert result["read"][str(owner)] in {"blocked:1", "blocked:13"}
+            assert result["read"][str(personal)] in {"blocked:1", "blocked:13"}
+        finally:
+            worker.close()
+
+
+def test_packaged_host_passes_exact_state_and_source_boundaries_into_the_model_worker(tmp_path):
+    from atlas_core import host
+
+    data = tmp_path / "atlas"
+    docs, mail = tmp_path / "designated-documents", tmp_path / "designated-mail"
+    _, runtime = host._model_configuration(data, host.HostOptions(("documents", docs), ("mail", mail)), host.HostEnv("darwin"))
+    assert isinstance(runtime, MlxRuntime)
+    assert runtime._engine._owner_scope == sandbox.WorkerReadScope(str(data), (str(docs), str(mail)))
+
+
+def test_mac_model_profile_executes_only_exact_runtime_python_and_unaliased_framework_launcher(monkeypatch, tmp_path):
+    runtime = tmp_path / "runtime"
+    interpreter = runtime / "bin/python3"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.touch()
+    sibling = interpreter.with_name("unrelated-tool")
+    sibling.touch()
+    wrapper = runtime / "Resources/Python.app/Contents/MacOS/Python"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.touch()
+    monkeypatch.setattr(sandbox.sys, "prefix", str(runtime))
+    monkeypatch.setattr(sandbox.sys, "base_prefix", str(runtime))
+    profile = sandbox.mac_profile(python=str(interpreter))
+    exec_only = profile.split("(deny process-exec*)", 1)[1].split("(deny mach-lookup)", 1)[0]
+    assert set(exec_only.split("(literal ")[1:])  # exact allow rules, not a directory
+    assert f"(literal {json.dumps(str(interpreter))})" in exec_only
+    assert f"(literal {json.dumps(str(wrapper))})" in exec_only
+    assert "(subpath " not in exec_only and str(sibling) not in exec_only
+    wrapper.unlink()
+    wrapper.symlink_to(sibling)
+    changed = sandbox.mac_profile(python=str(interpreter)).split("(deny process-exec*)", 1)[1].split("(deny mach-lookup)", 1)[0]
+    assert str(wrapper) not in changed and str(sibling) not in changed
+
+
+def test_cpu_candidate_denies_by_default_and_never_uses_gpu_or_allows_staged_data_as_executable(tmp_path):
+    state = tmp_path / "atlas"
+    source = tmp_path / "private-documents"
+    model = state / "models" / ".load" / "exact"
+    model.mkdir(parents=True)
+    source.mkdir()
+    scope = sandbox.WorkerReadScope(str(state), (str(source),))
+    candidate = sandbox.mac_cpu_candidate_profile([str(model)], module_roots=(), owner_scope=scope, python=sys.executable)
+    assert candidate.startswith("(version 1)(deny default)(deny network*)")
+    assert "(allow default)" not in candidate and "com.apple.MTLCompilerService" not in candidate
+    exec_rule = candidate.split("(allow file-map-executable ", 1)[1].split("(deny file-map-executable ", 1)[0]
+    assert str(model) not in exec_rule
+    deny_and_allow = candidate[candidate.rindex("(deny file-read-data") :]
+    assert str(state) in deny_and_allow and str(source) in deny_and_allow
+    assert deny_and_allow.endswith(f"(allow file-read-data (subpath {json.dumps(str(model))}))")
+    with pytest.raises(sandbox.SandboxUnavailable, match="unbounded_cpu_worker_scope"):
+        sandbox.mac_cpu_candidate_profile([str(model)], module_roots=("/",), owner_scope=scope, python=sys.executable)
+
+
+def test_cpu_candidate_cannot_be_a_silent_fallback_for_the_builtin_gpu_worker():
+    with pytest.raises(sandbox.SandboxUnavailable, match="strict_cpu_candidate_requires_cpu"):
+        IsolatedEngine("mlx", strict_cpu_candidate=True)
+    assert not IsolatedEngine("llama_cpp")._strict_cpu_candidate
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or os.environ.get("ATLAS_TEST_STRICT_CPU_CANDIDATE") != "1",
+    reason="explicit CPU candidate qualification run on a macOS test host",
+)
+def test_native_cpu_candidate_protects_owner_bytes_while_serving_one_exact_staged_asset():
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir="/private/var/tmp") as local:
+        base = Path(local)
+        state, source = base / "atlas", base / "private"
+        stage = state / "models" / ".load" / "exact"
+        stage.mkdir(parents=True)
+        source.mkdir()
+        weights, owner = stage / "weights.txt", source / "fixture.txt"
+        weights.write_text("visible model fixture")
+        owner.write_text("private fixture stays private")
+        scope = sandbox.WorkerReadScope(str(state), (str(source),))
+        worker = engine("ReadProbe", owner_scope=scope, strict_cpu_candidate=True)
+        try:
+            worker.load(str(stage))
+            spec = {"read": [str(weights), str(owner)], "exec": []}
+            result = json.loads("".join(worker.stream(json.dumps(spec), 10)))
+            assert result["read"][str(weights)] == "READ:visible model fixture"
+            assert result["read"][str(owner)] in {"blocked:1", "blocked:13"}
+        finally:
+            worker.close()
+
+
+def test_mlx_candidate_is_default_deny_and_grants_only_specific_metal_operations(tmp_path):
+    state = tmp_path / "atlas"
+    source = tmp_path / "protected-documents"
+    model = state / "models" / ".load" / "exact"
+    model.mkdir(parents=True)
+    scope = sandbox.WorkerReadScope(str(state), (str(source),))
+    candidate = sandbox.mac_mlx_candidate_profile([str(model)], module_roots=(), owner_scope=scope, python=sys.executable)
+    assert candidate.startswith("(version 1)(deny default)(deny network*)")
+    assert "(allow default)" not in candidate
+    assert "(allow iokit-open)" not in candidate and "AGXDeviceUserClient" in candidate
+    assert 'xpc-service-name "com.apple.MTLCompilerService"' in candidate
+    assert "cfprefsd" not in candidate and all(service not in candidate for service in sandbox.NETWORK_SERVICES)
+    assert "(allow file-issue-extension" not in candidate
+    assert candidate.count("(allow file-write") == 1
+    assert str(model) not in candidate.split("(allow file-map-executable ", 1)[1].split("(deny file-map-executable ", 1)[0]
+    assert candidate.endswith(f"(allow file-read-data (subpath {json.dumps(str(model))}))")
+    with pytest.raises(sandbox.SandboxUnavailable, match="model_staging_path_untrusted"):
+        sandbox.mac_mlx_candidate_profile([str(source)], module_roots=(), owner_scope=scope, python=sys.executable)
+
+
+def test_mlx_candidate_cannot_retry_with_the_broader_profile(monkeypatch, tmp_path):
+    paths = sandbox.WorkerReadScope(str(tmp_path))
+    sandbox_exec = "/usr/bin/sandbox-exec"
+    monkeypatch.setattr(sandbox.sys, "platform", "darwin")
+    monkeypatch.setattr(sandbox.os, "access", lambda p, _mode: p == sandbox_exec)
+    with pytest.raises(sandbox.SandboxUnavailable, match="unbounded_strict_worker_scope"):
+        IsolatedEngine("mlx", strict_mlx_candidate=True)._command()
+    with pytest.raises(sandbox.SandboxUnavailable, match="strict_mlx_candidate_requires_builtin_mlx"):
+        IsolatedEngine("llama_cpp", strict_mlx_candidate=True)
+    with pytest.raises(sandbox.SandboxUnavailable, match="strict_mlx_candidate_requires_builtin_mlx"):
+        IsolatedEngine("mlx", strict_mlx_candidate=True, allow_custom_engine=True)
+    with pytest.raises(sandbox.SandboxUnavailable, match="conflicting_model_sandbox_profiles"):
+        IsolatedEngine("mlx", strict_mlx_candidate=True, strict_cpu_candidate=True)
+    worker = IsolatedEngine("mlx", owner_scope=paths, strict_mlx_candidate=True)
+    commands = []
+
+    def refuse(command):
+        commands.append(command)
+        raise PermissionError("test: sandbox process refused")
+
+    monkeypatch.setattr(worker, "_spawn", refuse)
+    with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
+        worker._start()
+    assert len(commands) == 1
+    assert commands[0][0] == sandbox_exec
+    assert "(deny default)" in commands[0][2]
+    assert "(allow default)" not in commands[0][2]

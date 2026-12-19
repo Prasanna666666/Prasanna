@@ -41,7 +41,8 @@ public struct SemanticColors: Equatable {
 }
 
 public enum Tokens {
-    public static func colors(_ appearance: Appearance) -> SemanticColors {
+    public static func colors(_ appearance: Appearance, increasedContrast: Bool = false) -> SemanticColors {
+        if increasedContrast { return higherContrast(appearance) }
         switch appearance {
         case .light:
             return SemanticColors(
@@ -55,6 +56,23 @@ public enum Tokens {
                 textPrimary: RGB(hex: 0xF2F2F5), textSecondary: RGB(hex: 0xC6C6CC), textMuted: RGB(hex: 0xA8A8B0),
                 accent: RGB(hex: 0x7B9CFF), onAccent: RGB(hex: 0x10101A),
                 success: RGB(hex: 0x58C27A), warning: RGB(hex: 0xE6B34A), destructive: RGB(hex: 0xFF7A80))
+        }
+    }
+
+    private static func higherContrast(_ appearance: Appearance) -> SemanticColors {
+        switch appearance {
+        case .light:
+            return SemanticColors(
+                background: RGB(hex: 0xFFFFFF), surface: RGB(hex: 0xF5F5F8), separator: RGB(hex: 0x818188),
+                textPrimary: RGB(hex: 0x111113), textSecondary: RGB(hex: 0x29292C), textMuted: RGB(hex: 0x414148),
+                accent: RGB(hex: 0x183A9C), onAccent: RGB(hex: 0xFFFFFF),
+                success: RGB(hex: 0x125822), warning: RGB(hex: 0x5E3700), destructive: RGB(hex: 0x971321))
+        case .dark:
+            return SemanticColors(
+                background: RGB(hex: 0x131317), surface: RGB(hex: 0x1B1B21), separator: RGB(hex: 0x777783),
+                textPrimary: RGB(hex: 0xFCFCFF), textSecondary: RGB(hex: 0xE2E2EB), textMuted: RGB(hex: 0xC4C4D0),
+                accent: RGB(hex: 0xABBFFF), onAccent: RGB(hex: 0x10101A),
+                success: RGB(hex: 0x86DEA0), warning: RGB(hex: 0xFFD274), destructive: RGB(hex: 0xFFA0A3))
         }
     }
 

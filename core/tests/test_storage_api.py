@@ -46,7 +46,6 @@ def test_the_storage_view_names_sizes_by_category_free_space_pressure_and_what_a
         assert view["never"] == list(NEVER) and not set(view["doing"]) & set(NEVER)  # pressure pauses derived work; it never deletes
     assert status(report(data, usage=lambda path: (1000 * GIB, 0, FREE["critical"])))["doing"] == [
         "tell_owner",
-        "pause_cache_rebuilds",
         "pause_index_growth",
         "refuse_new_backups_here",
     ]

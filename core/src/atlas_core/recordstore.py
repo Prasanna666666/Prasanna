@@ -13,7 +13,9 @@ Nothing here sends anything anywhere.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,19 +25,54 @@ from typing import Any
 
 from kit.db import connect
 
+from .finance_calc import MONEY_DOMAIN, CalcError, planned_bills, transactions
+from .health_calc import HEALTH_DOMAIN
 from .mail import Listed, ListPage
 from .records import Record, RecordError, as_message, check_times
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 4  # encrypted action-intent anchor; older builds must not bypass it on rollback
+MAX_PROJECT_DEPENDENCY_DEPTH = 500
 _UNDONE, _UNDO_PENDING = 1, 2  # receipts.undone: 0 eligible, 1 undone, 2 a remote compensation was sent and its outcome is unknown
+MAX_WELLNESS_REVISION = 2_147_483_647
+MAX_BRIEFING_MAIL_MARKS = 40
+
+# Private paperwork is ordered over the whole selected domain, before a page
+# boundary. Only an exact, real civil day on an open record is a deadline.
+_PAPERWORK_READ_DAY = "json_extract(fields, '$.due_on')"
+_PAPERWORK_OPEN = "json_extract(fields, '$.status')='open'"
+_PAPERWORK_DEADLINE = f"({_PAPERWORK_OPEN} AND {_PAPERWORK_READ_DAY}=date({_PAPERWORK_READ_DAY}, '+0 days'))"
+_PAPERWORK_PAGE = f"""
+SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY
+    CASE WHEN {_PAPERWORK_DEADLINE} THEN 0 WHEN {_PAPERWORK_OPEN} THEN 1 ELSE 2 END,
+    CASE WHEN {_PAPERWORK_DEADLINE} THEN {_PAPERWORK_READ_DAY} END,
+    date DESC, record_id DESC LIMIT ? OFFSET ?
+"""
+_DEFAULT_PAGE = "SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY date DESC, record_id DESC LIMIT ? OFFSET ?"
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS records (record_id TEXT PRIMARY KEY, domain TEXT NOT NULL, version INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL, title TEXT NOT NULL, fields TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS records_visible_page ON records(domain, date DESC, record_id DESC) WHERE deleted=0;
 CREATE TABLE IF NOT EXISTS history (seq INTEGER PRIMARY KEY AUTOINCREMENT, record_id TEXT NOT NULL, version INTEGER NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT, at TEXT NOT NULL, origin TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS history_record ON history(record_id);
 CREATE TABLE IF NOT EXISTS audit_anchor (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, digest TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS action_intent_anchor (one INTEGER PRIMARY KEY CHECK (one = 1), byte_count INTEGER NOT NULL CHECK (byte_count >= 0), digest TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS action_approval_anchor (one INTEGER PRIMARY KEY CHECK (one = 1), byte_count INTEGER NOT NULL CHECK (byte_count >= 0), digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS receipts (action_id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, result TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS approval_receipts (name TEXT NOT NULL, intent_key TEXT NOT NULL, payload_digest TEXT NOT NULL, approval_id TEXT NOT NULL, category INTEGER NOT NULL, PRIMARY KEY(name, intent_key));
 CREATE TABLE IF NOT EXISTS bulk_runs (bulk_id TEXT PRIMARY KEY, items TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS baseline (owner TEXT PRIMARY KEY, seq INTEGER NOT NULL, at TEXT NOT NULL, sources TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wellness_plan (singleton INTEGER PRIMARY KEY CHECK (singleton=1), revision INTEGER NOT NULL, meals TEXT NOT NULL, fitness TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS medication_log (id TEXT PRIMARY KEY, recorded_at TEXT NOT NULL, name TEXT NOT NULL, note TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS medication_log_recent ON medication_log (recorded_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS medication_log_removed (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS bill_payment_links (plan_id TEXT PRIMARY KEY, expense_id TEXT, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS saved_portfolio (slot INTEGER PRIMARY KEY CHECK(slot=1), revision INTEGER NOT NULL, document BLOB);
+CREATE TABLE IF NOT EXISTS briefing_priority_mail (source_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, version TEXT NOT NULL, expires_utc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS approval_queue (approval_id TEXT PRIMARY KEY, expires_utc TEXT NOT NULL, action TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS approval_queue_expiry ON approval_queue (expires_utc);
+CREATE TABLE IF NOT EXISTS heating_program (slot INTEGER PRIMARY KEY CHECK(slot=1), program TEXT NOT NULL);
+
+
 """
 
 
@@ -72,19 +109,119 @@ def _load(text: str) -> tuple[Record, bool]:
     return Record(d["id"], d["domain"], d["date"], d["title"], d["fields"]), bool(d["deleted"])
 
 
+def _stored(row: Any) -> Stored:
+    record = Record(row["record_id"], row["domain"], row["date"], row["title"], json.loads(row["fields"]))
+    return Stored(record, int(row["version"]), bool(row["deleted"]))
+
+
 class RecordStore:
     def __init__(self, path: Path, key: str | None, domains: frozenset[str], clock: Callable[[], datetime] = _now) -> None:
         self._domains, self._clock, self._lock = domains, clock, threading.RLock()
+        self._page_session = secrets.token_hex(16)  # restored or reopened stores must refuse old pagination cursors
         self._conn = connect(path, key)
         self._conn.isolation_level = None
+        self._conn.execute("PRAGMA temp_store=MEMORY")  # never spill private record sorts into an external temp database
         with self._lock:
             if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:  # refuse BEFORE any DDL: an older app must not alter a newer store
                 self._conn.close()
                 raise StoreError("newer_store")
             self._conn.executescript(_SCHEMA)
+            self._conn.execute("CREATE TABLE IF NOT EXISTS owner_write_policy (key TEXT PRIMARY KEY, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))")
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # -- action receipts (ATLAS-ACT-019): what an executed action needs for its undo, kept in this encrypted store so undo survives a restart ----
+    def bind_action_approval(self, name: str, key: str, digest: str, approval_id: str, category: int) -> None:
+        """Persist only the consumed approval link, before marking the action ready to send."""
+        with self._lock:
+            previous = int(self._conn.execute("PRAGMA synchronous").fetchone()[0])
+            self._conn.execute("PRAGMA synchronous=FULL")
+            try:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO approval_receipts (name, intent_key, payload_digest, approval_id, category) VALUES (?,?,?,?,?)",
+                    (name, key, digest, approval_id, category),
+                )
+            finally:
+                self._conn.execute(f"PRAGMA synchronous={previous}")
+
+    def action_approval(self, name: str, key: str, digest: str) -> tuple[str, int] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT approval_id, category FROM approval_receipts WHERE name=? AND intent_key=? AND payload_digest=?", (name, key, digest)
+            ).fetchone()
+        return None if row is None else (str(row["approval_id"]), int(row["category"]))
+
+    def briefing_mail_marks(self, grant: str, now: str) -> list[tuple[str, str]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source_id, version FROM briefing_priority_mail WHERE grant_id=? AND expires_utc>? ORDER BY source_id",
+                (grant, now),
+            ).fetchall()
+            return [(str(row[0]), str(row[1])) for row in rows]
+
+    def change_briefing_mail_mark(
+        self,
+        source_id: str,
+        grant: str,
+        version: str,
+        expires: str,
+        now: str,
+        *,
+        before_commit: Callable[[], None] = lambda: None,
+    ) -> bool:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute("DELETE FROM briefing_priority_mail WHERE expires_utc<=? OR grant_id<>?", (now, grant))
+                count = self._conn.execute("SELECT COUNT(*) FROM briefing_priority_mail WHERE source_id<>?", (source_id,)).fetchone()[0]
+                if count >= MAX_BRIEFING_MAIL_MARKS:
+                    self._conn.execute("ROLLBACK")
+                    return False
+                self._conn.execute("INSERT OR REPLACE INTO briefing_priority_mail VALUES (?,?,?,?)", (source_id, grant, version, expires))
+                before_commit()
+                self._conn.execute("COMMIT")
+                return True
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+
+    def unmark_briefing_mail(self, source_id: str, *, before_commit: Callable[[], None] = lambda: None) -> None:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute("DELETE FROM briefing_priority_mail WHERE source_id=?", (source_id,))
+                before_commit()
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+
+    def save_approval_draft(self, approval_id: str, expires_utc: str, action: str, body: dict[str, Any], now: str, limit: int) -> bool:
+        with self._lock:
+            self._conn.execute("DELETE FROM approval_queue WHERE expires_utc <= ?", (now,))
+            total = self._conn.execute("SELECT COUNT(*) FROM approval_queue").fetchone()[0]
+            if total >= limit:
+                return False
+            self._conn.execute("INSERT INTO approval_queue VALUES (?,?,?,?)", (approval_id, expires_utc, action, json.dumps(body, sort_keys=True)))
+            return True
+
+    def approval_drafts(self, now: str) -> list[tuple[str, str, str]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT approval_id, expires_utc, action FROM approval_queue WHERE expires_utc > ? ORDER BY expires_utc, approval_id", (now,)
+            ).fetchall()
+            return [(str(row[0]), str(row[1]), str(row[2])) for row in rows]
+
+    def approval_draft(self, approval_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT action, body FROM approval_queue WHERE approval_id = ?", (approval_id,)).fetchone()
+            return dict(json.loads(row[1]), action=row[0]) if row is not None else None
+
+    def prune_approval_drafts(self, now: str, approval_id: str | None = None) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM approval_queue WHERE expires_utc <= ? OR approval_id = ?", (now, approval_id))
+
     def put_receipt(self, action_id: str, name: str, payload: dict[str, Any], result: dict[str, Any]) -> None:
         with self._lock:
             self._conn.execute(
@@ -110,6 +247,40 @@ class RecordStore:
         with self._lock:
             row = self._conn.execute("SELECT seq, digest FROM audit_anchor WHERE one=1").fetchone()
         return None if row is None else (int(row["seq"]), str(row["digest"]))
+
+    def action_intent_anchor(self) -> tuple[int, str] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT byte_count, digest FROM action_intent_anchor WHERE one=1").fetchone()
+        return None if row is None else (int(row["byte_count"]), str(row["digest"]))
+
+    def set_action_intent_anchor(self, size: int, digest: str) -> None:
+        with self._lock:
+            count = self._conn.execute(
+                "INSERT INTO action_intent_anchor (one, byte_count, digest) VALUES (1,?,?) "
+                "ON CONFLICT(one) DO UPDATE SET byte_count=excluded.byte_count, digest=excluded.digest "
+                "WHERE action_intent_anchor.byte_count < excluded.byte_count "
+                "OR (action_intent_anchor.byte_count = excluded.byte_count AND action_intent_anchor.digest = excluded.digest)",
+                (size, digest),
+            ).rowcount
+            if count != 1:
+                raise StoreError("action_intent_state_corrupt")
+
+    def action_approval_anchor(self) -> tuple[int, str] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT byte_count, digest FROM action_approval_anchor WHERE one=1").fetchone()
+        return None if row is None else (int(row["byte_count"]), str(row["digest"]))
+
+    def set_action_approval_anchor(self, size: int, digest: str) -> None:
+        with self._lock:
+            count = self._conn.execute(
+                "INSERT INTO action_approval_anchor (one, byte_count, digest) VALUES (1,?,?) "
+                "ON CONFLICT(one) DO UPDATE SET byte_count=excluded.byte_count, digest=excluded.digest "
+                "WHERE action_approval_anchor.byte_count < excluded.byte_count "
+                "OR (action_approval_anchor.byte_count = excluded.byte_count AND action_approval_anchor.digest = excluded.digest)",
+                (size, digest),
+            ).rowcount
+            if count != 1:
+                raise StoreError("action_intent_state_corrupt")
 
     def has_action_receipts(self) -> bool:
         with self._lock:
@@ -158,14 +329,31 @@ class RecordStore:
             row = self._conn.execute("SELECT seq, at, sources FROM baseline WHERE owner=?", (owner,)).fetchone()
         return None if row is None else (int(row["seq"]), str(row["at"]), json.loads(row["sources"]))
 
-    def set_baseline(self, owner: str, seq: int, sources: dict[str, list[str]]) -> str:
+    def set_baseline(
+        self,
+        owner: str,
+        seq: int,
+        sources: dict[str, list[str]],
+        *,
+        before_commit: Callable[[], None] = lambda: None,
+    ) -> str:
         at = self._clock().isoformat()
         with self._lock:
-            self._conn.execute(
-                "INSERT INTO baseline (owner, seq, at, sources) VALUES (?,?,?,?) "
-                "ON CONFLICT(owner) DO UPDATE SET seq=excluded.seq, at=excluded.at, sources=excluded.sources",
-                (owner, seq, at, json.dumps(sources, sort_keys=True)),
-            )
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if self.latest_seq() != seq:
+                    raise StoreError("conflict")
+                self._conn.execute(
+                    "INSERT INTO baseline (owner, seq, at, sources) VALUES (?,?,?,?) "
+                    "ON CONFLICT(owner) DO UPDATE SET seq=excluded.seq, at=excluded.at, sources=excluded.sources",
+                    (owner, seq, at, json.dumps(sources, sort_keys=True)),
+                )
+                before_commit()
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
         return at
 
     def latest_seq(self) -> int:
@@ -208,17 +396,38 @@ class RecordStore:
         return out
 
     # -- reading --------------------------------------------------------------------------------------------------------------------------------
-    def get(self, record_id: str, *, include_deleted: bool = False) -> Stored:
+    def get(self, record_id: str, *, include_deleted: bool = False, domain: str | None = None) -> Stored:
         with self._lock:
             row = self._conn.execute("SELECT * FROM records WHERE record_id=?", (record_id,)).fetchone()
-        if row is None or (row["deleted"] and not include_deleted):
+        if row is None or (row["deleted"] and not include_deleted) or (domain is not None and row["domain"] != domain):
             raise StoreError("not_found")
-        return Stored(Record(row["record_id"], row["domain"], row["date"], row["title"], json.loads(row["fields"])), int(row["version"]), bool(row["deleted"]))
+        return _stored(row)
 
     def in_domain(self, domain: str) -> list[Stored]:
         with self._lock:
-            rows = self._conn.execute("SELECT record_id FROM records WHERE domain=? AND deleted=0 ORDER BY date, record_id", (domain,)).fetchall()
-        return [self.get(r["record_id"]) for r in rows]
+            rows = self._conn.execute("SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY date, record_id", (domain,)).fetchall()
+        return [_stored(row) for row in rows]
+
+    def page(self, domain: str, *, offset: int, limit: int, expected_revision: str | None = None) -> tuple[int, str, list[Stored]]:
+        """Read one sorted page and metadata from the same store snapshot. Never merge pages across edits."""
+        with self._lock:
+            # A second database connection can commit while the local thread lock is held.
+            # A read transaction pins total, cursor generation and the selected rows together.
+            self._conn.execute("BEGIN")
+            try:
+                total = int(self._conn.execute("SELECT count(*) FROM records WHERE domain=? AND deleted=0", (domain,)).fetchone()[0])
+                last = self._conn.execute("SELECT seq FROM sqlite_sequence WHERE name='history'").fetchone()
+                sequence = int(last[0]) if last is not None else 0
+                revision = hashlib.sha256(f"{self._page_session}:{domain}:{total}:{sequence}".encode()).hexdigest()[:20]
+                if expected_revision is not None and expected_revision != revision:
+                    raise StoreError("conflict")
+                if offset > total or (offset != 0 and offset == total):
+                    raise StoreError("not_found")
+                page_query = _PAPERWORK_PAGE if domain == "admin" else _DEFAULT_PAGE
+                rows = self._conn.execute(page_query, (domain, limit, offset)).fetchall()
+            finally:
+                self._conn.execute("ROLLBACK")  # read-only snapshot, including early exits
+        return total, revision, [_stored(row) for row in rows]
 
     def history(self, record_id: str) -> list[dict[str, Any]]:
         with self._lock:
@@ -234,27 +443,314 @@ class RecordStore:
         except RecordError as error:
             raise StoreError(error.code) from None
 
+    def _check_project_dependencies(self, record: Record) -> None:
+        """Validate owner-only project links under the same lock as write and version checks."""
+        if record.domain != "projects":
+            return
+        seen = {record.record_id}
+        next_id = record.fields.get("blocked_by", "")
+        while next_id:
+            if next_id in seen:
+                raise StoreError("dependency_cycle")
+            seen.add(next_id)
+            if len(seen) > MAX_PROJECT_DEPENDENCY_DEPTH:
+                raise StoreError("dependency_cycle")  # keep one malformed or extremely deep chain from blocking the store
+            try:
+                dependency = self.get(next_id, domain="projects")
+            except StoreError:
+                raise StoreError("dependency_missing") from None
+            if record.fields.get("status") == "resolved" and dependency.record.fields.get("status") != "resolved":
+                raise StoreError("dependency_open")
+            next_id = dependency.record.fields.get("blocked_by", "")
+
     def _write(self, op: str, before: str | None, after: Record, deleted: bool, version: int, origin: str, also: Callable[[int], None] | None = None) -> int:
         """`also(new_seq)` runs inside the same transaction, after the history row exists: all of it commits, or none of it."""
-        at = self._clock().isoformat()
         self._conn.execute("BEGIN IMMEDIATE")
         try:
-            self._conn.execute(
-                "INSERT INTO records (record_id, domain, version, deleted, date, title, fields) VALUES (?,?,?,?,?,?,?) "
-                "ON CONFLICT(record_id) DO UPDATE SET version=excluded.version, deleted=excluded.deleted, date=excluded.date, title=excluded.title, fields=excluded.fields",
-                (after.record_id, after.domain, version, int(deleted), after.date, after.title, json.dumps(dict(after.fields), sort_keys=True)),
-            )
-            cursor = self._conn.execute(
-                "INSERT INTO history (record_id, version, op, before, after, at, origin) VALUES (?,?,?,?,?,?,?)",
-                (after.record_id, version, op, before, _dump(after, deleted), at, origin),
-            )
+            seq = self._write_rows(op, before, after, deleted, version, origin)
             if also is not None:
-                also(int(cursor.lastrowid or 0))
+                also(seq)
             self._conn.execute("COMMIT")
-            return int(cursor.lastrowid or 0)
+            return seq
         except BaseException:
             self._conn.execute("ROLLBACK")
             raise
+
+    def _write_rows(self, op: str, before: str | None, after: Record, deleted: bool, version: int, origin: str) -> int:
+        self._conn.execute(
+            "INSERT INTO records (record_id, domain, version, deleted, date, title, fields) VALUES (?,?,?,?,?,?,?) "
+            "ON CONFLICT(record_id) DO UPDATE SET version=excluded.version, deleted=excluded.deleted, date=excluded.date, title=excluded.title, fields=excluded.fields",
+            (after.record_id, after.domain, version, int(deleted), after.date, after.title, json.dumps(dict(after.fields), sort_keys=True)),
+        )
+        cursor = self._conn.execute(
+            "INSERT INTO history (record_id, version, op, before, after, at, origin) VALUES (?,?,?,?,?,?,?)",
+            (after.record_id, version, op, before, _dump(after, deleted), self._clock().isoformat(), origin),
+        )
+        return int(cursor.lastrowid or 0)
+
+    def _wellness_plan(self) -> dict[str, Any]:
+        row = self._conn.execute("SELECT revision, meals, fitness FROM wellness_plan WHERE singleton=1").fetchone()
+        return dict(row) if row is not None else {"revision": 0, "meals": "", "fitness": ""}
+
+    def wellness_plan(self, draft: dict[str, Any] | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, Any]:
+        with self._lock:
+            if draft is None:
+                return self._wellness_plan()
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                current = self._wellness_plan()
+                if current["revision"] != draft["revision"] or current["revision"] >= MAX_WELLNESS_REVISION:
+                    raise StoreError("conflict")
+                result = {"revision": current["revision"] + 1, "meals": draft["meals"].strip(), "fitness": draft["fitness"].strip()}
+                self._conn.execute(
+                    "INSERT INTO wellness_plan (singleton, revision, meals, fitness) VALUES (1, ?, ?, ?) "
+                    "ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision, meals=excluded.meals, fitness=excluded.fitness",
+                    (result["revision"], result["meals"], result["fitness"]),
+                )
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return result
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+
+    def medication_log(self, before: str | None = None) -> dict[str, Any]:
+        header = "SELECT id, recorded_at, name, note FROM medication_log "
+        order = "ORDER BY recorded_at DESC, id DESC LIMIT 51"
+        with self._lock:
+            if before is None:
+                rows = self._conn.execute(header + order).fetchall()
+            else:
+                edge = self._conn.execute("SELECT recorded_at, id FROM medication_log WHERE id=?", (before,)).fetchone()
+                if edge is None:
+                    raise StoreError("not_found")
+                rows = self._conn.execute(header + "WHERE (recorded_at, id)<(?,?) " + order, (edge["recorded_at"], edge["id"])).fetchall()
+            return {"entries": [dict(row) for row in rows[:50]], "has_earlier": len(rows) > 50}  # noqa: PLR2004 - fixed response size
+
+    def change_medication_log(self, payload: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                status = self._medication_change(payload)
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return status
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _medication_change(self, payload: dict[str, Any]) -> str:
+        item = payload["id"]
+        if "name" not in payload:
+            removed = self._conn.execute("DELETE FROM medication_log WHERE id=?", (item,)).rowcount
+            if removed:
+                self._conn.execute("INSERT OR IGNORE INTO medication_log_removed (id) VALUES (?)", (item,))
+            return "removed" if removed else "already_removed"
+        if self._conn.execute("SELECT 1 FROM medication_log_removed WHERE id=?", (item,)).fetchone():
+            raise StoreError("conflict")
+        seen = self._conn.execute("SELECT id, recorded_at, name, note FROM medication_log WHERE id=?", (item,)).fetchone()
+        if seen is not None:
+            if dict(seen) != payload:
+                raise StoreError("conflict")
+            return "already_saved"
+        self._conn.execute(
+            "INSERT INTO medication_log (id, recorded_at, name, note) VALUES (?,?,?,?)", (item, payload["recorded_at"], payload["name"], payload["note"])
+        )
+        return "saved"
+
+    def reversible_writes(self) -> bool:
+        """The owner's private action preference travels with the encrypted edits store and its backup."""
+        with self._lock:
+            row = self._conn.execute("SELECT allowed FROM owner_write_policy WHERE key='reversible'").fetchone()
+            return row is None or (type(row[0]) is int and row[0] == 1)
+
+    def set_reversible_writes(self, allowed: bool) -> None:
+        if type(allowed) is not bool:
+            raise StoreError("invalid_preference")
+        with self._lock:
+            self.reversible_writes()
+            self._conn.execute(
+                "INSERT INTO owner_write_policy (key,allowed) VALUES ('reversible',?) ON CONFLICT(key) DO UPDATE SET allowed=excluded.allowed",
+                (int(allowed),),
+            )
+
+    def import_owner_rows(self, records: list[Record], commit_if_permitted: Callable[[Callable[[], None]], bool], *, domain: str, origin: str) -> int:
+        """One transaction for validated owner-selected rows. Only exact, undeleted duplicates are skipped."""
+        for record in records:
+            self._check(record)
+            if record.domain != domain or domain not in (HEALTH_DOMAIN, MONEY_DOMAIN):
+                raise StoreError("wrong_domain")
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                added = sum(self._import_owner_row(record, origin) for record in records)
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return added
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _import_owner_row(self, record: Record, origin: str) -> bool:
+        row = self._conn.execute("SELECT * FROM records WHERE record_id=?", (record.record_id,)).fetchone()
+        if row is not None:
+            current = _stored(row)
+            if current.record != record:
+                raise StoreError("conflict")
+            if not current.deleted:
+                return False
+            if origin != "legacy_finance_migration" or not self._restore_legacy_rollback(current):
+                raise StoreError("conflict")
+            return True
+        self._write_rows("create", None, record, False, 1, origin)
+        return True
+
+    def _restore_legacy_rollback(self, stored: Stored) -> bool:
+        """Only undo a prior migration's own tombstone, and only for the identical record."""
+        last = self._conn.execute(
+            "SELECT seq, op, origin, undone FROM history WHERE record_id=? ORDER BY seq DESC LIMIT 1", (stored.record.record_id,)
+        ).fetchone()
+        if last is None or (last["op"], last["origin"], last["undone"]) != ("delete", "migration_rollback", 0):
+            return False
+        self._write_rows("restore", _dump(stored.record, True), stored.record, False, stored.version + 1, "legacy_finance_migration")
+        self._conn.execute("UPDATE history SET undone=1 WHERE seq=?", (last["seq"],))
+        return True
+
+    def _bill_links(self) -> dict[str, tuple[str | None, int]]:
+        return {r["plan_id"]: (r["expense_id"], r["revision"]) for r in self._conn.execute("SELECT * FROM bill_payment_links")}
+
+    def read_heating_program(self) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT program FROM heating_program WHERE slot=1").fetchone()
+            return json.loads(row["program"]) if row else None
+
+    def write_heating_program(self, program: dict[str, Any] | None) -> None:
+        with self._lock:
+            if program is None:
+                self._conn.execute("DELETE FROM heating_program WHERE slot=1")
+            else:
+                self._conn.execute("INSERT OR REPLACE INTO heating_program (slot, program) VALUES (1,?)", (json.dumps(program),))
+
+    def saved_portfolio(self) -> tuple[int, bytes | None]:
+        with self._lock:
+            row = self._conn.execute("SELECT revision, document FROM saved_portfolio WHERE slot=1").fetchone()
+            return (0, None) if row is None else (int(row["revision"]), row["document"])
+
+    def change_saved_portfolio(self, expected: int, document: bytes | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                revision, original = self.saved_portfolio()
+                if revision != expected:
+                    raise StoreError("conflict")
+                if document != original:
+                    revision += 1
+                    self._conn.execute(
+                        "INSERT INTO saved_portfolio (slot, revision, document) VALUES (1,?,?) "
+                        "ON CONFLICT(slot) DO UPDATE SET revision=excluded.revision, document=excluded.document",
+                        (revision, document),
+                    )
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return revision
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+
+    def finance_for_review(self) -> tuple[list[Record], dict[str, tuple[str | None, int]]]:
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                return [item.record for item in self.in_domain(MONEY_DOMAIN)], self._bill_links()
+            finally:
+                self._conn.execute("ROLLBACK")  # read-only snapshot
+
+    def change_bill_payment(self, request: dict[str, str], grant: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, str]:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                result = self._change_bill_payment(request, grant)
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return result
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+
+    def _change_bill_payment(self, request: dict[str, str], grant: str) -> dict[str, str]:
+        plan = request["id"]
+        links = self._bill_links()
+        records = [item.record for item in self.in_domain(MONEY_DOMAIN)]
+        try:
+            rows = planned_bills(records, transactions(records), links=links, grant=grant).get("planned_bills", [])
+        except CalcError:
+            raise StoreError("conflict") from None
+        found: dict[str, str] = next((row for row in rows if row.get("plan_id") == plan), {})
+        if found.get("payment_review") != request["payment_review"]:
+            raise StoreError("conflict")
+        previous, revision = links.get(plan, (None, 0))
+        candidate = found.get("matching_expense_id") if request["decision"] == "confirm" else None
+        if (request["decision"] == "confirm" and candidate is None) or candidate == previous:
+            raise StoreError("conflict")
+        self._conn.execute(
+            "INSERT INTO bill_payment_links (plan_id, expense_id, revision) VALUES (?,?,?) "
+            "ON CONFLICT(plan_id) DO UPDATE SET expense_id=excluded.expense_id, revision=excluded.revision",
+            (plan, candidate, revision + 1),
+        )
+        return {"id": plan, "payment_state": "confirmed" if candidate is not None else "not_confirmed"}
+
+    def remove_manual_finance(self, identity: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        """Only an unedited owner-created Finance entry is removable here. Keep its reversible history and block resurrection by retry."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                status = self._remove_manual_finance(identity)
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return status
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _remove_manual_finance(self, identity: str) -> str:
+        row = self._conn.execute("SELECT * FROM records WHERE record_id=? AND domain=?", (identity, MONEY_DOMAIN)).fetchone()
+        origin = self._conn.execute("SELECT origin FROM history WHERE record_id=? AND version=1", (identity,)).fetchone()
+        if row is None or origin is None or origin["origin"] != "owner_finance_entry":
+            raise StoreError("not_found")
+        current = _stored(row)
+        if current.deleted:
+            return "already_removed"
+        if current.version != 1:
+            raise StoreError("conflict")
+        self._write_rows("delete", _dump(current.record), current.record, True, 2, "owner_finance_remove")
+        return "removed"
 
     def create(self, record: Record, origin: str = "owner") -> int:
         """Returns the history sequence number of the change (for undo)."""
@@ -262,7 +758,69 @@ class RecordStore:
         with self._lock:
             if self._conn.execute("SELECT 1 FROM records WHERE record_id=?", (record.record_id,)).fetchone():
                 raise StoreError("exists")
+            self._check_project_dependencies(record)
             return self._write("create", None, record, False, 1, origin)
+
+    def create_reviewed_projects(self, records: list[Record], authorized: Callable[[], bool]) -> list[int]:
+        for record in records:
+            self._check(record)
+            if record.domain != "projects":
+                raise StoreError("wrong_domain")
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                written = []
+                for item in records:
+                    if not authorized():
+                        raise StoreError("approval_state_changed")
+                    if self._conn.execute("SELECT 1 FROM records WHERE record_id=?", (item.record_id,)).fetchone():
+                        raise StoreError("exists")
+                    self._check_project_dependencies(item)
+                    written.append(self._write_rows("create", None, item, False, 1, "legacy_projects_import"))
+                if not authorized():
+                    raise StoreError("approval_state_changed")
+                self._conn.execute("COMMIT")
+                return written
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _checked_project_group(self, sequences: list[int]) -> list[tuple[Any, Stored]]:
+        if not sequences or len(set(sequences)) != len(sequences):
+            raise StoreError("nothing_to_undo")
+        result = []
+        for seq in sequences:
+            row = self._undoable_history(seq)
+            current = self.get(row["record_id"], domain="projects")
+            if row["op"] != "create" or row["origin"] != "legacy_projects_import":
+                raise StoreError("conflict")
+            result.append((row, current))
+        ids = {record.record.record_id for _, record in result}
+        if any(item.record.fields.get("blocked_by") in ids for item in self.in_domain("projects")):
+            raise StoreError("conflict")
+        return result
+
+    def can_undo_reviewed_projects(self, sequences: list[int]) -> bool:
+        with self._lock:
+            try:
+                self._checked_project_group(sequences)
+            except StoreError:
+                return False
+            return True
+
+    def undo_reviewed_projects(self, sequences: list[int], receipt: str | None = None) -> None:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                for row, item in self._checked_project_group(sequences):
+                    seq = self._write_rows("undo_create", row["after"], item.record, True, item.version + 1, "owner")
+                    self._conn.execute("UPDATE history SET undone=1 WHERE seq IN (?,?)", (row["seq"], seq))
+                if receipt is not None:
+                    self._conn.execute("UPDATE receipts SET undone=1 WHERE action_id=?", (receipt,))
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
 
     def update(
         self,
@@ -273,9 +831,10 @@ class RecordStore:
         date: str | None = None,
         fields: dict[str, str] | None = None,
         origin: str = "owner",
+        domain: str | None = None,
     ) -> int:
         with self._lock:
-            current = self.get(record_id)
+            current = self.get(record_id, domain=domain)
             if current.version != expected_version:
                 raise StoreError("conflict")
             merged = {**current.record.fields, **(fields or {})}
@@ -284,32 +843,55 @@ class RecordStore:
             except RecordError:
                 raise StoreError("invalid") from None
             self._check(after)
-            return self._write("update", _dump(current.record), after, False, current.version + 1, origin)
+            self._check_project_dependencies(after)
 
-    def delete(self, record_id: str, expected_version: int, origin: str = "owner") -> int:
+            def confirm(_seq: int) -> None:
+                saved = self.get(record_id, domain=domain)
+                if saved.version != current.version + 1 or saved.record != after:
+                    raise StoreError("conflict")
+
+            check = confirm if fields and "packing_checklist" in fields else None
+            return self._write("update", _dump(current.record), after, False, current.version + 1, origin, also=check)
+
+    def delete(self, record_id: str, expected_version: int, origin: str = "owner", *, domain: str | None = None) -> int:
         """Soft delete: the record is hidden and stays in the history, and undo restores it."""
         with self._lock:
-            current = self.get(record_id)
+            current = self.get(record_id, domain=domain)
             if current.version != expected_version:
                 raise StoreError("conflict")
             return self._write("delete", _dump(current.record), current.record, True, current.version + 1, origin)
+
+    def _undoable_history(self, seq: int) -> Any:
+        row = self._conn.execute("SELECT * FROM history WHERE seq=?", (seq,)).fetchone()
+        if row is None or row["undone"]:
+            raise StoreError("nothing_to_undo")
+        latest = self._conn.execute("SELECT max(seq) FROM history WHERE record_id=? AND undone=0", (row["record_id"],)).fetchone()[0]
+        if latest != seq:
+            raise StoreError("conflict")  # something changed it after this change: undo would guess
+        return row
+
+    def undo_available(self, seq: int) -> bool:
+        with self._lock:
+            try:
+                self._undoable_history(seq)
+            except StoreError:
+                return False
+            return True
 
     def undo(self, seq: int, origin: str = "owner", receipt: str | None = None) -> int:
         """Reverse exactly the change `seq`, if it is the record's latest change and not already undone. The reversal, both history marks and, with
         `receipt`, that action receipt's undone mark are ONE transaction (UC-L14): an interruption leaves all of it or none of it."""
         with self._lock:
-            row = self._conn.execute("SELECT * FROM history WHERE seq=?", (seq,)).fetchone()
-            if row is None or row["undone"]:
-                raise StoreError("nothing_to_undo")
-            latest = self._conn.execute("SELECT max(seq) FROM history WHERE record_id=? AND undone=0", (row["record_id"],)).fetchone()[0]
-            if latest != seq:
-                raise StoreError("conflict")  # something changed it after this change: undo would guess
+            row = self._undoable_history(seq)
             current = self.get(row["record_id"], include_deleted=True)
             if row["before"] is None:  # undoing a create hides the record (it stays in the history)
                 after, deleted, op = current.record, True, "undo_create"
             else:
                 after, deleted = _load(row["before"])
                 op = "undo_" + row["op"]
+
+            if not deleted:
+                self._check_project_dependencies(after)  # a later edit to another project can make an old relation unsafe
 
             def marks(new_seq: int) -> None:
                 self._conn.execute("UPDATE history SET undone=1 WHERE seq IN (?,?)", (seq, new_seq))
@@ -329,6 +911,68 @@ class StoredRecords:
     @property
     def records(self) -> dict[str, Record]:
         return {s.record.record_id: s.record for s in self._store.in_domain(self.domain)}
+
+    def owner_wellness_plan(self, draft: dict[str, Any] | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, Any]:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.wellness_plan(draft, commit_if_permitted)
+
+    def owner_medication_log(self, before: str | None = None) -> dict[str, Any]:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.medication_log(before)
+
+    def change_owner_medication_log(self, entry: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.change_medication_log(entry, commit_if_permitted)
+
+    def import_owner_health(self, records: list[Record], commit_if_permitted: Callable[[Callable[[], None]], bool], *, origin: str = "owner_health_csv") -> int:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.import_owner_rows(records, commit_if_permitted, domain=HEALTH_DOMAIN, origin=origin)
+
+    def import_legacy_finance(self, records: list[Record], validate_before_commit: Callable[[], bool]) -> int:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+
+        def confirm(commit: Callable[[], None]) -> bool:
+            if not validate_before_commit():
+                return False
+            commit()
+            return True
+
+        return self._store.import_owner_rows(records, confirm, domain=MONEY_DOMAIN, origin="legacy_finance_migration")
+
+    def add_owner_finance(self, record: Record, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.import_owner_rows([record], commit_if_permitted, domain=MONEY_DOMAIN, origin="owner_finance_entry")
+
+    def saved_portfolio(self) -> tuple[int, bytes | None]:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.saved_portfolio()
+
+    def change_saved_portfolio(self, expected: int, document: bytes | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.change_saved_portfolio(expected, document, commit_if_permitted)
+
+    def finance_for_review(self) -> tuple[list[Record], dict[str, tuple[str | None, int]]]:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.finance_for_review()
+
+    def change_bill_payment(self, request: dict[str, str], grant: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, str]:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.change_bill_payment(request, grant, commit_if_permitted)
+
+    def remove_owner_finance(self, identity: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.remove_manual_finance(identity, commit_if_permitted)
 
     def put(self, record: Record) -> None:
         try:
@@ -356,7 +1000,9 @@ class StoredRecords:
             return
 
     def list_page(self, cursor: str | None, limit: int) -> Any:
-        items = sorted(self._store.in_domain(self.domain), key=lambda s: (s.record.date, s.record.record_id), reverse=True)
+        items = sorted(
+            (s for s in self._store.in_domain(self.domain) if self._can_index(s.record)), key=lambda s: (s.record.date, s.record.record_id), reverse=True
+        )
         start = int(cursor or 0)
         page = items[start : start + limit]
         listed = [Listed(s.record.record_id, f"v{s.version}", s.record.date) for s in page]
@@ -364,6 +1010,12 @@ class StoredRecords:
 
     def read(self, message_id: str) -> dict[str, str] | None:
         try:
-            return as_message(self._store.get(message_id).record)
+            record = self._store.get(message_id).record
+            return as_message(record) if record.domain == self.domain and self._can_index(record) else None
         except StoreError:
             return None
+
+    @staticmethod
+    def _can_index(record: Record) -> bool:
+        # Amount/title/archive metadata never becomes model evidence; records without a date have no index chronology at all.
+        return record.fields.get("kind") != "historical_document" or bool(record.date)

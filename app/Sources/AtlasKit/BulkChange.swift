@@ -34,12 +34,13 @@ public struct BulkPreview: Equatable {
     public let setDigest: String
     public let domain: OwnDomain
     public let kind: BulkKind
+    public let field: String?
     public let count: Int
     public let items: [BulkPreviewItem]
     public let leftAlone: [(id: String, reason: String)]
 
     public static func == (a: BulkPreview, b: BulkPreview) -> Bool {
-        a.previewID == b.previewID && a.setDigest == b.setDigest && a.count == b.count && a.items == b.items && a.leftAlone.map(\.id) == b.leftAlone.map(\.id)
+        a.previewID == b.previewID && a.setDigest == b.setDigest && a.field == b.field && a.count == b.count && a.items == b.items && a.leftAlone.map(\.id) == b.leftAlone.map(\.id)
     }
 
     /// The confirm button's words: the exact count, so the owner confirms what they were shown.
@@ -49,9 +50,14 @@ public struct BulkPreview: Equatable {
     public var canConfirm: Bool { count > 0 }
 
     /// The preview must account for exactly the selected records in the requested area.
-    public func matches(domain: OwnDomain, kind: BulkKind, selected: Set<String>) -> Bool {
+    public func matches(domain: OwnDomain, kind: BulkKind, selected: Set<String>, change: [String: String] = [:]) -> Bool {
         let accountedFor = items.map(\.id) + leftAlone.map(\.id)
-        return self.domain == domain && self.kind == kind && accountedFor.count == selected.count && Set(accountedFor) == selected
+        guard self.domain == domain, self.kind == kind, accountedFor.count == selected.count, Set(accountedFor) == selected else { return false }
+        if kind == .setField {
+            guard let field, let requested = change["field"], field == requested, let value = change["value"] else { return false }
+            return items.allSatisfy { $0.after == value }
+        }
+        return field == nil
     }
 
     /// The body of the execute request: exactly the preview it confirms.
@@ -76,7 +82,9 @@ public struct BulkPreview: Equatable {
             guard let id = row["id"] as? String else { return nil }
             return (id: id, reason: leftAloneReasons[row["code"] as? String ?? ""] ?? "It will be left as it is.")
         }
-        return BulkPreview(previewID: previewID, setDigest: digest, domain: domain, kind: kind, count: count, items: items, leftAlone: alone)
+        let field = response["field"] as? String
+        guard kind != .setField || field != nil else { return nil }
+        return BulkPreview(previewID: previewID, setDigest: digest, domain: domain, kind: kind, field: field, count: count, items: items, leftAlone: alone)
     }
 }
 
@@ -88,6 +96,7 @@ public enum BulkChange {
         case .contacts: return count == 1 ? "contact" : "contacts"
         case .notes: return count == 1 ? "note" : "notes"
         case .travel: return count == 1 ? "trip" : "trips"
+        case .inventory, .admin, .projects, .commitments, .groceries: return count == 1 ? "item" : "items"
         }
     }
 
@@ -101,6 +110,18 @@ public enum BulkChange {
         "already_undone": "This was already undone.",
         "unknown_bulk": "Atlas cannot find that change to undo.",
     ]
+
+    /// Confirm only the effects in the durable receipt; never treat an unknown or mismatched reply as a failed write.
+    public static func recovered(_ response: [String: Any], preview: BulkPreview) -> (text: String, bulkID: String?)? {
+        guard response["status"] as? String == "recorded", response["bulk_id"] as? String == preview.previewID,
+              let ids = response["confirmed_ids"] as? [String], Set(ids).count == ids.count,
+              Set(ids).isSubset(of: Set(preview.items.map(\.id))),
+              let canUndo = response["undo_available"] as? Bool, !canUndo || !ids.isEmpty else { return nil }
+        let count = ids.count
+        let amount = count == preview.count ? "Atlas recovered the confirmation for all \(count) changes."
+            : "Atlas confirmed \(count) of \(preview.count) changes. Check the records before trying again."
+        return (amount + (canUndo ? " You can undo the confirmed changes." : ""), canUndo ? preview.previewID : nil)
+    }
 
     /// The one sentence for a finished bulk change; `failedIDs` are the records that were not changed, so the screen can mark them.
     public static func summary(_ response: [String: Any], domain: OwnDomain) -> (text: String, failedIDs: [String], bulkID: String?) {

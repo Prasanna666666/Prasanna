@@ -29,9 +29,11 @@ public struct TaskEnding: Equatable {
     public let detail: String?
     /// What the owner can do next; nil only when nothing is needed.
     public let nextStep: String?
+    public let evidenceNotes: [String]
 
-    public init(kind: Kind) {
+    public init(kind: Kind, evidenceNotes: [String] = []) {
         self.kind = kind
+        self.evidenceNotes = evidenceNotes
         switch kind {
         case .completed:
             headline = "Completed"; detail = nil; nextStep = nil
@@ -41,7 +43,7 @@ public struct TaskEnding: Equatable {
             nextStep = "Read the notes under the answer before you rely on it."
         case .insufficientEvidence:
             headline = "No answer: not enough evidence"
-            detail = "Atlas searched the sources you chose and found nothing that answers this, so it did not write an answer."
+            detail = "Atlas didn’t find enough usable evidence, so it didn’t write an answer."
             nextStep = "Add or turn on the source that holds this information, or ask the question in other words."
         case .cancelled:
             headline = "Cancelled"
@@ -90,7 +92,8 @@ public struct TaskEnding: Equatable {
         let citations = answer["citations"] as? [Any] ?? []
         let limits = answer["limitations"] as? [String] ?? []
         if phase == .completedWithLimitations, citations.isEmpty, limits.contains("partial_work") {
-            return TaskEnding(kind: .insufficientEvidence)
+            let view = AnswerView(answer)
+            return TaskEnding(kind: .insufficientEvidence, evidenceNotes: view.sourceCoverageLines + view.notSearched)
         }
         return TaskEnding(kind: phase == .completed ? .completed : .completedWithLimitations)
     }

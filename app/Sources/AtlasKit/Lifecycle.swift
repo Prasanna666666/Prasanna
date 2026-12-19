@@ -2,7 +2,7 @@ import Foundation
 
 /// The task lifecycle as the owner sees it (UI/UX specification 4.3): plain phases that map only from real Core states. There is no percentage and no countdown, and a state this app does not
 /// know is shown as a plain "unavailable" notice, never as raw text.
-public enum TaskPhase: Equatable {
+public enum TaskPhase: Equatable, Sendable {
     case received, checkingAccess, waiting, working, searching, preparing, checking
     case completed, completedWithLimitations, failed, cancelled, expired
     case unknown

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import socket
 from collections.abc import Callable
+from tempfile import NamedTemporaryFile
 
 
 class ConfinementFailed(Exception):
@@ -26,10 +27,11 @@ def _refused(action: Callable[[], object]) -> bool:
     return False
 
 
-def _try_write() -> None:
-    path = "/private/tmp/.atlas-sandbox-probe"
-    open(path, "w").close()
-    os.unlink(path)  # reached only if the write was allowed
+def _try_write(directory: str = "/private/tmp") -> None:
+    # Exclusive random creation avoids truncating an existing file or following a link
+    # if the launch policy is missing. Remove the empty control file before failing closed.
+    with NamedTemporaryFile(prefix=".atlas-sandbox-probe-", dir=directory):
+        pass
 
 
 def _try_network() -> None:

@@ -14,20 +14,41 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import urllib.parse
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from importlib import resources
+from pathlib import Path
 from typing import Any, Protocol
 
-from .actions import ActionGateway, ActionNotPerformed, ActionSpec
+from . import connector_custody, home_devices
+from .actions import ActionGateway, ActionNotPerformed, ActionSpec, binding_of
+from .booking_quote import quote_preview
 from .connector_transport import request as urllib_transport
+from .contracts import ContractError, validate
 from .errors import CoreError
+from .github_issues import REPO as GITHUB_REPO
+from .github_issues import GitHubIssuesAdapter
+from .home_energy import EnergyReportError, bridge_energy
+from .macos import KeychainError
+from .purchase_quote import purchase_preview
+from .work_projects import project_snapshot
 
 EFFECT = {"reversible": "local_reversible", "send": "external_send", "spend": "spend", "unlock": "physical_security"}  # the catalogue's words and the gateway's
 FIELDS = (("address", False), ("token", True))  # what connecting asks for: where the service is, and the access token (the only secret)
 ADDRESS = re.compile(r"https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{1,300}\Z")
 STATES = ("not_connected", "connected", "needs_attention")
+# A generic success bit is not evidence that a consequential action reached the approved destination.
+CONSEQUENTIAL_STATES = {
+    "home.unlock_door": "unlocked",
+    "work.post_message": "sent",
+    "messaging.send_message": "sent",
+    "cloud_storage.upload": "uploaded",
+}
+_CONFIRMATION_REFERENCE = re.compile(r"[A-Za-z0-9._-]{1,80}\Z")
 
 
 @dataclass(frozen=True)
@@ -129,12 +150,27 @@ class RestProfileAdapter:
 
 
 class ConnectorHub:
-    def __init__(self, gateway: ActionGateway, secrets: SecretStore, adapters: Mapping[str, Adapter] | None = None) -> None:
+    def __init__(
+        self,
+        gateway: ActionGateway,
+        secrets: SecretStore,
+        adapters: Mapping[str, Adapter] | None = None,
+        *,
+        stop_watch: Callable[[str], None] | None = None,
+        clock: Callable[[], datetime] | None = None,
+        owner_is_active: Callable[[str], bool] = lambda _: False,
+    ) -> None:
         self._gateway, self._secrets = gateway, secrets
+        self._stop_watch = stop_watch
+        self._owner_is_active = owner_is_active
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._authority_lock = threading.RLock()
+        self._link_revision: dict[str, int] = {}
         self._entries = catalogue()
         default = RestProfileAdapter()
-        self._adapters: dict[str, Adapter] = dict.fromkeys(self._entries, default) | dict(adapters or {})
+        self._adapters: dict[str, Adapter] = dict.fromkeys(self._entries, default) | {"github_work": GitHubIssuesAdapter()} | dict(adapters or {})
         self._health: dict[str, str] = {}
+        self._read_generation: dict[str, int] = {}
         for entry in self._entries.values():
             for write in entry.writes:
                 gateway.register(self._spec(entry, write))
@@ -152,7 +188,7 @@ class ConnectorHub:
         self._adapters[connector_id] = adapter
 
     # -- state ------------------------------------------------------------------------------------------------------------------------------------
-    def _credentials(self, connector_id: str) -> dict[str, str] | None:
+    def _link_snapshot(self, connector_id: str) -> tuple[dict[str, str], str] | None:
         stored = self._secrets.get(f"connector-{connector_id}")
         if stored is None:
             return None
@@ -160,7 +196,13 @@ class ConnectorHub:
             data = json.loads(stored)
         except ValueError:
             return None
-        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        return ({name: str(data.get(name, "")) for name, _ in FIELDS}, str(data.get("_link", "")))
+
+    def _credentials(self, connector_id: str) -> dict[str, str] | None:
+        current = self._link_snapshot(connector_id)
+        return current[0] if current else None
 
     def _state(self, connector_id: str) -> str:
         if self._credentials(connector_id) is None:
@@ -192,20 +234,100 @@ class ConnectorHub:
         return {"reversible": "never", "send": "always", "spend": "always", "unlock": "always"}[effect]
 
     # -- the owner's three moves ------------------------------------------------------------------------------------------------------------------
-    def link(self, connector_id: str, fields: Mapping[str, str]) -> dict[str, Any]:
+    def link(
+        self,
+        connector_id: str,
+        fields: Mapping[str, str],
+        *,
+        owner_active: Callable[[], bool] = lambda: True,
+        only_unlinked_verified: bool = False,
+    ) -> dict[str, Any]:
         entry = self._entry(connector_id)
         credentials = {name: str(fields.get(name, "")) for name, _secret in FIELDS}
         if not credentials["address"] or not credentials["token"]:
             raise CoreError("invalid_request")
-        verdict = self._adapters[connector_id].check(credentials)
-        if verdict == "unauthorised":
-            self._health[connector_id] = verdict
-            return self._describe(entry) | {"state": "not_connected", "problem": "unauthorised"}  # nothing is stored for credentials the service refused
-        self._secrets.set(f"connector-{connector_id}", json.dumps(credentials))
-        self._apply(
-            connector_id, verdict
-        )  # only a positively authenticated answer lets it act; an unreachable service is kept (so it can be checked later) but cannot act
-        return self._describe(entry)
+        with self._authority_lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            if only_unlinked_verified and self._credentials(connector_id) is not None:
+                raise CoreError("conflict")
+            attempt = self._link_revision.get(connector_id, 0) + 1
+            self._link_revision[connector_id] = attempt
+        verdict = self._check_verdict(connector_id, credentials)
+        with self._authority_lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            if self._link_revision.get(connector_id) != attempt:
+                return self._describe(entry)  # superseded link request; never replace the newer authority
+            if verdict == "unauthorised" or (only_unlinked_verified and verdict != "ok"):
+                return self._describe(entry) | {"state": "not_connected", "problem": verdict}
+            self._health[connector_id] = "unverified"
+            self._gateway.revoke_connector(connector_id)
+            self._invalidate_reads(connector_id)
+            self._secrets.set(f"connector-{connector_id}", json.dumps(credentials | {"_link": uuid.uuid4().hex}))
+            self._apply(connector_id, verdict)
+            return self._describe(entry)
+
+    def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        self._entry(connector)
+        if not owner_active():
+            raise CoreError("forbidden")
+        with self._authority_lock:
+            snapshot = self._link_snapshot(connector)
+            revision = self._link_revision.get(connector, 0)
+        if snapshot is None or not snapshot[1]:
+            raise CoreError("source_denied")
+        fields, _ = snapshot
+        selected = connector_custody.ArchivedConnection(connector, fields["address"], fields["token"])
+
+        def current() -> bool:
+            with self._authority_lock:
+                return owner_active() and self._link_revision.get(connector, 0) == revision and self._link_snapshot(connector) == snapshot
+
+        return connector_custody.save(path, phrase, selected, allowed=frozenset(self._entries), current=current)
+
+    def preview_protected_connection(self, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        if not owner_active():
+            raise CoreError("forbidden")
+        result = connector_custody.inspect(path, phrase, allowed=frozenset(self._entries))
+        if not owner_active() or not connector_custody.review_is_current(path, str(result["review_sha256"])):
+            raise CoreError("forbidden")
+        return result
+
+    def reconnect_protected_connection(
+        self,
+        path: Path,
+        phrase: str,
+        review: str,
+        address: str,
+        *,
+        owner_active: Callable[[], bool],
+    ) -> dict[str, Any]:
+        # A restore never chooses an address from the archive by itself. The owner
+        # must enter the complete expected endpoint to approve this one ping.
+        if not owner_active():
+            raise CoreError("forbidden")
+        previous = connector_custody.reveal(path, phrase, review, allowed=frozenset(self._entries))
+        if address != previous.address:
+            raise CoreError("conflict")
+        return self.link(
+            previous.connector,
+            {"address": address, "token": previous.token},
+            only_unlinked_verified=True,
+            owner_active=lambda: owner_active() and connector_custody.review_is_current(path, review),
+        )
+
+    def _check_verdict(self, connector_id: str, credentials: Mapping[str, str]) -> str:
+        try:
+            verdict = self._adapters[connector_id].check(credentials)
+        except Exception:  # noqa: BLE001 - a failed provider check grants no authority
+            return "unreachable"
+        return verdict if verdict in ("ok", "unauthorised", "unreachable") else "unreachable"
+
+    def _invalidate_reads(self, connector_id: str) -> None:
+        self._read_generation[connector_id] = self._read_generation.get(connector_id, 0) + 1
+        if self._stop_watch is not None:
+            self._stop_watch(connector_id)
 
     def _apply(self, connector_id: str, verdict: str) -> None:
         """The one place a health result changes authority: `ok` enables the connector's actions, anything else revokes them at once."""
@@ -214,35 +336,56 @@ class ConnectorHub:
             self._gateway.allow_connector(connector_id)
         else:
             self._gateway.revoke_connector(connector_id)
+            self._invalidate_reads(connector_id)
 
-    def check(self, connector_id: str) -> dict[str, Any]:
+    def check(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         entry = self._entry(connector_id)
-        credentials = self._credentials(connector_id)
-        if credentials is None:
+        with self._authority_lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            generation = self._read_generation.get(connector_id, 0)
+            snapshot = self._link_snapshot(connector_id)
+        if snapshot is None:
             raise CoreError("conflict")
-        try:
-            verdict = self._adapters[connector_id].check(credentials)
-        except Exception:  # noqa: BLE001  (an adapter that fails is a service that did not answer: its authority is withdrawn, never left as it was)
-            verdict = "unreachable"
-        self._apply(connector_id, verdict)
-        return self._describe(entry)
+        credentials, link_id = snapshot
+        verdict = self._check_verdict(connector_id, credentials)
+        with self._authority_lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            if generation == self._read_generation.get(connector_id, 0) and snapshot == self._link_snapshot(connector_id):
+                if verdict == "ok" and not link_id:
+                    # Older installs saved credentials but no stable identity to scope undo.
+                    # Persist a fresh binding before granting action authority.
+                    try:
+                        self._secrets.set(f"connector-{connector_id}", json.dumps(credentials | {"_link": uuid.uuid4().hex}))
+                    except (OSError, KeychainError):
+                        verdict = "unverified"
+                self._apply(connector_id, verdict)
+            return self._describe(entry)
 
     def verify_all(self) -> None:
-        """Check every connected integration once (run in the background when the Core starts): each that answers `ok` may act, every other stays refused."""
+        """Only checks for the same current connection can change its authority."""
         for entry in self._entries.values():
-            credentials = self._credentials(entry.id)
-            if credentials is not None:
+            if self._credentials(entry.id) is not None:
                 try:
-                    self._apply(entry.id, self._adapters[entry.id].check(credentials))
-                except Exception:  # noqa: BLE001  (an adapter that fails is a service that did not answer)
-                    self._apply(entry.id, "unreachable")
+                    self.check(entry.id)
+                except CoreError:
+                    continue  # owner disconnected between the presence check and the liveness check
 
-    def unlink(self, connector_id: str) -> dict[str, Any]:
+    def unlink(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         entry = self._entry(connector_id)
-        self._gateway.revoke_connector(connector_id)  # every action of this connector is refused from now on
-        self._secrets.delete(f"connector-{connector_id}")
-        self._health.pop(connector_id, None)
-        return self._describe(entry)
+        with self._authority_lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            self._link_revision[connector_id] = self._link_revision.get(connector_id, 0) + 1
+            self._health[connector_id] = "unauthorised"
+            self._gateway.revoke_connector(connector_id)
+            try:
+                self._secrets.delete(f"connector-{connector_id}")
+            finally:
+                self._invalidate_reads(connector_id)
+            self._health.pop(connector_id, None)
+            return self._describe(entry)
 
     def _entry(self, connector_id: str) -> Entry:
         entry = self._entries.get(connector_id)
@@ -253,35 +396,377 @@ class ConnectorHub:
     # -- reading and acting (for the agents and the action gateway) ---------------------------------------------------------------------------------
     def read(self, connector_id: str, scope: str) -> dict[str, Any]:
         entry = self._entry(connector_id)
-        credentials = self._credentials(connector_id)
-        if credentials is None or scope not in entry.read_scopes:
+        if scope not in entry.read_scopes:
             raise CoreError("source_denied")
-        return self._adapters[connector_id].read(scope, credentials)
+        return self._authorised_read(connector_id, scope)
+
+    def _authorised_read(self, connector_id: str, scope: str) -> dict[str, Any]:
+        # Do not hold the authority lock across provider I/O. The booking action can call this
+        # while holding the Action Gateway lock, and revocation takes those locks in reverse order.
+        generation = self._read_generation.get(connector_id, 0)
+        snapshot = self._link_snapshot(connector_id)
+        adapter = self._adapters[connector_id]
+
+        def still_current() -> bool:
+            return (
+                snapshot is not None
+                and bool(snapshot[1])
+                and self._health.get(connector_id) == "ok"
+                and self._link_snapshot(connector_id) == snapshot
+                and self._adapters[connector_id] is adapter
+                and self._read_generation.get(connector_id, 0) == generation
+            )
+
+        if snapshot is None or not still_current():
+            raise CoreError("source_denied")
+        result = adapter.read(scope, snapshot[0].copy())
+        if not still_current():
+            raise CoreError("source_denied")
+        return result
+
+    def may_watch(self, connector_id: str) -> bool:
+        return connector_id in self._entries and self._health.get(connector_id) == "ok" and self._credentials(connector_id) is not None
+
+    def watcher_binding(self, connector_id: str) -> str | None:
+        """Stable opaque link identity for kept notices, and never provider credentials."""
+        if not self.may_watch(connector_id):
+            return None
+        snapshot = self._link_snapshot(connector_id)
+        return snapshot[1] if snapshot is not None and snapshot[1] else None
+
+    def watcher_revision(self, connector_id: str) -> str | None:
+        """Read a fixed revision-only endpoint, never a document, order, device action or message body."""
+        if not self.may_watch(connector_id):
+            return None
+        generation = self._read_generation.get(connector_id, 0)
+        credentials = self._credentials(connector_id)
+        if credentials is None:
+            return None
+        try:
+            report = self._authorised_read(connector_id, "watch_revision")
+        except (CoreError, OSError, ValueError):
+            return None
+        if not self.may_watch(connector_id) or generation != self._read_generation.get(connector_id, 0):
+            return None
+        if not isinstance(report, dict) or set(report) != {"revision"}:
+            return None
+        stamp = report["revision"]
+        return stamp if isinstance(stamp, str) and re.fullmatch(r"[A-Za-z0-9._-]{8,120}", stamp) else None
+
+    def sports_centre_report(self) -> dict[str, Any] | None:
+        try:
+            view = self._authorised_read("sports_feed", "sport_snapshot")
+        except (CoreError, OSError, ValueError):
+            return None
+        return view if isinstance(view, dict) else None
+
+    def investment_report(self) -> dict[str, Any] | None:
+        try:
+            view = self._authorised_read("brokerage", "valuations")
+        except (CoreError, OSError, ValueError):
+            return None
+        return view if isinstance(view, dict) else None
+
+    def briefing_status(self, connector_id: str) -> dict[str, Any] | None:
+        """Only fixed read-only bridge views; the explicit schedule selects which to ask for."""
+        scopes = {"weather": "forecast", "travel": "status_updates"}
+        scope = scopes.get(connector_id)
+        if scope is None or not self.may_watch(connector_id):
+            return None
+        try:
+            view = self._authorised_read(connector_id, scope)
+        except (CoreError, OSError, ValueError):
+            return None
+        return view if isinstance(view, dict) else None
+
+    def travel_booking_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]:
+        generation = self._read_generation.get("travel", 0)
+        credentials = self._credentials("travel")
+        if credentials is None:
+            return {"status": "not_connected"}
+        if self._state("travel") != "connected":
+            return {"status": "unavailable"}
+        try:
+            report = self._authorised_read("travel", "booking_preview")
+        except (CoreError, OSError, ValueError):
+            return {"status": "unavailable"}
+        result = quote_preview(report, quote_id, clock())
+        if generation != self._read_generation.get("travel", 0) or not self.may_watch("travel"):
+            return {"status": "unavailable"}
+        return result
+
+    def shopping_purchase_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]:
+        generation = self._read_generation.get("shopping", 0)
+        link = self._link_snapshot("shopping")
+        if link is None:
+            return {"status": "not_connected"}
+        if not self.may_watch("shopping") or not link[1]:
+            return {"status": "unavailable"}
+        try:
+            report = self._authorised_read("shopping", "purchase_preview")
+        except (CoreError, OSError, ValueError):
+            return {"status": "unavailable"}
+        result = purchase_preview(report, quote_id, clock())
+        if self._read_generation.get("shopping", 0) != generation or self._link_snapshot("shopping") != link or not self.may_watch("shopping"):
+            return {"status": "unavailable"}
+        return result
+
+    def home_energy(self, change_at: datetime | None = None) -> dict[str, Any]:
+        """Answer one explicit owner request from the connected bridge; no background poll or retained copy."""
+        generation = self._read_generation.get("home", 0)
+        credentials = self._credentials("home")
+        if credentials is None:
+            return {"status": "not_connected", "summary": None}
+        if self._state("home") != "connected":
+            return {"status": "unavailable", "summary": None}
+        try:
+            summary, detail = bridge_energy(self._authorised_read("home", "energy"), change_at)
+        except (CoreError, OSError, EnergyReportError):
+            return {"status": "unavailable", "summary": None}
+        if generation != self._read_generation.get("home", 0) or credentials != self._credentials("home") or self._state("home") != "connected":
+            return {"status": "unavailable", "summary": None}
+        data: dict[str, Any] = {
+            "starts_at": summary.starts_at.isoformat(),
+            "ends_at": summary.ends_at.isoformat(),
+            "measured_wh": summary.measured_wh,
+            "estimated_wh": summary.estimated_wh,
+            "measured_seconds": summary.measured_seconds,
+            "estimated_seconds": summary.estimated_seconds,
+            "missing_seconds": summary.missing_seconds,
+            **detail,
+        }
+        if summary.measured_days:
+            data["measured_days"] = [{"day": day.isoformat(), "energy_wh": wh} for day, wh in summary.measured_days]
+        if summary.comparison is not None:
+            data["comparison"] = {
+                "split_at": summary.comparison.split_at.isoformat(),
+                "earlier_wh": summary.comparison.earlier_wh,
+                "later_wh": summary.comparison.later_wh,
+            }
+        if summary.change_comparison is not None:
+            measured, duration = summary.change_comparison
+            data["change_comparison"] = {
+                "split_at": measured.split_at.isoformat(),
+                "duration_seconds": duration,
+                "earlier_wh": measured.earlier_wh,
+                "later_wh": measured.later_wh,
+            }
+        return {"status": "available", "summary": data}
+
+    def home_device_state(self) -> dict[str, Any]:
+        if self._link_snapshot("home") is None:
+            return {"state": "not_connected", "devices": []}
+        try:
+            snapshot = self._link_snapshot("home")
+            generation = self._read_generation.get("home", 0)
+            listed = home_devices.states(self._authorised_read("home", "device_state"), self._clock())
+            if snapshot != self._link_snapshot("home") or generation != self._read_generation.get("home", 0):
+                return {"state": "unavailable", "devices": []}
+        except (CoreError, OSError, EnergyReportError):
+            return {"state": "unavailable", "devices": []}
+        return {"state": "available", "devices": listed}
+
+    def _set_heating(self, payload: dict[str, Any], current: tuple[dict[str, str], str]) -> dict[str, Any]:
+        if not home_devices.accepts(payload):
+            raise ActionNotPerformed("invalid_device_target")
+        if "scheduled_link" in payload and payload["scheduled_link"] != current[1]:
+            raise ActionNotPerformed("link_changed")
+        scheduled_owner = payload.get("scheduled_owner")
+        if scheduled_owner is not None and not self._owner_is_active(scheduled_owner):
+            raise ActionNotPerformed("owner_changed")
+        generation = self._read_generation.get("home", 0)
+        live = next((row for row in self.home_device_state()["devices"] if row["id"] == payload["id"]), None)
+        if live is None or not live["can_change"] or live["version"] != payload["version"] or live["target_tenths_c"] != payload["expected_tenths_c"]:
+            raise ActionNotPerformed("device_state_changed")
+        if self._link_snapshot("home") != current or generation != self._read_generation.get("home", 0):
+            raise ActionNotPerformed("link_changed")
+        if scheduled_owner is not None and not self._owner_is_active(scheduled_owner):
+            raise ActionNotPerformed("owner_changed")
+        device_payload = {key: value for key, value in payload.items() if key not in {"scheduled_link", "scheduled_owner"}}
+        reply = self._adapters["home"].act("set_heating_target", device_payload, current[0])
+        previous = home_devices.receipt(payload, reply)
+        if previous is None:
+            raise OSError("heating_result_unconfirmed")
+        return {"done": True, "previous": previous, "_undo_link": current[1]}
+
+    def github_issues(self) -> dict[str, Any]:
+        connector = "github_work"
+        empty: dict[str, Any] = {"state": "not_connected", "repository": None, "issues": [], "more": False}
+        link = self._link_snapshot(connector)
+        if link is None:
+            return empty
+        invalid = empty | {"state": "unavailable"}
+        match = GITHUB_REPO.fullmatch(link[0].get("address", ""))
+        if match is None:
+            return invalid
+        generation = self._read_generation.get(connector, 0)
+        try:
+            report = self._authorised_read(connector, "issues")
+            validate("GitHubIssueReport", report, "1.1")
+        except (ContractError, CoreError, ValueError, OSError):
+            return invalid
+        if (
+            report["repository"] != "/".join(match.groups())
+            or self._link_snapshot(connector) != link
+            or generation != self._read_generation.get(connector, 0)
+            or not self.may_watch(connector)
+        ):
+            return invalid
+        return report
+
+    def work_projects(self) -> dict[str, Any]:
+        link = self._link_snapshot("work")
+        if link is None:
+            return {"state": "not_connected", "projects": [], "more": False}
+        generation = self._read_generation.get("work", 0)
+        invalid = {"state": "unavailable", "projects": [], "more": False}
+        try:
+            result = project_snapshot(self._authorised_read("work", "projects"))
+        except (CoreError, ValueError, OSError):
+            return invalid
+        if self._link_snapshot("work") != link or generation != self._read_generation.get("work", 0) or not self.may_watch("work"):
+            return invalid
+        return result
+
+    def _verified_charge_scope(
+        self,
+        connector: str,
+        payload: dict[str, Any],
+        credentials: dict[str, str],
+        link: str,
+        generation: int,
+    ) -> None:
+        if (
+            self._state(connector) != "connected"
+            or self._read_generation.get(connector, 0) != generation
+            or self._link_snapshot(connector) != (credentials, link)
+        ):
+            raise ActionNotPerformed("link_changed")
+        if not self._gateway.current_dispatch_authorized():
+            raise ActionNotPerformed("approval_state_changed")
+        if datetime.fromisoformat(payload["expires_at"]) <= self._clock():
+            raise ActionNotPerformed("quote_changed")
+
+    def _book_exact_quote(self, payload: dict[str, Any], credentials: dict[str, str], link_id: str) -> dict[str, Any]:
+        quote_id = payload.get("id")
+        generation = self._read_generation.get("travel", 0)
+        if not isinstance(quote_id, str):
+            raise ActionNotPerformed("quote_required")
+        current = self.travel_booking_preview(quote_id, self._clock)
+        if current.get("status") != "reported_offer" or json.dumps(current.get("offer"), sort_keys=True) != json.dumps(payload, sort_keys=True):
+            raise ActionNotPerformed("quote_changed")
+        if generation != self._read_generation.get("travel", 0) or self._link_snapshot("travel") != (credentials, link_id):
+            raise ActionNotPerformed("link_changed")
+        self._verified_charge_scope("travel", payload, credentials, link_id, generation)
+        if not self._gateway.reserve_external_charge("travel.book", payload["provider"], quote_id):
+            raise ActionNotPerformed("quote_already_attempted")
+        self._verified_charge_scope("travel", payload, credentials, link_id, generation)
+        # From here a request may have been accepted by the provider. Any ambiguous reply must not be retried automatically.
+        result = self._adapters["travel"].act("book", payload, credentials)
+        ref = result.get("booking_reference")
+        if result.get("done") is not True or result.get("quote_id") != quote_id or not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", ref):
+            raise OSError("booking_not_confirmed")
+        if type(result.get("paid_minor")) is not int or result.get("paid_minor") != payload["total_minor"] or result.get("currency") != payload["currency"]:
+            raise OSError("booking_total_not_confirmed")
+        return {"booking_reference": ref, "paid_minor": result["paid_minor"], "currency": result["currency"]}
+
+    def _buy_exact_quote(self, payload: dict[str, Any], credentials: dict[str, str], link_id: str) -> dict[str, Any]:
+        quote_id = payload.get("id")
+        if not isinstance(quote_id, str):
+            raise ActionNotPerformed("quote_required")
+        generation = self._read_generation.get("shopping", 0)
+        current = self.shopping_purchase_preview(quote_id, self._clock)
+        if current.get("status") != "reported_offer" or json.dumps(current.get("offer"), sort_keys=True) != json.dumps(payload, sort_keys=True):
+            raise ActionNotPerformed("quote_changed")
+        if self._read_generation.get("shopping", 0) != generation or self._link_snapshot("shopping") != (credentials, link_id):
+            raise ActionNotPerformed("link_changed")
+        self._verified_charge_scope("shopping", payload, credentials, link_id, generation)
+        if not self._gateway.reserve_external_charge("shopping.purchase", payload["vendor"], quote_id):
+            raise ActionNotPerformed("quote_already_attempted")
+        self._verified_charge_scope("shopping", payload, credentials, link_id, generation)
+        result = self._adapters["shopping"].act("purchase", payload, credentials)
+        ref = result.get("order_reference")
+        if result.get("done") is not True or result.get("quote_id") != quote_id or not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", ref):
+            raise OSError("purchase_not_confirmed")
+        if type(result.get("paid_minor")) is not int or result["paid_minor"] != payload["total_minor"] or result.get("currency") != payload["currency"]:
+            raise OSError("purchase_total_not_confirmed")
+        return {"order_reference": ref, "paid_minor": result["paid_minor"], "currency": result["currency"]}
+
+    def _run_consequential_bridge(
+        self,
+        name: str,
+        connector: str,
+        action: str,
+        payload: dict[str, Any],
+        current: tuple[dict[str, str], str],
+    ) -> dict[str, Any]:
+        expected_state = CONSEQUENTIAL_STATES.get(name)
+        if expected_state is None:
+            raise ActionNotPerformed("consequential_result_unsupported")
+        generation = self._read_generation.get(connector, 0)
+        if not current[1] or self._link_snapshot(connector) != current or not self._gateway.current_dispatch_authorized():
+            raise ActionNotPerformed("approval_state_changed")
+        digest = binding_of(name, payload)
+        reply = self._adapters[connector].act(action, payload, current[0])
+        reference = reply.get("effect_reference")
+        if (
+            reply.get("done") is not True
+            or reply.get("effect_state") != expected_state
+            or reply.get("effect_binding") != digest
+            or not isinstance(reference, str)
+            or not _CONFIRMATION_REFERENCE.fullmatch(reference)
+            or self._link_snapshot(connector) != current
+            or self._read_generation.get(connector, 0) != generation
+            or self._health.get(connector) != "ok"
+        ):
+            raise OSError("consequential_result_unconfirmed")  # might already have happened; never replay blindly
+        return {"done": True, "effect_reference": reference, "effect_state": expected_state}
 
     def _spec(self, entry: Entry, write: dict[str, str]) -> ActionSpec:
         name = f"{entry.id}.{write['name']}"
         reversible = write["effect"] == "reversible"
 
         def handler(payload: dict[str, Any]) -> dict[str, Any]:
-            credentials = self._credentials(entry.id)
-            if credentials is None:
-                raise OSError("not_connected")
+            current = self._link_snapshot(entry.id)
+            if current is None or self._health.get(entry.id) != "ok" or (reversible and not current[1]):
+                raise ActionNotPerformed("not_connected")
+            credentials, link = current
+            if name == "home.set_heating_target":
+                return self._set_heating(payload, current)
+            if name == "travel.book":
+                return self._book_exact_quote(payload, credentials, link)
+            if name == "shopping.purchase":
+                return self._buy_exact_quote(payload, credentials, link)
+            if write["effect"] in {"send", "unlock", "spend"}:
+                return self._run_consequential_bridge(name, entry.id, write["name"], payload, current)
             result = self._adapters[entry.id].act(write["name"], payload, credentials)
             if reversible and not isinstance(result.get("previous"), dict):
-                # The remote action may already have happened; report an ambiguous outcome,
-                # never a successful action that Atlas cannot compensate.
+                # The remote action may already have happened; report an ambiguous outcome.
                 raise OSError("undo_unavailable")
-            return result
+            return result | {"_undo_link": link} if reversible else result
+
+        def matching(result: dict[str, Any]) -> dict[str, str] | None:
+            current = self._link_snapshot(entry.id)
+            if current is None or not current[1] or current[1] != result.get("_undo_link") or self._state(entry.id) != "connected":
+                return None
+            return current[0]
 
         def undo(_payload: dict[str, Any], result: dict[str, Any]) -> None:
-            credentials = self._credentials(entry.id)
-            previous = result.get("previous")
+            credentials, previous = matching(result), result.get("previous")
             if credentials is None or not isinstance(previous, dict):
-                # A reversible action must never report a successful compensation it did not perform. Nothing was sent, so this is
-                # provably not performed and the owner can retry once reconnected.
                 raise ActionNotPerformed("undo_unavailable")
+            if name == "home.set_heating_target":
+                self._set_heating(previous, (credentials, result["_undo_link"]))
+                return
             restored = self._adapters[entry.id].act(write["name"], previous, credentials)
             if restored.get("done") is not True:
                 raise OSError("undo_not_confirmed")
 
-        return ActionSpec(name, frozenset({EFFECT[write["effect"]]}), handler, undo if reversible else None, connector=entry.id)
+        return ActionSpec(
+            name,
+            frozenset({EFFECT[write["effect"]]}),
+            handler,
+            undo if reversible else None,
+            connector=entry.id,
+            undo_available=(lambda result: matching(result) is not None) if reversible else None,
+        )

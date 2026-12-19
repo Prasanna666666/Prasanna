@@ -1,0 +1,194 @@
+"""Ephemeral owner-bound provider mail links and exact search selections; never index or store mailbox contents."""
+
+from __future__ import annotations
+
+import secrets
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from time import monotonic
+
+from .provider_mail_oauth import MailCredentials
+from .provider_mail_search import MailSelection, ProviderMailSearch, ProviderMessage
+
+_SELECTION_SECONDS = 120
+_MAX_SELECTIONS = 12
+
+
+@dataclass(frozen=True)
+class _Link:
+    owner: str
+    generation: str
+    credentials: MailCredentials = field(repr=False)
+
+
+@dataclass(frozen=True)
+class _Result:
+    link: _Link = field(repr=False)
+    selection: MailSelection = field(repr=False)
+    expires: float
+
+
+class ProviderMailSession:
+    """One explicit in-memory link per provider. Reconnect after restart; no insecure token persistence fallback."""
+
+    def __init__(self, mail: ProviderMailSearch, *, clock: Callable[[], float] = monotonic) -> None:
+        self._mail, self._clock = mail, clock
+        self._links: dict[str, _Link] = {}
+        self._selected: dict[str, _Result] = {}
+        self._lock = threading.Lock()
+
+    def install(self, owner: str, credentials: MailCredentials, *, owner_current: Callable[[], bool]) -> None:
+        if not owner or credentials.provider not in {"gmail", "outlook"} or not owner_current():
+            raise OSError("mail_connection_unavailable")
+        with self._lock:
+            if not owner_current() or self._clock() >= credentials.valid_until:
+                raise OSError("mail_connection_unavailable")
+            old = self._links.get(credentials.provider)
+            if old is not None and old.owner != owner:
+                raise OSError("mail_connection_unavailable")
+            if old is not None:
+                self._forget_results(old)
+            self._links[credentials.provider] = _Link(owner, secrets.token_hex(16), credentials)
+
+    def close(self) -> None:
+        with self._lock:
+            self._links.clear()
+            self._selected.clear()
+
+    def connected(self, owner: str, provider: str) -> bool:
+        with self._lock:
+            link = self._links.get(provider)
+            return link is not None and link.owner == owner and self._clock() < link.credentials.valid_until
+
+    def disconnect(self, owner: str, provider: str) -> None:
+        with self._lock:
+            link = self._links.get(provider)
+            if link is not None and link.owner == owner:
+                del self._links[provider]
+                self._forget_results(link)
+
+    def _forget_results(self, link: _Link) -> None:
+        self._selected = {key: item for key, item in self._selected.items() if item.link is not link}
+
+    def _link_current(self, link: _Link) -> bool:
+        with self._lock:
+            return self._links.get(link.credentials.provider) is link and self._clock() < link.credentials.valid_until
+
+    def search(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
+        with self._lock:
+            link = self._links.get(provider)
+        if link is None or link.owner != owner:
+            raise OSError("mail_connection_unavailable")
+
+        def current() -> bool:
+            return owner_current() and self._link_current(link)
+
+        credentials = link.credentials
+        selection = self._mail.search(provider, credentials.access_token, credentials.scope, link.generation, phrase, current=current)
+        if not current():
+            raise OSError("mail_connection_unavailable")
+        key = secrets.token_hex(16)
+        with self._lock:
+            now = self._clock()
+            self._selected = {ticket: item for ticket, item in self._selected.items() if now < item.expires}
+            if self._links.get(provider) is not link or now >= credentials.valid_until:
+                raise OSError("mail_search_selection_unavailable")
+            if len(self._selected) >= _MAX_SELECTIONS:
+                del self._selected[next(iter(self._selected))]
+            self._selected[key] = _Result(link, selection, now + _SELECTION_SECONDS)
+        return key, len(selection.choices), selection.partial
+
+    def _selection_current(self, ticket: str, chosen: _Result) -> bool:
+        provider = chosen.link.credentials.provider
+        with self._lock:
+            now = self._clock()
+            return (
+                self._selected.get(ticket) is chosen
+                and now < chosen.expires
+                and self._links.get(provider) is chosen.link
+                and now < chosen.link.credentials.valid_until
+            )
+
+    def may_deliver(self, owner: str, provider: str, ticket: str) -> bool:
+        with self._lock:
+            chosen = self._selected.get(ticket)
+        return chosen is not None and chosen.link.owner == owner and chosen.link.credentials.provider == provider and self._selection_current(ticket, chosen)
+
+    def open(
+        self,
+        owner: str,
+        ticket: str,
+        position: int,
+        *,
+        provider: str | None = None,
+        owner_current: Callable[[], bool],
+        allow_attachment_only: bool = False,
+    ) -> tuple[ProviderMessage, Callable[[], bool]]:
+        chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
+        link = chosen.link
+        credentials = link.credentials
+        verified = self._mail.open(
+            chosen.selection,
+            chosen.selection.choices[position - 1],
+            credentials.access_token,
+            credentials.scope,
+            link.generation,
+            current=current,
+            allow_attachment_only=allow_attachment_only,
+        )
+        if not current():
+            raise OSError("mail_connection_unavailable")
+        # Caller must recheck the same fence before transmitting the selected source.
+        return verified, current
+
+    def attachments(  # noqa: PLR0913 - explicit ticket, original, part, scan selection and owner fence
+        self,
+        owner: str,
+        provider: str,
+        ticket: str,
+        position: int,
+        *,
+        original_sha256: str,
+        part: str | None,
+        owner_current: Callable[[], bool],
+        scan_page: int | None = None,
+    ) -> tuple[dict[str, object], Callable[[], bool]]:
+        chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
+        link = chosen.link
+        result = self._mail.attachments(
+            chosen.selection,
+            chosen.selection.choices[position - 1],
+            link.credentials.access_token,
+            link.credentials.scope,
+            link.generation,
+            original_sha256=original_sha256,
+            part=part,
+            current=current,
+            scan_page=scan_page,
+        )
+        return result, current
+
+    def _authorize_pick(
+        self,
+        owner: str,
+        ticket: str,
+        position: int,
+        provider: str | None,
+        owner_current: Callable[[], bool],
+    ) -> tuple[_Result, Callable[[], bool]]:
+        with self._lock:
+            chosen = self._selected.get(ticket)
+        if (
+            chosen is None
+            or chosen.link.owner != owner
+            or (provider is not None and chosen.link.credentials.provider != provider)
+            or type(position) is not int
+            or not 1 <= position <= len(chosen.selection.choices)
+        ):
+            raise OSError("mail_selection_unavailable")
+
+        def current() -> bool:
+            return owner_current() and self._selection_current(ticket, chosen)
+
+        return chosen, current

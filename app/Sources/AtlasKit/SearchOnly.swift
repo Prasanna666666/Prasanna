@@ -32,8 +32,12 @@ public struct SearchOnlyView: Equatable {
     static func place(_ locator: [String: Any]?) -> String {
         guard let locator, let kind = locator["kind"] as? String else { return "In the source" }
         switch kind {
-        case "page": return (locator["page"] as? Int).map { "Page \($0)" } ?? "In the source"
-        case "block": return (locator["block"] as? Int).map { "Section \($0 + 1)" } ?? "In the source"
+        case "page":
+            guard let page = locator["page"] as? Int, page > 0 else { return "In the source" }
+            return "Page \(page)"
+        case "block":
+            guard let block = locator["block"] as? Int, (0..<Int.max).contains(block) else { return "In the source" }
+            return "Section \(block + 1)"
         case "message_part":
             switch locator["message_part"] as? String {
             case "headers": return "Message details"
@@ -60,12 +64,18 @@ public struct SearchOnlyView: Equatable {
         switch state {
         case "results": notice = nil
         case "no_results": notice = "Atlas found nothing for this question in the sources you chose."
-        case "partial": notice = "Atlas has not finished reading every source yet, so this may not be everything."
-        case "partial_no_results": notice = "Atlas found nothing yet, and it has not finished reading every source."
+        case "partial": notice = "Atlas could not search everything in scope, so these results may be incomplete."
+        case "partial_no_results": notice = "No matches in what Atlas could search. The search was incomplete."
         case "denied": notice = "Atlas is not allowed to search these sources any more, so nothing is shown."
         default: return nil
         }
-        return SearchOnlyView(passages: state == "denied" ? [] : passages, notice: notice)
+        let coverage = raw["coverage"] as? [[String: Any]] ?? []
+        let limited = coverage.filter { $0["coverage_limited"] as? Bool == true }
+        let limitLine = state == "denied" || limited.isEmpty ? nil : LibraryOutcome.coverageLine(limited, .shared)
+        let shortlist = state != "denied" && raw["ranked_shortlist"] as? Bool == true
+            ? "Showing the best matches, not every match." : nil
+        let text = [notice, limitLine, shortlist].compactMap { $0 }.joined(separator: " ")
+        return SearchOnlyView(passages: state == "denied" ? [] : passages, notice: text.isEmpty ? nil : text)
     }
 }
 
@@ -86,15 +96,34 @@ extension QuestionRunner {
     /// task (Stop, time running out) never fetches it, and a fallback that cannot be fetched leaves the plain failure as it was.
     public static func runWithFallback(
         client: any QuestionClient & SearchOnlyClient, question: String, scope: [String], stop: StopSignal, pollNanoseconds: UInt64 = 300_000_000,
-        reconnectPolls: Int = defaultReconnectPolls,
+        reconnectPolls: Int = defaultReconnectPolls, useSpecialists: Bool = false,
         onID: (String) -> Void = { _ in }, onState: (String) -> Void = { _ in }, onStopFailed: () -> Void = {}
     ) async throws -> QuestionResult {
         var taskID: String?
         let outcome = try await run(
             client: client, question: question, scope: scope, stop: stop, pollNanoseconds: pollNanoseconds, reconnectPolls: reconnectPolls,
-            onID: { id in taskID = id; onID(id) }, onState: onState, onStopFailed: onStopFailed
+            useSpecialists: useSpecialists, onID: { id in taskID = id; onID(id) }, onState: onState, onStopFailed: onStopFailed
         )
-        guard case .ended(.failed) = outcome, let id = taskID else { return QuestionResult(outcome: outcome, found: nil) }
+        guard let id = taskID else { return QuestionResult(outcome: outcome, found: nil) }
+        return await resultWithFallback(client: client, outcome: outcome, id: id)
+    }
+
+    /// Reopen a known failed task without submitting it again or trying its answer endpoint.
+    public static func reopenFailure(client: any SearchOnlyClient, id: String) async -> QuestionResult {
+        await resultWithFallback(client: client, outcome: .ended(.failed), id: id)
+    }
+
+    /// Keep the same plain local fallback when a question was reopened while Core was recovering it.
+    public static func resumeWithFallback(
+        client: any QuestionClient & SearchOnlyClient, id: String, stop: StopSignal,
+        pollNanoseconds: UInt64 = 300_000_000, onState: (String) -> Void = { _ in }
+    ) async throws -> QuestionResult {
+        let outcome = try await resume(client: client, id: id, stop: stop, pollNanoseconds: pollNanoseconds, onState: onState)
+        return await resultWithFallback(client: client, outcome: outcome, id: id)
+    }
+
+    private static func resultWithFallback(client: any SearchOnlyClient, outcome: QuestionOutcome, id: String) async -> QuestionResult {
+        guard case .ended(.failed) = outcome else { return QuestionResult(outcome: outcome, found: nil) }
         // Why it failed, so the owner is told the real reason and the next step; a reason that cannot be read gives the generic failure wording.
         let reason = try? await Task.detached(operation: { try client.failureReason(id) }).value
         let found = reason == "model_unavailable" ? await searchOnlyFound(client: client, taskID: id) : nil

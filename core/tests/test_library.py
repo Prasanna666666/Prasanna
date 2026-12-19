@@ -65,3 +65,129 @@ def test_a_malformed_search_is_refused_and_titles_and_excerpts_are_single_clean_
         assert e.value.code == "invalid_request"
     for r in client.library_search("invoice", ["documents"])["results"]:
         assert "\n" not in r["title"] + r["excerpt"] and len(r["excerpt"]) <= 300 and len(r["title"]) <= 120
+
+
+def test_signed_library_and_settings_disclose_document_listing_limit_and_clear_it_when_scope_is_read(world):
+    from test_first_use_workflow import _api
+
+    (world.docs / "00-first.txt").write_text("northern orchid greenhouse")
+    (world.docs / "zz-last.txt").write_text("southern daffodil meadow")
+    core = world.build()
+    world.enable(core, "documents")
+    index = core.indexes["documents"]
+    cap = index.scanner._max_files
+    index.scanner._max_files = 1
+    index.scan()
+    while index.run(20)["pending"]:
+        pass
+
+    signed = _api(world, core)
+    status = signed("GET", "/v1/index/status")
+    assert status["state"] == "needs_attention"
+    assert status["sources"][0]["coverage_limited"] is True and status["sources"][0]["listing_limit"] == 1
+
+    def search(query):
+        return signed("POST", "/v1/library/search", {"query": query, "scope": ["documents"]})
+
+    hit = search("orchid greenhouse")
+    assert hit["state"] == "partial" and hit["results"]
+    assert hit["coverage"] == [{"source_type": "documents", "total": 1, "searched": 1, "complete": False, "coverage_limited": True, "listing_limit": 1}]
+    miss = search("daffodil meadow")
+    assert miss["state"] == "partial_no_results" and miss["results"] == [] and miss["coverage"] == hit["coverage"]
+    index.scanner._max_files = cap
+    index.scan()
+    while index.run(20)["pending"]:
+        pass
+    recovered = search("daffodil meadow")
+    assert recovered["state"] == "results"
+    assert recovered["coverage"][0]["complete"] is True and "coverage_limited" not in recovered["coverage"][0]
+
+
+def test_revoking_during_coverage_hides_a_previously_read_index_limit(world, monkeypatch):
+    from test_first_use_workflow import _api
+
+    core = world.build()
+    world.enable(core, "documents", "mail")
+    index = core.indexes["documents"]
+    index.scanner._max_files = 1
+    index.scan()
+    provider = core.service._d.coverage["documents"]
+
+    def revoke_during_report():
+        report = provider()
+        assert report["coverage_limited"]
+        core.designation.withdraw("documents", "revoke-during-limit-report")
+        return report
+
+    monkeypatch.setitem(core.service._d.coverage, "documents", revoke_during_report)
+    result = _api(world, core)("POST", "/v1/library/search", {"query": "generic document fixture", "scope": ["documents", "mail"]})
+    assert result["coverage"][0] == {"source_type": "documents", "total": 0, "searched": 0, "complete": False}
+    assert not any(row["source_type"] == "documents" for row in result["results"])
+
+
+def test_signed_model_fallback_discloses_the_same_listing_boundary(world):
+    from conftest import request
+    from test_first_use_workflow import _api
+
+    (world.docs / "00-first.txt").write_text("northern orchid greenhouse")
+    core = world.build()
+    world.enable(core, "documents")
+    index = core.indexes["documents"]
+    index.scanner._max_files = 1
+    index.scan()
+    while index.run(20)["pending"]:
+        pass
+    world.runtime.fail = True
+    signed = _api(world, core)
+    task = signed("POST", "/v1/tasks", request(scope=["documents"], objective="orchid greenhouse"), status=201)
+    identity = task["task_id"]
+    assert core.service.run(identity)["terminal_reason"] == "model_unavailable"
+    result = signed("GET", f"/v1/tasks/{identity}/found")
+    assert result["answer_written"] is False
+    assert result["state"] == "partial" and result["results"]
+    assert result["coverage"] == [{"source_type": "documents", "total": 1, "searched": 1, "complete": False, "coverage_limited": True, "listing_limit": 1}]
+
+
+def test_bounded_document_index_still_reports_that_discovered_updates_are_queued(world, monkeypatch):
+    from test_first_use_workflow import _api
+
+    from atlas_core.coverage import build_coverage
+
+    core = world.build()
+    world.enable(core, "documents")
+    index = core.indexes["documents"]
+    report = {
+        **index.coverage(),
+        "scan_complete": False,
+        "coverage_limited": True,
+        "pending": 0,
+        "paused": None,
+        "arrivals_queued": 1,
+    }
+    monkeypatch.setattr(index, "coverage", lambda: report)
+    status = _api(world, core)("GET", "/v1/index/status")
+    assert status["state"] == "building"
+    assert status["sources"][0]["coverage_limited"] is True
+    aggregate = build_coverage(["documents"], {"documents": index.coverage}, world.clock())
+    assert aggregate["state"] == "indexing" and aggregate["sources"][0]["total"] is None
+
+
+def test_index_status_withholds_folder_limit_if_the_signed_owner_is_revoked_during_read(world, monkeypatch):
+    from test_first_use_workflow import CLIENT, _api
+
+    core = world.build()
+    world.enable(core, "documents")
+    index = core.indexes["documents"]
+    index.scanner._max_files = 1
+    index.scan()
+    inspect = core.api._consent.index_status
+
+    def revoke_after_read():
+        checked = inspect()
+        assert checked["sources"][0]["listing_limit"] == 1
+        core.clients.revoke(CLIENT)
+        return checked
+
+    monkeypatch.setattr(core.api._consent, "index_status", revoke_after_read)
+    result = _api(world, core)("GET", "/v1/index/status", status=403)
+    assert result["code"] == "forbidden" and "sources" not in result and "listing_limit" not in result

@@ -15,6 +15,9 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError
 
+TRAVEL_OWNER_FIELDS = frozenset({"packing_checklist"})
+INVENTORY_OWNER_FIELDS = frozenset({"receipt_ref", "serial_ref", "repair_status", "repair_due", "repair_note"})
+
 ENV_DIR = "ATLAS_CONTRACTS_DIR"
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "contracts"
 INSTALLED_DIR = Path("share/atlas/contracts")

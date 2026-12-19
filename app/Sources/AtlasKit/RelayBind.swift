@@ -14,5 +14,16 @@ public enum RelayBind {
         return isPrivate ? "\(pieces[0]):\(port)" : nil
     }
 
+    public static let requiresTLSKey = "atlas.relayRequiresTLS"
+
+    public static func launchArguments(address: String?, requireTLS: Bool, tlsDirectory: URL) -> [String] {
+        guard let address, let bind = parse(address) else { return [] }
+        let plain = ["--relay-bind", bind]
+        guard requireTLS else { return plain }
+        // Pass both paths even if either is missing. Core must fail closed instead of reverting to HTTP.
+        return plain + ["--relay-tls-certificate", tlsDirectory.appendingPathComponent("certificate.pem").path,
+                        "--relay-tls-key", tlsDirectory.appendingPathComponent("key.pem").path]
+    }
+
     public static let explanation = "Enter an address on your private network or VPN and a port, for example 100.64.0.5:8443. A public address is not accepted."
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -19,7 +20,38 @@ HEALTH_DOMAIN = next(
     name for name, schema in load_rules().raw["records"].items() if schema.get("numbers")
 )  # the one domain whose records carry measured numbers: named by the policy data, not here
 TWO_PLACES = Decimal("0.01")
+RECORD_DAY_LENGTH = 10
 BASES = ("measured", "estimated", "unlabelled")
+KNOWN_SOURCES = {"Apple Health export": "apple_health_export", "Owner CSV": "owner_csv", "Owner entry": "owner_entry"}
+Reading = tuple[str, Decimal, str, str | None]
+
+
+def utc_recorded_date(raw: str) -> str:
+    """Compare exact instants in UTC; a recorded calendar day never invents a time."""
+    if len(raw) == RECORD_DAY_LENGTH:
+        return raw
+    try:
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if value.utcoffset() is not None:
+            return value.astimezone(UTC).isoformat(timespec="microseconds")
+    except (ValueError, OverflowError):
+        pass
+    return raw[:10]
+
+
+def _reported_reading(row: Reading) -> dict[str, str]:
+    date, value, basis, source = row
+    return {"date": date[:10], "value": _plain(value), "basis": basis, **({"source": source} if source is not None else {})}
+
+
+def _boundaries(rows: list[Reading]) -> dict[str, Any]:
+    first, last = rows[0], rows[-1]
+    if first[0][:10] == last[0][:10]:
+        return {"state": "insufficient_dates"}
+    for endpoint in (first, last):
+        if any(row[0][:10] == endpoint[0][:10] and row[1:] != endpoint[1:] for row in rows):
+            return {"state": "ambiguous"}
+    return {"state": "recorded_change", "first": _reported_reading(first), "change": _plain(last[1] - first[1])}
 
 
 def _plain(value: Decimal) -> str:
@@ -29,28 +61,35 @@ def _plain(value: Decimal) -> str:
 
 def summarise(records: Iterable[Record]) -> list[dict[str, Any]]:
     """One entry per (measure, unit): how many readings, the latest, the exact minimum and maximum, the rounded average, and how many were measured, estimated or unlabelled."""
-    groups: dict[tuple[str, str], list[tuple[str, Decimal, str]]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[Reading]] = defaultdict(list)
     for r in records:
         if r.domain != HEALTH_DOMAIN:
             continue
-        groups[(r.fields["measure"], r.fields["unit"])].append((r.date, Decimal(r.fields["value"]), r.fields.get("basis", "unlabelled")))
+        groups[(r.fields["measure"], r.fields["unit"])].append(
+            (
+                utc_recorded_date(r.date),
+                Decimal(r.fields["value"]),
+                r.fields.get("basis", "unlabelled"),
+                KNOWN_SOURCES.get(r.fields.get("source", "")),
+            )
+        )
     out = []
     for (measure, unit), rows in sorted(groups.items()):
         rows.sort(key=lambda row: row[0])
-        values = [v for _d, v, _b in rows]
+        values = [v for _d, v, _b, _s in rows]
         mean = (sum(values, Decimal(0)) / len(values)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
-        date, value, basis = rows[-1]
         out.append(
             {
                 "measure": measure,
                 "unit": unit,
                 "count": len(rows),
-                "latest": {"date": date[:10], "value": _plain(value), "basis": basis},
+                "latest": _reported_reading(rows[-1]),
+                "trend": _boundaries(rows),
                 "minimum": _plain(min(values)),
                 "maximum": _plain(max(values)),
                 "average": _plain(mean),
                 "average_is_rounded": True,
-                "bases": {b: sum(1 for _d, _v, x in rows if x == b) for b in BASES},
+                "bases": {b: sum(1 for _d, _v, x, _s in rows if x == b) for b in BASES},
             }
         )
     return out

@@ -36,7 +36,7 @@ from .records import _schema
 from .recordstore import RecordStore, StoreError
 
 KINDS = frozenset({"archive", "rename", "set_field"})
-DOMAINS = frozenset({"calendar", "contacts", "notes", "travel"})
+DOMAINS = frozenset({"calendar", "contacts", "notes", "travel", "inventory", "admin", "projects", "commitments"})
 MAX_ITEMS = 200
 PREVIEW_TTL = timedelta(minutes=10)
 MAX_TITLE = 200
@@ -48,6 +48,7 @@ class _Preview:
     digest: str
     count: int
     expires_at: datetime
+    owner: str | None = None
     used: bool = False
 
 
@@ -75,7 +76,7 @@ class BulkOperations:
                 raise CoreError("invalid_request")  # a time is moved one event at a time, where its offset and range are checked with the owner
         action = f"{domain}.{'archive' if kind == 'archive' else 'edit'}"
         spec = next((s for s in self._gateway.specs() if s.name == action), None)
-        if spec is None or spec.category is not None or spec.undo is None:
+        if spec is None or spec.category is not None or spec.undo is None or spec.connector is not None or spec.effects != frozenset({"local_reversible"}):
             raise CoreError("not_found")  # never offered in bulk: an action that would prompt or cannot be undone
 
     def _plan(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -118,18 +119,19 @@ class BulkOperations:
         return {"domain": domain, "kind": kind, "items": items, "not_affected": untouched}
 
     # -- the three steps ------------------------------------------------------------------------------------------------------------------------
-    def preview(self, request: dict[str, Any]) -> dict[str, Any]:
+    def preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
         self._check_request(request)
         plan = self._plan(request)
         digest, now = _digest(plan), self._clock()
         preview_id = secrets.token_hex(8)
         with self._lock:
             self._previews = {k: p for k, p in self._previews.items() if p.expires_at >= now and not p.used}  # nothing stale is kept
-            self._previews[preview_id] = _Preview(dict(request), digest, len(plan["items"]), now + PREVIEW_TTL)
+            self._previews[preview_id] = _Preview(dict(request), digest, len(plan["items"]), now + PREVIEW_TTL, owner=owner)
         return {
             "preview_id": preview_id,
             "domain": plan["domain"],
             "kind": plan["kind"],
+            **({"field": request["field"]} if plan["kind"] == "set_field" else {}),
             "count": len(plan["items"]),
             "items": [
                 {
@@ -146,10 +148,16 @@ class BulkOperations:
             "expires_at": (now + PREVIEW_TTL).isoformat(),
         }
 
-    def execute(self, preview_id: str, set_digest: str, count: int) -> dict[str, Any]:
+    def execute(
+        self, preview_id: str, set_digest: str, count: int, *, owner: str | None = None, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]:
         now = self._clock()
         with self._lock:
             preview = self._previews.get(preview_id)
+            if not owner_active():
+                raise CoreError("forbidden")
+            if preview is not None and preview.owner != owner:
+                return self._refused("unknown_preview")
             refusal = self._refusal(preview, now, set_digest, count)
             if refusal is not None or preview is None:
                 return self._refused(refusal or "unknown_preview")
@@ -158,18 +166,38 @@ class BulkOperations:
                 return self._refused("preview_stale")  # the records changed since the preview: nothing runs, the owner previews again
             action = f"{plan['domain']}.{'archive' if plan['kind'] == 'archive' else 'edit'}"
             results, done = [], []
+
+            def live() -> bool:
+                return owner_active() and self._clock() < preview.expires_at
+
             for index, item in enumerate(plan["items"]):
-                outcome = self._gateway.propose(action, item["payload"], origin="owner_request", idempotency_key=f"bulk-{preview_id}-{index}")
+                if not live():
+                    results.append({"id": item["id"], "status": "refused", "code": "approval_state_changed", "action_id": None})
+                    continue
+                outcome = self._gateway.propose(
+                    action, item["payload"], origin="owner_request", idempotency_key=f"bulk-{preview_id}-{index}", dispatch_condition=live
+                )
                 results.append({"id": item["id"], "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id})
                 if outcome.status == "done" and outcome.action_id:
                     done.append([item["id"], outcome.action_id])
-            bulk_id = secrets.token_hex(8)
+            bulk_id = preview_id  # the owner already knows the recovery reference even if the response is lost
             self._store.put_bulk(bulk_id, done)
         status = "done" if len(done) == len(results) else ("partial" if done else "failed")
         return {"status": status, "code": "", "bulk_id": bulk_id, "count": len(results), "done": len(done), "items": results}
 
-    def undo(self, bulk_id: str) -> dict[str, Any]:
+    def status(self, bulk_id: str) -> dict[str, Any]:
+        """Read only the durable receipt; no missing outcome is inferred from the current records."""
         with self._lock:
+            run = self._store.bulk(bulk_id)
+            if run is None:
+                return {"status": "unknown", "bulk_id": bulk_id, "confirmed_ids": [], "undo_available": False}
+            done, undone = run
+            return {"status": "recorded", "bulk_id": bulk_id, "confirmed_ids": [record for record, _ in done], "undo_available": bool(done) and not undone}
+
+    def undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        with self._lock:
+            if not owner_active():
+                raise CoreError("forbidden")
             run = self._store.bulk(bulk_id)
             if run is None:
                 return {"status": "refused", "code": "unknown_bulk", "bulk_id": bulk_id, "items": []}
@@ -178,7 +206,10 @@ class BulkOperations:
                 return {"status": "refused", "code": "already_undone", "bulk_id": bulk_id, "items": []}
             results = []
             for record_id, action_id in reversed(done):
-                outcome = self._gateway.undo(action_id)
+                if not owner_active():
+                    results.append({"id": record_id, "status": "failed", "code": "approval_state_changed"})
+                    continue
+                outcome = self._gateway.undo(action_id, owner_active=owner_active)
                 if outcome.status == "done":
                     results.append({"id": record_id, "status": "undone", "code": ""})
                 elif outcome.code == "already_undone":
@@ -199,7 +230,7 @@ class BulkOperations:
         if preview.used:
             return "preview_used"
         preview.used = True  # single-use: whatever happens next, this preview never runs again
-        if preview.expires_at < now:
+        if preview.expires_at <= now:
             return "preview_expired"
         if (set_digest, count) != (preview.digest, preview.count):
             return "preview_mismatch"  # the client asks for something other than what it was shown

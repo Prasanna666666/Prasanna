@@ -4,12 +4,16 @@ import XCTest
 final class FakeVoice: VoiceInput {
     var availability: VoiceAvailability = .available
     var access: VoiceAccess = .granted
+    var deferPermission = false
+    var permissionReply: ((VoiceAccess) -> Void)?
     var partialHandler: ((String) -> Void)?
-    var finishedHandler: ((Result<String, VoiceFailure>) -> Void)?
+    var finishedHandler: ((Result<VoiceTranscript, VoiceFailure>) -> Void)?
     var started = 0, stopped = 0
 
-    func requestAccess(_ done: @escaping (VoiceAccess) -> Void) { done(access) }
-    func start(partial: @escaping (String) -> Void, finished: @escaping (Result<String, VoiceFailure>) -> Void) { started += 1; partialHandler = partial; finishedHandler = finished }
+    func requestAccess(_ done: @escaping (VoiceAccess) -> Void) {
+        if deferPermission { permissionReply = done } else { done(access) }
+    }
+    func start(partial: @escaping (String) -> Void, finished: @escaping (Result<VoiceTranscript, VoiceFailure>) -> Void) { started += 1; partialHandler = partial; finishedHandler = finished }
     func stop() { stopped += 1 }
 }
 
@@ -27,7 +31,7 @@ final class VoiceTests: XCTestCase {
         voice.partialHandler?("in October")
         XCTAssertEqual(draft(), "What is the rent in October")
         XCTAssertEqual(s.state, .listening("in October"))
-        voice.finishedHandler?(.success("in October please"))
+        voice.finishedHandler?(.success(VoiceTranscript("in October please")))
         XCTAssertEqual(draft(), "What is the rent in October please")
         XCTAssertEqual(s.state, .idle)
     }
@@ -68,8 +72,36 @@ final class VoiceTests: XCTestCase {
         var seen: [VoiceState] = []
         s.onChange = { seen.append($0) }
         s.toggle()
-        voice.finishedHandler?(.success("hello"))
+        voice.finishedHandler?(.success(VoiceTranscript("hello")))
         XCTAssertEqual(seen, [.asking, .listening(""), .idle])
+    }
+
+    func testCancelPreventsLatePermissionFromStartingMicrophone() {
+        let voice = FakeVoice()
+        voice.deferPermission = true
+        let (s, draft) = session(voice, draft: "typed")
+        s.toggle()
+        XCTAssertEqual(s.state, .asking)
+        s.cancel()
+        voice.permissionReply?(.granted)
+        XCTAssertEqual(voice.started, 0)
+        XCTAssertEqual(s.state, .idle)
+        XCTAssertEqual(draft(), "typed")
+    }
+
+    func testLateSpeechDoesNotOverwriteDraftOrInterruptNextSession() {
+        let voice = FakeVoice()
+        let (s, draft) = session(voice, draft: "typed")
+        s.toggle()
+        voice.partialHandler?("old draft")
+        let late = voice.finishedHandler
+        s.cancel()
+        XCTAssertEqual(draft(), "typed")
+        s.toggle()
+        late?(.success(VoiceTranscript("stale")))
+        XCTAssertEqual(s.state, .listening(""))
+        voice.finishedHandler?(.success(VoiceTranscript("new")))
+        XCTAssertEqual(draft(), "typed new")
     }
 
     func testTogglingWhileListeningStopsAndMergeNeverReplacesOrDoublesSpaces() {
@@ -82,4 +114,21 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(VoiceDictation.merge(draft: "", spoken: "two"), "two")
         XCTAssertEqual(VoiceDictation.merge(draft: "one", spoken: "   "), "one")
     }
+    func testMaterialUncertaintyRequiresExplicitCorrectionOrAcceptance() {
+        let voice = FakeVoice()
+        let (s, draft) = session(voice, draft: "Find the invoice")
+        s.toggle()
+        voice.partialHandler?("for 50 euro")
+        voice.finishedHandler?(.success(VoiceTranscript("for 50 euro", needsReview: true)))
+        XCTAssertEqual(s.state, .reviewing("for 50 euro"))
+        XCTAssertEqual(draft(), "Find the invoice")
+        s.acceptReview("   ")
+        XCTAssertTrue(s.state.needsReview)
+        s.acceptReview("for 15 euro")
+        XCTAssertEqual(draft(), "Find the invoice for 15 euro")
+        XCTAssertEqual(s.state, .idle)
+        XCTAssertFalse(VoiceTranscript.needsReview([("please", 0), ("invoice", 0.9)]))
+        XCTAssertTrue(VoiceTranscript.needsReview([("invoice", 0.9), ("50", 0.2)]))
+    }
+
 }

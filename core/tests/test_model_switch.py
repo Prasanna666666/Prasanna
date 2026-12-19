@@ -66,9 +66,19 @@ def test_a_switch_applies_to_the_next_task_only_and_a_task_already_asked_keeps_i
     )  # the owner switches while the first task is running, before its model call
     _first, first_answer = _ask(world, core)
     assert core.mode.get() == "research"
-    assert first_answer["model"] == {"model_id": "primary-1", "role": "primary", "runtime": "stub"}  # it kept the mode it was asked under
+    assert first_answer["model"] == {
+        "model_id": "primary-1",
+        "role": "primary",
+        "runtime": "stub",
+        "route_reason": "primary_model",
+    }  # it kept the mode it was asked under
     _second, second_answer = _ask(world, core)
-    assert second_answer["model"] == {"model_id": "deep-1", "role": "deep", "runtime": "stub"}  # the next task uses the newly selected model
+    assert second_answer["model"] == {
+        "model_id": "deep-1",
+        "role": "deep",
+        "runtime": "stub",
+        "route_reason": "deep_model",
+    }  # the next task uses the newly selected model
     assert world.runtime.loaded() == frozenset({"deep-1"})  # never two models resident: the primary was unloaded for the deep tier
     assert admin.set_mode("default") == "default"
     _third, third_answer = _ask(world, core)
@@ -123,3 +133,41 @@ def test_a_task_asked_in_research_mode_keeps_it_when_the_owner_switches_back_whi
     assert owner(world).set_mode("research") == "research"
     _task, answer = _ask(world, core)  # asked in Research mode, switched back to Default before its model call
     assert answer["model"]["model_id"] == "deep-1"
+
+
+def test_signed_local_mode_switch_preserves_the_actual_route_in_an_existing_answer(world):
+    from test_first_use_workflow import _api
+
+    # Use the real Core and normal signed API in process; this does not replace their OS socket tests.
+    w = world
+    core = w.build()
+    try:
+        call = _api(w, core)
+        w.enable(core, "documents")
+        core.indexes["documents"].scan()
+        core.indexes["documents"].run(40)
+        text, _ = w.question("en-total")
+        first = call(
+            "POST",
+            "/v1/tasks",
+            {"objective": text, "source_scope": ["documents"], "idempotency_key": "portable-mode-1", "budget": {"max_seconds": 30, "max_retries": 0}},
+            status=201,
+        )["task_id"]
+        core.mode.set("research")
+        core.service.run(first)
+        path = f"/v1/tasks/{first}/answer"
+        old = call("GET", path)
+        assert old["model"]["route_reason"] == "primary_model"
+        second = call(
+            "POST",
+            "/v1/tasks",
+            {"objective": text, "source_scope": ["documents"], "idempotency_key": "portable-mode-2", "budget": {"max_seconds": 30, "max_retries": 0}},
+            status=201,
+        )["task_id"]
+        core.service.run(second)
+        new = call("GET", f"/v1/tasks/{second}/answer")
+        assert new["model"]["route_reason"] == "deep_model"
+        assert old["citations"] and new["citations"]
+        assert call("GET", path)["model"] == old["model"]
+    finally:
+        w.close()

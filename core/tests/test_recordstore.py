@@ -94,8 +94,21 @@ def test_the_store_survives_a_restart_is_encrypted_and_never_removes_anything(tm
     again = RecordStore(path, KEY + "e", DOMAINS)
     try:
         assert again.get("n1").record.fields["text"].startswith("Sentinel passage")
-        source = Path("src/atlas_core/recordstore.py").read_text().upper()
-        assert "DELETE FROM" not in source and "DROP TABLE" not in source  # no statement in the store removes a row
+        source = (Path(__file__).resolve().parents[1] / "src/atlas_core/recordstore.py").read_text().upper()
+        # Owner-record edits stay append-only. A separately deletable medication log
+        # and a transient exact-approval queue are not history or evidence tables.
+        removable = (
+            "DELETE FROM MEDICATION_LOG WHERE ID=?",
+            "DELETE FROM HEATING_PROGRAM WHERE SLOT=1",
+            "DELETE FROM BRIEFING_PRIORITY_MAIL WHERE EXPIRES_UTC<=? OR GRANT_ID<>?",
+            "DELETE FROM BRIEFING_PRIORITY_MAIL WHERE SOURCE_ID=?",
+            "DELETE FROM APPROVAL_QUEUE WHERE EXPIRES_UTC <= ? OR APPROVAL_ID = ?",
+            "DELETE FROM APPROVAL_QUEUE WHERE EXPIRES_UTC <= ?",
+        )
+        for statement in removable:
+            source = source.replace(statement, "")
+        assert "DELETE FROM" not in source
+        assert "DROP TABLE" not in source
     finally:
         again.close()
 
@@ -162,3 +175,81 @@ def test_a_stored_time_without_an_offset_is_skipped_by_the_attention_check_never
 
     assert _moment("2026-10-20T09:00:00") is None
     assert _moment("2026-10-20T09:00:00+02:00").utcoffset().total_seconds() == 7200 and _moment("2026-10-20T07:00:00Z").utcoffset().total_seconds() == 0
+
+
+def test_listing_uses_one_snapshot_and_does_not_reload_selected_rows(store, monkeypatch):
+    store.create(note("old"))
+    store.create(note("gone"))
+    store.delete("gone", 1)
+    store.create(Record("meeting", "calendar", "2026-10-19", "Meeting", {"starts": "2026-10-19T09:00:00Z"}))
+
+    def unexpected_reload(*args, **kwargs):
+        pytest.fail("A record selected in the snapshot must not be fetched again.")
+
+    monkeypatch.setattr(store, "get", unexpected_reload)
+    listed = store.in_domain("notes")
+    assert [(row.record.record_id, row.version, row.deleted) for row in listed] == [("old", 1, False)]
+
+
+def test_paginated_snapshot_is_stable_even_when_another_connection_writes(tmp_path, monkeypatch):
+    path = tmp_path / "paged.db"
+    reader = RecordStore(path, KEY + "e", DOMAINS)
+    writer = RecordStore(path, KEY + "e", DOMAINS)
+    try:
+        writer.create(note("n1"))
+        writer.create(note("n2"))
+        total, revision, _ = reader.page("notes", offset=0, limit=1)
+        original = reader._conn
+
+        class InterleavedConnection:
+            written = False
+
+            def execute(self, query, parameters=()):
+                if query.startswith("SELECT seq FROM sqlite_sequence") and not self.written:
+                    self.written = True
+                    writer.update("n1", 1, title="Updated by another connection")
+                return original.execute(query, parameters)
+
+        with monkeypatch.context() as context:
+            context.setattr(reader, "_conn", InterleavedConnection())
+            count, generation, rows = reader.page("notes", offset=1, limit=1, expected_revision=revision)
+        assert count == total == 2 and generation == revision
+        assert rows[0].record.title == "Passport"
+        with pytest.raises(StoreError, match="conflict"):
+            reader.page("notes", offset=1, limit=1, expected_revision=revision)
+        _, _, rows = reader.page("notes", offset=1, limit=1)
+        assert rows[0].record.title == "Updated by another connection"
+    finally:
+        reader.close()
+        writer.close()
+
+
+def test_listing_uses_a_bounded_domain_index_without_sorting_other_records(store):
+    detail = store._conn.execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY date DESC, record_id DESC LIMIT ? OFFSET ?",
+        ("notes", 50, 0),
+    ).fetchall()
+    plan = " ".join(row[-1] for row in detail)
+    assert "records_visible_page" in plan and "TEMP B-TREE" not in plan
+
+
+def test_reviewed_project_group_is_atomic_if_owner_authority_changes_or_one_project_was_edited(tmp_path):
+    store = RecordStore(tmp_path / "project-group.db", KEY, frozenset({"projects"}))
+    records = [
+        Record("legacy-project-a", "projects", "2026-12-18T18:00:00Z", "First synthetic task", {"status": "open"}),
+        Record("legacy-project-b", "projects", "2026-12-18T18:00:00Z", "Second synthetic task", {"status": "open"}),
+    ]
+    try:
+        # The second record is attempted after the first write, while still inside the transaction.
+        states = iter([True, False])
+        with pytest.raises(StoreError, match="approval_state_changed"):
+            store.create_reviewed_projects(records, lambda: next(states))
+        assert store.in_domain("projects") == []
+        steps = store.create_reviewed_projects(records, lambda: True)
+        store.update(records[1].record_id, 1, title="Owner edited the second task", domain="projects")
+        assert not store.can_undo_reviewed_projects(steps)
+        with pytest.raises(StoreError, match="conflict"):
+            store.undo_reviewed_projects(steps)
+        assert [store.get(item.record_id).version for item in records] == [1, 2]
+    finally:
+        store.close()

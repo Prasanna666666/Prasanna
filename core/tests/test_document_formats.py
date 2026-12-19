@@ -3,6 +3,7 @@ hang; a changed file fails closed; and the owner can see which files could not b
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 import zlib
@@ -10,7 +11,9 @@ import zlib
 import pytest
 from conftest import KEY
 from synthetic_files import docx, docx_xml, encrypted_pdf, pdf
+from test_app import World
 from test_documents import build, make
+from test_first_use_workflow import CLIENT, SETUP_CODE, _api
 
 from atlas_core import contracts, document_formats, documents
 from atlas_core.access import AllowAll
@@ -262,3 +265,532 @@ def test_the_index_lists_each_unreadable_file_with_its_reason_code_and_no_name_o
 def test_the_unreadable_files_contract_refuses_names_free_text_and_missing_fields(value):
     with pytest.raises(contracts.ContractError):
         contracts.validate("UnreadableFiles", value, "1.1")
+
+
+def _mixed_text_and_graphics(scanned_pages: int = 1) -> bytes:
+    import io
+
+    import pypdf
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    source = pypdf.PdfReader(io.BytesIO(pdf([["Payment details with searchable text."], ["Signed close of report."]])))
+    out = pypdf.PdfWriter()
+    out.add_page(source.pages[0])
+    for _ in range(scanned_pages):
+        graphical = out.add_blank_page(width=612, height=792)
+        stream = DecodedStreamObject()
+        stream.set_data(b"10 10 100 100 re f")
+        graphical[NameObject("/Contents")] = out._add_object(stream)
+    out.add_page(source.pages[1])
+    target = io.BytesIO()
+    out.write(target)
+    return target.getvalue()
+
+
+def test_mixed_pdf_remains_incomplete_but_searchable_pages_are_cited_exactly(tmp_path):
+    mixed = _mixed_text_and_graphics()
+    index = make(tmp_path, {"scan.pdf": mixed, "plain.txt": "An ordinary memo."})
+    report = build(index)
+    assert report["failed_reasons"] == {"ocr_required": 1} and not report["complete"]
+    assert report["searched"] == 1 and report["total"] == 2  # only the ordinary memo fully indexed
+    [first] = list(index.search("documents", "payment details"))
+    [last] = list(index.search("documents", "signed close"))
+    assert first["evidence"]["locator"] == {"kind": "page", "page": 1}
+    assert last["evidence"]["locator"] == {"kind": "page", "page": 3}
+    assert resolve(first["evidence"], index) == first["text"]
+    assert resolve(last["evidence"], index) == last["text"]
+    with pytest.raises(CitationError):
+        resolve({**last["evidence"], "locator": {"kind": "page", "page": 2}}, index)
+    [row], truncated = index.unreadable()
+    assert row["reason_code"] == "ocr_required"
+    assert row["pages_needing_review"] == [2] and row["review_page_count"] == 1 and not truncated
+    assert "scan.pdf" not in repr(row)
+    index.close()
+    reopened = DocumentIndex(tmp_path / "index.db", KEY, tmp_path / "docs", "documents", access=AllowAll())
+    try:
+        assert resolve(last["evidence"], reopened) == last["text"]
+        build(reopened)
+        assert reopened.unreadable()[0][0]["pages_needing_review"] == [2]
+        # Replacing the original bytes immediately invalidates old excerpts, before the next scan.
+        (tmp_path / "docs" / "scan.pdf").write_bytes(pdf([["Payment details."], ["Previously scanned total is 39 euros."], ["Signed close."]]))
+        assert not list(reopened.search("documents", "signed close"))
+        with pytest.raises(CitationError):
+            resolve(last["evidence"], reopened)
+        updated = build(reopened)
+        assert updated["failed"] == 0 and not reopened.unreadable()[0]
+        [hit] = list(reopened.search("documents", "previously scanned"))
+        assert hit["evidence"]["locator"] == {"kind": "page", "page": 2}
+    finally:
+        reopened.close()
+
+
+def _text_with_raster_objects() -> bytes:
+    import io
+
+    import pypdf
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+
+    source = pypdf.PdfReader(io.BytesIO(pdf([["Readable amount."]] * 3)))
+    output = pypdf.PdfWriter()
+    image = DecodedStreamObject()
+    image.set_data(b"\x00")
+    image.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(1),
+            NameObject("/Height"): NumberObject(1),
+            NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+        }
+    )
+    image_ref = output._add_object(image)
+    form = DecodedStreamObject()
+    form.set_data(b"/Im Do")
+    form.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Form"),
+            NameObject("/BBox"): ArrayObject([NumberObject(x) for x in (0, 0, 1, 1)]),
+            NameObject("/Resources"): DictionaryObject({NameObject("/XObject"): DictionaryObject({NameObject("/Im"): image_ref})}),
+        }
+    )
+    form_ref = output._add_object(form)
+    for template, paint in zip(source.pages, (b"\n/Im Do", b"\n/Fm Do", b""), strict=True):
+        page = output.add_page(template)
+        page[NameObject("/Resources")].get_object()[NameObject("/XObject")] = DictionaryObject(
+            {
+                NameObject("/Im"): image_ref,
+                NameObject("/Fm"): form_ref,
+            }
+        )
+        stream = DecodedStreamObject()
+        stream.set_data(page.get_contents().get_data() + paint)
+        page[NameObject("/Contents")] = output._add_object(stream)
+    target = io.BytesIO()
+    output.write(target)
+    return target.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("content", "query", "excerpt", "page", "review_pages"),
+    [
+        (_mixed_text_and_graphics, "signed close of report", "Signed close of report.", 3, [2]),
+        (_text_with_raster_objects, "readable amount", "Readable amount.", 1, [1, 2]),
+    ],
+)
+def test_signed_library_search_returns_text_layer_while_disclosing_incomplete_pdf(tmp_path, content, query, excerpt, page, review_pages):
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        (world.docs / "synthetic-scan.pdf").write_bytes(content())
+        world.runtime.fail = True  # Library must work without inference.
+        core = world.build()
+        call = _api(world, core)
+        key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        lookup = {"query": query, "scope": ["documents"]}
+        assert not call("POST", "/v1/library/search", lookup)["results"]
+        world.enable(core, "documents")
+        build(core.indexes["documents"])
+        result = call("POST", "/v1/library/search", lookup)
+        assert result["state"] == "partial" and not result["coverage"][0]["complete"]
+        [match] = [row for row in result["results"] if excerpt in row["excerpt"] and row["locator"] == {"kind": "page", "page": page}]
+        assert match["locator_kind"] == "page"
+        assert not ({"path", "relative_path", "version_sha256"} & match.keys())
+        [review] = call("GET", "/v1/index/unreadable")["files"]
+        assert review["reason_code"] == "ocr_required" and review["pages_needing_review"] == review_pages
+        core.designation.withdraw("documents", "signed-mixed-pdf-withdrawal")
+        assert not call("POST", "/v1/library/search", lookup)["results"]
+        assert not call("GET", "/v1/index/unreadable")["files"]
+    finally:
+        world.close()
+
+
+def _word_with_skipped_content() -> bytes:
+    import io
+    import zipfile
+
+    main = docx_xml(["Readablebody Unique paragraph."]).replace(
+        b"</w:body>",
+        b"<w:p><w:r><w:drawing/></w:r></w:p></w:body>",
+    )
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("word/document.xml", main)
+        archive.writestr("word/header1.xml", docx_xml(["This Mustnotappear material is not part of the readable body."]))
+    return out.getvalue()
+
+
+def test_mixed_word_document_keeps_exact_body_and_exposes_skipped_parts(tmp_path):
+    payload = _word_with_skipped_content()
+    index = make(tmp_path, {"mixed.docx": payload})
+    report = build(index)
+    assert report["failed_reasons"] == {"unread_document_parts": 1}
+    assert (report["total"], report["searched"], report["complete"]) == (1, 0, False)
+    [match] = list(index.search("documents", "Readablebody"))
+    assert resolve(match["evidence"], index) == "Readablebody Unique paragraph."
+    assert match["evidence"]["locator"] == {"kind": "block", "block": 0}
+    assert not list(index.search("documents", "Mustnotappear"))
+    [unreadable] = index.unreadable()[0]
+    assert unreadable["reason_code"] == "unread_document_parts" and "mixed.docx" not in repr(unreadable)
+    assert (tmp_path / "docs" / "mixed.docx").read_bytes() == payload
+
+
+def test_reopening_legacy_word_index_requeues_only_derived_word_text(tmp_path):
+    index = make(tmp_path, {"word.docx": docx(["Readablebody"]), "plain.txt": "Stillsearchable"})
+    build(index)
+    index._conn.execute("UPDATE meta SET value='0' WHERE key='word_coverage_v2'")
+    index.close()
+    reopened = make(tmp_path, {})
+    try:
+        assert not list(reopened.search("documents", "Readablebody"))
+        assert list(reopened.search("documents", "Stillsearchable"))
+        assert reopened.coverage()["pending"] == 1
+        build(reopened)
+        assert list(reopened.search("documents", "Readablebody"))
+    finally:
+        reopened.close()
+
+
+def test_signed_library_search_discloses_unparsed_word_content_without_leaking_it(tmp_path):
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        (world.docs / "synthetic-mixed.docx").write_bytes(_word_with_skipped_content())
+        core = world.build()
+        call = _api(world, core)
+        key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        world.enable(core, "documents")
+        build(core.indexes["documents"])
+        result = call("POST", "/v1/library/search", {"query": "Readablebody", "scope": ["documents"]})
+        assert result["state"] == "partial" and result["coverage"][0]["complete"] is False
+        assert result["results"][0]["excerpt"] == "Readablebody Unique paragraph."
+        triage = call("GET", "/v1/index/unreadable")
+        assert triage["files"][0]["reason_code"] == "unread_document_parts"
+        assert "Mustnotappear" not in repr(result) + repr(triage)
+        assert not call("POST", "/v1/library/search", {"query": "Mustnotappear", "scope": ["documents"]})["results"]
+        core.designation.withdraw("documents", "mixed-word-withdrawal")
+        assert not call("GET", "/v1/index/unreadable")["files"]
+    finally:
+        world.close()
+
+
+def test_pdf_flags_raster_on_pages_that_also_have_searchable_text(tmp_path):
+    payload = _text_with_raster_objects()
+    result = PdfExtractor().extract(payload)
+    assert result.review_pages == (1, 2)  # indexed text, drawn image, drawn nested image, but not unused resource
+    assert result.text.count("Readable amount.") == 3
+    index = make(tmp_path, {"mixed.pdf": payload})
+    report = build(index)
+    assert not report["complete"] and report["failed_reasons"] == {"ocr_required": 1}
+    [triage], _ = index.unreadable()
+    assert triage["pages_needing_review"] == [1, 2]
+    items = list(index.search("documents", "readable amount"))
+    assert items and all(resolve(item["evidence"], index) == item["text"] for item in items)
+    assert (tmp_path / "docs" / "mixed.pdf").read_bytes() == payload
+
+
+def test_reopening_requeues_only_old_pdf_coverage_preserving_other_cached_text(tmp_path):
+    index = make(tmp_path, {"mixed.pdf": _text_with_raster_objects(), "notes.txt": "Separate plain text."})
+    build(index)
+    index._conn.execute("UPDATE docs SET status='indexed',reason=NULL,review_pages=NULL WHERE rel_path='mixed.pdf'")
+    index._conn.execute("DELETE FROM meta WHERE key='pdf_raster_coverage_v1'")
+    index.close()
+    reopened = DocumentIndex(tmp_path / "index.db", KEY, tmp_path / "docs", "documents", access=AllowAll())
+    try:
+        assert not list(reopened.search("documents", "readable amount"))
+        assert len(list(reopened.search("documents", "separate plain text"))) == 1
+        assert build(reopened)["failed_reasons"] == {"ocr_required": 1}
+        assert reopened.unreadable()[0][0]["pages_needing_review"] == [1, 2]
+    finally:
+        reopened.close()
+
+
+def _word_with_hidden_run() -> bytes:
+    raw = docx_xml(["Visibleleaf paragraph."])
+    return docx(
+        document_xml=raw.replace(
+            b"</w:body>",
+            b"<w:p><w:r><w:t>89</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>Officehidden sentinel</w:t></w:r><w:r><w:t>12</w:t></w:r></w:p></w:body>",
+        )
+    )
+
+
+def test_word_hidden_inline_parts_do_not_leak_or_join_separated_numbers(tmp_path):
+    payload = _word_with_hidden_run()
+    index = make(tmp_path, {"hidden.docx": payload})
+    report = build(index)
+    assert report["failed_reasons"] == {"unread_document_parts": 1}
+    [match] = index.search("documents", "Visibleleaf")
+    assert resolve(match["evidence"], index) == "Visibleleaf paragraph."
+    for query in ("Officehidden", "8912", "89", "12"):
+        assert not list(index.search("documents", query))
+    assert (index.scanner.root / "hidden.docx").read_bytes() == payload
+
+
+def test_pdf_embedded_attachments_are_explicitly_outside_the_verified_text_layer(tmp_path):
+    import io
+
+    import pypdf
+
+    reader = pypdf.PdfReader(io.BytesIO(pdf([["Visibleleaf balance is 17.50."]])))
+    writer = pypdf.PdfWriter()
+    writer.add_page(reader.pages[0])
+    writer.add_attachment("never-read.txt", b"PrivatePDFEmbedded sentinel")
+    output = io.BytesIO()
+    writer.write(output)
+    payload = output.getvalue()
+    index = make(tmp_path, {"attachment.pdf": payload})
+    report = build(index)
+    assert report["failed_reasons"] == {"unread_document_parts": 1}
+    [match] = index.search("documents", "Visibleleaf")
+    assert resolve(match["evidence"], index) == "Visibleleaf balance is 17.50."
+    assert not list(index.search("documents", "PrivatePDFEmbedded"))
+    assert (index.scanner.root / "attachment.pdf").read_bytes() == payload
+
+
+def test_mixed_text_and_vector_painting_still_needs_review(tmp_path):
+    import io
+
+    import pypdf
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    source = pypdf.PdfReader(io.BytesIO(pdf([["Visibleleaf balance is 17.50."]])))
+    output = pypdf.PdfWriter()
+    page = output.add_page(source.pages[0])
+    mixed = DecodedStreamObject()
+    mixed.set_data(page.get_contents().get_data() + b"\n10 10 m 20 20 l S")
+    page[NameObject("/Contents")] = output._add_object(mixed)
+    buffer = io.BytesIO()
+    output.write(buffer)
+    index = make(tmp_path, {"vector.pdf": buffer.getvalue()})
+    assert build(index)["failed_reasons"] == {"ocr_required": 1}
+    [match] = index.search("documents", "Visibleleaf")
+    assert resolve(match["evidence"], index) == "Visibleleaf balance is 17.50."
+    [detail] = index.unreadable()[0]
+    assert detail["pages_needing_review"] == [1]
+
+
+def test_owner_can_scan_one_listed_versioned_pdf_page_without_reopening_a_path(tmp_path, monkeypatch):
+    import hashlib
+
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        payload = _mixed_text_and_graphics()
+        file = world.docs / "synthetic-indexed.pdf"
+        file.write_bytes(payload)
+        core = world.build()
+        call = _api(world, core)
+        key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        world.enable(core, "documents")
+        build(core.indexes["documents"])
+        [report] = call("GET", "/v1/index/unreadable")["files"]
+        assert report["scan_version"] == hashlib.sha256(payload).hexdigest()
+        assert report["pages_needing_review"] == [2]
+        route = "/v1/index/unreadable/scan-input"
+        selected = {"file_id": report["file_id"], "page": 2, "expected_version": report["scan_version"]}
+        assert call("POST", route, selected | {"page": 1}, status=409)["code"] == "conflict"
+        assert call("POST", route, selected | {"expected_version": "a" * 64}, status=409)["code"] == "conflict"
+        monkeypatch.setattr(world.runtime, "complete", lambda *_a, **_kw: pytest.fail("the scan input is not a model turn"))
+        reply = call("POST", route, selected)
+        assert base64.b64decode(reply["pdf_bytes"], validate=True) == payload
+        assert reply["page"] == 2 and reply["sha256"] == selected["expected_version"]
+        assert "synthetic-indexed" not in repr(reply)
+        original_reply = core.api._reply
+
+        def revoke_on_wire(*args, **kwargs):
+            result = original_reply(*args, **kwargs)
+            if len(args) > 2 and args[2] == "UnreadableScanInput":
+                core.designation.withdraw("documents", "synthetic-scan-revocation")
+            return result
+
+        monkeypatch.setattr(core.api, "_reply", revoke_on_wire)
+        withheld = call("POST", route, selected, status=403)
+        assert withheld["code"] == "source_denied" and "pdf_bytes" not in withheld
+    finally:
+        world.close()
+
+
+def test_automatic_pdf_scan_can_be_searched_only_in_the_explicit_draft_view(tmp_path, monkeypatch):
+    import hashlib
+
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    payload = _mixed_text_and_graphics()
+    (world.docs / "synthetic-automatic.pdf").write_bytes(payload)
+    core = world.build()
+    index = core.indexes["documents"]
+    events = []
+    word = "transcriptioncanary263"
+    drafted = [{"text": word, "confidence": 0.96, "region": [0.1, 0.2, 0.4, 0.06]}]
+
+    def recognize_pdf_page(data, page, yield_to):
+        assert yield_to is not None and not yield_to()
+        assert data == payload
+        events.append(page)
+        return drafted
+
+    try:
+        index._automatic_ocr = recognize_pdf_page
+        call = _api(world, core)
+        key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        world.enable(core, "documents")
+        build(index)
+        assert events == [2]
+        listing = call("GET", "/v1/index/unreadable")
+        [file] = listing["files"]
+        assert word not in repr(listing)
+        request = {"file_id": file["file_id"], "page": 2, "expected_version": hashlib.sha256(payload).hexdigest()}
+        result = call("POST", "/v1/index/unreadable/scan-input", request)
+        assert result["automatic_draft"] == drafted and events == [2]
+        assert list(index.search("documents", word)) == []
+        assert not call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})["results"]
+        endpoint = "/v1/library/scan-drafts"
+        assert call("POST", endpoint, {"query": word, "scope": ["documents"]})["drafts"] == [
+            {"file_id": file["file_id"], "page": 2, "scan_version": request["expected_version"], "excerpt": word}
+        ]
+        review = endpoint + "/review"
+        change = request | {"draft_digest": hashlib.sha256(word.encode()).hexdigest(), "reviewed": True}
+        assert call("POST", review, change | {"draft_digest": "9" * 64}, status=409)["code"] == "conflict"
+        call("POST", review, change | {"text": "never accepted"}, status=400)
+        assert call("POST", review, change, status=401, signed=False)["code"] == "unauthenticated"
+        assert call("POST", review, change) == {"reviewed": True}
+        assert call("POST", endpoint, {"query": word, "scope": ["documents"]})["drafts"][0]["reviewed"]
+        [found] = call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})["results"]
+        assert found["source_id"] != request["file_id"] and found["title"] == "Checked scan transcript"
+        assert found["excerpt"] == word and found["locator"] == {"kind": "page", "page": 2}
+        from conftest import request as task_request
+
+        world.runtime.current = "ocr-fixture"
+        world.runtime.scripts["ocr-fixture"] = {"mode": "honest_all", "lang": "en", "answer": word, "quotes": [word]}
+        task = call("POST", "/v1/tasks", task_request(objective=f"Find {word}"), status=201)
+        task_id = task["task_id"]
+        assert core.service.run(task_id)["state"] == "completed"
+        answer_route = f"/v1/tasks/{task_id}/answer"
+        assert word in call("GET", answer_route)["answer"]
+        citation = call("GET", f"/v1/tasks/{task_id}/citations/0")
+        assert citation["location"] == {"kind": "reviewed_scan", "page": 2}
+        reference = citation["evidence"]
+        assert index.reveal_path(reference["source_id"], reference["version_sha256"]) == str(world.docs / "synthetic-automatic.pdf")
+        wire = core.api._reply
+
+        def uncheck_after_serialization(*args, **kwargs):
+            result = wire(*args, **kwargs)
+            if args[2] == "LibraryResult" and args[1]["results"]:
+                assert call("POST", review, change | {"reviewed": False}) == {"reviewed": False}
+            return result
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(core.api, "_reply", uncheck_after_serialization)
+            suppressed = call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})
+        assert suppressed["results"] == [] and suppressed["state"] == "partial_no_results"
+        assert "reviewed" not in call("POST", endpoint, {"query": word, "scope": ["documents"]})["drafts"][0]
+        assert not call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})["results"]
+        withheld = call("GET", answer_route)
+        assert word not in repr(withheld) and "answer_withheld" in withheld["limitations"]
+        assert call("POST", review, change) == {"reviewed": True}
+        assert index.get(reference["source_id"]) is None
+        assert word not in repr(call("GET", answer_route))
+        assert call("POST", endpoint, {"query": word, "scope": ["mail"]}, status=400)["code"] == "invalid_request"
+        (world.docs / "synthetic-automatic.pdf").write_bytes(_three_pages())
+        assert call("POST", review, change, status=409)["code"] == "conflict"
+        assert not call("POST", endpoint, {"query": word, "scope": ["documents"]})["drafts"]
+        changed_path = world.docs / "synthetic-automatic.pdf"
+        changed_path.write_bytes(payload)
+        assert not call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})["results"]
+        build(index)
+        assert "reviewed" not in call("POST", endpoint, {"query": word, "scope": ["documents"]})["drafts"][0]
+        assert not call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})["results"]
+        core.designation.withdraw("documents", "synthetic-automatic-ocr-withdrawal")
+        refused = call("POST", "/v1/index/unreadable/scan-input", request, status=403)
+        assert word not in repr(refused)
+    finally:
+        world.close()
+
+
+def test_signed_owner_can_prepare_another_exact_page_without_erasing_earlier_approval(tmp_path):
+    import hashlib
+
+    from atlas_core.policy import PermissionRevoked
+
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    payload = _mixed_text_and_graphics(scanned_pages=4)
+    path = world.docs / "synthetic-continued.pdf"
+    path.write_bytes(payload)
+    core = world.build()
+    index = core.indexes["documents"]
+    events = []
+
+    def recognize(data, page, checkpoint):
+        assert data == payload and not checkpoint()
+        events.append(page)
+        return [{"text": f"preparedcanarypage{page}", "confidence": 0.96, "region": [0.1, 0.2, 0.4, 0.06]}]
+
+    try:
+        index._automatic_ocr = recognize
+        call = _api(world, core)
+        key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        world.enable(core, "documents")
+        build(index)
+        assert events == [2, 3, 4]
+        [file] = call("GET", "/v1/index/unreadable")["files"]
+        file_id, version = file["file_id"], hashlib.sha256(payload).hexdigest()
+        scan = "/v1/index/unreadable/scan-input"
+        review = "/v1/library/scan-drafts/review"
+        selection = {"file_id": file_id, "expected_version": version}
+        assert call("POST", scan, selection | {"page": 7, "prepare": True}, status=409)["code"] == "conflict"
+        assert "automatic_draft" not in call("POST", scan, selection | {"page": 5})
+        grant = core.access.grant_id("documents")
+        with pytest.raises(PermissionRevoked):
+            index.prepare_selected_ocr(file_id, 5, version, grant, lambda: True, lambda _: False)
+        assert "automatic_draft" not in call("POST", scan, selection | {"page": 5})
+        digest = hashlib.sha256(b"preparedcanarypage2").hexdigest()
+        assert call("POST", review, selection | {"page": 2, "draft_digest": digest, "reviewed": True})["reviewed"]
+        [first] = index.search("documents", "preparedcanarypage2")
+        found = call("POST", scan, selection | {"page": 5, "prepare": True})
+        assert found["automatic_draft"][0]["text"] == "preparedcanarypage5" and "reviewed" not in found
+        assert events == [2, 3, 4, 5, 5]
+        assert list(index.search("documents", "preparedcanarypage2")) == [first]
+        assert list(index.search("documents", "preparedcanarypage5")) == []
+        assert call("POST", scan, selection | {"page": 2})["reviewed"]
+        assert call("POST", scan, selection | {"page": 5, "prepare": True}) == found
+        assert events == [2, 3, 4, 5, 5]
+        assert path.read_bytes() == payload
+    finally:
+        world.close()
+
+
+def test_automatic_ocr_preempts_before_storing_a_partial_draft(tmp_path):
+    from atlas_core.document_worker import ExtractionDeferred
+
+    index = make(tmp_path, {"preempt.pdf": _mixed_text_and_graphics()})
+    turns = []
+
+    def interrupted(_data, _page, _yield_to):
+        turns.append("started")
+        raise ExtractionDeferred
+
+    index._automatic_ocr = interrupted
+    index.scan()
+    outcome = index.run()
+    assert turns == ["started"] and outcome["pending"] == 1
+    assert index._conn.execute("SELECT ocr_candidates FROM docs").fetchone()[0] is None
+
+
+def test_turning_off_automatic_ocr_erases_draft_text_but_preserves_the_original_text_layer(tmp_path):
+    from test_documents import reopen
+
+    payload = _mixed_text_and_graphics()
+    index = make(tmp_path, {"disable.pdf": payload})
+    index._automatic_ocr = lambda *_: [{"text": "automaticdraftcanary", "confidence": 0.9, "region": [0, 0, 1, 1]}]
+    build(index)
+    stored = index._conn.execute("SELECT text,ocr_candidates FROM docs").fetchone()
+    assert "automaticdraftcanary" in stored["ocr_candidates"]
+    assert index._conn.execute("SELECT COUNT(*) FROM ocr_postings").fetchone()[0] == 1
+    original = stored["text"]
+    restarted = reopen(tmp_path, index)
+    after = restarted._conn.execute("SELECT text,ocr_candidates FROM docs").fetchone()
+    assert after["text"] == original and after["ocr_candidates"] is None
+    assert restarted._conn.execute("SELECT COUNT(*) FROM ocr_postings").fetchone()[0] == 0

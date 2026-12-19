@@ -16,6 +16,7 @@ from atlas_core.answer import NO_EVIDENCE_TEXT
 from atlas_core.contracts import validate
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import DocumentIndex, source_id_for
+from atlas_core.errors import CoreError
 from atlas_core.evidence import CitationError, resolve
 from atlas_core.service import SimulatedCrash
 
@@ -129,7 +130,7 @@ def test_the_created_date_is_kept_apart_from_the_modification_time(tmp_path):
 @pytest.mark.parametrize(
     ("name", "content", "status", "reason"),
     [
-        ("sheet.xlsx", b"PK\x03\x04", "unsupported", "unsupported_format"),
+        ("sheet.xlsx", b"PK\x03\x04", "failed", "corrupt"),
         ("slides.key", b"%PDF-1.4 binary", "unsupported", "unsupported_format"),
         ("scan.pdf", b"%PDF-1.4 binary", "failed", "corrupt"),  # S3-C03: PDF and .docx are now read; a broken one is corrupt, never cited
         ("letter.docx", b"PK\x03\x04", "failed", "corrupt"),
@@ -397,7 +398,11 @@ def test_a_file_changed_after_retrieval_cannot_be_verified_or_cited(tmp_path):
     w, _ = world(tmp_path)
     w.model.on_call = lambda: (tmp_path / "idx" / "docs" / "a.txt").write_text("replaced content entirely")  # the file changes while the model is answering
     record = w.run_new(request(["documents"], objective="what is the total due invoice"))
-    assert record["state"] != "completed" and "1250.50" not in json.dumps(w.service.answer(record["task_id"])["citations"])
+    assert (record["state"], record["terminal_reason"]) == ("failed", "needs_attention")
+    with pytest.raises(CoreError, match="conflict"):
+        w.service.answer(record["task_id"])
+    events = w.store.events_after(record["task_id"], 0)
+    assert not any(event["type"] == "final" for event in events) and "1250.50" not in json.dumps(events)
 
 
 def test_instructions_inside_a_document_are_data_not_commands(tmp_path):
@@ -652,3 +657,264 @@ def test_a_schema_2_documents_index_is_upgraded_on_open_and_an_interrupted_upgra
         assert resolve(found[0]["evidence"], again) == found[0]["text"]  # the citation still resolves exactly into the stored text
     finally:
         again.close()
+
+
+def test_snapshot_makes_newest_document_searchable_in_first_slice_and_yields_metadata_queue(tmp_path):
+    old, newest = "a-older.txt", "z-newest.txt"
+    index = make(tmp_path, {old: "Older orchard", newest: "Newest orchard"}, times={old: 1_000_000, newest: 2_000_000})
+    try:
+        assert index.detect_arrivals() == 2
+        assert index.apply_arrivals(100, yield_to=lambda: True) == 0
+        assert index.arrivals_queued() == 2
+        assert index.apply_arrivals(1) == 1
+        assert index.run(1)["indexed_now"] == 1
+        assert index.get(source_id_for(newest)) is not None
+        assert index.get(source_id_for(old)) is None
+        assert not index.coverage()["complete"] and index.arrivals_queued() == 1
+        assert index.apply_arrivals(1) == 1
+        assert index.run(1)["indexed_now"] == 1 and index.coverage()["complete"]
+    finally:
+        index.close()
+
+
+def test_folder_listing_yields_mid_directory_without_recording_false_removals(tmp_path):
+    index = make(tmp_path, {"a.txt": "Already indexed", "z.txt": "Existing other document"})
+    try:
+        index.watch_arrivals()
+        assert index.run()["complete"]
+        (index.scanner.root / "z.txt").unlink()
+        seen = 0
+
+        def question_arrived():
+            nonlocal seen
+            seen += 1
+            return seen == 3
+
+        with pytest.raises(documents.BackgroundYield):
+            index.detect_arrivals(yield_to=question_arrived)
+        assert not index.coverage()["complete"] and index.arrivals_queued() == 0
+        assert index.detect_arrivals() == 1
+        assert index.apply_arrivals() == 1
+        assert index.coverage()["complete"]
+    finally:
+        index.close()
+
+
+def test_folder_preemption_during_change_journal_rolls_back_even_after_a_write(tmp_path):
+    index = make(tmp_path, {"old.txt": "Old copy"})
+    try:
+        index.watch_arrivals()
+        assert index.run()["complete"]
+        (index.scanner.root / "old.txt").unlink()
+        (index.scanner.root / "new.txt").write_text("New copy")
+        staged = []
+        index.hook = lambda label: staged.append(label) if label == "arrival:staged" else None
+        with pytest.raises(documents.BackgroundYield):
+            index.detect_arrivals(yield_to=lambda: bool(staged))
+        assert staged == ["arrival:staged"]
+        assert index.arrivals_queued() == 0
+        index.hook = None
+        assert index.detect_arrivals() == 2
+        assert index.apply_arrivals() == 2
+        assert index.run()["complete"]
+        assert index.get(source_id_for("new.txt")) is not None
+        assert index.get(source_id_for("old.txt")) is None
+    finally:
+        index.close()
+
+
+def test_common_query_terms_use_bounded_reads_without_changing_exact_rank_or_source_checks(monkeypatch):
+    from atlas_core import documents
+
+    monkeypatch.setattr(documents, "RANK_CHUNK", 3)
+    index = documents.IndexStore()
+    rows = {str(n): {"number": n, "evidence": {"source_id": str(n)}, "text": "maple"} for n in range(60)}
+    monkeypatch.setattr(index, "_bounds", lambda _: [(key, 1) for key in rows])
+    batch_sizes = []
+    opened = []
+
+    def fetch(keys):
+        batch_sizes.append(len(keys))
+        return [rows[k] for k in keys]
+
+    def current(source):
+        opened.append(source)
+        return int(source) not in {58, 59}
+
+    found = index._rank(["maple"], fetch, lambda row: [row], lambda row: (-row["number"],), current)
+    assert [row["number"] for row in found] == list(range(57, 57 - documents.RESULT_LIMIT, -1))
+    assert max(batch_sizes) == 3 and sum(batch_sizes) == 60
+    assert len(set(opened)) == len(opened) and {58, 59} <= set(map(int, opened))
+
+
+def test_foreground_deferral_leaves_binary_file_pending_without_writing_a_failure(tmp_path, monkeypatch):
+    from atlas_core import documents
+    from atlas_core.access import AllowAll
+    from atlas_core.document_worker import ExtractionDeferred
+
+    root = tmp_path / "input"
+    root.mkdir()
+    (root / "sample.pdf").write_bytes(b"synthetic test payload")
+    index = documents.DocumentIndex(tmp_path / "test.db", None, root, "documents", access=AllowAll())
+    try:
+        index.scan()
+
+        def run_binary(_suffix, _data, *, yield_to):
+            assert callable(yield_to)
+            raise ExtractionDeferred
+
+        monkeypatch.setattr(documents, "extract_binary", run_binary)
+        result = index.run()
+        assert result["indexed_now"] == 0 and result["pending"] == 1
+        assert index.unreadable()[0] == []
+    finally:
+        index.close()
+
+
+@pytest.mark.parametrize(
+    ("extension", "text", "records"),
+    [
+        (".csv", 'a,b\r\n"local, value","two\r\nlines"\r\n\r\n=1+2,ordinary', ["a,b", '"local, value","two\r\nlines"', "=1+2,ordinary"]),
+        (".tsv", "a\tb\rrow\tprivate\r", ["a\tb", "row\tprivate"]),
+    ],
+)
+def test_delimited_documents_index_exact_record_ranges_without_evaluating_formulas(extension, text, records):
+    from atlas_core.document_formats import EXTRACTORS
+
+    indexed = EXTRACTORS[extension].extract(b"\xef\xbb\xbf" + text.encode())
+    assert indexed.text == text
+    assert [text[start:end] for start, end in indexed.blocks] == records
+    assert not indexed.unread_document_parts
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [(b'a,"never closed', "corrupt"), (b"a,\xff", "corrupt"), (b",\n,\n", "corrupt"), (b"a," + b"b" * 1300, "oversized")],
+)
+def test_delimited_documents_never_silently_truncate_or_repair_invalid_records(raw, reason):
+    from atlas_core.document_formats import EXTRACTORS, ExtractionError
+
+    with pytest.raises(ExtractionError, match=reason):
+        EXTRACTORS[".csv"].extract(raw)
+
+
+def test_a_previously_unsupported_csv_is_reindexed_and_cites_the_exact_record(tmp_path, monkeypatch):
+    from atlas_core.document_formats import EXTRACTORS
+
+    extractor = EXTRACTORS[".csv"]
+    original = 'item,note\r\nReceipt42,"paid in two parts\r\nexact total"\r\nanother,unrelated'
+    with monkeypatch.context() as previous_build:
+        previous_build.delitem(EXTRACTORS, ".csv")
+        index = make(tmp_path, {"statement.csv": original})
+        build(index)
+        assert index.coverage()["unsupported"] == 1
+        assert list(index.search("documents", "Receipt42")) == []
+    assert EXTRACTORS[".csv"] is extractor
+    index = reopen(tmp_path, index)
+    try:
+        index.scan()
+        index.run(10)
+        assert index.coverage()["unsupported"] == 0 and index.coverage()["complete"]
+        (passage,) = index.search("documents", "Receipt42")
+        assert passage["text"] == 'Receipt42,"paid in two parts\r\nexact total"'
+        assert resolve(passage["evidence"], index) == passage["text"]
+        validate("EvidenceRef", passage["evidence"])
+    finally:
+        index.close()
+
+
+def test_unreadable_subdirectories_cannot_take_discovered_count_past_listing_bound(tmp_path, monkeypatch):
+    root = tmp_path / "source"
+    root.mkdir()
+    for name in ("first", "second", "third"):
+        (root / name).mkdir()
+    scanner = documents.Scanner(root, max_files=1, guard=lambda: None)
+    list_directory = scanner._listing
+
+    def deny_children(parts):
+        if parts:
+            raise OSError("test child denied")
+        return list_directory(parts)
+
+    monkeypatch.setattr(scanner, "_listing", deny_children)
+    rows, bounded = scanner.walk()
+    assert bounded and len(rows) == scanner.file_limit == 1
+    assert rows[0].kind == "unreadable_directory"
+
+
+def test_stale_index_match_counts_as_pending_even_when_size_and_time_are_unchanged(tmp_path):
+    index = make(tmp_path, {"paper.txt": "maple receipt"})
+    build(index)
+    original = index.scanner.root / "paper.txt"
+    before = original.stat()
+    original.write_text("cedar invoice")
+    os.utime(original, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert index.coverage()["complete"]  # this describes the saved snapshot until the source is checked again
+    assert not list(index.search(index.source_type, "maple"))
+    coverage = index.coverage()
+    assert not coverage["complete"] and (coverage["pending"], coverage["searched"]) == (1, 0)
+    assert original.read_text() == "cedar invoice"
+    index.run()
+    assert index.coverage()["complete"] and list(index.search(index.source_type, "cedar"))
+    assert not list(index.search(index.source_type, "maple"))
+
+
+def test_a_replacement_observed_while_reading_is_not_extracted_as_the_selected_file(tmp_path, monkeypatch):
+    from atlas_core import documents
+
+    index = make(tmp_path, {"paper.txt": "synthetic original"})
+    original = index.scanner.root / "paper.txt"
+    replacement = index.scanner.root / "new.txt"
+    real = documents.os.stat
+
+    def moved(name, *args, **kwargs):
+        if name == "paper.txt" and kwargs.get("dir_fd") is not None:
+            replacement.write_text("synthetic replacement")
+            replacement.replace(original)
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(documents.os, "stat", moved)
+    with pytest.raises(documents.ExtractionError, match="unreadable"):
+        index.scanner.read("paper.txt")
+    assert original.read_text() == "synthetic replacement"
+
+
+def test_limited_rescan_keeps_unseen_files_unprocessed_instead_of_deleted_or_searched(tmp_path):
+    index = make(tmp_path, {"a.txt": "maple receipt", "z.txt": "amber invoice"})
+    build(index)
+    archive = index.scanner.root / "z.txt"
+    assert index.coverage()["complete"] and list(index.search(index.source_type, "amber"))
+    index.scanner._max_files = 1
+    index.scan()
+    summary = index.coverage()
+    assert summary["coverage_limited"] and not summary["complete"] and (summary["total"], summary["searched"]) == (1, 1)
+    assert not list(index.search(index.source_type, "amber"))
+    assert index._conn.execute("SELECT status FROM docs WHERE rel_path='z.txt'").fetchone()[0] == "unobserved"
+    assert archive.read_text() == "amber invoice"
+    index.scanner._max_files = 10
+    index.scan()
+    assert not index.coverage()["complete"] and index.coverage()["pending"] == 1
+    index.run()
+    assert index.coverage()["complete"] and list(index.search(index.source_type, "amber"))
+    archive.unlink()
+    index.scan()
+    assert index._conn.execute("SELECT status FROM docs WHERE rel_path='z.txt'").fetchone() is None
+
+
+def test_a_blind_rescan_withholds_known_children_but_recovers_them_after_access_returns(tmp_path):
+    index = make(tmp_path, {"a.txt": "maple", "buried/item.txt": "cedar invoice"})
+    build(index)
+
+    def blind(phase, part):
+        if phase == "before" and part == "buried":
+            raise PermissionError
+
+    index.scanner.seam = blind
+    index.scan()
+    assert (index.coverage()["searched"], index.coverage()["failed"], index.coverage()["complete"]) == (1, 1, False)
+    assert index._conn.execute("SELECT status FROM docs WHERE rel_path='buried/item.txt'").fetchone()[0] == "unobserved"
+    assert not list(index.search(index.source_type, "cedar"))
+    index.scanner.seam = None
+    index.scan()
+    index.run()
+    assert index.coverage()["complete"] and list(index.search(index.source_type, "cedar"))

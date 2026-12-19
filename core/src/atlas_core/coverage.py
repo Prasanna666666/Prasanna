@@ -24,12 +24,16 @@ def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider
     unknown = scanning = False
     pending: dict[str, int] = {}
     failed: dict[str, int] = {}
+    sources: list[dict[str, Any]] = []
     for source_type in sorted(set(source_types)):
         provider = providers.get(source_type)
         if provider is None:
             unknown = True
+            sources.append({"source_type": source_type, "state": "partial", "searched": 0, "total": None})
             continue
         report = provider()
+        sources.append(_source_coverage(source_type, report))
+        unknown = unknown or bool(report.get("coverage_limited"))
         searched += int(report["searched"])
         total += int(report["total"])
         _bump(pending, "not_yet_indexed", int(report["pending"]))
@@ -39,7 +43,7 @@ def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider
             _bump(failed, FAILED_REASON.get(reason, "extraction_failed"), int(count))
             counted += int(count)
         _bump(failed, "extraction_failed", int(report["failed"]) - counted)
-        scanning = scanning or not report["scan_complete"] or report["paused"] is not None
+        scanning = scanning or _still_scanning(report)
     if scanning or pending.get("not_yet_indexed"):
         state = "indexing"
         pending.setdefault("not_yet_indexed", 0)
@@ -56,7 +60,20 @@ def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider
         "pending": [{"category": k, "count": v} for k, v in sorted(pending.items())],
         "failed": [{"reason_code": k, "count": v} for k, v in sorted(failed.items())],
         "as_of": now.astimezone(UTC).isoformat(timespec="seconds"),
+        **({"sources": sources} if sources else {}),
     }
+
+
+def _still_scanning(report: Mapping[str, Any]) -> bool:
+    return (not report["scan_complete"] and not report.get("coverage_limited")) or report["paused"] is not None or int(report.get("arrivals_queued", 0)) > 0
+
+
+def _source_coverage(source_type: str, report: Mapping[str, Any]) -> dict[str, Any]:
+    limited = bool(report.get("coverage_limited"))
+    indexing = _still_scanning(report) or int(report["pending"]) > 0
+    partial = limited or int(report["failed"]) > 0 or int(report.get("unsupported", 0)) > 0
+    state = "indexing" if indexing else ("partial" if partial else "complete")
+    return {"source_type": source_type, "state": state, "searched": int(report["searched"]), "total": None if limited else int(report["total"])}
 
 
 def required_limitations(coverage: Mapping[str, Any]) -> list[str]:

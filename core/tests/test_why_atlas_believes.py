@@ -142,6 +142,8 @@ def test_the_account_is_deterministic_and_a_passage_whose_source_changed_shows_a
     (tmp_path / "docs" / "report.pdf").write_bytes(pdf([["Cover page."], ["The total due is 9999.99 euro."]]))  # the PDF changed on disk
     after = explain.inspect(envelope, 1, message["evidence"], store)
     assert [s["checked"] for s in after["why"]["supports"]] == [False, True] and after["why"]["supports"][0]["figures"] == []
+    assert "could not recheck every cited passage" in after["why"]["summary"]
+    assert "Every figure and date" not in after["why"]["summary"]
     assert explain.inspect(envelope, 0, page["evidence"], store) is None  # the changed source itself is never explained from its old text
 
 
@@ -193,3 +195,49 @@ def test_the_contract_is_strict_about_the_location(bad, where):
         contracts.validate(
             "PassageText", {**good, "version": {"version_sha256": "0" * 64, "dated_kind": "file_modified"}}, "1.1"
         )  # a date kind without its date
+
+
+def test_support_uses_the_same_figure_classification_as_verification():
+    from kit.audit import supported_figure_labels, unproven_figures
+
+    answer = "In 2026, my fees were 5 EUR and my balance was −20 EUR across 3 records."
+    assert unproven_figures(answer, ["Fee: 5.00 EUR. Balance: (20.00) EUR."]) == []
+    assert supported_figure_labels(answer, "Fee: 5.00 EUR. Balance: (20.00) EUR. Year 2026. 3 records.") == ["5", "-20"]
+    assert supported_figure_labels(answer, "Fee: 5.00 EUR. Balance: 20.00 EUR.") == ["5"]
+
+
+def test_paired_phone_citation_can_explain_own_answer_but_not_after_source_withdrawal(tmp_path):
+    import json
+
+    from test_operations_api import OpsWorld
+
+    from atlas_core.api import Request
+    from atlas_core.identity import sign_request
+
+    w = OpsWorld(tmp_path)
+    core = w.build()
+    try:
+        w.enable(core, "documents")
+        docs = next(iter(core.indexes.values()))
+        docs.scan()
+        while docs.run(20)["pending"]:
+            pass
+        question, scope = w.question("en-total")
+
+        def call(method, path, body=None):
+            raw = b"" if body is None else json.dumps(body).encode()
+            headers = sign_request(w.device_key, "phone-device-0001", method, path, raw, w.clock(), version="1.1")
+            return core.api.handle(Request(method, path, headers, raw))
+
+        response = call("POST", "/v1/tasks", request(scope=scope, objective=question))
+        assert response.status == 201
+        task = json.loads(response.body)["task_id"]
+        core.service.run(task)
+        route = f"/v1/tasks/{task}/citations/0"
+        citation = call("GET", route)
+        assert citation.status == 200 and json.loads(citation.body)["why"]["checked"]
+        contracts.validate("PassageText", json.loads(citation.body), "1.1")
+        core.designation.withdraw("documents", "withdraw-before-phone-citation")
+        assert call("GET", route).status == 404  # explicit withdrawal purged the former citation
+    finally:
+        w.close()

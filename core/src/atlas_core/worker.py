@@ -2,7 +2,7 @@
 
 It reads one JSON command per line on standard input and answers on a private copy of standard output (anything a library prints goes to standard error, which the parent discards).
 Before it imports or loads anything it installs the operating-system network denial (`sandbox.install_network_deny`) and reports the mechanism in its first message; if that cannot
-be done it exits and the parent refuses to use it. It never sees a grant, a source or a question: only a prompt string, and it returns only text.
+be done it exits and the parent refuses to use it. It never sees a grant, a source or a question: only a prompt string, and it returns text plus fixed numeric diagnostics.
 
 Commands: {"op":"load","path":...} {"op":"unload"} {"op":"stream","prompt":...,"max_tokens":n} {"op":"cancel"} (during a stream) {"op":"quit"}.
 """
@@ -13,8 +13,10 @@ import argparse
 import importlib
 import json
 import os
+import resource
 import sys
 import threading
+from collections import deque
 from typing import Any
 
 from . import sandbox
@@ -25,22 +27,51 @@ def _engine(spec: str, allow_custom: bool) -> Any:
         from .mlx_runtime import MlxEngine
 
         return MlxEngine()
+    if spec == "llama_cpp":
+        from .gguf_runtime import GgufEngine
+
+        return GgufEngine()
     if not allow_custom:
         raise SystemExit(3)  # only the built-in engine may be named unless the parent explicitly allows another (tests)
     module, _, name = spec.partition(":")
     return getattr(importlib.import_module(module), name)()
 
 
+class _Inbox:
+    """One cancellation token belongs to one queued stream, never the next prompt."""
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._pending: deque[tuple[dict[str, Any], threading.Event | None]] = deque()
+        self._latest_stream: threading.Event | None = None
+
+    def put(self, command: dict[str, Any]) -> None:
+        with self._condition:
+            op = command.get("op")
+            if op == "cancel":
+                if self._latest_stream is not None:
+                    self._latest_stream.set()
+                return
+            token = threading.Event() if op == "stream" else None
+            if token is not None:
+                self._latest_stream = token
+            self._pending.append((command, token))
+            self._condition.notify()
+
+    def take(self) -> tuple[dict[str, Any], threading.Event | None]:
+        with self._condition:
+            self._condition.wait_for(lambda: bool(self._pending))
+            return self._pending.popleft()
+
+
 class _Channel:
-    """The protocol on a private copy of standard output, and the commands read from standard input by a background thread (so `cancel` is seen while a stream is running)."""
+    """The parent protocol has its own stdout and a confined reader thread."""
 
     def __init__(self) -> None:
         self._out = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
-        os.dup2(2, 1)  # a library that prints can no longer corrupt the protocol
+        os.dup2(2, 1)
         self._lock = threading.Lock()
-        self.cancel = threading.Event()
-        self._pending: list[dict[str, Any]] = []
-        self._condition = threading.Condition()
+        self._inbox = _Inbox()
         threading.Thread(target=self._read, daemon=True).start()
 
     def send(self, message: dict[str, Any]) -> None:
@@ -54,41 +85,50 @@ class _Channel:
                 command = json.loads(line)
             except ValueError:
                 continue
-            if command.get("op") == "cancel":
-                self.cancel.set()
-            else:
-                self._push(command)
-        self._push({"op": "quit"})
+            if isinstance(command, dict):
+                self._inbox.put(command)
+        self._inbox.put({"op": "quit"})
 
-    def _push(self, command: dict[str, Any]) -> None:
-        with self._condition:
-            self._pending.append(command)
-            self._condition.notify()
-
-    def next(self) -> dict[str, Any]:
-        with self._condition:
-            self._condition.wait_for(lambda: bool(self._pending))
-            return self._pending.pop(0)
+    def next(self) -> tuple[dict[str, Any], threading.Event | None]:
+        return self._inbox.take()
 
 
-def _handle(engine: Any, channel: _Channel, command: dict[str, Any]) -> bool:
+def _resource_metrics(engine: Any) -> dict[str, int]:
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    result = {"process_peak_bytes": peak * (1 if sys.platform == "darwin" else 1024)}
+    model_metrics = getattr(engine, "memory_metrics", None)
+    if not callable(model_metrics):
+        return result
+    try:
+        return {**result, **model_metrics()}
+    except Exception:  # noqa: BLE001 (no driver errors or local paths across the worker boundary)
+        return result
+
+
+def _handle(engine: Any, channel: _Channel, command: dict[str, Any], cancel: threading.Event | None) -> bool:
     """Run one command; False means quit."""
     op = command.get("op")
     if op == "quit":
         return False
     if op == "load":
-        engine.load(str(command["path"]))
+        path = str(command["path"])
+        if "context_tokens" in command:
+            engine.load(path, command["context_tokens"])
+        else:
+            engine.load(path)
         channel.send({"ok": True})
     elif op == "unload":
         engine.unload()
         channel.send({"ok": True})
     elif op == "stream":
-        channel.cancel.clear()
-        for chunk in engine.stream(str(command["prompt"]), int(command["max_tokens"])):
-            if channel.cancel.is_set():
-                break
-            channel.send({"chunk": chunk})
-        channel.send({"done": True, "cancelled": channel.cancel.is_set()})
+        assert cancel is not None
+        if not cancel.is_set():
+            for chunk in engine.stream(str(command["prompt"]), int(command["max_tokens"])):
+                if cancel.is_set():
+                    break
+                channel.send({"chunk": chunk})
+        cancelled = cancel.is_set()
+        channel.send({"done": True, "cancelled": cancelled, "resources": {} if cancelled else _resource_metrics(engine)})
     else:
         channel.send({"error": "bad_command"})
     return True
@@ -99,17 +139,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine", default="mlx")
     parser.add_argument("--allow-custom-engine", action="store_true")
     args = parser.parse_args(argv)
-    channel = _Channel()
+    # Install before constructing the channel: its reader is a thread and
+    # Linux seccomp installed on this thread is inherited only by new threads.
     try:
-        mechanism = sandbox.install_network_deny()  # Linux: installs the filter; macOS: verifies with the OS that the launcher's profile really is in force
+        mechanism = sandbox.install_network_deny(
+            allow_unix=args.allow_custom_engine
+        )  # Linux: installs the filter; macOS: verifies with the OS that the launcher's profile really is in force
     except sandbox.SandboxUnavailable:
-        channel.send({"hello": False})
+        sys.stdout.write(json.dumps({"hello": False}) + "\n")
+        sys.stdout.flush()
         return 2
+    channel = _Channel()
     engine = _engine(args.engine, args.allow_custom_engine)
     channel.send({"hello": True, "network_denied": mechanism})
     while True:
         try:
-            if not _handle(engine, channel, channel.next()):
+            if not _handle(engine, channel, *channel.next()):
                 return 0
         except Exception:  # noqa: BLE001  (an engine error is reported as a code, never as text that could carry content)
             channel.send({"error": "failed"})

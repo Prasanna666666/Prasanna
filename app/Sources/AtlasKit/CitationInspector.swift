@@ -15,8 +15,18 @@ public struct CitationInspection: Equatable {
     public let place: String
     public let version: String
     public let fingerprint: String
+    public let sourceVersionSHA256: String
+    public let documentVersion: String?
+    public let selectedMailAttachment: SelectedMailAttachmentTarget?
     public let checks: [String]
     public let summary: String
+}
+
+public struct CitationContext: Equatable, Sendable {
+    public let before: String
+    public let after: String
+    public let earlierOmitted: Bool
+    public let laterOmitted: Bool
 }
 
 public enum CitationInspector {
@@ -25,6 +35,7 @@ public enum CitationInspector {
         let number = { (key: String) -> String in (location[key] as? Int).map { String($0) } ?? "" }
         switch location["kind"] as? String {
         case "page": return "Page \(number("page"))"
+        case "reviewed_scan": return "Checked scan transcript, page \(number("page"))"
         case "paragraph": return "Paragraph \(number("paragraph"))"
         case "section": return "Section \(number("section"))"
         case "message_text": return "Message text"
@@ -76,6 +87,8 @@ public enum CitationInspector {
         let unproven = (why["unproven_figures"] as? [Any] ?? []).count + (why["unproven_dates"] as? [Any] ?? []).count
         if unproven > 0 {
             out.append("Some figures or dates in the answer were not found in any cited passage.")
+        } else if supports.contains(where: { ($0["checked"] as? Bool) != true }) {
+            out.append("Atlas could not recheck every cited passage, so some support for this answer may no longer be valid.")
         } else if (why["verification"] as? String) == "verified" {
             out.append("Every figure and date in the answer was found in a cited passage.")
         }
@@ -89,15 +102,41 @@ public enum CitationInspector {
               let hash = version["version_sha256"] as? String, let why = raw["why"] as? [String: Any], let summary = why["summary"] as? String else { return nil }
         return CitationInspection(
             text: text, source: SourceNames.title(type), place: place(location), version: self.version(version),
-            fingerprint: "Version " + String(hash.prefix(12)), checks: checks(why, index: index), summary: summary
+            fingerprint: "Version " + String(hash.prefix(12)), sourceVersionSHA256: hash, documentVersion: type == "documents" ? hash : nil,
+            selectedMailAttachment: SelectedMailAttachmentTarget(evidence: evidence, displayedVersion: hash, checked: why["checked"] as? Bool == true),
+            checks: checks(why, index: index), summary: summary
         )
     }
 
+    public static func context(client: CoreClient, taskID: String, citation: CitationView, inspection: CitationInspection) async -> CitationContext? {
+        let index = citation.id
+        guard let raw = try? await Task.detached(operation: { try client.citationContext(taskID, index: index) }).value,
+              (raw["citation_index"] as? Int) == index, let evidence = raw["evidence"] as? [String: Any],
+              let expected = citation.evidenceIdentity, CitationView.fingerprint(evidence) == expected,
+              (raw["why"] as? [String: Any])?["checked"] as? Bool == true,
+              raw["text"] as? String == inspection.text, evidence["version_sha256"] as? String == inspection.sourceVersionSHA256,
+              let data = raw["context"] as? [String: Any], let before = data["before"] as? String, let after = data["after"] as? String,
+              before.unicodeScalars.count <= 800, after.unicodeScalars.count <= 800,
+              let earlier = data["earlier_omitted"] as? Bool, let later = data["later_omitted"] as? Bool else { return nil }
+        return CitationContext(before: before, after: after, earlierOmitted: earlier, laterOmitted: later)
+    }
+
     /// Fetch and explain one citation. A source no longer permitted, a source that changed and a Core that cannot be reached are each said plainly.
-    public static func load(client: any CitationClient, taskID: String, index: Int) async -> LoadState<CitationInspection> {
+    public static func load(client: any CitationClient, taskID: String, index: Int, expecting citation: CitationView? = nil) async -> LoadState<CitationInspection> {
         do {
             let raw = try await Task.detached(operation: { try client.citation(taskID, index: index) }).value
-            guard let inspection = from(raw) else { return .unavailable(.unknownState) }
+            guard (raw["citation_index"] as? Int) == index,
+                  let evidence = raw["evidence"] as? [String: Any],
+                  let version = raw["version"] as? [String: Any],
+                  let hash = version["version_sha256"] as? String, hash == evidence["version_sha256"] as? String,
+                  (raw["why"] as? [String: Any])?["checked"] as? Bool == true,
+                  let inspection = from(raw) else { return .unavailable(.unknownState) }
+            if let citation {
+                guard citation.id == index, let identity = citation.evidenceIdentity, CitationView.fingerprint(evidence) == identity,
+                      citation.quote.map({ !$0.isEmpty && inspection.text.contains($0) }) ?? true else {
+                    return .failed("Atlas could not confirm this is the exact passage the answer cited.")
+                }
+            }
             return .loaded(inspection)
         } catch AtlasError.core(let code) {
             switch code {

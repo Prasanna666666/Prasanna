@@ -154,3 +154,31 @@ def test_a_synced_edit_the_store_refuses_for_its_content_is_rejected_with_the_re
     queue.add("op-1", "calendar.create", {"id": "e1", "date": "2026-10-20", "title": "Dentist", "fields": {"starts": "2026-10-20T09:00:00"}})
     [result] = rig.sync.apply("phone-0001", queue.ops)
     assert (result.status, result.code) == ("rejected", "ambiguous_time")
+
+
+def test_conflict_receipt_does_not_turn_into_a_successful_duplicate_after_restart(tmp_path):
+    r = Rig(tmp_path, tmp_path / "receipts.jsonl")
+    try:
+        r.sync.apply("phone-0001", [QueuedOp("op-create", "notes.create", note("n1", "from Mac"))])
+        stale = QueuedOp("op-stale", "notes.edit", {"id": "n1", "expected_version": 99, "fields": {"text": "saved offline"}})
+        before = r.sync.apply("phone-0001", [stale])[0]
+        assert before.status == "conflict"
+        r.restart()
+        assert r.sync.apply("phone-0001", [stale])[0] == before
+        assert r.store.get("n1").record.fields["text"] == "from Mac"
+    finally:
+        r.store.close()
+
+
+def test_revoke_between_batch_steps_prevents_later_steps_from_being_applied(rig, monkeypatch):
+    propose = rig.gateway.propose
+
+    def apply_then_revoke(*args, **kwargs):
+        result = propose(*args, **kwargs)
+        rig.registry.revoke("phone-0001")
+        return result
+
+    monkeypatch.setattr(rig.gateway, "propose", apply_then_revoke)
+    results = rig.sync.apply("phone-0001", [QueuedOp("op-first", "notes.create", note("n1")), QueuedOp("op-later", "notes.create", note("n2"))])
+    assert [row.status for row in results] == ["applied", "rejected"] and results[1].code == "device_not_allowed"
+    assert rig.version("n1") == 1 and rig.version("n2") is None

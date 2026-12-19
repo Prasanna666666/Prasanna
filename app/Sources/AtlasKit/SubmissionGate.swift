@@ -58,7 +58,11 @@ public enum UndoConfirmation {
     /// What the owner is told when the undo was not confirmed. A remote compensation with an unknown outcome (`undo_outcome_unknown`) may have
     /// been applied, so it is never described as the change still being in place.
     public static func failureMessage(_ response: [String: Any]?) -> String {
-        response?["code"] as? String == "undo_outcome_unknown" ? outcomeUnknown : notConfirmed
+        switch response?["code"] as? String {
+        case "undo_conflict": return "A later change is in the way. Undo that change first if you still want to take this one back."
+        case "undo_outcome_unknown": return outcomeUnknown
+        default: return notConfirmed
+        }
     }
 
     /// Whether pressing Undo again can help. The Core refuses a second compensation whose outcome is unknown, and an action that was already
@@ -66,7 +70,7 @@ public enum UndoConfirmation {
     /// the Undo handle.
     public static func isRetryable(_ response: [String: Any]?) -> Bool {
         guard let response else { return true }  // the request itself failed: the Core may not have seen it
-        let terminal: Set<String> = ["undo_outcome_unknown", "already_undone", "not_reversible", "unknown_action_id"]
+        let terminal: Set<String> = ["undo_outcome_unknown", "already_undone", "not_reversible", "unknown_action_id", "undo_conflict"]
         return !terminal.contains(response["code"] as? String ?? "")
     }
 }

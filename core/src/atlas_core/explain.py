@@ -15,19 +15,24 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from kit.audit import unproven_figures
+from kit.audit import supported_figure_labels
 
 from .answer import NUMERIC_DATE
 from .evidence import CitationError, SourceStore, StoredSource, check_citation
 from .rules import load_rules
 
 MAX_LISTED = 20  # figures or dates listed per passage
-_NUMBER = re.compile(r"(?<![A-Za-z0-9_.,])-?\d(?:[\d.,]*\d)?")  # a numeric token as the figure check reads it (digits with separators between them)
 _FIELD = re.compile(r"[a-z][a-z_]{0,31}\Z")
 RECORD_TITLE = "title"  # the record's title line (`record: ...`) is named `title`, like a field
 RECORD_HEADERS = {"Subject": RECORD_TITLE, "Date": "date"}
 
-PLACES = {"page": "page {page}", "paragraph": "paragraph {paragraph}", "section": "section {section}", "sheet_cell": "sheet {sheet}, cell {cell}"}
+PLACES = {
+    "reviewed_scan": "the checked scan transcript of page {page}",
+    "page": "page {page}",
+    "paragraph": "paragraph {paragraph}",
+    "section": "section {section}",
+    "sheet_cell": "sheet {sheet}, cell {cell}",
+}
 FIXED_PLACES = {
     "message_text": "the text of the message",
     "message_details": "the details of the message (sender, date, subject)",
@@ -70,7 +75,7 @@ def location(ref: dict[str, Any], source: StoredSource) -> dict[str, Any]:  # no
     locator = ref["locator"]
     kind = locator["kind"]
     if kind == "page":
-        return {"kind": "page", "page": locator["page"]}
+        return {"kind": "reviewed_scan" if source.form == "reviewed_ocr" else "page", "page": locator["page"]}
     if kind == "block":
         return {"kind": "paragraph", "paragraph": locator["block"] + 1} if source.form == "docx" else {"kind": "section", "section": locator["block"] + 1}
     if kind == "message_part":
@@ -98,18 +103,6 @@ def version(source: StoredSource) -> dict[str, Any]:
     return {"version_sha256": source.version_sha256, "dated_kind": kind, "dated": source.dated}
 
 
-def _figures_in(answer: str, text: str) -> list[str]:
-    """The figures of the answer, as the answer writes them, that the figure check proves from `text` (exact signed decimals; a small count or a year is not a figure)."""
-    out: list[str] = []
-    for match in _NUMBER.finditer(answer):
-        written = match.group(0)
-        if not unproven_figures(written, [""]):
-            continue  # not a figure (a count, a year)
-        if not unproven_figures(written, [text]) and written not in out:
-            out.append(written)
-    return out[:MAX_LISTED]
-
-
 def _dates_in(answer: str, text: str) -> list[str]:
     return list(dict.fromkeys(d for d in NUMERIC_DATE.findall(answer) if d in text))[:MAX_LISTED]
 
@@ -127,7 +120,7 @@ def why(envelope: dict[str, Any], index: int, store: SourceStore) -> dict[str, A
             text, checked = "", False
         supports.append({
             "citation": position, "source_type": ref["source_type"], "checked": checked,
-            "figures": _figures_in(answer, text) if checked else [], "dates": _dates_in(answer, text) if checked else [],
+            "figures": supported_figure_labels(answer, text)[:MAX_LISTED] if checked else [], "dates": _dates_in(answer, text) if checked else [],
         })  # fmt: skip
     verification = envelope["verification"]
     out = {
@@ -170,6 +163,8 @@ def summary(source_type: str, where: dict[str, Any], when: dict[str, Any], reaso
         parts.append(f"The answer cites {others + 1} passages from {reasons['cited_sources']} source{'s' if reasons['cited_sources'] != 1 else ''}.")
     if reasons["unproven_figures"] or reasons["unproven_dates"]:
         parts.append("Some figures or dates in the answer were not found in any cited passage.")
+    elif any(not passage["checked"] for passage in reasons["supports"]):
+        parts.append("Atlas could not recheck every cited passage, so some support for this answer may no longer be valid.")
     elif reasons["verification"] == "verified":
         parts.append("Every figure and date in the answer was found in a cited passage.")
     return " ".join(parts)
@@ -178,7 +173,9 @@ def summary(source_type: str, where: dict[str, Any], when: dict[str, Any], reaso
 def inspect(envelope: dict[str, Any], index: int, ref: dict[str, Any], store: SourceStore) -> dict[str, Any] | None:
     """Location, version and why for citation `index`, or None if its source cannot be read now."""
     source = store.get(ref["source_id"])
-    if source is None:
+    if source is None or source.version_sha256 != ref["version_sha256"] or source.source_type != ref["source_type"]:
         return None
     where, when, reasons = location(ref, source), version(source), why(envelope, index, store)
+    if not reasons["checked"]:
+        return None
     return {"location": where, "version": when, "why": {**reasons, "summary": summary(ref["source_type"], where, when, reasons, index)}}

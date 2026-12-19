@@ -1,56 +1,194 @@
-"""The one place connector traffic leaves the Core (see `connectors`): to the address the OWNER typed for that connector, and nowhere else.
-
-This is deliberately separate from the egress gateway. The egress gateway is for public research and refuses private addresses and anything that echoes private content; connectors are the opposite case, a
-service the owner chose and authorised (often on the home network), whose every change already goes through the Action Gateway's approval rules. So this module is narrow instead:
-
-* a plain `https` address, or `http` only to a loopback or private (home network) address, never plain http to the public Internet;
-* no redirect is ever followed (a redirect to another place is an error, not a hop);
-* a bounded reply, a short timeout, no cookies kept, and the caller's own headers only.
-"""
+"""Owner-addressed connectors: direct, host-bound transport without proxy or redirect delegation."""
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
-import urllib.error
-import urllib.request
-from urllib.parse import urlsplit
+import socket
+import ssl
+import threading
+from collections.abc import Callable
+from queue import Empty, Queue
+from time import monotonic
+from urllib.parse import SplitResult, urlsplit
 
-SHARED_ADDRESS_SPACE = ipaddress.ip_network("100.64.0.0/10")  # the range VPNs such as Tailscale hand out
+_PRIVATE_RANGES = tuple(
+    ipaddress.ip_network(value)
+    for value in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "fc00::/7",
+    )
+)
 MAX_REPLY_BYTES = 1_000_000
+MAX_DNS_RESULTS = 32
+REDIRECT_OR_ERROR = 300
 TIMEOUT = 15.0
+_DNS_SLOTS = threading.BoundedSemaphore(4)
+_HTTP_METHODS = frozenset({"GET", "POST"})
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
-        return None  # a redirect is returned to the caller as the 3xx it is
+def _private_ip(address: str) -> bool:
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return parsed.is_loopback or any(parsed in network for network in _PRIVATE_RANGES)
 
 
 def _private(host: str) -> bool:
-    if host == "localhost" or host.endswith(".ts.net"):  # a VPN's own names resolve inside the encrypted private network
-        return True
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return host.endswith(".local")  # a home-network name
-    return address.is_loopback or address.is_private or address.is_link_local or address in SHARED_ADDRESS_SPACE
+    return host == "localhost" or host.endswith((".local", ".ts.net")) or _private_ip(host)
+
+
+def _parts(url: str) -> SplitResult:
+    parts = urlsplit(url)
+    if (
+        not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.fragment
+        or not (parts.scheme == "https" or (parts.scheme == "http" and _private(parts.hostname)))
+    ):
+        raise OSError("address_not_permitted")
+    _ = parts.port  # Reject malformed ports before any lookup or connection.
+    return parts
 
 
 def permitted(url: str) -> bool:
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    return bool(host) and (parts.scheme == "https" or (parts.scheme == "http" and _private(host)))
-
-
-def request(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
-    """Returns the status and the (bounded) body. Raises OSError for an address that is not permitted or does not answer."""
-    if not permitted(url):
-        raise OSError("address_not_permitted")
-    opener = urllib.request.build_opener(_NoRedirect)
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)  # noqa: S310  (the scheme and host were checked above)
     try:
-        with opener.open(req, timeout=TIMEOUT) as reply:
-            return int(reply.status), reply.read(MAX_REPLY_BYTES)
-    except urllib.error.HTTPError as error:
-        return int(error.code), b""
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-        raise OSError("unreachable") from error
+        _parts(url)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _remaining(deadline: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise OSError("connector_timeout")
+    return remaining
+
+
+def _dns(host: str, deadline: float) -> list[str]:
+    try:
+        return [str(ipaddress.ip_address(host))]
+    except ValueError:
+        pass
+    if not _DNS_SLOTS.acquire(blocking=False):
+        raise OSError("connector_resolver_busy")
+    result: Queue[list[str]] = Queue(maxsize=1)
+
+    def look_up() -> None:
+        try:
+            rows = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            result.put(list(dict.fromkeys(str(row[4][0]) for row in rows)))
+        except (OSError, ValueError):
+            result.put([])
+        finally:
+            _DNS_SLOTS.release()
+
+    try:
+        threading.Thread(target=look_up, daemon=True).start()
+    except RuntimeError:
+        _DNS_SLOTS.release()
+        raise OSError("connector_resolver_unavailable") from None
+    try:
+        addresses = result.get(timeout=_remaining(deadline))
+    except Empty:
+        raise OSError("connector_timeout") from None
+    if not addresses or len(addresses) > MAX_DNS_RESULTS:
+        raise OSError("connector_unreachable")
+    return addresses
+
+
+class _DirectConnection(http.client.HTTPConnection):
+    """Dial only the already-checked address; TLS, when used, verifies the named origin."""
+
+    def __init__(self, host: str, port: int, address: str, *, secure: bool, deadline: float) -> None:
+        super().__init__(host, port, timeout=_remaining(deadline))
+        self._address, self._secure, self._deadline = address, secure, deadline
+
+    def connect(self) -> None:
+        raw = socket.create_connection((self._address, self.port), _remaining(self._deadline))
+        try:
+            if self._secure:
+                raw.settimeout(_remaining(self._deadline))
+                raw = ssl.create_default_context().wrap_socket(raw, server_hostname=self.host)
+            self.sock = raw
+        except BaseException:
+            raw.close()
+            raise
+
+
+def _bounded_body(reply: http.client.HTTPResponse, wire: socket.socket, deadline: float) -> bytes:
+    declared = reply.length
+    if declared is not None and declared > MAX_REPLY_BYTES:
+        raise OSError("connector_reply_too_large")
+    result = bytearray()
+    while not reply.isclosed():
+        # A Connection: close response owns the last socket reference once the headers arrive.
+        # Reading the final framed bytes closes that reference, so never re-arm a finished reply.
+        wire.settimeout(_remaining(deadline))
+        chunk = reply.read1(min(65_536, MAX_REPLY_BYTES + 1 - len(result)))
+        if not chunk:
+            break
+        result.extend(chunk)
+        if len(result) > MAX_REPLY_BYTES:
+            raise OSError("connector_reply_too_large")
+    if declared is not None and len(result) != declared:
+        raise OSError("connector_reply_incomplete")
+    return bytes(result)
+
+
+def _public_destination(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    return ip.is_global and not (ip.is_multicast or ip.is_loopback or ip.is_link_local or ip.is_reserved)
+
+
+def request(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    body: bytes | None,
+    *,
+    require_public: bool = False,
+    before_send: Callable[[], bool] | None = None,
+) -> tuple[int, bytes]:
+    """Return a direct bounded HTTP(S) response, never following redirects or ambient proxy settings."""
+    if method not in _HTTP_METHODS:
+        raise OSError("method_not_permitted")
+    deadline = monotonic() + TIMEOUT
+    try:
+        parts = _parts(url)
+        host = parts.hostname
+        assert host is not None
+        secure = parts.scheme == "https"
+        addresses = _dns(host, deadline)
+        if require_public and (not secure or not all(_public_destination(address) for address in addresses)):
+            raise OSError("address_not_permitted")
+        if not secure and not all(_private_ip(address) for address in addresses):
+            raise OSError("address_not_permitted")
+        if host == "localhost" and not all(ipaddress.ip_address(address).is_loopback for address in addresses):
+            raise OSError("address_not_permitted")
+        target = (parts.path or "/") + ("?" + parts.query if parts.query else "")
+        conn = _DirectConnection(host, parts.port or (443 if secure else 80), addresses[0], secure=secure, deadline=deadline)
+        try:
+            conn.connect()
+            wire = conn.sock
+            assert wire is not None
+            wire.settimeout(_remaining(deadline))
+            if before_send is not None and not before_send():
+                raise OSError("connector_access_ended")
+            conn.request(method, target, body=body, headers=headers)
+            wire.settimeout(_remaining(deadline))
+            with conn.getresponse() as reply:
+                _remaining(deadline)
+                if reply.status >= REDIRECT_OR_ERROR:
+                    return reply.status, b""
+                return reply.status, _bounded_body(reply, wire, deadline)
+        finally:
+            conn.close()
+    except (http.client.HTTPException, ValueError) as error:
+        raise OSError("connector_unreachable") from error

@@ -146,6 +146,7 @@ def test_a_question_queued_during_an_index_slice_runs_before_more_index_work(tmp
     world = World(tmp_path, mail=True)
     try:
         core = world.build()
+        core.config.disk_usage = lambda path: (1000 * GIB, 100 * GIB, 900 * GIB)
         world.enable(core, "documents", "mail")
         core.tick()  # make the fixture available to the real task service
         documents, mail = core.indexes["documents"], core.indexes["mail"]
@@ -176,3 +177,37 @@ def test_a_question_queued_during_an_index_slice_runs_before_more_index_work(tmp
         assert events == ["queued", "mail"]
     finally:
         world.close()
+
+
+def test_low_disk_throttles_index_and_critical_disk_refuses_same_volume_backup_until_recovery(tmp_path, monkeypatch):
+    from test_app import World
+
+    available = 50 * GIB
+    w = World(tmp_path)
+    core = w.build()
+    try:
+        core.config.disk_usage = lambda path: (1000 * GIB, 1000 * GIB - available, available)
+        w.enable(core, "documents")
+        observed = []
+        docs = core.indexes["documents"]
+        real_run = docs.run
+
+        def run(limit, *, yield_to=None):
+            observed.append(limit)
+            return real_run(limit, yield_to=yield_to)
+
+        monkeypatch.setattr(docs, "run", run)
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        core.tick()
+        assert observed == [4]
+        assert not core._backup_storage_allows(dest)
+        available = GIB
+        core.tick()
+        assert observed == [4] and docs.coverage()["paused"] == "disk_pressure"
+        available = 400 * GIB
+        core.tick()
+        assert observed == [4, 20] and docs.coverage()["paused"] is None
+        assert core._backup_storage_allows(dest)
+    finally:
+        w.close()

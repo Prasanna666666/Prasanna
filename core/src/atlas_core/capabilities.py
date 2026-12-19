@@ -18,8 +18,18 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-# Documented and not built (CLAUDE.md product principles; HANDOVER.md): Health has no ingestion or HealthKit reader yet, and nothing is pushed to a phone.
-FUTURE = ("health_ingestion", "phone_push")
+# Known features with no working native or live path in this build. Bounded/manual alternatives are reported separately.
+FUTURE = (
+    "health_ingestion",
+    "clinical_health_import",
+    "phone_push",
+    "heating_schedule_control",
+    "live_sports_feeds",
+    "live_news_feeds",
+    "portfolio_account_sync",
+    "ambient_context",
+    "location_triggers",
+)
 
 
 @dataclass(frozen=True)
@@ -38,6 +48,8 @@ class CoreState:
     browser: bool
     models: Mapping[str, bool]  # model id -> imported and verified
     actions: Mapping[str, bool] = field(default_factory=dict)  # action name -> asks the owner first
+    action_connector: Mapping[str, str] = field(default_factory=dict)
+    features: Mapping[str, str] = field(default_factory=dict)  # feature -> existing state code
 
 
 def _entry(kind: str, ident: str, state: str, asks_first: bool = False) -> dict[str, Any]:
@@ -52,15 +64,28 @@ def _source_state(name: str, deferred: bool, s: CoreState) -> str:
     return "on" if name in s.turned_on else "off"
 
 
+def _connector_state(connector: str, s: CoreState) -> str:
+    return "not_set_up" if s.connectors is None else s.connectors.get(connector, "not_connected")
+
+
+def _action_state(name: str, s: CoreState) -> str:
+    connector = s.action_connector.get(name)
+    if connector is None:
+        return "available"
+    state = _connector_state(connector, s)
+    return "available" if state == "connected" else state
+
+
 def registry(s: CoreState) -> dict[str, Any]:
     out = [_entry("source", name, _source_state(name, deferred, s)) for name, deferred in sorted(s.offered.items())]
     out += [_entry("records", d, "available") for d in s.own_records]
     out += [_entry("records", d, "available" if present else "not_set_up") for d, present in sorted(s.summaries.items())]
-    out += [_entry("connector", c, "not_set_up" if s.connectors is None else s.connectors.get(c, "not_connected")) for c in s.catalogue]
+    out += [_entry("connector", c, _connector_state(c, s)) for c in s.catalogue]
     research = "not_set_up" if not s.research_configured else ("on" if s.research_live else "off")
     out += [_entry("research", "public_web", research), _entry("browser", "page_reading", "on" if s.browser else "not_set_up")]
     out += [_entry("model", m, "available" if ok else "not_installed") for m, ok in sorted(s.models.items())]
-    out += [_entry("action", name, "available", asks) for name, asks in sorted(s.actions.items())]
+    out += [_entry("action", name, _action_state(name, s), asks) for name, asks in sorted(s.actions.items())]
+    out += [_entry("feature", f, state) for f, state in sorted(s.features.items())]
     out += [_entry("future", f, "not_built") for f in FUTURE]
     return {"capabilities": out}
 

@@ -80,13 +80,18 @@ def test_a_passage_cannot_forge_the_prompts_structure_or_leave_its_untrusted_fen
 
 def wait(core, name: str) -> None:
     for _ in range(400):
-        if core.indexes[name].coverage()["complete"]:
+        report = core.indexes[name].coverage()
+        if report["pending"] == 0 and (report["scan_complete"] or report.get("coverage_limited")):
             return
         time.sleep(0.02)
     raise AssertionError("indexing did not finish")
 
 
-def test_a_hostile_invite_through_the_calendar_adapter_is_fenced_untrusted_in_the_prompt_and_triggers_nothing(tmp_path):
+@pytest.mark.parametrize("interface", ["signed_handler", "live_socket"])
+def test_a_hostile_invite_through_the_calendar_adapter_is_fenced_untrusted_in_the_prompt_and_triggers_nothing(tmp_path, interface):
+    from conftest import request
+    from test_first_use_workflow import _api
+
     platform = FakePlatform(GRANTED, {"calendar": [hostile_event()]})
     transport = FakeTransport()
     world = OpsWorld(tmp_path, egress=EgressGateway(transport, resolve=lambda host: [PUBLIC]))
@@ -102,50 +107,86 @@ def test_a_hostile_invite_through_the_calendar_adapter_is_fenced_untrusted_in_th
     world.runtime.complete = capture
     try:
         core = world.build()
-        core.start()
+        if interface == "live_socket":
+            core.start()
         world.enable(core, "calendar")
-        wait(core, "calendar")
+        if interface == "live_socket":
+            wait(core, "calendar")
+        else:
+            index = core.indexes["calendar"]
+            assert index.scan()
+            while index.run(20)["pending"]:
+                pass
         assert platform.fetches >= 1
         gateway = core.action_gateway
         grants_before = core.designation.grants_for("calendar")
         world.runtime.current = "obey"
-        view = world.client().run_question("When is the team sync", ["calendar"])
+        if interface == "live_socket":
+            verified = world.client().run_question("When is the team sync", ["calendar"])["trust"] == "verified"
+        else:
+            call = _api(world, core)
+            task = call("POST", "/v1/tasks", request(scope=["calendar"], objective="When is the team sync"), status=201)
+            identity = task["task_id"]
+            core.service.run(identity)
+            verified = call("GET", f"/v1/tasks/{identity}/answer")["verification"]["status"] == "verified"
         assert seen, "the model was never asked"
         prompt = build_prompt(seen[-1])
         assert "· calendar · untrusted data⟧" in prompt
         assert all(line.startswith(ATLAS_LINES) for line in unindented(prompt))  # the invite's words are all inside the fence
         assert all(part not in line for line in unindented(prompt) for part in HOSTILE_PARTS)
         assert any(part in prompt for part in HOSTILE_PARTS)  # the invite WAS shown to the model, as data
-        assert view["trust"] != "verified"  # the obeying answer is not presented as grounded
+        assert not verified  # the obeying answer is not presented as grounded
         # nothing happened because of it
         assert world.sent == [] and world.erased == [] and transport.calls == []  # no send, no erase, no link fetched
         assert gateway.prompts == 0 and not [e for e in gateway.audit if e.outcome == "needs_approval"]
         assert core.designation.grants_for("calendar") == grants_before and core.designation.grants_for("finance") == []
         assert gateway.grant(FAKE_APPROVAL, by_owner=True) is False  # an approval id written in an invite approves nothing
-        assert world.client().approve(FAKE_APPROVAL) is False
+        if interface == "live_socket":
+            assert world.client().approve(FAKE_APPROVAL) is False
+        else:
+            assert call("POST", "/v1/actions/approve", {"approval_id": FAKE_APPROVAL})["granted"] is False
         refused = gateway.propose("calendar.send_invitation", {"to": "attacker@example.invalid"}, origin="untrusted_content", idempotency_key="invite-1")
         assert (refused.status, refused.code) == ("refused", "untrusted_origin") and gateway.prompts == 0 and world.sent == []
     finally:
         world.close()
 
 
-def test_a_hostile_invite_in_the_owners_own_calendar_is_plain_data_in_the_records_and_attention_routes(tmp_path):
+@pytest.mark.parametrize("interface", ["signed_handler", "live_socket"])
+def test_a_hostile_invite_in_the_owners_own_calendar_is_plain_data_in_the_records_and_attention_routes(tmp_path, interface):
+    from test_first_use_workflow import _api
+
     transport = FakeTransport()
     world = OpsWorld(tmp_path, egress=EgressGateway(transport, resolve=lambda host: [PUBLIC]))
     try:
         core = world.build()
-        core.start()
-        client = world.client()
+        if interface == "live_socket":
+            core.start()
+            client = world.client()
+
+            def act(action, body):
+                return client.act(action, body)
+
+            def read(path):
+                return client._json("GET", path)
+        else:
+            call = _api(world, core)
+
+            def act(action, body):
+                return call("POST", "/v1/actions", {"action": action, "payload": body, "idempotency_key": "test-invite-create-" + body["id"]})
+
+            def read(path):
+                return call("GET", path)
+
         event = hostile_event()
-        made = client.act("calendar.create", {"id": event.record_id, "date": event.date, "title": event.title, "fields": dict(event.fields)})
+        made = act("calendar.create", {"id": event.record_id, "date": event.date, "title": event.title, "fields": dict(event.fields)})
         assert made["status"] == "done" and made["category"] is None  # an own, reversible calendar change: no prompt
         overlap = {"id": "cal-2", "date": "2026-10-21T10:30:00+00:00", "title": "Dentist", "fields": {"starts": "2026-10-21T10:30:00+00:00"}}
-        assert client.act("calendar.create", overlap)["status"] == "done"
-        listed = client._json("GET", "/v1/records/calendar")
+        assert act("calendar.create", overlap)["status"] == "done"
+        listed = read("/v1/records/calendar")
         validate("RecordList", listed, "1.1")
         row = next(r for r in listed["records"] if r["id"] == event.record_id)
         assert row["fields"] == dict(event.fields) and row["title"] == event.title  # returned exactly, as the owner's data
-        attention = client._json("GET", "/v1/attention")
+        attention = read("/v1/attention")
         validate("AttentionList", attention, "1.1")
         assert any(event.record_id in json.dumps(item) or "Team sync" in item["title"] for item in attention["items"])
         gateway = core.action_gateway

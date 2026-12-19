@@ -1,3 +1,4 @@
+import AppKit
 import AtlasKit
 import SwiftUI
 
@@ -9,7 +10,9 @@ extension Color {
 struct Theme {
     let colors: SemanticColors
 
-    init(_ scheme: ColorScheme) { colors = Tokens.colors(scheme == .dark ? .dark : .light) }
+    init(_ scheme: ColorScheme, contrast: ColorSchemeContrast) {
+        colors = Tokens.colors(scheme == .dark ? .dark : .light, increasedContrast: contrast == .increased)
+    }
 
     var background: Color { Color(colors.background) }
     var surface: Color { Color(colors.surface) }
@@ -59,7 +62,8 @@ struct MotionModifier: ViewModifier {
     let value: AnyHashable
 
     func body(content: Content) -> some View {
-        content.animation(.easeInOut(duration: Tokens.Motion.duration(Tokens.Motion.standard, reduceMotion: reduceMotion)), value: value)
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: Tokens.Motion.standard)
+        return content.animation(animation, value: value)
     }
 }
 
@@ -68,4 +72,61 @@ extension View {
 
     /// One reading column: a comfortable maximum line length, centred.
     func readingColumn() -> some View { frame(maxWidth: Metrics.readingWidth, alignment: .leading).frame(maxWidth: .infinity) }
+}
+
+/// Keep actions in their reading order when a narrow pane or a large system font no longer fits a row.
+struct AdaptiveControlRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Space.sm, content: content)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.sm, content: content)
+                VStack(alignment: .leading, spacing: Space.sm, content: content)
+            }
+        }
+    }
+}
+
+/// Only the local foreground can disclose a protected presentation to the screen or accessibility tree.
+struct ForegroundPrivacyCover: ViewModifier {
+    static let preferenceKey = "atlas-hide-inactive-mac-content"
+    @AppStorage(ForegroundPrivacyCover.preferenceKey) private var ownerEnabled = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var appActive = false
+    let alwaysProtect: Bool
+
+    func body(content: Content) -> some View {
+        let hidden = (alwaysProtect || ownerEnabled) && (!appActive || scenePhase == .background)
+        content
+            .opacity(hidden ? 0 : 1)
+            .accessibilityHidden(hidden)
+            .allowsHitTesting(!hidden)
+            .disabled(hidden)
+            .overlay {
+                if hidden {
+                    ZStack {
+                        Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+                        Label("Atlas is hidden while inactive", systemImage: "lock")
+                            .padding(Space.md)
+                    }
+                }
+            }
+            .onAppear { appActive = NSApplication.shared.isActive }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+                appActive = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                appActive = true
+            }
+    }
+}
+
+extension View {
+    func atlasForegroundPrivacy(always: Bool = false) -> some View {
+        modifier(ForegroundPrivacyCover(alwaysProtect: always))
+    }
 }

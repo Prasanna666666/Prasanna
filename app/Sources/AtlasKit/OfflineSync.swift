@@ -15,6 +15,12 @@ public protocol BlobStore: AnyObject {
     /// True only if the bytes are really stored. A store that could not keep them says so; nothing may be reported as saved otherwise.
     @discardableResult func save(_ data: Data) -> Bool
     func erase()
+    /// A read failure is not proof of absence. Real protected stores check existence without reading content.
+    func confirmedAbsent() -> Bool
+}
+
+public extension BlobStore {
+    func confirmedAbsent() -> Bool { load() == nil }  // simple memory stores only
 }
 
 public final class MemoryBlob: BlobStore {
@@ -25,25 +31,70 @@ public final class MemoryBlob: BlobStore {
     public func erase() { data = nil }
 }
 
+public struct QueuedChangeReview: Codable, Equatable, Identifiable {
+    public let operation: QueuedOperation
+    public let conflict: Bool
+    public let outcomeUnknown: Bool?
+    public var id: String { operation.opID }
+
+    public var area: String {
+        operation.name.split(separator: ".").first.flatMap { OwnDomain(rawValue: String($0)) }?.title ?? "Saved change"
+    }
+
+    public var detail: String {
+        guard let payload = (try? JSONSerialization.jsonObject(with: operation.payload)) as? [String: Any] else { return "" }
+        let fields = payload["fields"] as? [String: Any] ?? [:]
+        return [payload["title"] as? String, fields["title"] as? String, fields["text"] as? String, payload["id"] as? String]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
 public final class OfflineQueue {
     public static let maxOperations = 500
     /// One operation's payload may be no larger than this, and one request carries no more than `maxBatchBytes` of them, so a request is always inside the Core's and the relay's body cap and the queue always makes progress.
     public static let maxOperationBytes = 16_000
     public static let maxBatchBytes = 48_000
     public private(set) var operations: [QueuedOperation]
+    public private(set) var needsReview: [QueuedChangeReview] = []
+    private struct Snapshot: Codable {
+        let pending: [QueuedOperation]
+        let review: [QueuedChangeReview]
+    }
     /// True when stored queue bytes exist but cannot be read. The queue then refuses new work and never writes over them, so what the owner saved can still be recovered.
     public private(set) var damaged = false
     private let store: BlobStore
+    private var waitingForProtectedBytes = false
 
     public init(store: BlobStore) {
         self.store = store
         operations = []
-        guard let data = store.load() else { return }
-        if let decoded = try? JSONDecoder().decode([QueuedOperation].self, from: data) { operations = decoded } else { damaged = true }
+        readInitial()
+    }
+
+    private func readInitial() {
+        guard let data = store.load() else {
+            waitingForProtectedBytes = !store.confirmedAbsent()
+            damaged = waitingForProtectedBytes
+            return
+        }
+        waitingForProtectedBytes = false
+        damaged = false
+        let decoder = JSONDecoder()
+        if let decoded = try? decoder.decode(Snapshot.self, from: data),
+           decoded.pending.count <= Self.maxOperations, decoded.review.count <= Self.maxOperations {
+            operations = decoded.pending
+            needsReview = decoded.review
+        } else if let decoded = try? decoder.decode([QueuedOperation].self, from: data), decoded.count <= Self.maxOperations {
+            operations = decoded
+        } else { damaged = true }
+    }
+
+    func protectedDataMayBeAvailable() {
+        if waitingForProtectedBytes { readInitial() }
     }
 
     private func persist() -> Bool {
-        guard !damaged, let data = try? JSONEncoder().encode(operations) else { return false }
+        guard !damaged, let data = try? JSONEncoder().encode(Snapshot(pending: operations, review: needsReview)) else { return false }
         return store.save(data)
     }
 
@@ -89,16 +140,37 @@ public final class OfflineQueue {
         operations.map { ["op_id": $0.opID, "name": $0.name, "payload": (try? JSONSerialization.jsonObject(with: $0.payload)) ?? [:]] }
     }
 
-    func remove(_ ids: Set<String>) {
-        let before = operations
+    @discardableResult
+    func remove(_ ids: Set<String>, keeping review: [QueuedChangeReview] = []) -> Bool {
+        guard needsReview.count + review.count <= Self.maxOperations,
+              review.allSatisfy({ ids.contains($0.id) }) else { return false }
+        let before = operations, reviewBefore = needsReview
         operations.removeAll { ids.contains($0.opID) }
-        if !persist() { operations = before }  // the Core has them; if this phone could not record that, they stay and are answered as duplicates next time, never lost
+        needsReview.append(contentsOf: review)
+        guard persist() else {
+            operations = before
+            needsReview = reviewBefore
+            return false
+        }
+        return true
+    }
+
+    func discardReviewed(_ id: String) -> Bool {
+        let before = needsReview
+        needsReview.removeAll { $0.id == id }
+        guard needsReview != before, persist() else {
+            needsReview = before
+            return false
+        }
+        return true
     }
 
     func clear() {
         operations = []
+        needsReview = []
+        waitingForProtectedBytes = false
         store.erase()
-        damaged = store.load() != nil
+        damaged = !store.confirmedAbsent()
     }
 }
 
@@ -151,6 +223,30 @@ public enum SyncResults {
         Set((response["results"] as? [[String: Any]] ?? []).compactMap { $0["op_id"] as? String })
     }
 
+    /// A response may clear work only for the exact outstanding batch, once per submitted ID.
+    public static func confirms(_ response: [String: Any], batch: [QueuedOperation]) -> Bool {
+        guard !batch.isEmpty, let rows = response["results"] as? [[String: Any]], rows.count == batch.count else { return false }
+        let expected = Set(batch.map(\.opID))
+        let allowed: Set<String> = ["applied", "duplicate", "conflict", "rejected"]
+        var seen = Set<String>()
+        return rows.allSatisfy { row in
+            guard let id = row["op_id"] as? String, expected.contains(id), seen.insert(id).inserted,
+                  let status = row["status"] as? String, allowed.contains(status) else { return false }
+            return true
+        } && seen == expected
+    }
+
+    /// Keep the original local changes for conflicts and final refusals, never silently discard their values.
+    public static func review(_ response: [String: Any], batch: [QueuedOperation]) -> [QueuedChangeReview] {
+        guard confirms(response, batch: batch), let rows = response["results"] as? [[String: Any]] else { return [] }
+        let byID = Dictionary(uniqueKeysWithValues: batch.map { ($0.opID, $0) })
+        return rows.compactMap { row in
+            guard let id = row["op_id"] as? String, let operation = byID[id], let status = row["status"] as? String,
+                  status == "conflict" || status == "rejected" else { return nil }
+            return .init(operation: operation, conflict: status == "conflict", outcomeUnknown: row["code"] as? String == "outcome_unknown")
+        }
+    }
+
     /// A device the Core no longer knows or that was revoked has every operation rejected with `device_not_allowed`.
     public static func isRevoked(_ response: [String: Any]) -> Bool {
         let rows = response["results"] as? [[String: Any]] ?? []
@@ -165,7 +261,12 @@ public struct CachedRecords: Codable, Equatable {
 
     public let fetchedAt: Date
     public let rows: [Row]
+    public var total: Int? = nil  // older caches may not know whether they held the whole list
+    public var pairingBinding: String? = nil  // old unbound caches are never shown
 
-    public func isExpired(now: Date) -> Bool { now.timeIntervalSince(fetchedAt) > Self.timeToLive }
+    public func isExpired(now: Date) -> Bool {
+        let age = now.timeIntervalSince(fetchedAt)
+        return age < 0 || age >= Self.timeToLive  // a clock rollback cannot extend offline access
+    }
     public func records() -> [OwnRecord] { rows.map { OwnRecord(id: $0.id, title: $0.title, date: $0.date, version: $0.version, fields: $0.fields) } }
 }

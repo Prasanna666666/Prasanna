@@ -36,8 +36,72 @@ final class UnreadableFilesTests: XCTestCase {
         }
     }
 
+    func testPartiallyReadablePresentationExplainsTheMissingParts() throws {
+        let row: [String: Any] = [
+            "source_type": "documents", "file_id": "d" + String(repeating: "a", count: 24),
+            "format": "pptx", "reason_code": "unread_document_parts"
+        ]
+        let listing = try XCTUnwrap(UnreadableFileList(["files": [row], "truncated": false]))
+        XCTAssertFalse(listing.files[0].canPreviewPageImage)
+        let words = UnreadableFiles.lines(["files": [row], "truncated": false]).joined()
+        XCTAssertTrue(words.hasPrefix("A PowerPoint presentation"))
+        XCTAssertTrue(words.contains("not notes, hidden slides, charts or embedded content"))
+    }
+
+    func testOnlyScannedPDFRowsOfferTemporaryImagePreview() throws {
+        let cases = [("pdf", "ocr_required"), ("pdf", "encrypted"), ("docx", "ocr_required")]
+        let rows: [[String: Any]] = cases.enumerated().map { index, pair in
+            ["source_type": "documents", "file_id": "d" + String(repeating: String(index), count: 24),
+             "format": pair.0, "reason_code": pair.1]
+        }
+        let listing = try XCTUnwrap(UnreadableFileList(["files": rows, "truncated": false]))
+        XCTAssertEqual(listing.files.map(\.canPreviewPageImage), [true, false, false])
+        XCTAssertTrue(listing.files.allSatisfy { !$0.retryable })
+    }
+
+    func testOnlyValidOrderedScannedPDFPagesAreOffered() throws {
+        let template: [String: Any] = [
+            "source_type": "documents", "file_id": "d" + String(repeating: "a", count: 24),
+            "format": "pdf", "reason_code": "ocr_required", "review_page_count": 3,
+        ]
+        for (input, expected) in [([2, 5], [2, 5]), ([5, 2], []), ([2, 2], []), ([0, 2], []), ([2, 2001], [])] {
+            let row = template.merging(["pages_needing_review": input]) { _, new in new }
+            let list = try XCTUnwrap(UnreadableFileList(["files": [row], "truncated": false]))
+            XCTAssertEqual(list.files.first?.reviewPages, expected)
+        }
+    }
+
     func testAnEmptyListAndAnUnknownCodeAreSaidPlainly() {
         XCTAssertEqual(UnreadableFiles.lines(["files": [], "truncated": false]), ["No unreadable files have been reported. Check indexing status for coverage."])
         XCTAssertEqual(UnreadableFiles.lines(["files": [["format": "new_kind", "reason_code": "new_reason"]], "truncated": false]), ["A file could not be read."])
     }
+
+    func testWorkbookLimitationsMentionCellsRatherThanDocumentHeaders() {
+        let text = UnreadableFiles.explanation(["format": "xlsx", "reason_code": "unread_document_parts"])
+        XCTAssertTrue(text.hasPrefix("An Excel workbook was read only in part."))
+        XCTAssertTrue(text.contains("supported cell values"))
+        XCTAssertTrue(text.contains("not formulas"))
+        XCTAssertFalse(text.contains("unread_document_parts"))
+    }
+}
+
+extension UnreadableFilesTests {
+    func testReasonsHaveStableFiltersAndOnlyTransientFailuresCanBeRetried() {
+        XCTAssertEqual(UnreadableCategory.classify("unsupported_format"), .unsupported)
+        XCTAssertEqual(UnreadableCategory.classify("ocr_required"), .scanned)
+        XCTAssertEqual(UnreadableCategory.classify("timeout"), .retryable)
+        XCTAssertEqual(UnreadableCategory.classify("encrypted"), .other)
+    }
+    func testFailedMailMessageDoesNotOfferFileIdentificationOrRetry() throws {
+        let listing = try XCTUnwrap(UnreadableFileList(["files": [[
+            "source_type": "mail", "file_id": "m" + String(repeating: "a", count: 24),
+            "format": "message", "reason_code": "extraction_failed"
+        ]], "truncated": false]))
+        let row = try XCTUnwrap(listing.files.first)
+        XCTAssertFalse(row.identifiable)
+        XCTAssertFalse(row.retryable)
+        XCTAssertFalse(row.canPreviewPageImage)
+        XCTAssertTrue(row.explanation.contains("Attachments are not inspected."))
+    }
+
 }

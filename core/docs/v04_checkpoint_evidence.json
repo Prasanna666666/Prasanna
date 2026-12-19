@@ -93,6 +93,14 @@
  ],
  "PRD-1-10": [
   [
+   "core/tests/test_api_v11.py",
+   "test_private_memory_can_save_the_exact_inspected_citation_and_keep_its_provenance_after_correction"
+  ],
+  [
+   "core/tests/test_api_v11.py",
+   "test_explicit_citation_context_is_owner_only_and_cannot_cross_the_cited_page"
+  ],
+  [
    "core/tests/test_evidence_answer.py",
    "test_a_citation_resolves_to_the_exact_text_by_page_block_message_part_and_span"
   ],
@@ -162,6 +170,14 @@
   ]
  ],
  "PRD-3-01": [
+  [
+   "core/tests/test_space_work.py",
+   "test_space_pin_discovers_recorded_deadline_does_not_duplicate_source_and_withholds_after_edit"
+  ],
+  [
+   "core/tests/test_space_work.py",
+   "test_space_citation_reopens_across_restart_but_never_carries_restored_or_withdrawn_access"
+  ],
   [
    "app/Tests/AtlasKitTests/DesignSystemTests.swift",
    "testOnlyAvailableDestinationsAreListedAndTheOrderIsFixed"
@@ -291,11 +307,23 @@
  ],
  "PRD-4-08": [
   [
+   "core/tests/test_photo_timeline.py",
+   "test_selected_photo_rechecks_its_exact_old_second_before_recent_match_limit"
+  ],
+  [
+   "core/tests/test_swift_app_sources.py",
+   "test_persistent_archive_topics_are_opt_in_encrypted_revision_bound_and_reaped_on_withdrawal"
+  ],
+  [
    "core/tests/test_macos_sources.py",
    "test_a_denied_or_undecided_permission_gives_an_empty_source_and_a_granted_one_lists_newest_first"
   ]
  ],
  "PRD-4-09": [
+  [
+   "core/tests/test_github_issues.py",
+   "test_github_link_and_issue_read_are_current_owner_only_and_cannot_write_or_return_private_token"
+  ],
   [
    "core/tests/test_connectors.py",
    "test_the_catalogue_is_data_and_every_integration_states_its_scopes_offline_retention_and_failure_behaviour"
@@ -486,6 +514,14 @@
   ]
  ],
  "PRD-5B-02": [
+  [
+   "core/tests/test_exact.py",
+   "test_exact_offset_instants_distinguish_repeated_hours_and_microseconds"
+  ],
+  [
+   "core/tests/test_finance_entry.py",
+   "test_signed_finance_keeps_six_decimal_positions_in_storage_totals_and_exact_statement_input"
+  ],
   [
    "core/tests/test_exact.py",
    "test_arithmetic_is_exact_not_float"

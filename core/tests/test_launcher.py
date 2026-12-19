@@ -364,3 +364,38 @@ def test_a_stop_with_a_request_still_running_exits_with_status_7_and_the_next_st
     second = start()
     owner = atlas_client.AtlasClient(str(sock), Ed25519PrivateKey.generate(), OWNER_ID)
     assert owner.enrol_self(bootstrap_code=second.bootstrap_code)["role"] == "owner"
+
+
+@pytest.mark.parametrize("drained", [True, False])
+def test_private_socket_refusal_closes_core_without_announcing_readiness(tmp_path, monkeypatch, capsys, drained):
+    import io
+
+    from atlas_core import launcher, serve
+    from atlas_core.transport import PrivateSocketUnavailable
+
+    calls = []
+
+    class FakeCore:
+        def start(self):
+            calls.append("start")
+            raise PrivateSocketUnavailable("internal-location-should-not-appear")
+
+        def close(self):
+            calls.append("close")
+            return drained
+
+    def unexpected_relay(*_args):
+        pytest.fail("relay start must not follow a socket refusal")
+
+    pipe = io.StringIO("")
+    monkeypatch.setattr(serve.sys, "stdin", pipe)
+    monkeypatch.setattr(serve, "_open_core", lambda *_args: FakeCore())
+    monkeypatch.setattr(serve, "_start_relay", unexpected_relay)
+    status = serve.main(["--data-dir", str(tmp_path), "--socket", str(tmp_path / "atlas.sock")])
+    if drained:
+        assert status == launcher.EXIT_PRIVATE_SOCKET_UNAVAILABLE == serve.EXIT_PRIVATE_SOCKET_UNAVAILABLE
+        assert launcher.START_REFUSALS[status] == "private_socket_unavailable"
+    else:
+        assert status == serve.EXIT_SHUTDOWN_INCOMPLETE
+    assert calls == ["start", "close"] and pipe.closed
+    assert capsys.readouterr() == ("", "")

@@ -29,6 +29,22 @@ This register distinguishes explicit owner decisions from architecture recommend
 | G-019 | Language support and evaluation requirement: Atlas is intended to support English, Dutch and other languages present in the owner's documents. Support is measured per language and reported honestly; no language is claimed as supported until measured. | DECIDED | Evaluate readers, OCR, retrieval, local model and answer quality per language; disclose unsupported paths or inadequate confidence. No fixed language list in code |
 | G-020 | Local model strategy: use a ~27B-parameter main-model class, Apple MLX for local inference, and visibly identify the model that answered. | DECIDED — direction (2026-11-20); exact stack ratified under G-O01 (2026-11-22) | The selected hardware, model roles, fallback-by-capability, deterministic routing, context and quantisation policy are recorded in §8. This is an architecture selection, not proof of MLX compatibility, performance, memory fit or production readiness; those require target-Mac gates. MLX is Apple-silicon-only; Linux CI uses a deterministic stub. Model identity (model ID, role and runtime only; never prompt/content) is now exposed through the additive API 1.1 `ModelDescriptor` and the content-free `model.routed` event. This is implementation evidence, not proof that the selected models run acceptably on the target Mac. Every routed model call re-enters the same policy gate; model selection cannot widen permissions. |
 
+## 1A. Stage 0 baseline: resolved product decisions and later gates
+
+The Stage 0 baseline needs the choices below, not the later validation of an implementation, hardware/runtime testing or authorization to ship. Each dependency points to the owner decision that already established the baseline. This is a reconciliation of the historical specification scope, not new owner approval.
+
+| Baseline dependency | Existing authority | Governing specification |
+|---|---|---|
+| One personal Atlas application, broad domain scope, shared experience | G-001, G-002, G-004, G-011, G-013, G-014 | [PRD](PRD.md) and [UI/UX specification](UI_UX_SPECIFICATION.md) |
+| macOS first, future iOS only, local inference, no silent cloud fallback | G-003, G-005, G-018, G-O17 | [Target architecture](TARGET_ARCHITECTURE.md) and [Network policy](INTERNET_AND_NETWORK_POLICY.md) |
+| Bounded autonomy, governed memory, cited facts, and private Finance and Health controls | G-006, G-007, G-009, G-021, G-022 | [PRD](PRD.md), [Memory, Privacy and Knowledge](MEMORY_PRIVACY_KNOWLEDGE.md), and [Network policy](INTERNET_AND_NETWORK_POLICY.md) |
+| First slice, Mail attachment boundary, and Get Started consent | G-O09, G-024, G-025 | [PRD](PRD.md) and [Use-case register](USE_CASE_REGISTER.md) |
+| Public research separate from private sources and off until explicitly enabled | G-003, G-023 | [Network policy](INTERNET_AND_NETWORK_POLICY.md) |
+| Closed approval categories and explicit treatment of untrusted content | G-022, G-026 | [PRD §4.4](PRD.md#44-actions-and-autonomy), [Use-case register](USE_CASE_REGISTER.md), and [Delivery protocol](DELIVERY_PROTOCOL.md) |
+| Quality and language claims require measured evidence | G-012, G-019, G-020 | [PRD](PRD.md), [Target architecture](TARGET_ARCHITECTURE.md), and [Delivery protocol](DELIVERY_PROTOCOL.md) |
+
+The open decisions below remain open at their specified gate. Storage/recovery (G-O02/G-O05), integrations (G-O03/G-O10), roadmap priorities (G-O08), numerical release thresholds (G-O07), OS/distribution and long-term runtime (G-O11/G-O12/G-O20), notifications (G-O06), legacy mapping (G-O13), and mobile topology/offline/distribution (G-O04/G-O14/G-O15/G-O16) do not change the resolved Stage 0 product baseline. They are **not** authorized, answered, or waived by completing these documents. A production model pack, notarized Mac install, hosted acceptance and the owner's verification are not implied.
+
 ## 2. Architecture recommendations
 
 | ID | Recommendation | Status | Rationale |
@@ -153,7 +169,9 @@ G-015 is superseded by G-021 and remains only as historical rationale. G-008 sti
 
 The fallback chain is capability-aware: text tasks use Gemma 4 26B-A4B → GPT-OSS-20B → Gemma 4 12B; tasks requiring image/audio capability use Gemma 4 26B-A4B → Gemma 4 12B. If no eligible model can satisfy the required modality and policy gates, Atlas reports local model unavailability rather than dropping input or using a remote model.
 
-**Excluded from the planned dependency graph:** Qwen; Ministral 3 14B as a supposed fast tier (it is a dense-model comparator only if separately benchmarked); and Nemotron 3 Nano (optional research candidate only after a separate licence and lineage review). No resident coding model and no default small-model router.
+**Owner model-origin constraint (reconfirmed 18 December 2026):** Exclude models developed by Chinese organizations from Atlas’s model shortlist, release and fallback, including derivative weights of those models. Check the original developer and base-model lineage before approving a package; the mirror or quantization publisher is not the model developer. Unknown lineage is not eligible until clarified. No scope, hardware, approval, or inference-policy change follows from model recency.
+
+**Also excluded from the planned dependency graph:** Ministral 3 14B as a supposed fast tier (it is a dense-model comparator only if separately benchmarked); and Nemotron 3 Nano (optional research candidate only after a separate licence and lineage review). No resident coding model and no default small-model router.
 
 ### 8.3 Routing, verification and resource policy
 
@@ -193,3 +211,10 @@ The purchase-window smoke test is a separate hardware check: load the primary at
 ## 9. Status reconciliation — 2026-11-25
 
 The G-O09 row above now records the later bounded Stage 2 acceptance and its exact commit. Stage 2 acceptance is limited to the reviewed Core scope; it is not production/release sign-off and does not transfer to later commits. Stage 3 remains authorised but not accepted. Stage 4–8 implementation work was separately authorised by the owner on 2026-11-23 for the single shared PR #8 branch; that authorisation does not constitute architect review, stage acceptance or release approval. See `HANDOVER.md` for the live status register and `core/docs/STAGES_4_TO_8.md` for the developer evidence report.
+
+## 18 December 2026: find files and mail without an Atlas indexing prerequisite
+
+The owner directed Atlas to avoid the indexing path. The ordinary Mac app no longer configures bulk Documents or Apple Mail indexing at startup. Existing index code and explicit CLI inputs are retained for developer fixtures and non-default compatibility, not used as a fallback when a quick lookup fails. Original files, old caches, and permissions are not deleted by this change.
+
+- For files, query the existing [Spotlight metadata service](https://developer.apple.com/documentation/foundation/nsmetadataquery) only inside a folder the owner selected for that search. Candidate metadata is not evidence. Open one selected, unchanged local file at a time; direct selection works without Spotlight. Disclose timeouts and capped or empty results, never imply full-library coverage. Image and PDF page previews remain a separate explicit action.
+- For mail, the offline fallback reads one selected Apple Mail export's main plain-text body and never substitutes attachments or HTML. The supported product direction is optional read-only provider search (Gmail or Outlook): do not create an Atlas inbox index. Send only the owner-approved search text to the connected provider; don't append private context from other Atlas sources. Retrieve bounded, selected matches and label coverage, check the exact message before quoting, and keep model inference local. Provider OAuth, actual mail search and native first-use verification are separate deliverables and are not demonstrated by the export fallback.

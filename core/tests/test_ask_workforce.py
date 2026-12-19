@@ -1,0 +1,142 @@
+"""Live signed owner route, durable receipt, and policy-safe specialist boundaries (synthetic sources)."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+from conftest import request
+from test_domains import DomainWorld
+
+from atlas_core.api import Request
+from atlas_core.ask_workforce import collect
+from atlas_core.gate import Retrieved
+from atlas_core.identity import sign_request
+
+
+def _call(world, core, method, path, body=b"", client="client-mac-0001"):
+    headers = sign_request(world.key, client, method, path, body, world.clock(), version="1.1")
+    reply = core.api.handle(Request(method, path, headers, body))
+    return reply.status, json.loads(reply.body)
+
+
+def test_owner_specialist_question_is_durable_and_real_ask_cites_exact_source(tmp_path):
+    world = DomainWorld(tmp_path)
+    world.clients.register("phone-device-0001", world.key.public_key(), owner=False)
+    try:
+        # Keep one synthetic document as the only matching evidence.
+        for fixture in world.docs.iterdir():
+            fixture.unlink()
+        (world.docs / "quote.txt").write_text("The service total is 412.30 EUR.")
+        core = world.build()
+        world.enable(core, "documents", "notes")
+        for source in ("documents", "notes"):
+            core.indexes[source].scan()
+            core.indexes[source].run(10)
+        body = json.dumps(request(["documents", "notes"], objective="What is the service total?")).encode()
+        endpoint = "/v1/ask/specialists"
+        assert _call(world, core, "POST", endpoint, body, "phone-device-0001")[0] == 403
+        status, task = _call(world, core, "POST", endpoint, body)
+        assert status == 201
+        ident = task["task_id"]
+        assert _call(world, core, "POST", endpoint, body)[1]["task_id"] == ident
+        assert _call(world, core, "POST", "/v1/tasks", body)[0] == 409
+        assert _call(world, core, "GET", f"/v1/tasks/{ident}/specialists")[1]["specialists"] == [
+            {"source_type": "documents", "role": "documents", "state": "queued", "checked": False},
+            {"source_type": "notes", "role": "knowledge", "state": "queued", "checked": False},
+        ]
+        # Restart before the queued work runs. Its mode, original grants and task identity survive.
+        core.close()
+        world.cores.remove(core)
+        core = world.build()
+        world.runtime.current = "rent"
+        settled = core.service.run(ident)
+        assert settled["state"] in {"completed", "partially_completed"}
+        status, receipt = _call(world, core, "GET", f"/v1/tasks/{ident}/specialists")
+        assert status == 200 and all(row["state"] == "completed" and row["checked"] for row in receipt["specialists"])
+        assert "412.30" not in repr(receipt)
+        assert _call(world, core, "GET", f"/v1/tasks/{ident}/specialists", client="phone-device-0001")[0] == 403
+        status, answer = _call(world, core, "GET", f"/v1/tasks/{ident}/answer")
+        assert status == 200 and answer["citations"] and answer["citations"][0]["evidence"]["source_type"] == "documents"
+        core.designation.withdraw("notes", "specialists-withdraw")
+        assert _call(world, core, "GET", f"/v1/tasks/{ident}/specialists")[0] == 404
+    finally:
+        world.close()
+
+
+def test_a_mis_scoped_or_failed_specialist_cannot_publish_its_parent_result():
+    moment = datetime(2026, 12, 18, tzinfo=UTC)
+    scope = frozenset({"documents", "notes"})
+
+    def read(kind):
+        return Retrieved([{"evidence": {"source_type": "mail"}}] if kind == "notes" else [], 0, (kind,))
+
+    value, rows = collect("test-owner", scope, moment + timedelta(seconds=10), lambda: moment, lambda: False, read)
+    assert value is None
+    assert {row["source_type"]: (row["state"], row["checked"]) for row in rows} == {
+        "documents": ("completed", True),
+        "notes": ("failed", False),
+    }
+
+
+def test_revoking_and_renewing_a_scope_before_work_cannot_rebind_the_saved_request(tmp_path):
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents", "notes")
+        body = json.dumps(request(["documents", "notes"], objective="show my notes")).encode()
+        status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
+        assert status == 201
+        core.designation.withdraw("notes", "old-specialists-notes")
+        world.enable(core, "notes")
+        record = core.service.run(created["task_id"])
+        assert record["state"] == "failed" and record["terminal_reason"] == "denied"
+        assert _call(world, core, "GET", f"/v1/tasks/{created['task_id']}/specialists")[0] == 404
+    finally:
+        world.close()
+
+
+def test_stopping_queued_specialist_work_never_starts_children(tmp_path):
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents", "notes")
+        body = json.dumps(request(["documents", "notes"], objective="what is in my notes")).encode()
+        status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
+        assert status == 201
+        ident = created["task_id"]
+        assert _call(world, core, "POST", f"/v1/tasks/{ident}/cancel")[0] == 200
+        assert core.service.run(ident)["state"] == "cancelled"
+        _, receipt = _call(world, core, "GET", f"/v1/tasks/{ident}/specialists")
+        assert all(row["state"] == "cancelled" and not row["checked"] for row in receipt["specialists"])
+        assert "retrieval_started" not in core.tasks.checkpoint(ident)[1]
+    finally:
+        world.close()
+
+
+def test_specialist_receipt_cannot_leave_after_a_source_changes_during_serialization(tmp_path, monkeypatch):
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents", "notes")
+        body = json.dumps(request(["documents", "notes"], objective="what is in my notes")).encode()
+        status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
+        assert status == 201
+        path = f"/v1/tasks/{created['task_id']}/specialists"
+        assert _call(world, core, "GET", path)[0] == 200
+        assert _call(world, core, "GET", path + "?other=1")[0] == 400
+        original = core.api._reply
+        observed = []
+
+        def revoke_and_regrant(status, value, contract, version="1.0"):
+            result = original(status, value, contract, version)
+            if contract == "SpecialistReceipt" and not observed:
+                assert value["specialists"]
+                observed.append(True)
+                core.designation.withdraw("notes", "specialists-lost-after-encoding")
+                world.enable(core, "notes")
+            return result
+
+        monkeypatch.setattr(core.api, "_reply", revoke_and_regrant)
+        status, refused = _call(world, core, "GET", path)
+        assert observed and status == 404 and refused["code"] == "not_found" and "specialists" not in refused
+    finally:
+        world.close()

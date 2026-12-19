@@ -1,5 +1,12 @@
 name: CI
-on: [push, pull_request]
+on:
+  # PR #8 is the CI entry point for this integration branch. Other branches and tags keep push CI.
+  push:
+    branches-ignore:
+      - genesis-stage2-foundation
+    tags:
+      - '**'
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -305,11 +312,21 @@ jobs:
           pip install -e kit -e "core[dev]" mlx-lm huggingface_hub
           python -c "from huggingface_hub import snapshot_download; print(snapshot_download('mlx-community/SmolLM-135M-Instruct-4bit', local_dir='/tmp/atlas-model'))"
           ls -la /tmp/atlas-model
-      - name: Real MLX inference inside the sandboxed worker
+      - name: Qualify real MLX in the strict Apple silicon sandbox
         working-directory: core
         env:
           ATLAS_MLX_MODEL_DIR: /tmp/atlas-model
-        run: pytest -q -p no:cacheprovider tests/test_mlx_native.py tests/test_isolated.py
+          ATLAS_TEST_STRICT_MLX_CANDIDATE: "1"
+        run: |
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test -d "$ATLAS_MLX_MODEL_DIR"
+          pytest -q -p no:cacheprovider tests/test_mlx_native.py tests/test_isolated.py
+      - name: Qualify public egress using only the reserved example domain
+        working-directory: core
+        env:
+          ATLAS_TEST_REAL_PUBLIC_EGRESS: "1"
+        run: pytest -q -p no:cacheprovider tests/test_web.py::test_real_public_egress_respects_signed_owner_and_exact_site_permission
   app:
     runs-on: macos-latest
     steps:
@@ -337,23 +354,11 @@ jobs:
           snapshot_download(
               "mlx-community/SmolLM-135M-Instruct-4bit",
               revision="642e06afe3fab57fd6cc518637c471af0a569e1e",
-              local_dir=sys.argv[1],
+              local_dir=f"{sys.argv[1]}/atlas-ci-smollm",
               allow_patterns=["*.json", "*.txt", "*.safetensors"],
           )
           PY
-            "$runtime" -I - "$model" <<'PY'
-          import sys
-          from atlas_core.isolated import IsolatedEngine
-
-          engine = IsolatedEngine("mlx")
-          try:
-              engine.load(sys.argv[1])
-              assert engine.network_denied == "launcher"
-              assert "".join(engine.stream("The capital of France is", 12)).strip()
-          finally:
-              engine.close()
-          print("The relocated app ran the public MLX test model in the isolated worker.")
-          PY
+            "$runtime" -I -B scripts/check_packaged_model.py "$model"
           fi
       - name: Scan the launch log and screenshot before publication
         id: scan_launch

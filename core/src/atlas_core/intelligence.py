@@ -14,11 +14,12 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from time import monotonic
 from typing import Protocol
 
 from .events import SafeLog, new_id
-from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode
-from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel
+from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode, pinned_priority
+from .models import EVERYDAY_ROLES, ManifestEntry, ModelRejected, ModelStore, VerifiedModel
 
 ROUTE_POLICY_VERSION = "1"
 MODES = ("default", "research")
@@ -73,9 +74,7 @@ class Router:
         for entry in sorted(self._entries.values(), key=lambda e: e.model_id):
             if need <= set(entry.capabilities):
                 by_role.setdefault(entry.role, []).append(entry)
-        order = (
-            ("deep", "primary", "multimodal_fallback", "text_fallback") if signals.mode == "research" else ("primary", "multimodal_fallback", "text_fallback")
-        )
+        order = ("deep", *EVERYDAY_ROLES) if signals.mode == "research" else EVERYDAY_ROLES
         chain = tuple(e.model_id for role in order for e in by_role.get(role, ()))
         if not chain:
             raise ModelUnavailable("capability_required")
@@ -93,7 +92,8 @@ class Scheduler:
     `acquire(kind)` blocks until a slot of that kind is free; a background request waits while an interactive one is waiting or running.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_parallel: int = MAX_CONCURRENCY) -> None:
+        self._max_parallel = max_parallel
         self._cond = threading.Condition()
         self._running = {"interactive": 0, "background": 0}
         self._waiting_interactive = 0
@@ -122,7 +122,7 @@ class Scheduler:
             return False
         if kind == "background" and self._waiting_interactive:
             return False
-        return sum(self._running.values()) < MAX_CONCURRENCY
+        return sum(self._running.values()) < self._max_parallel
 
     def release(self, kind: str) -> None:
         with self._cond:
@@ -170,7 +170,7 @@ class Gateway:
     MIN_CONTEXT = 4096
     SWITCH_WAIT_SECONDS = 30.0  # how long a request waits for another model's inference to finish before it is refused as busy
 
-    def __init__(  # noqa: PLR0913, PLR0917  (each part is a separate injected seam)
+    def __init__(  # noqa: PLR0913  (each part is a separate injected seam)
         self,
         store: ModelStore,
         router: Router,
@@ -181,16 +181,22 @@ class Gateway:
         evict: Callable[[], None] | None = None,
         log: SafeLog | None = None,
         kv_bytes_per_token: int = 0,
+        foreground_waiting: Callable[[], bool] = lambda: False,
+        warm_background_only: bool = False,
+        max_parallel: int = MAX_CONCURRENCY,
     ) -> None:
         self._store, self._router, self._rt = store, router, runtime
-        self._sched = scheduler or Scheduler()
+        self._sched = scheduler or Scheduler(max_parallel)
         self._memory, self._signals, self._evict = memory, signals or Signals, evict or (lambda: None)
         self._log = log
         self._kv = kv_bytes_per_token
+        self._foreground_waiting = foreground_waiting
+        self._warm_background_only = warm_background_only
         self.context_tokens = DEFAULT_CONTEXT
         self.background_held = (
             False  # set while memory is short: running background inference is stopped and new background requests are refused (ModelUnavailable "held")
         )
+        self._host_background_hold = False
         self._planner = DegradationPlanner()
         self._cond = threading.Condition()
         self._active: dict[str, int] = {}  # model id -> inferences running on it
@@ -212,12 +218,19 @@ class Gateway:
                 self._unload(entry.model_id)
                 raise ModelRejected("identity_changed")
             return
+        retired = self._staged.pop(entry.model_id, None)  # a forcibly interrupted worker may have lost its resident model
+        if retired is not None:
+            self._store.release(retired)
         for other in sorted(self._rt.loaded()):  # one resident model at a time (the deep tier: the primary is unloaded first): a fallback replaces, never joins
             self._unload(other)
         self._make_room(entry)
         staged = self._store.stage(self._store.verify_for_load(entry.model_id))
         try:
-            self._rt.load(staged)
+            load_bounded = getattr(self._rt, "load_with_context", None)
+            if callable(load_bounded):
+                load_bounded(staged, min(self.context_tokens, entry.context_tokens))
+            else:
+                self._rt.load(staged)
             self._staged[entry.model_id] = staged
             if not self._store.still_verified(staged):
                 raise ModelRejected("identity_changed")
@@ -253,14 +266,22 @@ class Gateway:
         return self._store.entry(model_id)
 
     # -- answering -------------------------------------------------------------------------------------------------------------------------
+    def set_host_background_hold(self, held: bool) -> None:
+        """Host pressure is independent of the model's own admission budget."""
+        with self._cond:
+            self._host_background_hold = held
+
     def generate(self, context: ModelContext) -> ModelAnswer:
         signals = self._signals()
         pinned = pinned_mode()
         if pinned is not None and pinned != signals.mode:
             signals = replace(signals, mode=pinned)  # UC-L09: the task keeps the mode it was asked under; the owner's switch applies to the next task
+        ordering = pinned_priority()
+        if ordering is not None:
+            signals = replace(signals, priority=ordering)
         route = self._router.route(signals)
         background = signals.priority == "background"
-        if background and self.background_held:
+        if background and (self.background_held or self._host_background_hold or self._foreground_waiting()):
             raise ModelUnavailable("held")
         if not self._sched.acquire(signals.priority, timeout=30):
             raise ModelUnavailable("busy")
@@ -271,7 +292,21 @@ class Gateway:
 
     def _should_stop(self, background: bool) -> bool:
         """Polled by a running inference. Only background work ever yields."""
-        return background and (self.background_held or self._switchers > 0)
+        return background and (self.background_held or self._host_background_hold or self._switchers > 0 or self._foreground_waiting())
+
+    def _run_stop_check(self, context: ModelContext, background: bool) -> Callable[[], bool]:
+        next_check = 0.0
+        lost = False
+
+        def stop() -> bool:
+            nonlocal next_check, lost
+            now = monotonic()
+            if now >= next_check and not lost:
+                next_check = now + 0.75
+                lost = not context.lease_is_current()
+            return lost or self._should_stop(background)
+
+        return stop
 
     def _acquire_model(self, entry: ManifestEntry, background: bool) -> None:
         """Wait (bounded) until nobody is using a different model, then make `entry` the loaded one and count this inference. Called with the condition held."""
@@ -290,27 +325,38 @@ class Gateway:
 
     def _run(self, route: Route, context: ModelContext, background: bool) -> ModelAnswer:
         skipped: str | None = None  # why an earlier model in the chain was not used
+        if background and self._warm_background_only:
+            with self._cond:
+                if not any(model in self._rt.loaded() for model in route.chain):
+                    raise ModelUnavailable("held")
         for position, model_id in enumerate(route.chain):
+            context.revalidate()  # a failed primary never lends its earlier authorization to a fallback
             entry = self._entry(model_id)
             try:
                 with self._cond:
+                    if background and self._warm_background_only and model_id not in self._rt.loaded():
+                        skipped = "fallback_model"
+                        continue  # optional work never hashes or loads a cold model ahead of an interactive request
                     self._acquire_model(entry, background)
                 context_tokens = min(self.context_tokens, entry.context_tokens)
                 try:
-                    answer = self._rt.complete(model_id, context, context_tokens, partial(self._should_stop, background))
+                    context.revalidate()  # queue and model load can take long enough for the exact grant to change
+                    answer = self._rt.complete(model_id, context, context_tokens, self._run_stop_check(context, background))
+                    context.revalidate()  # never return an answer grounded in a source that changed during inference
                 finally:
                     with self._cond:
                         self._active[entry.model_id] -= 1
                         self._cond.notify_all()
             except Preempted:
+                context.revalidate()  # a revoked source is not an ordinary scheduler yield
                 raise ModelUnavailable("preempted") from None
             except (RuntimeFailure, ModelRejected) as error:
                 skipped = "memory_fallback" if str(error) == "memory" else "fallback_model"
                 continue
-            first = "deep_model" if route.reason == "research_deep" else "primary_model"
-            reason = (skipped or "fallback_model") if position else first  # position > 0 only after a failure, which set `skipped`
+            main = {"research_deep": "deep_model", "primary": "primary_model"}.get(route.reason, "fallback_model")
+            reason = (skipped or "fallback_model") if position else main  # a profile with no primary may start on an approved fallback
             self._routed(context, reason, entry)
-            return replace(answer, identity=(entry.model_id, entry.role, entry.runtime))
+            return replace(answer, identity=(entry.model_id, entry.role, entry.runtime), route_reason=reason)
         self._routed(context, "model_refused", None)
         raise ModelUnavailable("no_model")
 

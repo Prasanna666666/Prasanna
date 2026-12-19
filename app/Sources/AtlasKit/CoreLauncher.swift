@@ -1,4 +1,5 @@
 #if os(macOS)
+import Darwin
 import Foundation
 import Security
 
@@ -13,13 +14,28 @@ public final class CoreLauncher {
     public static let needsOwnerSignInStatus: Int32 = 6
     /// The Core's exit status when the account's store keys belong to another data folder (`serve.EXIT_NOT_KEY_OWNER`).
     public static let notKeyOwnerStatus: Int32 = 8
+    public static let privateSocketUnavailableStatus: Int32 = 9
     public private(set) var bootstrapCode: String?
     private var process: Process?
-    private let executable: URL
+    private let executable: URL?
     private let arguments: [String]
 
-    /// `executable` and `arguments` start `python -m atlas_core.serve` (or the packaged equivalent); packaging the Core into the app is not built.
-    public init(executable: URL, arguments: [String]) { self.executable = executable; self.arguments = arguments }
+    /// A packaged app only uses its own runtime. Development may explicitly supply a test interpreter.
+    public static func runtime(requiresBundled: Bool, bundled: URL?, development: URL?) -> (executable: URL?, flags: [String]) {
+        if requiresBundled { return (bundled, ["-I", "-B"]) }
+        if let development { return (development, []) }
+        if let bundled { return (bundled, ["-I", "-B"]) }
+        return (URL(fileURLWithPath: "/usr/bin/python3"), [])
+    }
+
+    /// Only the bundle may supply a packaged app's trust key. No key means local inference is unavailable, not a fallback to a mutable key.
+    public static func modelTrustArguments(requiresBundled: Bool, bundledKey: URL?, developmentKey: URL) -> [String] {
+        guard let key = requiresBundled ? bundledKey : developmentKey else { return [] }
+        return ["--manifest-pubkey", key.path]
+    }
+
+    /// The executable may be missing in a damaged bundle; start then fails before touching Core state.
+    public init(executable: URL?, arguments: [String]) { self.executable = executable; self.arguments = arguments }
 
     /// A random code of 32 characters from the alphabet the Core accepts (`[A-Za-z0-9_-]{16,64}`).
     static func makeCode() throws -> String {
@@ -31,7 +47,7 @@ public final class CoreLauncher {
     /// Where the running Core's pid is recorded, next to its socket, so a relaunched app can find and stop a Core its predecessor left behind.
     private func pidFile(_ socket: String) -> URL { URL(fileURLWithPath: socket).deletingLastPathComponent().appendingPathComponent("core.pid") }
 
-    private static func isRunning(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
+    private static func isRunning(_ pid: Int32) -> Bool { pid > 1 && (kill(pid, 0) == 0 || errno == EPERM) }
 
     /// What the launcher writes next to the socket, and checks before it ever signals a process: the pid, WHEN that process started, and the exact socket and data folder it was started for.
     /// A pid alone is not an identity (pids are reused); an older plain-number file is not trusted at all.
@@ -66,7 +82,7 @@ public final class CoreLauncher {
 
     /// This process is the Core this app started for this socket and data folder: same start time as recorded, and the command line ends with exactly `--data-dir <folder> --socket <socket>`.
     static func verified(_ record: Recorded, socket: String) -> Bool {
-        guard record.socket == socket, !record.started.isEmpty, let now = identify(record.pid), now.started == record.started else { return false }
+        guard record.pid > 1, record.socket == socket, !record.started.isEmpty, let now = identify(record.pid), now.started == record.started else { return false }
         return now.command.contains("atlas_core.serve") && now.command.hasSuffix("--data-dir \(record.dataDir) --socket \(socket)")
     }
 
@@ -74,6 +90,7 @@ public final class CoreLauncher {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { close(fd) }
+        guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { return false }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8CString)
@@ -83,30 +100,76 @@ public final class CoreLauncher {
         return withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, length) == 0 } }
     }
 
-    /// Stop a Core a previous app instance left running (only a process that is really this Core, never an unrelated one that reused the pid). The socket file is removed ONLY once nothing answers on it:
-    /// if a listener still answers after that (the pid file was missing, malformed, stale or unmatched, so no Core was identified and stopped), the socket and the pid file are left untouched and
-    /// starting fails safely, because removing a live socket would strand the running Core while a second one is refused by the data-folder lock.
-    func reapLeftovers(socket: String) throws {
+    private static func readPIDRecord(_ file: URL) -> Recorded? {
+        let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { return nil }
+        let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_uid == geteuid(), info.st_nlink == 1,
+              (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), info.st_size > 0, info.st_size <= 4096,
+              let data = try? input.read(upToCount: 4097), data.count <= 4096 else { return nil }
+        return try? JSONDecoder().decode(Recorded.self, from: data)
+    }
+
+    /// Only a live process verified against this socket AND the requested data folder can be reaped.
+    /// The app never removes the socket. Core validates and replaces only its stale socket while holding the data-folder lock.
+    func reapLeftovers(socket: String, dataDir: String) throws {
+        var node = stat()
+        if lstat(socket, &node) == 0 {
+            guard node.st_uid == geteuid(), (node.st_mode & mode_t(S_IFMT)) == mode_t(S_IFSOCK) else {
+                throw AtlasError.local("private_socket_unavailable")
+            }
+        } else if errno != ENOENT {
+            throw AtlasError.local("private_socket_unavailable")
+        }
         let file = pidFile(socket)
-        let recorded: Recorded? = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Recorded.self, from: $0) }
-        if let record = recorded, Self.isRunning(record.pid), Self.verified(record, socket: socket) {
+        if let record = Self.readPIDRecord(file), record.dataDir == dataDir,
+           Self.isRunning(record.pid), Self.verified(record, socket: socket) {
             _ = Self.sendSignal(record.pid, SIGTERM)
             var waited = 0.0
             while Self.isRunning(record.pid), waited < Self.termGrace { Thread.sleep(forTimeInterval: 0.1); waited += 0.1 }
-            if Self.isRunning(record.pid), Self.verified(record, socket: socket) { _ = Self.sendSignal(record.pid, SIGKILL); Thread.sleep(forTimeInterval: 0.2) }  // identity is checked again: a process that changed meanwhile is never killed
+            if Self.isRunning(record.pid), Self.verified(record, socket: socket) {
+                _ = Self.sendSignal(record.pid, SIGKILL)
+                Thread.sleep(forTimeInterval: 0.2)
+            }
         }
-        if Self.isAnswering(socket: socket) { throw AtlasError.local("a Core is already answering on this socket and could not be identified as this app's own; it was left alone") }
-        if recorded.map({ !Self.isRunning($0.pid) }) ?? true { try? FileManager.default.removeItem(at: file) }  // a pid file for a process that no longer runs
-        try? FileManager.default.removeItem(atPath: socket)  // a socket file nothing listens on
+        if Self.isAnswering(socket: socket) { throw AtlasError.local("private_socket_unavailable") }
     }
 
-    public func start(dataDir: String, socket: String, timeoutSeconds: Double = 60) throws {
+    /// Save a fresh record without following or overwriting unknown pid-file occupants.
+    private static func storePIDRecord(_ record: Recorded, at file: URL) -> Bool {
+        guard !record.started.isEmpty, let data = try? JSONEncoder().encode(record), data.count <= 4096 else { return false }
+        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { return false }
+        let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try output.write(contentsOf: data)
+            try output.synchronize()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Another launch might already have replaced the record; only remove a record we still own.
+    private static func clearPIDRecord(_ record: Recorded, at file: URL) {
+        guard readPIDRecord(file) == record else { return }
+        _ = unlink(file.path)
+    }
+
+    public func start(dataDir: String, socket: String, timeoutSeconds: Double = 60, holdAppleSources: Bool = false) throws {
         if let running = process, running.isRunning { return }  // already started: starting twice must not start a second Core on the same folder
-        try reapLeftovers(socket: socket)
+        guard let executable else { throw AtlasError.local("bundled runtime unavailable") }
+        try reapLeftovers(socket: socket, dataDir: dataDir)
+        let file = pidFile(socket)
+        if let previous = Self.readPIDRecord(file), previous.socket == socket, previous.dataDir == dataDir,
+           !Self.isRunning(previous.pid) {
+            Self.clearPIDRecord(previous, at: file)
+        }
         let code = try Self.makeCode()
         let child = Process()
         child.executableURL = executable
-        child.arguments = arguments + ["--data-dir", dataDir, "--socket", socket]
+        child.arguments = arguments + (holdAppleSources ? ["--hold-apple-sources"] : []) + ["--data-dir", dataDir, "--socket", socket]
         let input = Pipe(), output = Pipe()
         child.standardInput = input
         child.standardOutput = output
@@ -115,7 +178,7 @@ public final class CoreLauncher {
         try child.run()
         try? FileManager.default.createDirectory(at: pidFile(socket).deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])  // the Core makes this folder a moment later; the record must not wait for it
         let record = Recorded(pid: child.processIdentifier, started: Self.identify(child.processIdentifier)?.started ?? "", socket: socket, dataDir: dataDir)
-        try? JSONEncoder().encode(record).write(to: pidFile(socket), options: .atomic)
+        let savedRecord = Self.storePIDRecord(record, at: file)
         do { try input.fileHandleForWriting.write(contentsOf: Data((code + "\n").utf8)) } catch { /* the child is gone: the wait below reports how it ended */ }
         try? input.fileHandleForWriting.close()
         let ready = DispatchSemaphore(value: 0)
@@ -134,22 +197,24 @@ public final class CoreLauncher {
             while child.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
             if child.isRunning { kill(child.processIdentifier, SIGKILL) }
             child.waitUntilExit()  // a Core that did not become ready is stopped and reaped, never left behind
+            if savedRecord { Self.clearPIDRecord(record, at: file) }
             // exit code 6: the Keychain would not give the store keys, which is the normal state of a Mac that restarted and has not been signed in to (FileVault stays on; no auto-login)
             // exit code 8: the store keys belong to another Atlas data folder on this Mac, so this one is not opened under them
             switch child.terminationStatus {
             case CoreLauncher.needsOwnerSignInStatus: throw AtlasError.local("Mac needs owner sign-in")
             case CoreLauncher.notKeyOwnerStatus: throw AtlasError.local("another Atlas data folder uses this Mac's keys")
+            case CoreLauncher.privateSocketUnavailableStatus: throw AtlasError.local("private_socket_unavailable")
             default: throw AtlasError.local("the Core did not start")
             }
         }
         process = child
         bootstrapCode = code
-        pidPath = pidFile(socket)
+        pidOwnership = savedRecord ? (file, record) : nil
     }
 
     /// Call once the owner is enrolled: the code is spent and must not linger.
     public func forgetCode() { bootstrapCode = nil }
-    private var pidPath: URL?
+    private var pidOwnership: (path: URL, record: Recorded)?
 
     /// Ask the Core to stop (it shuts down cleanly on SIGTERM), wait for it, kill it if it does not, and reap it so no process or zombie is left.
     public func stop() {
@@ -162,8 +227,8 @@ public final class CoreLauncher {
         }
         child.waitUntilExit()
         process = nil
-        if let path = pidPath { try? FileManager.default.removeItem(at: path) }
-        pidPath = nil
+        if let owned = pidOwnership { Self.clearPIDRecord(owned.record, at: owned.path) }
+        pidOwnership = nil
     }
 
     public var isRunning: Bool { process?.isRunning ?? false }

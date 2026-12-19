@@ -137,6 +137,197 @@ final class AccessibilityAuditTests: XCTestCase {
     /// The same audit in Dark appearance, so a contrast finding can be attributed to one appearance or both (architect review: check both).
     func testTheFirstScreenPassesTheAccessibilityAuditInDarkAppearance() throws { try audit(appearance: "Dark") }
 
+    func testWorkspaceKeyboardCommandsReachAskAndFocusTheUnsentDraft() throws {
+        let app = XCUIApplication()
+        if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }
+        app.launchEnvironment["ATLAS_UI_TEST_KEY_WINDOW"] = "1"
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+
+        let navigation = app.descendants(matching: .any)["atlas-workspace-navigation"].firstMatch
+        let firstRun = app.buttons["Continue without enabling anything"]
+        if firstRun.waitForExistence(timeout: 45) { firstRun.click() }
+        XCTAssertTrue(navigation.waitForExistence(timeout: 45), "The ready workspace is needed to exercise actual commands")
+
+        app.typeKey("2", modifierFlags: .command)
+        let field = app.textViews["atlas-mac-question-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["Home"].firstMatch.waitForExistence(timeout: 15))
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let draft = "synthetic keyboard draft"
+        app.typeText(draft)
+        XCTAssertTrue((field.value as? String)?.contains(draft) == true, "The command must focus the editor without sending the draft")
+        let secondLine = "second draft line"
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: .shift)
+        app.typeText(secondLine)
+        XCTAssertTrue((field.value as? String)?.contains(draft + "\n" + secondLine) == true, "Shift-Return inserts a new line; it never sends")
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: .option)
+        XCTAssertTrue((field.value as? String)?.contains(draft) == true, "A modified Return keeps the unsent draft")
+        XCTAssertFalse(app.buttons["Stop"].exists)
+    }
+
+    func testSwitchingAwayHidesMacWorkspaceFromAccessibilityAndRestoresTheUnsentDraft() throws {
+        let app = XCUIApplication()
+        if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }
+        app.launchEnvironment["ATLAS_UI_TEST_KEY_WINDOW"] = "1"
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+        let firstRun = app.buttons["Continue without enabling anything"]
+        if firstRun.waitForExistence(timeout: 45) { firstRun.click() }
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        let field = app.textViews["atlas-mac-question-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let draft = "unsent synthetic privacy fixture"
+        app.typeText(draft)
+        XCTAssertTrue((field.value as? String)?.contains(draft) == true)
+
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        let covered = NSPredicate { _, _ in !field.exists }
+        expectation(for: covered, evaluatedWith: nil)
+        waitForExpectations(timeout: 10)
+
+        app.activate()
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue((field.value as? String)?.contains(draft) == true)
+        XCTAssertFalse(app.buttons["Stop"].exists)
+    }
+
+    func testExploreOpensOneWorkspaceWithoutAddingTopicsToTheSidebar() throws {
+        let app = XCUIApplication()
+        if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }
+        app.launchEnvironment["ATLAS_UI_TEST_KEY_WINDOW"] = "1"
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+        let firstRun = app.buttons["Continue without enabling anything"]
+        if firstRun.waitForExistence(timeout: 40) { firstRun.click() }
+        let nav = app.descendants(matching: .any)["atlas-workspace-navigation"].firstMatch
+        XCTAssertTrue(nav.waitForExistence(timeout: 40))
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["Test cricket"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Sports and events"].exists && app.buttons["AI news"].exists)
+        XCTAssertFalse(nav.staticTexts["Test cricket"].exists)
+        app.buttons["Test cricket"].click()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
+        app.buttons["Done"].click()
+        let currentAffairs = app.buttons["Current affairs"]
+        XCTAssertTrue(currentAffairs.waitForExistence(timeout: 15))
+        XCTAssertFalse(nav.staticTexts["Current affairs"].exists)
+        currentAffairs.click()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Compare sources you choose")).firstMatch.exists)
+
+    }
+
+    func testReopeningAtlasWaitsForLocalAreasBeforeRestoringCalendar() throws {
+        let app = XCUIApplication()
+        if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }
+        app.launchEnvironment["ATLAS_UI_TEST_KEY_WINDOW"] = "1"
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+        let firstRun = app.buttons["Continue without enabling anything"]
+        if firstRun.waitForExistence(timeout: 45) { firstRun.click() }
+        let nav = app.descendants(matching: .any)["atlas-workspace-navigation"].firstMatch
+        XCTAssertTrue(nav.waitForExistence(timeout: 45))
+        let go = app.menuBars.menuBarItems["Go"]
+        XCTAssertTrue(go.waitForExistence(timeout: 30))
+        go.click()
+        let calendar = go.menuItems["Calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 30))
+        calendar.click()
+        let recordAction = app.buttons["atlas-add-record"]
+        XCTAssertTrue(recordAction.waitForExistence(timeout: 15))
+        app.terminate()
+        app.launch()
+        app.activate()
+        XCTAssertTrue(app.buttons["atlas-add-record"].waitForExistence(timeout: 45), "The available saved area returns after discovery.")
+        XCTAssertTrue(app.staticTexts["Calendar"].firstMatch.exists)
+    }
+
+    func testGroceryActionsHaveSeparateRecordSpecificAccessibilityTargets() throws {
+        let app = XCUIApplication()
+        if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }
+        app.launchEnvironment["ATLAS_UI_TEST_KEY_WINDOW"] = "1"
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+
+        let firstRun = app.buttons["Continue without enabling anything"]
+        if firstRun.exists { firstRun.click() }
+        app.typeKey("1", modifierFlags: .command)
+        let browse = app.descendants(matching: .any)["Browse or pin Spaces"].firstMatch
+        if !browse.waitForExistence(timeout: 12), firstRun.waitForExistence(timeout: 30) { firstRun.click() }
+        XCTAssertTrue(browse.waitForExistence(timeout: 30))
+        let home = app.buttons["Home and energy"].firstMatch
+        if !home.exists { browse.click() }
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        home.click()
+        let groceries = app.buttons["Grocery list"]
+        XCTAssertTrue(groceries.waitForExistence(timeout: 15))
+        groceries.click()
+
+        let addRecord = app.buttons["atlas-add-record"]
+        XCTAssertTrue(addRecord.waitForExistence(timeout: 15))
+        app.typeKey("n", modifierFlags: .command)
+        let field = app.textFields["atlas-record-title"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let record = "Atlas test apples " + String(UUID().uuidString.prefix(8))
+        field.click()
+        field.typeText(record)
+        let confirm = app.buttons["atlas-confirm-add-record"]
+        XCTAssertTrue(confirm.isEnabled)
+        confirm.click()
+
+        let bought = app.buttons["Mark bought: \(record)"]
+        XCTAssertTrue(bought.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Edit \(record)"].isEnabled)
+        let remove = app.buttons["Remove \(record)"]
+        XCTAssertTrue(remove.isEnabled)
+        bought.click()
+        XCTAssertTrue(app.buttons["Need again: \(record)"].waitForExistence(timeout: 15))
+        remove.click()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 15))
+    }
+
+    func testRealApprovalControlsStayReachableAndEscapeNeverMakesADecision() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["ATLAS_UI_TEST_PROBE"] = "1"
+        app.launchEnvironment["ATLAS_UI_TEST_PROBE_VARIANT"] = "approval"
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        let open = app.buttons["Review synthetic approval"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.click()
+        let approve = app.buttons["Approve"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 10))
+        XCTAssertTrue(approve.isHittable && app.buttons["Decline"].isHittable)
+        XCTAssertTrue(app.buttons["Close preview"].isHittable)
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        let unchanged = app.staticTexts["No decision taken"]
+        let closedWithoutDecision = NSPredicate { _, _ in !approve.exists && unchanged.isHittable }
+        expectation(for: closedWithoutDecision, evaluatedWith: nil)
+        waitForExpectations(timeout: 10)
+        let expired = app.buttons["Review expired synthetic approval"]
+        XCTAssertTrue(expired.isHittable)
+        expired.click()
+        let exactProvider = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Synthetic Example Rail")).firstMatch
+        XCTAssertTrue(exactProvider.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Close"].isHittable)
+        XCTAssertFalse(approve.exists)
+    }
+
     private func audit(appearance: String) throws {
         let app = XCUIApplication()
         if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }

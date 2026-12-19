@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// "What can Atlas do?" (UC-032): the Core's capability registry in plain words. The Core computes every state from what is really wired; this file only turns
@@ -38,7 +39,7 @@ public struct CapabilityView: Equatable, Identifiable {
             return parts.count == 2 ? SourceNames.title(parts[0]) + ": " + Self.words(parts[1]).lowercased() : Self.words(code)
         case "future":
             switch code {
-            case "health_ingestion": return "Importing your Health data"
+            case "health_ingestion": return "Automatic HealthKit import"
             case "phone_push": return "Notifications on your phone"
             default: return Self.words(code)
             }
@@ -70,7 +71,19 @@ public struct CapabilityView: Equatable, Identifiable {
 }
 
 public enum Capabilities {
-    static let kinds: Set<String> = ["source", "records", "connector", "research", "browser", "model", "action", "future"]
+    static let kinds: Set<String> = ["source", "records", "connector", "research", "browser", "model", "action", "feature", "future"]
+
+    public static func workspaceRecordCodes(_ state: LoadState<[CapabilityView]>) -> Set<String> {
+        guard case .loaded(let capabilities) = state else { return [] }
+        return Set(capabilities.compactMap { row in
+            row.kind == "records" && row.state == "available" ? row.code : nil
+        })
+    }
+
+    public static func isCapabilityQuestion(_ question: String) -> Bool {
+        let prompt = question.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "?")))
+        return ["what can atlas do", "what can you do", "show capabilities"].contains(prompt)
+    }
     static let states: Set<String> = ["on", "off", "available", "connected", "not_connected", "needs_attention", "not_set_up", "not_installed", "not_built"]
 
     /// The registry in the app's terms. An entry with a kind or state this app does not know is left out rather than guessed as working.
@@ -81,7 +94,24 @@ public enum Capabilities {
                   let state = row["state"] as? String, states.contains(state) else { return nil }
             return CapabilityView(id: kind + ":" + code, kind: kind, code: code, state: state, asksFirst: row["asks_first"] as? Bool ?? false)
         }
+        guard Set(views.map(\.id)).count == views.count else { return .unavailable(.unknownState) }
         return views.isEmpty ? .empty : .loaded(views)
+    }
+
+    /// Workflow checks must not default an omitted approval field or silently skip unknown action states.
+    public static func workflowActions(from response: [String: Any]) -> [CapabilityView]? {
+        guard let rows = response["capabilities"] as? [[String: Any]] else { return nil }
+        let actions = rows.filter { ($0["kind"] as? String) == "action" }
+        guard actions.count <= 256 else { return nil }
+        var seen = Set<String>(), result: [CapabilityView] = []
+        for action in actions {
+            guard let code = action["id"] as? String, !code.isEmpty, code.utf8.count <= 120,
+                  seen.insert(code).inserted, let state = action["state"] as? String,
+                  ["available", "not_connected", "needs_attention", "not_set_up", "not_built"].contains(state),
+                  let approval = action["asks_first"] as? NSNumber, CFGetTypeID(approval) == CFBooleanGetTypeID() else { return nil }
+            result.append(CapabilityView(id: "action:" + code, kind: "action", code: code, state: state, asksFirst: approval.boolValue))
+        }
+        return result
     }
 
     /// The groups to show, in order, each with its entries; empty groups are hidden.
@@ -89,6 +119,26 @@ public enum Capabilities {
         CapabilityView.Group.allCases.compactMap { g in
             let items = views.filter { $0.group == g }
             return items.isEmpty ? nil : (group: g, items: items)
+        }
+    }
+}
+
+/// A signed registry confirms installation, not that a particular answer will succeed.
+public enum LocalModelSetupState: Equatable {
+    case checking, unknown, noneInstalled, otherModelOnly, installed
+
+    public static func from(_ registry: LoadState<[CapabilityView]>) -> Self {
+        switch registry {
+        case .idle, .loading: return .checking
+        case .loaded(let rows):
+            let anyInstalled = rows.contains { $0.kind == "model" && $0.state == "available" }
+            let everyday = rows.first { $0.kind == "feature" && $0.code == "everyday_local_model" }
+            switch everyday?.state {
+            case "available" where anyInstalled: return .installed
+            case "not_installed": return anyInstalled ? .otherModelOnly : .noneInstalled
+            default: return anyInstalled ? .unknown : .noneInstalled
+            }
+        default: return .unknown
         }
     }
 }

@@ -12,7 +12,7 @@ serialized transaction, and the installation that owns the live keys is recorded
    and read back. Live items are not touched, so any failure here, including a failing clean-up, leaves the working installation as it was.
 4. **Commit point.** The journal is rewritten with state `committing`. It holds item names, the transaction and the target folder only,
    never a key.
-5. **Commit.** Each live item takes its staged value and is read back; the journal records it as promoted; only then is the staged item
+5. **Commit.** Verify every staged or already-promoted key against the witnessed restore set. Each live item takes its staged value and is read back; the journal records it as promoted; only then is the staged item
    removed. A staged item that is missing and was never recorded as promoted is an error, never taken as done. Last, ownership moves to the
    target and the journal is removed. Every step can be repeated.
 6. **Recovery.** Before the Core reads any key (in any data folder), `recover` finishes a `committing` journal and undoes a `staging` one,
@@ -31,21 +31,80 @@ files are kept unless the journal is confirmed not to have reached the commit po
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
+import re
 import secrets
+import stat
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
+from .folder_lock import FOLDER_LOCK
+from .folder_lock import take as take_folder_lock
+
 T = TypeVar("T")
+TargetIdentity = tuple[int, int, int, int]
+_BOUND_TARGET: ContextVar[tuple[Path, TargetIdentity] | None] = ContextVar("atlas_restore_target", default=None)
 ACCOUNT_LOCK = Path.home() / "Library" / "Application Support" / "Atlas" / "key-restore.lock"  # one per account, like the keys
 LOCK_WAIT = 30.0
 
 JOURNAL_ITEM, OWNER_ITEM = "atlas-restore-journal", "atlas-installation"
 LIVE_PREFIX, STAGED_PREFIX = "atlas-", "atlas-staged-"
+KEY_ITEMS = {
+    "tasks.db": "task-store",
+    "designation.db": "designation-store",
+    "edits.db": "edits-store",
+    "finance-records.db": "finance-records",
+    "health-records.db": "health-records",
+    "memory.db": "memory-store",
+}
+BUNDLE_ITEMS = {"documents_index": "documents-index", "mail_index": "mail-index", "model_record": "model-record"}
+HISTORY_BUNDLE_ITEMS = {
+    "designation_history": "designation-history-store",
+    "designation_history_chain": "designation-history-chain-store",
+    "paired_device_history": "paired-device-history",
+}
+REPLACEMENT_ANCHOR_FILE = "replacement-designation-anchor"
+_LIVE_SERVICES = frozenset(LIVE_PREFIX + name for name in (*KEY_ITEMS.values(), *BUNDLE_ITEMS.values(), *HISTORY_BUNDLE_ITEMS.values()))
+_JOURNAL_FIELDS = frozenset({"tx", "state", "target", "services", "promoted"})
+_JOURNAL_LENGTH = 16_384
+_TARGET_LENGTH = 4096
+_CURRENT_JOURNAL_FIELDS = _JOURNAL_FIELDS | {"key_proof"}
+_BOUND_JOURNAL_FIELDS = _CURRENT_JOURNAL_FIELDS | {"target_identity"}
+_IDENTITY_FIELDS = 4
+_KEY_PROOF_FORMAT = re.compile(r"[0-9a-f]{64}\Z")
+_TX_FORMAT = re.compile(r"[0-9a-f]{16}\Z")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def replacement_anchor_hint(key: str) -> str:
+    return hashlib.sha256(b"atlas-replacement-designation-v1\0" + key.encode("utf-8")).hexdigest()
+
+
+def replacement_anchor_namespace(data_dir: Path, key: str) -> str | None:
+    marker = data_dir / REPLACEMENT_ANCHOR_FILE
+    try:
+        try:
+            fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None  # ordinary installations keep their existing rollback anchor
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise KeyRestoreError("replacement_anchor_invalid")
+            expected = replacement_anchor_hint(key)
+            if os.read(fd, 65) != expected.encode("ascii"):
+                raise KeyRestoreError("replacement_anchor_invalid")
+            return expected
+        finally:
+            os.close(fd)
+    except OSError:
+        raise KeyRestoreError("replacement_anchor_invalid") from None
 
 
 class KeyItems(Protocol):
@@ -72,17 +131,119 @@ def _staged(tx: str, live: str) -> str:
     return f"{STAGED_PREFIX}{tx}-{live.removeprefix(LIVE_PREFIX)}"
 
 
+def _unique_json_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise KeyRestoreError("journal_unreadable")
+    return fields
+
+
+def _valid_target(value: object) -> bool:
+    if not isinstance(value, str) or not 1 < len(value) <= _TARGET_LENGTH:
+        return False
+    if not value.startswith("/") or value.startswith("//") or _CONTROL.search(value) or os.path.normpath(value) != value:
+        return False
+    try:
+        return len(value.encode("utf-8")) <= _TARGET_LENGTH
+    except UnicodeEncodeError:
+        return False
+
+
+def _valid_services(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and 1 <= len(value) <= len(_LIVE_SERVICES)
+        and all(isinstance(service, str) and service in _LIVE_SERVICES for service in value)
+        and len(set(value)) == len(value)
+    )
+
+
+def _valid_proof(proof: object, services: list[str]) -> bool:
+    return (
+        isinstance(proof, dict)
+        and proof.keys() == set(services)
+        and all(isinstance(digest, str) and _KEY_PROOF_FORMAT.fullmatch(digest) for digest in proof.values())
+    )
+
+
+def _key_proof(tx: str, name: str, value: str) -> str:
+    # Scoped fingerprint of an independently generated store key, never the key itself.
+    return hashlib.sha256(f"atlas-key-restore:{tx}:{name}:".encode() + value.encode()).hexdigest()
+
+
 def _journal(items: KeyItems) -> dict[str, Any] | None:
     raw = items.read(JOURNAL_ITEM)
     if raw is None:
         return None
+    if len(raw) > _JOURNAL_LENGTH:
+        raise KeyRestoreError("journal_unreadable")
     try:
-        record = json.loads(raw)
-    except ValueError:
+        record = json.loads(raw, object_pairs_hook=_unique_json_fields)
+    except (ValueError, RecursionError):
         raise KeyRestoreError("journal_unreadable") from None
-    if not isinstance(record, dict) or not isinstance(record.get("tx"), str) or not isinstance(record.get("services"), list):
+    if not isinstance(record, dict) or record.keys() not in (_JOURNAL_FIELDS, _CURRENT_JOURNAL_FIELDS, _BOUND_JOURNAL_FIELDS):
+        raise KeyRestoreError("journal_unreadable")
+    tx, state, target, services, promoted = (record[key] for key in ("tx", "state", "target", "services", "promoted"))
+    if not (
+        isinstance(tx, str)
+        and _TX_FORMAT.fullmatch(tx)
+        and state in ("staging", "committing")
+        and _valid_target(target)
+        and _valid_services(services)
+        and isinstance(promoted, list)
+        and promoted == services[: len(promoted)]
+        and (state != "staging" or not promoted)
+        and ("key_proof" not in record or _valid_proof(record["key_proof"], services))
+        and ("target_identity" not in record or _valid_identity(record["target_identity"]))
+    ):
         raise KeyRestoreError("journal_unreadable")
     return record
+
+
+def _valid_identity(value: object) -> bool:
+    return isinstance(value, list) and len(value) == _IDENTITY_FIELDS and all(type(part) is int and part >= 0 for part in value)
+
+
+def _folder_identity(target: Path) -> TargetIdentity:
+    try:
+        directory = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            root = os.fstat(directory)
+            named = target.lstat()
+            lock = os.stat(FOLDER_LOCK, dir_fd=directory, follow_symlinks=False)
+        finally:
+            os.close(directory)
+    except OSError:
+        raise KeyRestoreError("restore_target_changed") from None
+    if (
+        root.st_uid != os.geteuid()
+        or lock.st_uid != os.geteuid()
+        or not stat.S_ISREG(lock.st_mode)
+        or lock.st_nlink != 1
+        or (root.st_dev, root.st_ino) != (named.st_dev, named.st_ino)
+    ):
+        raise KeyRestoreError("restore_target_changed")
+    return root.st_dev, root.st_ino, lock.st_dev, lock.st_ino
+
+
+@contextmanager
+def bind_reserved_target(target: Path, reservation: int) -> Iterator[None]:
+    """Bind the Keychain call to the original restore folder and its already-held lock."""
+    identity = _folder_identity(target)
+    held = os.fstat(reservation)
+    if (held.st_dev, held.st_ino) != identity[2:]:
+        raise KeyRestoreError("restore_target_changed")
+    slot = _BOUND_TARGET.set((target.resolve(), identity))
+    try:
+        yield
+    finally:
+        _BOUND_TARGET.reset(slot)
+
+
+def _require_same_target(record: dict[str, Any]) -> None:
+    saved = record.get("target_identity")
+    if saved is not None and list(_folder_identity(Path(record["target"]))) != saved:
+        raise KeyRestoreError("restore_target_changed")
 
 
 def _save(items: KeyItems, record: dict[str, Any]) -> None:
@@ -104,27 +265,47 @@ def _discard_staged(items: KeyItems, tx: str, services: Iterable[str]) -> bool:
     return clean
 
 
+def _verified_key(items: KeyItems, record: dict[str, Any], live: str, *, promoted: bool) -> str:
+    tx = record["tx"]
+    staged = _staged(tx, live)
+    value = items.read(live if promoted else staged)
+    if value is None:
+        raise KeyRestoreError("promoted_missing" if promoted else "staged_missing")
+    proof = record.get("key_proof")
+    if proof is not None and not secrets.compare_digest(_key_proof(tx, live, value), proof[live]):
+        raise KeyRestoreError("key_proof_mismatch")
+    if proof is None and promoted:
+        # Old journals have no fingerprint. Compare the staged key if it still exists.
+        previous = items.read(staged)
+        if previous is not None and previous != value:
+            raise KeyRestoreError("key_proof_mismatch")
+    return value
+
+
 def _commit(items: KeyItems, record: dict[str, Any]) -> None:
-    tx, promoted = record["tx"], record.setdefault("promoted", [])
-    for live in [str(s) for s in record["services"]]:
+    tx, promoted, services = record["tx"], record["promoted"], record["services"]
+    _require_same_target(record)
+    # Do not make a further promotion if another expected key already failed verification.
+    for live in services:
+        _verified_key(items, record, live, promoted=live in promoted)
+    for live in services:
+        _require_same_target(record)
         if live not in promoted:
-            value = items.read(_staged(tx, live))
-            if value is None:
-                raise KeyRestoreError("staged_missing")  # never promoted and not staged: the set cannot be completed, so nothing is assumed
+            value = _verified_key(items, record, live, promoted=False)
             items.write(live, value)
             if items.read(live) != value:
                 raise KeyRestoreError("verify")
             promoted.append(live)
             _save(items, record)
         items.delete(_staged(tx, live))
-    target = str(record["target"])
+    for live in services:
+        _verified_key(items, record, live, promoted=True)
+    _require_same_target(record)
+    target = record["target"]
     items.write(OWNER_ITEM, target)
     if items.read(OWNER_ITEM) != target:
         raise KeyRestoreError("verify")
     items.delete(JOURNAL_ITEM)
-
-
-FOLDER_LOCK = "core.lock"  # the data-folder lock a starting Core takes first (app.acquire_data_dir); it protects nothing under a key
 
 
 def _holds_files(folder: Path) -> bool:
@@ -134,17 +315,13 @@ def _holds_files(folder: Path) -> bool:
 def _live(folder: Path) -> bool:
     """Whether a process holds the folder's lock: a Core that has started (it takes the lock before reading any key and keeps it for its life,
     so this covers the window after its key read and before its stores exist) or a restore that has reserved the folder."""
-    path = folder / FOLDER_LOCK
     try:
-        fd = os.open(path, os.O_RDWR)
-    except OSError:
+        fd = take_folder_lock(folder, create=False)
+    except FileNotFoundError:
         return False
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    finally:
-        os.close(fd)  # also releases the probe's own lock, if it got one
+    except OSError:
+        return True  # locked or unsafe to inspect: never treat it as available for key replacement
+    os.close(fd)
     return False
 
 
@@ -156,21 +333,24 @@ def reserve(folder: Path) -> int:
     """Take a restore target's own folder lock (the one a starting Core takes first), so no Core can start there while files are copied and the
     keys activated. Returns the descriptor; closing it releases the reservation."""
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(folder / FOLDER_LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
+        return take_folder_lock(folder, create=True)
+    except OSError:
         raise KeyRestoreError("target_in_use") from None
-    return fd
 
 
 @contextmanager
 def guard(lock: Path, wait: float = LOCK_WAIT) -> Iterator[None]:
     """The account-wide, cross-process lock around every key-restore step. Released when the process ends, so a crash never leaves it held."""
     lock.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
     try:
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    except OSError:
+        raise KeyRestoreError("unsafe_lock") from None
+    try:
+        meta = os.fstat(fd)
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_nlink != 1 or stat.S_IMODE(meta.st_mode) & 0o077:
+            raise KeyRestoreError("unsafe_lock")
         deadline = time.monotonic() + wait
         while True:
             try:
@@ -189,11 +369,13 @@ def verify_owner(items: KeyItems, data_dir: Path) -> None:
     """Called under `guard`. Records, add-only, that this folder owns the live keys (the first start, or an installation from before ownership
     was recorded), then refuses unless it really does. A new, empty folder takes over only from a recorded owner that no longer holds files."""
     here = str(data_dir.resolve())
+    if not _valid_target(here):
+        raise KeyRestoreError("unsafe_restore_scope")
     items.add_if_absent(OWNER_ITEM, here)
     owner = items.read(OWNER_ITEM)
     if owner == here:
         return
-    if owner is None:
+    if not _valid_target(owner) or owner is None:
         raise KeyRestoreError("verify")
     if _in_use(Path(owner)) or _holds_files(data_dir):  # this folder's own lock is held by this start, so only its files count
         raise KeyRestoreError("not_owner")  # the keys protect another folder's files, or this folder's files are not under these keys
@@ -219,26 +401,54 @@ def _commit_point_persisted(items: KeyItems, record: dict[str, Any]) -> bool:
     return stored is not None and stored.get("tx") == record["tx"] and stored.get("state") == "committing"
 
 
-def provision(items: KeyItems, keys: Mapping[str, str], target: Path, lock: Path | None = None) -> None:
+def provision(
+    items: KeyItems,
+    keys: Mapping[str, str],
+    target: Path,
+    lock: Path | None = None,
+    *,
+    require_reservation: bool = False,
+) -> None:
     """Install `keys` (live item name -> value) as one unit for the installation in `target`, recoverably and serialized account-wide."""
     with guard(lock or ACCOUNT_LOCK):
-        _provision(items, keys, target)
+        _provision(items, keys, target, require_reservation=require_reservation)
 
 
-def _provision(items: KeyItems, keys: Mapping[str, str], target: Path) -> None:
-    recover(items)  # an earlier interrupted restore is finished or undone before this one starts
-    target, services = target.resolve(), list(keys)
+def _validate_replacement_scope(items: KeyItems, target: Path, services: list[str]) -> None:
+    if not _valid_services(services) or not _valid_target(str(target)):
+        raise KeyRestoreError("unsafe_restore_scope")
     owner = items.read(OWNER_ITEM)
     if owner is None:
         if any(items.read(live) for live in services):
-            raise KeyRestoreError("owner_unknown")  # live keys whose installation is unrecorded: they may protect a working folder
+            raise KeyRestoreError("owner_unknown")  # live keys whose installation is unrecorded
+    elif not _valid_target(owner):
+        raise KeyRestoreError("owner_unknown")
     elif Path(owner) != target and _in_use(Path(owner)):
         raise KeyRestoreError("another_installation")  # replacing the keys would orphan that folder's files
-    record: dict[str, Any] = {"tx": secrets.token_hex(8), "state": "staging", "target": str(target), "services": services, "promoted": []}
+
+
+def _provision(items: KeyItems, keys: Mapping[str, str], target: Path, *, require_reservation: bool) -> None:
+    recover(items)  # an earlier interrupted restore is finished or undone before this one starts
+    target, services = target.resolve(), list(keys)
+    _validate_replacement_scope(items, target, services)
+    tx = secrets.token_hex(8)
+    record: dict[str, Any] = {
+        "tx": tx,
+        "state": "staging",
+        "target": str(target),
+        "services": services,
+        "promoted": [],
+        "key_proof": {name: _key_proof(tx, name, value) for name, value in keys.items()},
+    }
+    bound = _BOUND_TARGET.get()
+    if bound is not None and bound[0] == target:
+        record["target_identity"] = list(bound[1])
+    elif require_reservation or bound is not None:
+        raise KeyRestoreError("restore_target_changed")
+    _require_same_target(record)
     items.add_if_absent(JOURNAL_ITEM, json.dumps(record, sort_keys=True))
     if _journal(items) != record:
         raise KeyRestoreError("restore_in_progress")  # another restore added its journal first
-    tx = record["tx"]
     try:
         for live, value in keys.items():
             items.write(_staged(tx, live), value)
@@ -250,6 +460,7 @@ def _provision(items: KeyItems, keys: Mapping[str, str], target: Path) -> None:
         raise
     record["state"] = "committing"
     try:
+        _require_same_target(record)
         _save(items, record)  # the commit point: from here the new set is completed, never abandoned
     except Exception as error:
         if _commit_point_persisted(items, record):

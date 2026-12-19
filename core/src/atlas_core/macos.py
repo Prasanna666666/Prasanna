@@ -12,6 +12,7 @@ import email.errors
 import email.parser
 import email.policy
 import email.utils
+import errno
 import getpass
 import hashlib
 import json
@@ -23,14 +24,16 @@ import stat
 import subprocess
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
 from typing import Any
 
 from .access import GRANTED, MISSING, UNKNOWN, PermissionEvidence
+from .attachment_review import MAX_REVIEW_MESSAGE_BYTES, AttachmentSnapshotChanged
 from .designation import AnchorRecord, Intent, Pending, RecordAnchor
-from .mail import _ID, MAX_BODY_CHARS, Listed, ListPage
+from .mail import _ID, MAX_BODY_CHARS, MAX_LIST_WORK, Listed, ListPage, MailError
 
 SECURITY_TOOL = "security"
 NOT_FOUND = 44  # `security` exit status for a missing item
@@ -107,23 +110,81 @@ class KeychainItems:
         return stored
 
 
-class KeychainSecrets:
-    """The connector secret store on the Mac: one Keychain item per name. A read that fails is no secret at all (the connector then shows as not connected), never a guess."""
+_CONNECTION_SCOPE_FILE = "connector-installation"
+_CONNECTION_SCOPE = re.compile(rb"[a-f0-9]{32}\Z")
 
-    def __init__(self, items: KeychainItems) -> None:
-        self._items = items
+
+def _add_connection_scope(folder: int) -> None:
+    candidate = ".connector-scope-" + secrets.token_hex(8)
+    f = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(f, "wb") as stream:
+            stream.write(secrets.token_hex(16).encode("ascii"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        with suppress(FileExistsError):  # another installer may already have published a complete, private scope
+            os.link(candidate, _CONNECTION_SCOPE_FILE, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+        os.fsync(folder)
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(candidate, dir_fd=folder)
+
+
+def connector_installation_scope(data_dir: Path) -> str:
+    """A stable local Keychain namespace, never added to snapshots or replacement-device backups."""
+    try:
+        folder = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            root = os.fstat(folder)
+            if root.st_uid != os.getuid() or root.st_mode & 0o077:
+                raise KeychainError("connector_scope")
+            try:
+                fd = os.open(_CONNECTION_SCOPE_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            except FileNotFoundError:
+                _add_connection_scope(folder)
+                fd = os.open(_CONNECTION_SCOPE_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            try:
+                node = os.fstat(fd)
+                if not stat.S_ISREG(node.st_mode) or node.st_uid != os.getuid() or node.st_mode & 0o077:
+                    raise KeychainError("connector_scope")
+                raw = os.read(fd, 33)
+                if not _CONNECTION_SCOPE.fullmatch(raw):
+                    raise KeychainError("connector_scope")
+                now = os.stat(_CONNECTION_SCOPE_FILE, dir_fd=folder, follow_symlinks=False)
+                current_root = data_dir.lstat()
+                if (now.st_dev, now.st_ino) != (node.st_dev, node.st_ino) or (current_root.st_dev, current_root.st_ino) != (root.st_dev, root.st_ino):
+                    raise KeychainError("connector_scope")
+                return hashlib.sha256(raw + f":{root.st_dev}:{root.st_ino}".encode("ascii")).hexdigest()
+            finally:
+                os.close(fd)
+        finally:
+            os.close(folder)
+    except OSError:
+        raise KeychainError("connector_scope") from None
+
+
+class KeychainSecrets:
+    """Scope connector secrets to this installed data folder. Never fall back to another installation's item."""
+
+    def __init__(self, items: KeychainItems, scope: str) -> None:
+        if not re.fullmatch(r"[a-f0-9]{64}", scope):
+            raise KeychainError("connector_scope")
+        self._items, self._scope = items, scope
+
+    def _service(self, name: str) -> str:
+        return f"atlas-install-{self._scope}-{name}"
 
     def get(self, name: str) -> str | None:
         try:
-            return self._items.read(f"atlas-{name}")
+            return self._items.read(self._service(name))
         except KeychainError:
             return None
 
     def set(self, name: str, value: str) -> None:
-        self._items.write(f"atlas-{name}", value)
+        self._items.write(self._service(name), value)
 
     def delete(self, name: str) -> None:
-        self._items.delete(f"atlas-{name}")
+        self._items.delete(self._service(name))
 
 
 class KeychainAnchor(RecordAnchor):
@@ -131,13 +192,16 @@ class KeychainAnchor(RecordAnchor):
 
     SERVICE = "atlas-designation-anchor"
 
-    def __init__(self, items: KeychainItems) -> None:
+    def __init__(self, items: KeychainItems, replacement: str | None = None) -> None:
         super().__init__()
+        if replacement is not None and not re.fullmatch(r"[a-f0-9]{64}", replacement):
+            raise KeychainError("anchor_scope")
         self._items = items
+        self._service = self.SERVICE if replacement is None else f"{self.SERVICE}-replacement-{replacement}"
 
     def _load(self) -> AnchorRecord | None:
         try:
-            raw = self._items.read(self.SERVICE)
+            raw = self._items.read(self._service)
         except KeychainError:
             raise OSError("anchor unavailable") from None
         if not raw:
@@ -156,7 +220,7 @@ class KeychainAnchor(RecordAnchor):
     def _save(self, record: AnchorRecord | None) -> None:
         try:
             if record is None:
-                self._items.delete(self.SERVICE)
+                self._items.delete(self._service)
                 return
             pending = record.pending
             row: dict[str, Any] = {"seq": record.seq, "head": record.head, "pending": None}
@@ -166,7 +230,7 @@ class KeychainAnchor(RecordAnchor):
                     "seq": pending.seq, "head": pending.head,
                     "intent": None if intent is None else {"source_type": intent.source_type, "reason": intent.reason, "request_id": intent.request_id},
                 }  # fmt: skip
-            self._items.write(self.SERVICE, json.dumps(row, separators=(",", ":")))
+            self._items.write(self._service, json.dumps(row, separators=(",", ":")))
         except KeychainError:
             raise OSError("anchor unavailable") from None
 
@@ -193,8 +257,8 @@ class FolderPermissions:
         return PermissionEvidence(source_type, state, self._clock())
 
 
-_UNSAFE = re.compile(r"[^A-Za-z0-9._@<>+=-]")
 MAX_HEADER_BYTES = 64 * 1024
+MAX_MAIL_TREE_ENTRIES = MAX_LIST_WORK
 MAX_EMLX_BYTES = 8 * 1024 * 1024  # a larger message is not read (it is reported as unreadable, never truncated)
 
 
@@ -222,6 +286,11 @@ def open_confined(root_fd: int, parts: Parts) -> int:
         os.close(fd)
         raise OSError("not a regular file")
     return fd
+
+
+def _file_revision(entry: os.stat_result) -> str:
+    """Opaque change marker for one listed inode, including edits that preserve size and mtime."""
+    return ":".join(str(value) for value in (entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns))
 
 
 MAX_COUNT_DIGITS = 10  # the byte-count line is ASCII decimal digits only, and short
@@ -390,38 +459,47 @@ class EmlxMailbox:
         self._root = root
         self._cache: list[tuple[str, str, float, Parts]] = []
         self._by_id: dict[str, Parts] = {}
+        self._attachment_ambiguous: set[str] = set()
+        self._generation = 0
+        self._listing_limited = False
         self._lock = threading.Lock()
 
     def _pin_root(self) -> int:
         return _open_dir_nofollow(os.fspath(self._root))
 
-    def _candidates(self, root_fd: int) -> list[Parts]:
-        """Every `.emlx` name under the pinned root, found by listing directory descriptors (a linked folder or file is never entered or listed)."""
+    def _candidates(self, root_fd: int, checkpoint: Callable[[], None]) -> tuple[list[Parts], bool]:
+        """Walk only pinned directories, with an explicit work bound and no stack of open directory descriptors."""
         found: list[Parts] = []
-        pending: list[tuple[Parts, int]] = [((), os.dup(root_fd))]
-        try:
-            while pending:
-                parts, fd = pending.pop()
-                try:
-                    with os.scandir(fd) as entries:
-                        names = [(e.name, e.is_dir(follow_symlinks=False), e.is_file(follow_symlinks=False)) for e in entries]
-                except OSError:
-                    names = []
-                finally:
-                    os.close(fd)
-                for name, is_dir, is_file in names:
-                    if is_dir:
-                        try:
-                            child = self._open_dir(root_fd, (*parts, name))
-                        except OSError:
-                            continue
-                        pending.append(((*parts, name), child))
-                    elif is_file and name.endswith(".emlx"):
-                        found.append((*parts, name))
-        finally:
-            for _, fd in pending:
+        pending: list[Parts] = [()]
+        visited = 0
+        incomplete = False
+        while pending:
+            checkpoint()
+            parts = pending.pop()
+            try:
+                fd = self._open_dir(root_fd, parts)
+            except OSError as error:
+                if parts and error.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                    incomplete = True
+                    continue
+                raise MailError("source_unavailable") from None
+            try:
+                with os.scandir(fd) as entries:
+                    for entry in entries:
+                        checkpoint()
+                        if visited >= MAX_MAIL_TREE_ENTRIES:
+                            return found, True
+                        visited += 1
+                        name = entry.name
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append((*parts, name))
+                        elif name.endswith(".emlx") and entry.is_file(follow_symlinks=False):
+                            found.append((*parts, name))
+            except OSError:
+                raise MailError("source_unavailable") from None
+            finally:
                 os.close(fd)
-        return found
+        return found, incomplete
 
     def _open_dir(self, root_fd: int, parts: Parts) -> int:
         held = os.dup(root_fd)
@@ -441,61 +519,192 @@ class EmlxMailbox:
             hook("open", parts)
         return open_confined(root_fd, parts)
 
-    def _scan(self) -> None:
-        found: dict[str, tuple[float, str, Parts]] = {}
+    def _scan(self, checkpoint: Callable[[], None] = lambda: None) -> None:
+        checkpoint()
+        found: dict[str, tuple[float, str, Parts, str]] = {}
+        disputed: set[str] = set()
+        duplicates: set[str] = set()
         try:
             root_fd = self._pin_root()
         except OSError:
-            root_fd = -1
-        if root_fd >= 0:
-            try:
-                for parts in self._candidates(root_fd):
-                    try:
-                        fd = self._open(root_fd, parts)
-                    except OSError:
-                        continue  # replaced by a link, vanished, or not a regular file: not listed
-                    with os.fdopen(fd, "rb", buffering=0) as handle:
-                        st = os.fstat(handle.fileno())
-                        opened = _open_message(handle.fileno())  # the count line and the headers only: no body, no attachment is read to list a message
-                        identity = self._identity(opened[1] if opened else None, parts)
-                    known = found.get(identity)
-                    if known is None or st.st_mtime > known[0]:
-                        found[identity] = (st.st_mtime, f"{st.st_size}-{st.st_mtime_ns}", parts)
-            finally:
-                os.close(root_fd)
+            raise MailError("source_unavailable") from None  # not evidence that the actual mailbox is empty
+        try:
+            candidates, limited = self._candidates(root_fd, checkpoint)
+            for parts in candidates:
+                checkpoint()
+                try:
+                    fd = self._open(root_fd, parts)
+                except OSError as error:
+                    if error.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                        limited = True
+                        continue
+                    raise MailError("source_unavailable") from None
+                with os.fdopen(fd, "rb", buffering=0) as handle:
+                    checkpoint()
+                    st = os.fstat(handle.fileno())
+                    opened = _open_message(handle.fileno())  # the count line and headers only
+                    header = opened[1] if opened else None
+                    identity = self._identity(header, parts)
+                    signature = self._visible_headers(header)
+                if identity in disputed:
+                    continue
+                known = found.get(identity)
+                if known is not None:
+                    duplicates.add(identity)  # matching body headers do not establish matching attachments
+                if known is not None and known[3] != signature:
+                    disputed.add(identity)
+                    found.pop(identity, None)
+                    limited = True  # contradictory headers do not establish which copy is the real message
+                    continue
+                if known is None or (st.st_mtime, parts) > (known[0], known[2]):
+                    found[identity] = (st.st_mtime, _file_revision(st), parts, signature)
+            self._check_current_root(root_fd)
+        finally:
+            os.close(root_fd)
         ordered = sorted(found.items(), key=lambda kv: (-kv[1][0], kv[0]))
+        checkpoint()
         with self._lock:
-            self._cache = [(identity, version, mtime, parts) for identity, (mtime, version, parts) in ordered]
+            self._cache = [(identity, version, mtime, parts) for identity, (mtime, version, parts, _) in ordered]
             self._by_id = {identity: parts for identity, _, _, parts in self._cache}
+            self._attachment_ambiguous = duplicates
+            self._generation += 1
+            self._listing_limited = limited
+
+    def _check_current_root(self, pinned: int) -> None:
+        """A replaced root cannot publish its old or an empty snapshot."""
+        try:
+            new_fd = self._pin_root()
+            try:
+                current, scanned = os.fstat(new_fd), os.fstat(pinned)
+            finally:
+                os.close(new_fd)
+        except OSError:
+            raise MailError("source_unavailable") from None
+        if (current.st_dev, current.st_ino) != (scanned.st_dev, scanned.st_ino):
+            raise MailError("source_unavailable")
+
+    @staticmethod
+    def _visible_headers(header: Message | None) -> str:
+        # Headers only. No ordinary scan ever reads attachment or message body bytes to deduplicate.
+        fields = sorted(
+            (key.lower(), " ".join(value.split()))
+            for key, value in (() if header is None else header.raw_items())
+            if key.lower() in {"from", "date", "subject"}
+        )
+        return hashlib.sha256(json.dumps(fields, ensure_ascii=True).encode("ascii")).hexdigest()
 
     @staticmethod
     def _identity(header: Message | None, parts: Parts) -> str:
-        """The Message-ID header (made safe), else a name made from the file's place under the root. Uses only the headers read from the opened descriptor."""
-        raw = str(header.get("Message-ID", "")).strip() if header is not None else ""
-        cleaned = _UNSAFE.sub("_", raw)[:200]
-        if cleaned and _ID.match(cleaned):
-            return cleaned
+        """An exact safe Message-ID, its opaque hash, or a confined file identity if the header is ambiguous or absent."""
+        candidates = [value.strip() for key, value in header.raw_items() if key.lower() == "message-id"] if header is not None else []
+        raw = candidates[0] if len(candidates) == 1 else ""
+        if raw:
+            if _ID.fullmatch(raw) and not raw.startswith("emlx."):
+                return raw
+            wire = json.dumps(raw, ensure_ascii=True).encode("ascii")
+            return "emlx.mid." + hashlib.sha256(wire).hexdigest()[:32]
         return "emlx." + hashlib.sha256(os.sep.join(parts).encode()).hexdigest()[:24]
 
     def list_page(self, cursor: str | None, limit: int) -> ListPage:
+        return self.list_page_guarded(cursor, limit, lambda: None)
+
+    def list_page_guarded(self, cursor: str | None, limit: int, checkpoint: Callable[[], None]) -> ListPage:
         if cursor is None:
-            self._scan()
-        start = int(cursor or 0)
+            self._scan(checkpoint)
+        checkpoint()
         with self._lock:
+            generation = self._generation
+            if cursor is None or cursor == "0":
+                start = 0  # a fresh scan or the start of the already pinned snapshot
+            else:
+                matched = re.fullmatch(r"([0-9]{1,20}):([0-9]{1,12})", cursor)
+                if matched is None or int(matched[1]) != generation:
+                    raise MailError("source_unavailable")  # never combine pages from separate snapshots
+                start = int(matched[2])
             window = self._cache[start : start + limit]
             total = len(self._cache)
+            limited = self._listing_limited
         items = [Listed(identity, version, datetime.fromtimestamp(mtime, UTC).isoformat()) for identity, version, mtime, _ in window]
         end = start + limit
-        return ListPage(items, str(end) if end < total else None)
+        return ListPage(items, f"{generation}:{end}" if end < total else None, limited)
 
     def read(self, message_id: str) -> dict[str, Any] | None:
+        return self.read_guarded(message_id, lambda: None)
+
+    def read_guarded(self, message_id: str, checkpoint: Callable[[], None]) -> dict[str, Any] | None:
+        checkpoint()
         with self._lock:
             parts = self._by_id.get(message_id)
         if parts is None:
-            self._scan()
+            self._scan(checkpoint)
             with self._lock:
                 parts = self._by_id.get(message_id)
-        return None if parts is None else self._parse(message_id, parts)
+        checkpoint()
+        message = None if parts is None else self._parse(message_id, parts)
+        checkpoint()
+        return message
+
+    def attachment_snapshot(self, message_id: str, listed_version: str, *, checkpoint: Callable[[], None]) -> bytes:
+        """Quarantine-only reader. Never called by ordinary Mail; both grants must be checked by the caller."""
+        checkpoint()
+        with self._lock:
+            parts = None if message_id in self._attachment_ambiguous else self._by_id.get(message_id)
+            generation = self._generation
+        if parts is None:
+            raise OSError("attachment message was not selected from this snapshot")
+        root = self._pin_root()
+        try:
+            with os.fdopen(self._open(root, parts), "rb", buffering=0) as handle:
+                checkpoint()
+                payload = self._attachment_snapshot_fd(handle.fileno(), parts, message_id, listed_version, checkpoint)
+                self._require_listed_attachment_path(root, parts, listed_version)
+            checkpoint()
+            with self._lock:
+                if generation != self._generation:
+                    raise AttachmentSnapshotChanged("attachment mailbox snapshot changed")
+            return payload
+        finally:
+            os.close(root)
+
+    def _require_listed_attachment_path(self, root: int, parts: Parts, version: str) -> None:
+        # Re-open only for identity verification, never for a second read or a fallback.
+        try:
+            self._check_current_root(root)
+        except MailError:
+            raise AttachmentSnapshotChanged("attachment mailbox changed") from None
+        try:
+            pinned = open_confined(root, parts)
+        except OSError:
+            raise AttachmentSnapshotChanged("attachment message changed during review") from None
+        try:
+            if _file_revision(os.fstat(pinned)) != version:
+                raise AttachmentSnapshotChanged("attachment message changed during review")
+        finally:
+            os.close(pinned)
+
+    def _attachment_snapshot_fd(self, fd: int, parts: Parts, message_id: str, listed_version: str, checkpoint: Callable[[], None]) -> bytes:
+        before = os.fstat(fd)
+        size = _count_line(fd)
+        if _file_revision(before) != listed_version:
+            raise AttachmentSnapshotChanged("attachment message snapshot unavailable")
+        if size is None or not 0 < size <= MAX_REVIEW_MESSAGE_BYTES:
+            raise OSError("attachment message snapshot unavailable")
+        start = os.lseek(fd, 0, os.SEEK_CUR)
+        header = _header_block(_Region(fd, size))
+        if header is None or self._identity(header, parts) != message_id:
+            raise AttachmentSnapshotChanged("attachment message identity changed")
+        os.lseek(fd, start, os.SEEK_SET)
+        payload = bytearray()
+        while len(payload) < size:
+            checkpoint()
+            chunk = os.read(fd, min(65536, size - len(payload)))
+            if not chunk:
+                raise OSError("incomplete attachment message")
+            payload.extend(chunk)
+        checkpoint()
+        if _file_revision(os.fstat(fd)) != listed_version:
+            raise AttachmentSnapshotChanged("attachment message changed during review")
+        return bytes(payload)
 
     def _parse(self, message_id: str, parts: Parts) -> dict[str, Any] | None:
         try:

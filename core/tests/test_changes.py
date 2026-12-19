@@ -248,3 +248,160 @@ def test_every_added_source_is_returned_across_the_real_page_limit(setup):
     assert len(last["summary"]["sources"]) == 1
     assert last["seen_receipt"] and last["next_page"] is None
     assert {row["source_id"] for page in (first, last) for row in page["summary"]["sources"]} == set(additions)
+
+
+def test_equal_ids_from_two_sources_are_compared_independently(setup):
+    _store, docs, mail, log, *_ = setup
+    docs.items["same"] = ("a" * 64, None)
+    mail.items["same"] = ("b" * 64, None)
+    seen(log)
+    docs.items["same"] = ("c" * 64, None)
+    del mail.items["same"]
+    assert log.summary()["sources"] == [
+        {"source_id": "same", "source_type": "documents", "change": "edited"},
+        {"source_id": "same", "source_type": "mail", "change": "removed"},
+    ]
+
+
+def test_incomplete_or_withdrawn_scan_never_reports_false_removals(setup):
+    store, docs, mail, _, _, clock = setup
+
+    class Access:
+        def __init__(self):
+            self.visible = {"documents", "mail"}
+
+        def grant_id(self, name):
+            return name + "-grant" if name in self.visible else None
+
+        def retain_granted(self, observed):
+            return set(observed) & self.visible
+
+    access = Access()
+    docs.coverage = lambda: {"complete": True}
+    log = ChangeLog(store, {"documents": docs, "mail": mail}, clock, access)
+    seen(log)
+    del docs.items["doc-a"]
+    docs.coverage = lambda: {"complete": False}
+    incomplete = log.summary()
+    assert incomplete["not_checked"] == ["documents"] and incomplete["sources"] == []
+    seen(log)
+    docs.coverage = lambda: {"complete": True}
+
+    def last_fingerprints():
+        access.visible.remove("documents")
+        return dict(docs.items)
+
+    original = docs.fingerprints
+    docs.fingerprints = last_fingerprints
+    revoked = log.summary()
+    assert revoked["not_checked"] == ["documents"] and revoked["sources"] == []
+    access.visible.add("documents")
+    docs.fingerprints = original
+    assert log.summary()["sources"] == [{"source_id": "doc-a", "source_type": "documents", "change": "removed"}]
+
+
+def test_portable_signed_changes_review_uses_the_shown_final_receipt(tmp_path):
+    import json
+
+    from atlas_core.api import Request
+    from atlas_core.identity import sign_request
+
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        page_path, seen_path = "/v1/changes/page", "/v1/changes/seen"
+
+        def post(path, body, owner=True):
+            client, key = ("client-mac-0001", world.key) if owner else ("phone-device-0001", world.device_key)
+            raw = json.dumps(body).encode()
+            headers = sign_request(key, client, "POST", path, raw, world.clock(), version="1.1")
+            response = core.api.handle(Request("POST", path, headers, raw))
+            return response.status, json.loads(response.body)
+
+        status, first = post(page_path, {"cursor": None})
+        assert status == 200 and first["summary"]["state"] == "no_baseline"
+
+        def receipt(page):
+            return {key: page["summary"][key] for key in ("through_seq", "sources_digest")} | {"seen_receipt": page["seen_receipt"]}
+
+        assert post(seen_path, receipt(first))[0] == 200
+        core.edits.create(note("portable-note", "Synthetic changed note"))
+        status, current = post(page_path, {"cursor": None})
+        assert status == 200 and current["summary"]["records"][0]["id"] == "portable-note"
+        assert post(seen_path, receipt(current), owner=False)[0] == 403
+        assert post(seen_path, receipt(current))[1]["state"] == "no_changes"
+    finally:
+        world.close()
+
+
+def test_seen_cannot_commit_if_new_record_arrives_after_exact_review(setup, monkeypatch):
+    store, _, _, log, *_ = setup
+    original = store.set_baseline
+
+    def append_before_baseline(owner, seq, sources, *, before_commit):
+        store.create(note("late-row", "Changed after review"))
+        return original(owner, seq, sources, before_commit=before_commit)
+
+    monkeypatch.setattr(store, "set_baseline", append_before_baseline)
+    snapshot = log.page(None)
+    state = snapshot["summary"]
+    with pytest.raises(CoreError, match="conflict"):
+        log.seen(state["through_seq"], state["sources_digest"], snapshot["seen_receipt"])
+    assert store.baseline(changes.OWNER) is None
+
+
+@pytest.mark.parametrize("lease", ["owner", "source"])
+def test_signed_seen_rolls_back_a_staged_receipt_after_late_authority_loss(tmp_path, monkeypatch, lease):
+    from test_first_use_workflow import _api
+
+    world = OpsWorld(tmp_path)
+    try:
+        core = world.build()
+        world.enable(core, "documents")
+        call = _api(world, core)
+        page = call("POST", "/v1/changes/page", {"cursor": None})
+        summary = page["summary"]
+        receipt = {"through_seq": summary["through_seq"], "sources_digest": summary["sources_digest"], "seen_receipt": page["seen_receipt"]}
+        assert core.edits is not None
+        original = core.edits.set_baseline
+
+        def remove_authority(owner, seq, sources, *, before_commit):
+            def after_stage():
+                if lease == "source":
+                    core.designation.withdraw("documents", "withdraw-at-review-commit")
+                else:
+                    world.clients.revoke("client-mac-0001")
+                before_commit()
+
+            return original(owner, seq, sources, before_commit=after_stage)
+
+        monkeypatch.setattr(core.edits, "set_baseline", remove_authority)
+        expected = 409 if lease == "source" else 403
+        assert "through_seq" not in call("POST", "/v1/changes/seen", receipt, status=expected)
+        assert core.edits.baseline(changes.OWNER) is None
+    finally:
+        world.close()
+
+
+def test_signed_change_page_does_not_deliver_a_review_receipt_after_source_replacement(tmp_path, monkeypatch):
+    from test_first_use_workflow import _api
+
+    world = OpsWorld(tmp_path)
+    try:
+        core = world.build()
+        world.enable(core, "documents")
+        call = _api(world, core)
+        encode = core.api._reply
+
+        def replace_before_reply(status, value, contract, version="1.0"):
+            reply = encode(status, value, contract, version)
+            if contract == "ChangePage":
+                core.designation.withdraw("documents", "withdraw-before-change-page")
+                world.enable(core, "documents")
+            return reply
+
+        monkeypatch.setattr(core.api, "_reply", replace_before_reply)
+        result = call("POST", "/v1/changes/page", {"cursor": None}, status=409)
+        assert "seen_receipt" not in result and "summary" not in result
+    finally:
+        world.close()

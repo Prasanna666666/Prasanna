@@ -234,8 +234,9 @@ def test_the_no_evidence_answer_is_the_only_partial_answer_with_no_citation_and_
     for answer in (w.service.answer(empty["task_id"]), w.service.answer_v11(empty["task_id"])):
         assert answer["citations"] == [] and "partial_work" in answer["limitations"]
     w.retriever.only = None
-    w.model.mode = "extra_figure"  # a partial answer that HAS evidence never carries the no-evidence marks
+    w.model.mode = "extra_figure"  # a real citation does not support a separate invented figure
     partial = w.run_new(request(key="idem-key-0002"))
     assert partial["state"] == "partially_completed"
     answer = w.service.answer(partial["task_id"])
-    assert answer["citations"] and "partial_work" not in answer["limitations"]
+    assert answer["citations"] and "figures_unproven" in answer["limitations"]
+    assert answer["verification"]["status"] == "partially_verified"

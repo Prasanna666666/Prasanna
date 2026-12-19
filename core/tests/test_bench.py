@@ -22,3 +22,37 @@ def test_the_overhead_benchmark_runs_and_reports_percentiles_for_a_named_machine
     for name, result in report["results"].items():
         assert result["p50_ms"] >= 0 and result["p95_ms"] >= result["p50_ms"], name
     assert {"policy_decide", "task_submit_and_run_with_stubs", "api_signed_version_roundtrip", "contract_validate_TaskRequest"} <= set(report["results"])
+
+
+@pytest.mark.criterion(12)
+def test_foreground_probe_repeats_at_distinct_stages_with_real_pending_index_work():
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "bench" / "ingest.py"),
+            "--foreground-probe",
+            "--foreground-rounds",
+            "4",
+            "--mail",
+            "40",
+            "--docs",
+            "20",
+            "--queries",
+            "3",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+        cwd=ROOT,
+    )
+    report = json.loads(result.stdout)
+    assert "NOT target-Mac evidence" in report["label"]["meaning"]
+    for source, expected in (("mail", 40), ("documents", 20)):
+        assert report[source]["coverage"]["searched"] == expected and not report[source]["coverage"]["pending"]
+        foreground = report[source]["foreground_probe"]
+        assert foreground["rounds_complete"] and foreground["rounds_measured"] == foreground["rounds_requested"] == 4
+        assert foreground["all_found_indexed_data"] and foreground["all_yielded_with_work_remaining"]
+        totals = [sample["indexed_before_request"] for sample in foreground["samples"]]
+        assert totals == [1, expected // 4, expected // 2, expected * 3 // 4]

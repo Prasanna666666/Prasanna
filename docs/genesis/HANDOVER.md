@@ -8,6 +8,10 @@
 **Branch head:** refresh from GitHub before resuming; this document deliberately avoids a self-referential HEAD hash  
 **PR state:** open, draft, unmerged. This handover does not accept a stage or authorise release.
 
+## Candidate note (2026-12-18; local only)
+
+The specification baseline is consolidated in [Decisions §1A](DECISIONS.md#1a-stage-0-baseline-resolved-product-decisions-and-later-gates). This does not certify the local candidate, waive any later owner decision, establish a new PR head, or authorize release. The repo/CI facts dated 2026-11-25 below are historical. The local candidate's exact test receipt and the published PR status must be reported separately. Do not copy a historical branch or run status into a current release report.
+
 ## Start here
 
 1. [Genesis documentation index](README.md) — canonical reading order and source-of-truth rules.

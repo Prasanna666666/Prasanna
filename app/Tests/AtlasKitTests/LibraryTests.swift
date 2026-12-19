@@ -16,15 +16,35 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(page.types, ["documents"])
     }
 
+    func testExactLocationsAndOlderRepliesUseSafePlainLanguage() {
+        let base = result("x", "Quarterly report")
+        let exact = base.merging(["locator_kind": "page", "locator": ["kind": "page", "page": 3]]) { _, new in new }
+        let invalid = base.merging(["locator_kind": "page", "locator": ["kind": "page", "page": 0]]) { _, new in new }
+        let mismatch = base.merging(["locator_kind": "page", "locator": ["kind": "block", "block": 9]]) { _, new in new }
+        guard case .loaded(let page) = LibraryOutcome.from(["state": "results", "results": [exact, invalid, mismatch, base]]) else {
+            return XCTFail("expected results")
+        }
+        XCTAssertEqual(page.results.map(\.place), ["Page 3", "In the source", "a passage", "a passage"])
+    }
+
     func testNotFoundNotReadYetAndNotAllowedAreDifferentStatesWithDifferentWords() {
         XCTAssertNotNil(LibraryOutcome.from(["state": "no_results", "results": [], "coverage": []]).notice)
         let partial = LibraryOutcome.from(["state": "partial_no_results", "results": [], "coverage": [["source_type": "mail", "total": 10, "searched": 3, "complete": false]]])
         guard case .partial(let page, let note) = partial else { return XCTFail("expected partial") }
         XCTAssertTrue(page.results.isEmpty)
-        XCTAssertTrue(note.contains("still reading"))
-        XCTAssertTrue(note.contains("read 3 of 10"))  // an incomplete index is never shown as a complete search
+        XCTAssertTrue(note.contains("search was incomplete"))
+        XCTAssertTrue(note.contains("fully read 3 of 10"))  // an incomplete index is never shown as a complete search
         guard case .denied(let text) = LibraryOutcome.from(["state": "denied", "results": [], "coverage": []]) else { return XCTFail("expected denied") }
         XCTAssertTrue(text.contains("not allowed"))
+    }
+
+    func testUnavailableCoverageIsNotWordingForACompletedZeroItemSearch() {
+        let reply: [String: Any] = ["state": "partial_no_results", "results": [], "coverage": [
+            ["source_type": "mail", "total": 0, "searched": 0, "complete": false],
+        ]]
+        guard case .partial(_, let note) = LibraryOutcome.from(reply) else { return XCTFail("expected partial") }
+        XCTAssertTrue(note.contains("coverage unavailable"))
+        XCTAssertFalse(note.contains("read 0 of 0"))
     }
 
     func testAnUnknownStateFailsSafelyInsteadOfShowingRawText() {
@@ -45,5 +65,18 @@ final class LibraryTests: XCTestCase {
         guard case .loaded(let page) = state else { return XCTFail() }
         XCTAssertEqual(page.results.count, 1)
         XCTAssertFalse(page.results[0].title.isEmpty)
+    }
+}
+
+extension LibraryTests {
+    func testBoundedListingIsNotDescribedAsACompleteSearchEvenWhenEveryListedFileWasRead() {
+        let reply: [String: Any] = [
+            "state": "partial_no_results", "results": [], "coverage": [
+                ["source_type": "documents", "total": 1, "searched": 1, "complete": false, "coverage_limited": true]
+            ]
+        ]
+        guard case .partial(_, let notice) = LibraryOutcome.from(reply) else { return XCTFail("expected partial") }
+        XCTAssertTrue(notice.contains("1 of 1 found in the accessible range"))
+        XCTAssertTrue(notice.contains("did not read the full source"))
     }
 }

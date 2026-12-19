@@ -20,24 +20,31 @@ import ipaddress
 import re
 import socket
 import unicodedata
+from collections import deque
 from collections.abc import Callable, Iterable
 from concurrent.futures import Future
 from contextlib import closing, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
-from threading import BoundedSemaphore, Thread, Timer
+from threading import BoundedSemaphore, Lock, Thread, Timer
 from time import monotonic
 from typing import Protocol
 from urllib.parse import SplitResult, quote, unquote_plus, urljoin, urlsplit
 
+from .web_forms import form_outline
+
 MAX_BYTES = 512 * 1024
 MAX_TEXT_CHARS = 200_000
 MAX_REDIRECTS = 3
+MAX_BUDGET_HOSTS = 64
 _RESOLVER_SLOTS = BoundedSemaphore(4)  # getaddrinfo cannot be cancelled, so limit the number that can outlive a request
 HTTP_OK = 200
+HTTP_TOO_MANY_REQUESTS = 429
 REDIRECTS = (301, 302, 303, 307, 308)
 MAX_QUERY_CHARS = 256
+MAX_SEARCH_TEMPLATE_CHARS = 1024
+SEARCH_TEMPLATE_CONTROL = re.compile(r"[\x00-\x20\x7f]|\s")
 SHINGLE_WORDS = 4  # a query that repeats this many consecutive words of private text is private text
 TEXT_TYPES = ("text/html", "text/plain", "application/json", "application/xhtml+xml")
 IDENTIFIER = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|\b\d[\d \-]{5,}\d\b|\b[A-Za-z0-9_-]{24,}\b")
@@ -54,6 +61,41 @@ class Denied(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class PublicRequestBudget:
+    """Bound explicit public requests and redirects without keeping terms or URLs."""
+
+    def __init__(self, limit: int = 20, seconds: float = 60.0, now: Callable[[], float] = monotonic) -> None:
+        self._limit, self._seconds, self._now = limit, seconds, now
+        self._hosts: dict[str, deque[float]] = {}
+        self._paused: dict[str, float] = {}
+        self._lock = Lock()
+
+    def take(self, host: str) -> bool:
+        with self._lock:
+            now = self._now()
+            cutoff = now - self._seconds
+            self._paused = {name: until for name, until in self._paused.items() if until > now}
+            if host in self._paused:
+                return False
+            for name, calls in tuple(self._hosts.items()):
+                while calls and calls[0] <= cutoff:
+                    calls.popleft()
+                if not calls:
+                    del self._hosts[name]
+            if host not in self._hosts and len(self._hosts.keys() | self._paused.keys()) >= MAX_BUDGET_HOSTS:
+                return False
+            calls = self._hosts.setdefault(host, deque())
+            if len(calls) >= self._limit:
+                return False
+            calls.append(now)
+            return True
+
+    def cool_down(self, host: str) -> None:
+        with self._lock:
+            if host in self._hosts:
+                self._paused[host] = self._now() + self._seconds
 
 
 PRIVATE_TOKEN = re.compile(r"[\w.+@-]{8,}")
@@ -244,6 +286,24 @@ class WebDocument:
     injection_flags: tuple[str, ...]
     trust: str = "untrusted"
     authority: str = "none"
+    published_at: str | None = None  # what the page reports, not a verified publication date
+    form_outline: dict[str, object] | None = None
+
+
+def public_result(doc: WebDocument) -> dict[str, object]:
+    return {
+        "url": doc.url,
+        "domain": doc.domain,
+        "retrieved_at": doc.retrieved_at,
+        "content_hash": doc.content_hash,
+        "text": doc.text,
+        "truncated": doc.truncated,
+        "injection_flags": list(doc.injection_flags),
+        "trust": doc.trust,
+        "authority": doc.authority,
+        **({"published_at": doc.published_at} if doc.published_at is not None else {}),
+        **({"form_outline": doc.form_outline} if doc.form_outline is not None else {}),
+    }
 
 
 @dataclass(frozen=True)
@@ -261,9 +321,15 @@ class _Text(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._skip = 0
+        self.publication: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._skip += tag in ("script", "style", "template", "noscript")
+        if not self._skip and tag == "meta":
+            values = dict(attrs)
+            stamp = values.get("content")
+            if values.get("property") == "article:published_time" and stamp is not None and len(stamp) <= 40:  # noqa: PLR2004
+                self.publication.add(stamp)
 
     def handle_endtag(self, tag: str) -> None:
         self._skip -= tag in ("script", "style", "template", "noscript") and self._skip > 0
@@ -271,6 +337,23 @@ class _Text(HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self._skip:
             self.parts.append(data)
+
+
+def _parse_public_text(body: bytes, kind: str, fetched: datetime) -> tuple[str, str | None]:
+    raw = body.decode("utf-8", "replace")
+    if kind not in ("text/html", "application/xhtml+xml"):
+        return raw, None
+    extractor = _Text()
+    extractor.feed(raw)
+    publication = None
+    if len(extractor.publication) == 1:
+        try:
+            parsed = datetime.fromisoformat(next(iter(extractor.publication)).replace("Z", "+00:00"))
+            if parsed.utcoffset() is not None and parsed <= fetched:
+                publication = parsed.isoformat()
+        except (ValueError, OverflowError):
+            pass
+    return " ".join("".join(extractor.parts).split()), publication
 
 
 def public_address(host: str, resolve: Callable[[str], Iterable[str]]) -> bool:
@@ -289,6 +372,19 @@ def public_address(host: str, resolve: Callable[[str], Iterable[str]]) -> bool:
         if not ip.is_global or ip.is_multicast:
             return False
     return True
+
+
+def resolve_public_addresses(host: str, resolve: Callable[[str], Iterable[str]], deadline: float) -> list[str]:
+    """Return only checked public addresses; distinguish a missing host from an unavailable resolver."""
+    try:
+        addresses = _resolve_before(resolve, host, deadline)
+    except socket.gaierror as error:
+        if error.errno == socket.EAI_NONAME:
+            return []
+        raise Denied("network_unavailable") from None
+    except OSError:
+        raise Denied("network_unavailable") from None
+    return addresses if public_address(host, lambda _: addresses) else []
 
 
 def _resolve(host: str) -> list[str]:
@@ -327,8 +423,31 @@ def _resolve_before(resolve: Callable[[str], Iterable[str]], host: str, deadline
     return result.result(timeout=_remaining(deadline))
 
 
+def public_search_template(value: str) -> str:
+    """Deployment-time validation only; the gateway still checks the destination and address on every request."""
+    if len(value) > MAX_SEARCH_TEMPLATE_CHARS or SEARCH_TEMPLATE_CONTROL.search(value) or value.count("{query}") != 1:
+        raise ValueError("invalid public search template")
+    # Keep one placeholder in a single query parameter; never put search terms in the host, path, or fragment.
+    baseline = value.replace("{query}", "")
+    if "{" in baseline or "}" in baseline or chr(92) in baseline:
+        raise ValueError("invalid public search template")
+    try:
+        parts = urlsplit(value)
+        valid = parts.scheme == "https" and parts.hostname and parts.username is None and parts.password is None and parts.port in (None, 443)
+    except ValueError:
+        raise ValueError("invalid public search template") from None
+    if not valid or parts.fragment or "{query}" in parts.netloc + parts.path:
+        raise ValueError("invalid public search template")
+    fields = [field.partition("=") for field in parts.query.split("&")]
+    if not any(key and "{query}" not in key and sep and data == "{query}" for key, sep, data in fields):
+        raise ValueError("invalid public search template")
+    if len(fields) != 1:
+        raise ValueError("invalid public search template")  # no embedded keys, extra parameters or credentials
+    return value
+
+
 class EgressGateway:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - explicit independent network dependencies and policy
         self,
         transport: Transport,
         *,
@@ -337,18 +456,37 @@ class EgressGateway:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         audit: Callable[[AuditRecord], None] | None = None,
         timeout: float = 10.0,
+        lock_search_host: bool = False,
+        budget: PublicRequestBudget | None = None,
     ) -> None:
+        self._search_host = urlsplit(search_url).hostname if lock_search_host else None
         self._transport, self._search_url, self._resolve, self._clock, self._timeout = transport, search_url, resolve, clock, timeout
         self._audit = audit or (lambda record: None)
+        self.request_budget = budget if budget is not None else PublicRequestBudget()
 
     # -- the two typed operations ------------------------------------------------------------------------------------------------------------
-    def search(self, query: str, taint: TaintSet, *, purpose: str = "public_research") -> WebDocument:
+    def search(self, query: str, taint: TaintSet, *, purpose: str = "public_research", still_allowed: Callable[[], None] | None = None) -> WebDocument:
         """A public web search. The query must carry no private content; the result is untrusted data."""
-        return self._get(self._search_url.format(query=quote(query.strip(), safe="")), taint, purpose, query=query)
+        return self._get(
+            self._search_url.format(query=quote(query.strip(), safe="")),
+            taint,
+            purpose,
+            query=query,
+            still_allowed=still_allowed,
+            allowed_host=self._search_host,
+        )
 
     def fetch(self, url: str, taint: TaintSet, *, purpose: str = "public_research") -> WebDocument:
         """Retrieve one public page. The URL (path and query too) must carry no private content."""
         return self._get(url, taint, purpose)
+
+    def fetch_on_allowed_host(self, url: str, host: str, address: str, still_allowed: Callable[[], None], *, outline: bool = False) -> WebDocument:
+        """One owner-entered URL: no task context, no other host, and no second DNS lookup."""
+        return self._get(url, TaintSet(), "owner_public_page", pinned=(host, address), still_allowed=still_allowed, outline=outline)
+
+    def fetch_feed_on_allowed_host(self, url: str, host: str, address: str, still_allowed: Callable[[], None]) -> str:
+        """One owner-chosen public feed. This raw XML goes only to the hardened feed parser."""
+        return self._get(url, TaintSet(), "owner_public_feed", pinned=(host, address), still_allowed=still_allowed, feed=True).text
 
     # -- the checks ----------------------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -371,14 +509,21 @@ class EgressGateway:
         if taint.leaks(text):
             raise self._refuse("private_content_in_request", host, purpose)
 
-    def _destination(self, url: str, purpose: str) -> tuple[str, SplitResult]:
+    def _destination(self, url: str, purpose: str, allowed_host: str | None = None) -> tuple[str, SplitResult]:
         try:
             parts = urlsplit(url)
             port = parts.port
         except ValueError:
             raise self._refuse("destination_not_allowed", "", purpose) from None
         host = parts.hostname or ""
-        if parts.scheme != "https" or not host or parts.username is not None or parts.password is not None or port not in (None, 443):
+        if (
+            parts.scheme != "https"
+            or not host
+            or parts.username is not None
+            or parts.password is not None
+            or port not in (None, 443)
+            or (allowed_host is not None and host != allowed_host)
+        ):
             raise self._refuse("destination_not_allowed", host, purpose)
         return host, parts
 
@@ -391,19 +536,63 @@ class EgressGateway:
             raise self._refuse("destination_not_public", host, purpose)
         return addresses[0]
 
-    def _get(self, url: str, taint: TaintSet, purpose: str, *, query: str | None = None) -> WebDocument:
+    @staticmethod
+    def _check_allowed(still_allowed: Callable[[], None] | None) -> None:
+        if still_allowed is not None:
+            still_allowed()
+
+    def _reserve(self, host: str, purpose: str) -> None:
+        if not self.request_budget.take(host):
+            raise self._refuse("network_busy", host, purpose)
+
+    def _send(self, url: str, limit: int, address: str, deadline: float, still_allowed: Callable[[], None] | None, host: str, purpose: str) -> Response:
+        try:
+            _remaining(deadline)
+            if isinstance(self._transport, UrllibTransport):
+                response = self._transport.get(url, limit, address=address, deadline=deadline, still_allowed=still_allowed)
+            else:
+                response = self._transport.get(url, limit, address=address, deadline=deadline)
+            _remaining(deadline)
+        except Denied:
+            raise
+        except Exception:  # noqa: BLE001 - a network failure must not carry content
+            raise self._refuse("unavailable", host, purpose) from None
+        if response.status == HTTP_TOO_MANY_REQUESTS:
+            self.request_budget.cool_down(host)
+            raise self._refuse("network_busy", host, purpose)
+        return response
+
+    def _get(  # noqa: PLR0913 - preserve one bounded redirect loop for pages and feeds
+        self,
+        url: str,
+        taint: TaintSet,
+        purpose: str,
+        *,
+        query: str | None = None,
+        pinned: tuple[str, str] | None = None,
+        still_allowed: Callable[[], None] | None = None,
+        allowed_host: str | None = None,
+        feed: bool = False,
+        outline: bool = False,
+    ) -> WebDocument:
         current, host, size = url, "", 0
+        limit = 24_000 if feed else MAX_BYTES
         deadline = monotonic() + self._timeout
         for hop in range(MAX_REDIRECTS + 1):
-            host, parts = self._destination(current, purpose)
+            host, parts = self._destination(current, purpose, allowed_host)
+            if feed and (parts.query or parts.fragment):
+                raise self._refuse("destination_not_allowed", host, purpose)
             self._check_text(query if hop == 0 and query is not None else self._url_text(parts), taint, purpose, host)
-            address = self._address(host, purpose, deadline)
-            try:
-                _remaining(deadline)
-                response = self._transport.get(current, MAX_BYTES, address=address, deadline=deadline)
-                _remaining(deadline)
-            except Exception:  # noqa: BLE001  (a network failure is a code, never text that could carry content)
-                raise self._refuse("unavailable", host, purpose) from None
+            self._check_allowed(still_allowed)
+            self._reserve(host, purpose)
+            if pinned is not None:
+                if host != pinned[0] or not public_address(host, lambda _: [pinned[1]]):
+                    raise self._refuse("destination_not_allowed", host, purpose)
+                address = pinned[1]
+            else:
+                address = self._address(host, purpose, deadline)
+            self._check_allowed(still_allowed)
+            response = self._send(current, limit, address, deadline, still_allowed, host, purpose)
             size += len(response.body)
             if response.status in REDIRECTS and response.location:
                 try:
@@ -414,25 +603,59 @@ class EgressGateway:
             break
         else:
             raise self._refuse("too_many_redirects", host, purpose)
+        return self._finish_public_response(response, current, host, purpose, size, limit, feed, still_allowed, outline)
+
+    def _finish_public_response(  # noqa: PLR0913 - keep the checked address, budget and final authority explicit
+        self,
+        response: Response,
+        current: str,
+        host: str,
+        purpose: str,
+        size: int,
+        limit: int,
+        feed: bool,
+        still_allowed: Callable[[], None] | None,
+        outline: bool,
+    ) -> WebDocument:
+        feed_types = {"application/rss+xml", "application/atom+xml", "application/xml", "text/xml"}
         kind = response.content_type.split(";")[0].strip().lower()
-        if response.status != HTTP_OK or kind not in TEXT_TYPES:
+        if response.status != HTTP_OK or kind not in (feed_types if feed else TEXT_TYPES):
             raise self._refuse("unsupported_response", host, purpose)  # downloads, binaries and scripts are never fetched here
-        body, truncated = response.body[:MAX_BYTES], len(response.body) > MAX_BYTES
-        raw = body.decode("utf-8", "replace")
-        if kind in ("text/html", "application/xhtml+xml"):
-            extractor = _Text()
-            extractor.feed(raw)
-            raw = " ".join("".join(extractor.parts).split())
+        body, truncated = response.body[:limit], len(response.body) > limit
+        fetched = self._clock()
+        if feed:
+            try:
+                if truncated:
+                    raise ValueError
+                content = body.decode("utf-8")
+            except ValueError:
+                raise self._refuse("unsupported_response", host, purpose) from None
+            self._check_allowed(still_allowed)
+            self._audit(AuditRecord(host, purpose, "public_query", fetched.isoformat(), "ok", size))
+            return WebDocument(current, host, fetched.isoformat(), hashlib.sha256(body).hexdigest(), content, False, ())
+        raw, publication = _parse_public_text(body, kind, fetched)
         flags = ("instruction_like_text",) if INSTRUCTION_LIKE.search(raw) else ()
+        forms = form_outline(body) if outline and not truncated and kind in ("text/html", "application/xhtml+xml") else None
         truncated = truncated or len(raw) > MAX_TEXT_CHARS
+        self._check_allowed(still_allowed)
         self._audit(AuditRecord(host, purpose, "public_query", self._clock().isoformat(), "ok", size))
-        return WebDocument(current, host, self._clock().isoformat(), hashlib.sha256(body).hexdigest(), raw[:MAX_TEXT_CHARS], truncated, flags)
+        return WebDocument(
+            current,
+            host,
+            fetched.isoformat(),
+            hashlib.sha256(body).hexdigest(),
+            raw[:MAX_TEXT_CHARS],
+            truncated,
+            flags,
+            published_at=publication,
+            form_outline=forms,
+        )
 
 
 class UrllibTransport:
     """The real transport: https GET, no cookies, no credentials, no redirects followed (the gateway checks and follows them), at most `max_bytes`. NOT run against the real Internet in CI."""
 
-    def get(self, url: str, max_bytes: int, *, address: str, deadline: float) -> Response:
+    def get(self, url: str, max_bytes: int, *, address: str, deadline: float, still_allowed: Callable[[], None] | None = None) -> Response:
         import http.client
         import ssl
 
@@ -456,6 +679,9 @@ class UrllibTransport:
                 tls.do_handshake()
                 with closing(http.client.HTTPSConnection(host, port=443, context=context)) as connection:
                     connection.sock = tls
+                    if still_allowed is not None:
+                        still_allowed()
+                    _remaining(deadline)
                     connection.request(
                         "GET",
                         (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),

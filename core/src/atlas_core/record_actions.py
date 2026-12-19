@@ -10,11 +10,20 @@ from collections.abc import Callable
 from typing import Any
 
 from .actions import ActionGateway, ActionSpec
-from .records import Record
+from .legacy_projects import register_legacy_project_action
+from .records import LOCAL_EDIT_DOMAINS, Record
 from .recordstore import RecordStore, StoreError
 
 Sender = Callable[[dict[str, Any]], dict[str, Any]]
 PURGE_EFFECTS = frozenset({"local_irreversible"})
+
+
+def _erase_record(purge: Callable[[str], None]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def run(payload: dict[str, Any]) -> dict[str, Any]:
+        purge(payload["id"])
+        return {"id": payload["id"]}
+
+    return run
 
 
 def register_record_actions(gateway: ActionGateway, store: RecordStore, outbox: Sender | None = None, purge: Callable[[str], None] | None = None) -> None:
@@ -33,26 +42,38 @@ def register_record_actions(gateway: ActionGateway, store: RecordStore, outbox: 
     def undo_change_atomically(_payload: dict[str, Any], result: dict[str, Any], action_id: str) -> None:
         store.undo(result["seq"], receipt=action_id)  # the reversal and the receipt's undone mark are one transaction
 
-    def edit(p: dict[str, Any]) -> dict[str, Any]:
-        return {"id": p["id"], "seq": store.update(p["id"], p["expected_version"], title=p.get("title"), date=p.get("date"), fields=p.get("fields"))}
+    def edit(domain: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        def run(p: dict[str, Any]) -> dict[str, Any]:
+            seq = store.update(p["id"], p["expected_version"], title=p.get("title"), date=p.get("date"), fields=p.get("fields"), domain=domain)
+            return {"id": p["id"], "seq": seq}
 
-    def soft_delete(p: dict[str, Any]) -> dict[str, Any]:
-        return {"id": p["id"], "seq": store.delete(p["id"], p["expected_version"])}
+        return run
 
-    def erase(p: dict[str, Any]) -> dict[str, Any]:
-        assert purge is not None
-        purge(p["id"])
-        return {"id": p["id"]}
+    def soft_delete(domain: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        def run(p: dict[str, Any]) -> dict[str, Any]:
+            return {"id": p["id"], "seq": store.delete(p["id"], p["expected_version"], domain=domain)}
 
-    local = frozenset({"local_reversible"})
-    for domain in ("calendar", "contacts", "notes", "travel"):
-        gateway.register(ActionSpec(f"{domain}.create", local, create(domain), undo_change, atomic_undo=undo_change_atomically))
+        return run
+
+    def register_local(name: str, run: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
         gateway.register(
-            ActionSpec(f"{domain}.edit", local, edit, undo_change, atomic_undo=undo_change_atomically)
-        )  # moving an event is an edit of its date and fields
-        gateway.register(ActionSpec(f"{domain}.archive", local, soft_delete, undo_change, atomic_undo=undo_change_atomically))
+            ActionSpec(
+                name,
+                frozenset({"local_reversible"}),
+                run,
+                undo_change,
+                atomic_undo=undo_change_atomically,
+                undo_available=lambda result: store.undo_available(result["seq"]),
+            )
+        )
+
+    for domain in sorted(LOCAL_EDIT_DOMAINS):
+        register_local(f"{domain}.create", create(domain))
+        register_local(f"{domain}.edit", edit(domain))
+        register_local(f"{domain}.archive", soft_delete(domain))
         if purge is not None:
-            gateway.register(ActionSpec(f"{domain}.erase", PURGE_EFFECTS, erase))
+            gateway.register(ActionSpec(f"{domain}.erase", PURGE_EFFECTS, _erase_record(purge)))
+    register_legacy_project_action(gateway, store)
     if outbox is not None:
         gateway.register(ActionSpec("calendar.send_invitation", frozenset({"external_send"}), outbox))
 

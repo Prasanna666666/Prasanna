@@ -6,10 +6,14 @@ public final class PhoneSession {
     public struct State {
         public let link: PhoneEngine.Link
         public let pending: Int
+        public let changesToReview: [QueuedChangeReview]
+        public let cleanupConfirmed: Bool
 
         fileprivate init(_ engine: PhoneEngine) {
             link = engine.link
             pending = engine.pendingChanges
+            changesToReview = engine.changesToReview
+            cleanupConfirmed = engine.cleanupConfirmed
         }
     }
 

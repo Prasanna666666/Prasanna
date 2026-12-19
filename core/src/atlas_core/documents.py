@@ -4,7 +4,7 @@
 
 * Nothing here decides who may read anything: every passage still goes through `GatedRetrieval` / `ContextBuilder` / `GatedModel`, which check the grant and the TRUSTED label
   this store reports (`StoredSource.sensitivity`). This module only produces and keeps the material, and refuses to hand out anything it cannot prove is still current.
-* A file that cannot be read in full is never skipped, truncated, guessed or cited: it becomes an explicit coverage outcome (unsupported / failed, with a reason code).
+* A file that cannot be read in full gives an explicit coverage outcome; explicitly supported, intact parts can still carry exact citations.
 * A source is current only while the bytes on disk still hash to what was indexed: a changed or deleted file is unresolvable, so its old passages can never be cited.
 * Newest first means the file system's modification time. A date found inside a document is kept separately (`created`) and never replaces it.
 """
@@ -17,10 +17,12 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import threading
 import unicodedata
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,18 +31,22 @@ from typing import Any, Protocol
 
 from kit.db import connect
 
-from .access import AccessCheck
+from .access import AccessCheck, SourceAccess
 from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError
-from .document_worker import extract_binary
+from .document_worker import BINARY_FORMATS, OCR_MAX_PAGES_PER_DOCUMENT, ExtractionDeferred, extract_binary
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 
 MAX_FILES = 20_000  # a folder with more files is scanned only that far and says so: coverage is never complete
+MIN_SCAN_FILES = 100
+MAX_DIRECTORY_ENTRIES = 50_000  # bound temporary filename sorting before classifying a directory
 MIN_FREE_BYTES = 64 * 1024 * 1024  # below this much free disk, indexing pauses (and says so) instead of failing halfway
+MAX_REVEAL_PATH = 4096
 RESULT_LIMIT = 8
 FETCH_CHUNK = 500  # keys per query (well under SQLite's limit on bound parameters)
+RANK_CHUNK = 32  # materialization bound only; all competitive candidates are still examined
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
 SCHEMA_VERSION = (
     5  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams; 4: page starts (PDF);
@@ -115,6 +121,19 @@ _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLL
 _FILE_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
 
 
+class BackgroundYield(RuntimeError):
+    """Stop a partial background listing without admitting it as a new snapshot."""
+
+
+def _check_yield(yield_to: Callable[[], bool] | None) -> None:
+    if yield_to is not None and yield_to():
+        raise BackgroundYield
+
+
+class DirectoryListingBound(RuntimeError):
+    """Stop before sorting an unbounded directory; the listing is never reported complete."""
+
+
 class Scanner:
     """Reads only below one designated root. Every directory and file is opened RELATIVE TO THE ALREADY-OPEN PARENT descriptor with no-follow flags, so a link planted on any
     component (also between a check and the open) cannot lead outside the root: the open fails and the item is reported. A file above the size limit is refused, never cut."""
@@ -128,6 +147,10 @@ class Scanner:
         self.seam: Callable[[str, str], None] | None = (
             None  # tests: called before and after each component is opened, to change the tree at exactly that moment
         )
+
+    @property
+    def file_limit(self) -> int:
+        return self._max_files
 
     def _open_dir(self, parts: tuple[str, ...]) -> int:
         self._guard()
@@ -158,7 +181,7 @@ class Scanner:
             return Found(rel, st.st_size, self.stat_time(st), "file")
         return Found(rel, 0, None, "unsupported_entry")  # a device, socket or pipe: reported, never opened
 
-    def _listing(self, parts: tuple[str, ...]) -> list[tuple[str, Found | None]]:
+    def _listing(self, parts: tuple[str, ...], *, yield_to: Callable[[], bool] | None = None) -> list[tuple[str, Found | None]]:
         """Each entry of one directory as (name, Found or None for a sub-directory). Entries are classified while the directory descriptor is still open; an entry that cannot be
         examined becomes a failed item instead of being lost."""
         fd = self._open_dir(parts)
@@ -166,7 +189,15 @@ class Scanner:
         try:
             self._guard()
             with os.scandir(fd) as entries:
-                for entry in sorted(entries, key=lambda e: e.name):
+                candidates: list[os.DirEntry[str]] = []
+                for entry in entries:
+                    _check_yield(yield_to)
+                    if len(candidates) >= MAX_DIRECTORY_ENTRIES:
+                        raise DirectoryListingBound
+                    candidates.append(entry)
+                for entry in sorted(candidates, key=lambda e: e.name):
+                    _check_yield(yield_to)
+                    self._guard()
                     rel = "/".join((*parts, entry.name))
                     try:
                         out.append((entry.name, self._classify(entry, rel)))
@@ -176,19 +207,25 @@ class Scanner:
             os.close(fd)
         return out
 
-    def walk(self) -> tuple[list[Found], bool]:
+    def walk(self, *, yield_to: Callable[[], bool] | None = None) -> tuple[list[Found], bool]:
         """Every item below the root (breadth first, sorted, so the result is deterministic) and whether the walk was cut off by the file limit. A directory or an entry that
         cannot be read is NOT dropped: it becomes a failed item (`unreadable_directory` / `unreadable_entry`), so the scan can never look complete when part of the tree was not inspected."""
         found: list[Found] = []
-        queue: list[tuple[str, ...]] = [()]
+        queue: deque[tuple[str, ...]] = deque([()])
         while queue:
-            parts = queue.pop(0)
+            _check_yield(yield_to)
+            parts = queue.popleft()
             try:
-                entries = self._listing(parts)
+                entries = self._listing(parts, yield_to=yield_to) if yield_to is not None else self._listing(parts)
+            except DirectoryListingBound:
+                return found, True
             except OSError:
+                if len(found) >= self._max_files:
+                    return found, True
                 found.append(Found("/".join(parts) or ".", 0, None, "unreadable_directory"))
                 continue
             for name, item in entries:
+                _check_yield(yield_to)
                 if len(found) >= self._max_files:
                     return found, True
                 if item is None:
@@ -207,19 +244,30 @@ class Scanner:
         try:
             parent = self._open_dir(parts[:-1])
             try:
-                self._guard()  # the final check: after every hook and directory step, immediately before the file is opened
+                self._guard()
                 fd = os.open(parts[-1], _FILE_FLAGS, dir_fd=parent)
+                with os.fdopen(fd, "rb") as handle:
+                    before = os.fstat(handle.fileno())
+                    if not stat.S_ISREG(before.st_mode):
+                        raise ExtractionError("unreadable")
+                    if before.st_size > MAX_BYTES:
+                        raise ExtractionError("oversized")
+                    data = handle.read(MAX_BYTES + 1)
+                    self._guard()
+                    current = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
+                    if _source_identity(before) != _source_identity(os.fstat(handle.fileno())) or _source_identity(before) != _source_identity(current):
+                        raise ExtractionError("unreadable")
             finally:
                 os.close(parent)
-            with os.fdopen(fd, "rb") as handle:
-                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                    raise ExtractionError("unreadable")
-                data = handle.read(MAX_BYTES + 1)
         except OSError:
             raise ExtractionError("unreadable") from None
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         return data
+
+
+def _source_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def source_id_for(rel_path: str) -> str:
@@ -264,39 +312,118 @@ class ChangeFeed(Protocol):
     def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]: ...
 
 
-def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool) -> list[Change]:
+def _unobserved(name: str, blocked: set[str], limited: bool) -> bool:
+    return limited or "." in blocked or any(str(parent) in blocked for parent in PurePosixPath(name).parents)
+
+
+def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool, *, yield_to: Callable[[], bool] | None = None) -> list[Change]:
     """The changes that turn `known` into what was found: additions and changes in listing order, then removals in name order. Nothing is taken as removed
     when the listing was cut off, nor below a directory that could not be read (absence there is not evidence of removal)."""
     out: list[Change] = []
     seen: set[str] = set()
     for item in found:
+        _check_yield(yield_to)
         seen.add(item.rel_path)
         before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind)
         if before is None or tuple(before) != now:
             out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind))
-    blind = tuple(f"{f.rel_path}/" for f in found if f.kind == "unreadable_directory")
-    if cut_off or any(f.rel_path == "." and f.kind == "unreadable_directory" for f in found):
-        return out
-    out += [Change(rel, "removed", 0, None, known[rel][2]) for rel in sorted(set(known) - seen) if not (blind and rel.startswith(blind))]
+    blocked = {item.rel_path for item in found if item.kind == "unreadable_directory"}
+    for rel in sorted(set(known) - seen):
+        _check_yield(yield_to)
+        size, mtime, kind = known[rel]
+        if _unobserved(rel, blocked, cut_off):
+            if kind != "unobserved":
+                out.append(Change(rel, "withheld", size, mtime, "unobserved"))
+        else:
+            out.append(Change(rel, "removed", 0, None, kind))
     return out
 
 
 class SnapshotFeed:
     """The portable feed: one guarded listing of the folder, compared with the snapshot. It keeps no cursor of its own (the snapshot is the cursor)."""
 
-    def __init__(self, scanner: Scanner) -> None:
-        self._scanner = scanner
+    def __init__(self, scanner: Scanner, yield_to: Callable[[], bool] | None = None) -> None:
+        self._scanner, self._yield_to = scanner, yield_to
 
     def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]:
-        found, cut_off = self._scanner.walk()
-        return diff_snapshot(known, found, cut_off), None, cut_off
+        found, cut_off = self._scanner.walk(yield_to=self._yield_to) if self._yield_to is not None else self._scanner.walk()
+        changes = diff_snapshot(known, found, cut_off, yield_to=self._yield_to)
+        # A snapshot has at most one change per path, unlike an event feed. Remove vanished
+        # material first, then make the most recent additions and edits usable in the first slice.
+        changes.sort(key=lambda c: (c.change not in {"removed", "withheld"}, c.mtime is None, -(c.mtime or 0), c.rel_path))
+        return changes, None, cut_off
+
+
+OCRWorker = Callable[[bytes, int, Callable[[], bool] | None], list[dict[str, Any]]]
+OCR_SEARCH_MAX_TERMS = 12
+OCR_SEARCH_MAX_RESULTS = 12
+_OCR_POSTINGS_PAGE_LIMIT = 250
+_OCR_EXCERPT_LIMIT = 360
+_OCR_POSTINGS_DDL = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS ocr_postings (
+  term TEXT NOT NULL, source_id TEXT NOT NULL, page INTEGER NOT NULL,
+  PRIMARY KEY (term, source_id, page)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ocr_postings_by_file ON ocr_postings(source_id);
+CREATE TABLE IF NOT EXISTS ocr_reviewed (
+  source_id TEXT NOT NULL, page INTEGER NOT NULL, scan_version TEXT NOT NULL, draft_digest TEXT NOT NULL,
+  evidence_id TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (source_id, page)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ocr_review_clock (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO ocr_review_clock VALUES(1,0);
+CREATE TRIGGER IF NOT EXISTS ocr_review_stamp_insert AFTER INSERT ON ocr_reviewed
+BEGIN
+  UPDATE ocr_review_clock SET revision=revision+1 WHERE singleton=1;
+END;
+CREATE TRIGGER IF NOT EXISTS ocr_review_stamp_delete AFTER DELETE ON ocr_reviewed
+BEGIN
+  UPDATE ocr_review_clock SET revision=revision+1 WHERE singleton=1;
+END;
+DROP TRIGGER IF EXISTS docs_clear_ocr_review_update;
+CREATE TRIGGER IF NOT EXISTS docs_clear_ocr_review_update AFTER UPDATE OF ocr_candidates ON docs
+WHEN NEW.ocr_candidates IS NULL OR NEW.content_sha IS NOT OLD.content_sha
+BEGIN
+  DELETE FROM ocr_reviewed WHERE source_id=OLD.source_id;
+END;
+CREATE TRIGGER IF NOT EXISTS docs_clear_ocr_review_delete AFTER DELETE ON docs
+BEGIN
+  DELETE FROM ocr_reviewed WHERE source_id=OLD.source_id;
+END;
+CREATE TRIGGER IF NOT EXISTS docs_clear_ocr_update AFTER UPDATE OF ocr_candidates ON docs
+BEGIN
+  DELETE FROM ocr_postings WHERE source_id=OLD.source_id;
+END;
+CREATE TRIGGER IF NOT EXISTS docs_clear_ocr_delete AFTER DELETE ON docs
+BEGIN
+  DELETE FROM ocr_postings WHERE source_id=OLD.source_id;
+END;
+COMMIT;
+"""
 
 
 TRIAGE_LIMIT = 200
 TRIAGE_PATH_LIMIT = 4096
-FORMAT_OF = {".pdf": "pdf", ".docx": "docx", ".txt": "text", ".md": "markdown"}
+FORMAT_OF = {
+    ".pdf": "pdf",
+    ".docx": "docx",
+    ".odt": "odt",
+    ".xlsx": "xlsx",
+    ".pptx": "pptx",
+    ".odp": "odp",
+    ".ods": "ods",
+    ".txt": "text",
+    ".md": "markdown",
+    ".csv": "csv",
+    ".tsv": "tsv",
+}
 # an internal reason as the contract's code: a link, a device or an entry that could not be examined is 'extraction_failed' (it was not read), never a new free-text reason
 TRIAGE_REASON = {
+    "ocr_required": "ocr_required",
+    "unread_document_parts": "unread_document_parts",
     "unsupported_format": "unsupported_format",
     "encrypted": "encrypted",
     "corrupt": "corrupt",
@@ -304,15 +431,27 @@ TRIAGE_REASON = {
     "timeout": "timeout",
 }
 
+
+def _review_page_details(value: str | None) -> dict[str, Any]:
+    if not value:
+        return {}
+    pages = json.loads(value)
+    return {"pages_needing_review": pages[:50], "review_page_count": len(pages)}
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS docs (
   rel_path TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, content_sha TEXT, size INTEGER NOT NULL,
-  mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0, pages TEXT);
+  mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0, pages TEXT, review_pages TEXT, ocr_candidates TEXT);
 CREATE INDEX IF NOT EXISTS docs_order ON docs (status, mtime DESC, rel_path);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS arrivals (seq INTEGER PRIMARY KEY AUTOINCREMENT, rel_path TEXT NOT NULL, change TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS arrivals_rel_path ON arrivals(rel_path);
 CREATE TABLE IF NOT EXISTS watch_snapshot (rel_path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
 """
+# A mixed PDF stays failed for full-document coverage and old readers. Only its
+# verified text-layer pages are a searchable source in this reader.
+_SEARCHABLE = "(status='indexed' OR (status='failed' AND reason IN ('ocr_required','unread_document_parts') AND text IS NOT NULL))"
 POSTINGS_DDL = """
 CREATE TABLE IF NOT EXISTS postings (term TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (term, key)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS postings_key ON postings (key);
@@ -325,6 +464,7 @@ class IndexStore:
 
     _conn: Any
     _lock: threading.RLock
+    _triage_revision: int = 0
     hook: Callable[[str], None] | None = None
     _write_guard: Callable[[], None] | None = None  # the access check that must pass INSIDE every write (see _transaction)
 
@@ -335,7 +475,40 @@ class IndexStore:
     def pause_growth(self, reason: str) -> None:
         """Stop taking in new items and say why (coverage shows `paused`). Nothing already indexed is touched, and the next `run` clears the pause. Used when the disk is nearly full."""
         with self._lock:
-            self._transaction(lambda: self._set_meta("paused", reason))
+            if self._meta("paused") != reason:
+                self._transaction(lambda: self._set_meta("paused", reason))
+
+    def rebuild_state(self) -> str:
+        with self._lock:
+            return self._meta("cache_rebuild", "idle")
+
+    def request_cache_rebuild(self) -> str:
+        with self._lock:
+            state = self.rebuild_state()
+            if state not in ("queued", "rebuilding"):
+                self._transaction(lambda: self._set_meta("cache_rebuild", "queued"))
+                state = "queued"
+            return state
+
+    def begin_cache_rebuild(self) -> None:
+        with self._lock:
+            if self.rebuild_state() != "queued":
+                return
+
+            def reset() -> None:
+                self._discard_cached_text()
+                self._conn.execute("DELETE FROM postings")
+                self._set_meta("cache_rebuild", "rebuilding")
+
+            self._transaction(reset)
+
+    def finish_cache_rebuild(self, pending: int) -> None:
+        with self._lock:
+            if pending == 0 and self.rebuild_state() == "rebuilding":
+                self._transaction(lambda: self._set_meta("cache_rebuild", "finished"))
+
+    def _discard_cached_text(self) -> None:
+        raise NotImplementedError  # a subclass resets only its derived cache rows
 
     def _meta(self, key: str, default: str = "") -> str:
         row = self._conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -375,6 +548,23 @@ class IndexStore:
             ).fetchall()
         return [(r["key"], r["n"]) for r in rows]
 
+    def _ordered_bounds(
+        self,
+        words: Sequence[str],
+        trusted_join: str,
+        trusted_date: str,
+    ) -> list[tuple[str, int, float]]:
+        """Best possible hit/recency/key for each searchable row, using internal SQL fragments only."""
+        marks = ",".join("?" for _ in words)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT p.key, count(*) AS n, COALESCE({trusted_date},0.0) AS stamp "
+                f"FROM postings p {trusted_join} WHERE p.term IN ({marks}) "
+                "GROUP BY p.key ORDER BY n DESC, stamp DESC, p.key",
+                list(words),
+            ).fetchall()
+        return [(row["key"], row["n"], row["stamp"]) for row in rows]
+
     def _rank(
         self,
         words: Sequence[str],
@@ -382,38 +572,77 @@ class IndexStore:
         passages_of: Callable[[Any], Iterable[dict[str, Any]]],
         order: Callable[[Any], tuple[Any, ...]],
         verify: Callable[[str], bool],
+        *,
+        ordered: Callable[[Sequence[str]], list[tuple[str, int, float]]] | None = None,
     ) -> list[dict[str, Any]]:
-        """The best `RESULT_LIMIT` verified passages: most query words first, then `order` (newest first), then position. Documents are examined in groups from the most promising
-        down, and the search stops as soon as the best passages found so far have more hits than any remaining group could reach, so a common word never makes it read everything.
-        The result is exactly what ranking every passage of every document would give."""
-        bounds = self._bounds(words)
-        scored: list[tuple[Any, ...]] = []
+        """Exact top passages with bounded row batches, including when thousands share the top hit count."""
+        if ordered is None:
+            bounds = [(key, hits, 0.0) for key, hits in self._bounds(words)]
+            return self._rank_bounds(words, bounds, fetch, passages_of, order, verify, False)
+        for _ in range(2):
+            with self._lock:
+                revision = self._triage_revision
+                bounds = ordered(words)
+            best = self._rank_bounds(words, bounds, fetch, passages_of, order, verify, True)
+            with self._lock:
+                if revision == self._triage_revision:
+                    return best
+        # A concurrent write may change a candidate's recency. Retry once on the new
+        # snapshot, and fall back to score-only bounds if writers continue to overlap.
+        return self._rank(words, fetch, passages_of, order, verify)
+
+    def _rank_bounds(
+        self,
+        words: Sequence[str],
+        bounds: list[tuple[str, int, float]],
+        fetch: Callable[[list[str]], list[Any]],
+        passages_of: Callable[[Any], Iterable[dict[str, Any]]],
+        order: Callable[[Any], tuple[Any, ...]],
+        verify: Callable[[str], bool],
+        has_recency: bool,
+    ) -> list[dict[str, Any]]:
+        best: list[tuple[Any, ...]] = []
         verified: dict[str, bool] = {}
         start = 0
         while start < len(bounds):
-            end = start
-            while end < len(bounds) and bounds[end][1] == bounds[start][1]:
+            cap = min(start + RANK_CHUNK, len(bounds))
+            end = start + 1
+            while end < cap and bounds[end][1] == bounds[start][1]:
                 end += 1
-            for row in fetch([key for key, _ in bounds[start:end]]):
-                for number, passage in enumerate(passages_of(row)):
-                    found = set(_tokens(passage["text"]))
-                    hits = sum(1 for w in words if w in found)
-                    if hits:
-                        scored.append((-hits, *order(row), number, passage))
-            start = end
-            best: list[tuple[Any, ...]] = []
-            for item in sorted(scored, key=lambda s: s[:-1]):
+            pending = fetch([key for key, _, _ in bounds[start:end]])
+            candidates = self._rank_batch(words, pending, passages_of, order)
+            for item in candidates:
+                ranking = item[:-1]
+                if len(best) == RESULT_LIMIT and ranking >= best[-1][:-1]:
+                    break  # lower candidates in this batch cannot displace an already verified result
                 sid = item[-1]["evidence"]["source_id"]
                 if sid not in verified:
-                    verified[sid] = verify(sid)  # re-checked against the source itself, once per document
+                    verified[sid] = verify(sid)
                 if verified[sid]:
                     best.append(item)
-                if len(best) >= RESULT_LIMIT:
-                    break
-            remaining = bounds[start][1] if start < len(bounds) else 0
-            if len(best) >= RESULT_LIMIT and -best[-1][0] > remaining:
-                break
-        return [item[-1] for item in best] if bounds else []
+                    best.sort(key=lambda hit: hit[:-1])
+                    if len(best) > RESULT_LIMIT:
+                        best.pop()
+            start = end
+            if len(best) == RESULT_LIMIT and start < len(bounds):
+                key, upper_hits, latest = bounds[start]
+                if -best[-1][0] > upper_hits or (has_recency and (-upper_hits, -latest, key, 0) >= best[-1][:-1]):
+                    break  # even the best possible next passage cannot displace a verified result
+        return [item[-1] for item in best]
+
+    @staticmethod
+    def _rank_batch(
+        words: Sequence[str], rows: list[Any], passages_of: Callable[[Any], Iterable[dict[str, Any]]], order: Callable[[Any], tuple[Any, ...]]
+    ) -> list[tuple[Any, ...]]:
+        scored = []
+        for row in rows:
+            rank = order(row)
+            for number, passage in enumerate(passages_of(row)):
+                found = set(_tokens(passage["text"]))
+                hits = sum(1 for word in words if word in found)
+                if hits:
+                    scored.append((-hits, *rank, number, passage))
+        return sorted(scored, key=lambda hit: hit[:-1])
 
     def _transaction(self, body: Callable[[], None], *, guarded: bool = True) -> None:
         """One atomic write. Unless `guarded=False` (only the purge that a revocation triggers), access is checked again while the index lock is held and immediately before the
@@ -426,23 +655,46 @@ class IndexStore:
             try:
                 body()
                 self._conn.execute("COMMIT")
+                self._triage_revision += 1
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+
+    def unreadable(self, limit: int = TRIAGE_LIMIT, *, offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
+        raise NotImplementedError
+
+    def _unreadable_count(self) -> int:
+        raise NotImplementedError
+
+    def unreadable_page(self, limit: int, offset: int) -> tuple[list[dict[str, Any]], int, tuple[int, int]]:
+        with self._lock:
+            rows, _ = self.unreadable(limit, offset=offset)
+            total = self._unreadable_count()
+            database_revision = int(self._conn.execute("PRAGMA data_version").fetchone()[0])
+            return rows, total, (self._triage_revision, database_revision)
 
 
 class DocumentIndex(IndexStore):
     """The encrypted, restart-safe index of one designated folder. Every document's state change (and its text) commits as ONE transaction, so a crash leaves each document
     either as it was or fully in its new state; re-running any step is harmless (same bytes -> same result)."""
 
-    def __init__(
-        self, path: Path, key: str | None, root: Path, source_type: str, rules: Rules | None = None, sensitivity: str | None = None, *, access: AccessCheck
+    def __init__(  # noqa: PLR0913 - explicit independent source, storage, policy and optional OCR provider
+        self,
+        path: Path,
+        key: str | None,
+        root: Path,
+        source_type: str,
+        rules: Rules | None = None,
+        sensitivity: str | None = None,
+        *,
+        access: AccessCheck,
+        automatic_ocr: OCRWorker | None = None,
     ) -> None:
         rules = rules or load_rules()
         label = sensitivity or rules.sensitivity_of(source_type)
         if label not in rules.raw["sensitivity_order"]:
             raise ValueError("unknown sensitivity")
-        self.source_type, self.label, self._access = source_type, label, access
+        self.source_type, self.label, self._access, self._automatic_ocr = source_type, label, access, automatic_ocr
         self.scanner = Scanner(root, guard=self._require)
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
@@ -453,18 +705,86 @@ class DocumentIndex(IndexStore):
         self._lock = threading.RLock()
         self._conn = connect(path, key)
         try:  # ATLAS-CORE-084: a constructor that fails after acquiring its connection closes it here, at the acquisition site
-            self._conn.isolation_level = None
-            with self._lock:
-                self._conn.executescript(_SCHEMA)
-                if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
-                    raise ValueError("newer index than this code understands")
-                if "pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
-                    self._conn.execute(
-                        "ALTER TABLE docs ADD COLUMN pages TEXT"
-                    )  # schema 3 -> 4: one atomic statement; a file it had judged unsupported is re-judged at the next scan
-            self._prepare_postings(lambda: ((r["rel_path"], r["text"]) for r in self._conn.execute("SELECT rel_path, text FROM docs WHERE status='indexed'")))
+            self._initialize_storage()
         except BaseException:
             self._conn.close()
+            raise
+
+    def _initialize_storage(self) -> None:
+        self._conn.isolation_level = None
+        with self._lock:
+            self._conn.executescript(_SCHEMA)
+            self._ensure_readable_schema()
+            if "pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
+                self._conn.execute(
+                    "ALTER TABLE docs ADD COLUMN pages TEXT"
+                )  # schema 3 -> 4: one atomic statement; a file it had judged unsupported is re-judged at the next scan
+        with self._lock:
+            if "review_pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
+                self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    self._conn.execute("ALTER TABLE docs ADD COLUMN review_pages TEXT")
+                    if self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
+                        self._conn.execute("DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE lower(substr(rel_path,-4))='.pdf')")
+                    self._conn.execute(
+                        "UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL WHERE status='indexed' AND lower(substr(rel_path,-4))='.pdf'"
+                    )
+                    self._conn.execute("COMMIT")
+                except BaseException:
+                    self._conn.execute("ROLLBACK")
+                    raise
+        self._prepare_postings(lambda: ((r["rel_path"], r["text"]) for r in self._conn.execute(f"SELECT rel_path, text FROM docs WHERE {_SEARCHABLE}")))
+        with self._lock:
+            budget = self._meta("owner_scan_budget")
+            if budget.isascii() and budget.isdigit() and len(budget) <= len(str(MAX_FILES)):
+                self.scanner._max_files = min(MAX_FILES, max(MIN_SCAN_FILES, int(budget)))
+            self._migrate_format_coverage("word_coverage_v2", ".docx")
+            self._migrate_format_coverage("word_hidden_parts_v1", ".docx")
+            if ".pdf" in EXTRACTORS:
+                self._migrate_format_coverage("pdf_raster_coverage_v1", ".pdf")
+                self._migrate_format_coverage("pdf_unread_parts_v1", ".pdf")
+                self._prepare_ocr_index()
+            for suffix in (".odt", ".xlsx", ".pptx", ".odp", ".ods"):
+                if suffix in EXTRACTORS:
+                    self._migrate_format_coverage(f"readable_format_{suffix[1:]}_v1", suffix, previously_unsupported=True)
+
+    def _ensure_readable_schema(self) -> None:
+        if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+            raise ValueError("newer index than this code understands")
+        if "ocr_candidates" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
+            self._conn.execute("ALTER TABLE docs ADD COLUMN ocr_candidates TEXT")
+        self._conn.executescript(_OCR_POSTINGS_DDL)
+
+    def _prepare_ocr_index(self) -> None:
+        self._migrate_format_coverage("pdf_scan_fingerprint_v1", ".pdf")
+        if self._automatic_ocr is not None:
+            self._migrate_format_coverage("pdf_automatic_ocr_v1", ".pdf")
+            return
+        # Turning off preparation purges unreviewed transcripts; ordinary indexed text is untouched.
+        self._conn.execute("UPDATE docs SET ocr_candidates=NULL WHERE ocr_candidates IS NOT NULL")
+        self._conn.execute("DELETE FROM meta WHERE key='pdf_automatic_ocr_v1'")
+
+    def _migrate_format_coverage(self, revision_key: str, suffix: str, *, previously_unsupported: bool = False) -> None:
+        """Invalidate the affected derived rows for this format, without reading originals."""
+        if self._meta(revision_key) == "1":
+            return
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            if previously_unsupported:
+                affected = "status='unsupported' AND reason='unsupported_format'"
+            else:
+                affected = "(status='indexed' OR (status='failed' AND reason='ocr_required'))" if suffix == ".pdf" else "status='indexed'"
+            old = f"{affected} AND lower(substr(rel_path,-?))=?"
+            params = (len(suffix), suffix)
+            self._conn.execute(f"DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE {old})", params)
+            self._conn.execute(
+                f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {old}",
+                params,
+            )
+            self._set_meta(revision_key, "1")
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
             raise
 
     def close(self) -> None:
@@ -477,6 +797,36 @@ class DocumentIndex(IndexStore):
         """Nothing is scanned, indexed, searched or read unless the owner's grant AND the platform permission are current right now (checked again at every use)."""
         if not self._access.permitted(self.source_type):
             raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
+
+    def scan_budget(self) -> dict[str, Any]:
+        self._require()
+        with self._lock:
+            return {
+                "source_type": self.source_type,
+                "limit": self.scanner.file_limit,
+                "minimum": MIN_SCAN_FILES,
+                "maximum": MAX_FILES,
+                "directory_maximum": MAX_DIRECTORY_ENTRIES,
+                "refresh_pending": self._meta("scan_state") != "done",
+            }
+
+    def change_scan_budget(self, amount: int, commit_if_current: Callable[[Callable[[], None]], bool]) -> dict[str, Any]:
+        if not MIN_SCAN_FILES <= amount <= MAX_FILES:
+            raise ValueError("scan_budget_invalid")
+        with self._watch_lock, self._lock:
+            if amount != self.scanner.file_limit:
+
+                def store() -> None:
+                    self._set_meta("owner_scan_budget", str(amount))
+                    self._set_meta("scan_state", "running")
+
+                def guarded() -> None:
+                    if not commit_if_current(store):
+                        raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
+
+                self._transaction(guarded)
+                self.scanner._max_files = amount
+            return self.scan_budget()
 
     def scan(self) -> None:
         """Record what the folder holds now. New or changed files become pending (their old text is dropped at once: a changed file is never answered from its old text),
@@ -493,20 +843,45 @@ class DocumentIndex(IndexStore):
         for item in found:
             self._note_file(item, gen)
         self._hit("scan:mid")
-        self._conn.execute("DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE seen_gen < ?)", (gen,))
-        self._conn.execute("DELETE FROM docs WHERE seen_gen < ?", (gen,))  # a source that is gone is gone: its text and passages with it
+        self._reconcile_unseen(found, cut_off, gen)
         self._set_meta("generation", str(gen))
         self._set_meta("scan_cut_off", "1" if cut_off else "0")
         self._set_meta("scan_state", "done")
 
+    def _reconcile_unseen(self, found: Sequence[Found], cut_off: bool, gen: int) -> None:
+        """Unseen after a limited or blocked walk is not evidence that a source was removed."""
+        self._conn.execute("DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE seen_gen < ?)", (gen,))
+        blocked = {item.rel_path for item in found if item.kind == "unreadable_directory"}
+        unseen = (r["rel_path"] for r in self._conn.execute("SELECT rel_path FROM docs WHERE seen_gen < ?", (gen,)).fetchall())
+        withheld, gone = [], []
+        for name in unseen:
+            if _unobserved(name, blocked, cut_off):
+                withheld.append((name,))
+            else:
+                gone.append((name,))
+        self._conn.executemany("DELETE FROM docs WHERE rel_path=?", gone)
+        self._withhold_paths(withheld)
+
+    def _withhold_paths(self, paths: Sequence[tuple[str]]) -> None:
+        self._conn.executemany("DELETE FROM postings WHERE key=?", paths)
+        self._conn.executemany(
+            "UPDATE docs SET status='unobserved', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE rel_path=?",
+            paths,
+        )
+
     def _note_file(self, item: Found, gen: int) -> None:
-        row = self._conn.execute("SELECT status, size, mtime FROM docs WHERE rel_path=?", (item.rel_path,)).fetchone()
+        row = self._conn.execute("SELECT status, reason, content_sha, size, mtime FROM docs WHERE rel_path=?", (item.rel_path,)).fetchone()
         status, reason = ("pending", None)
         if item.kind != "file":
             status, reason = "failed", item.kind
         elif EXTRACTORS.get(PurePosixPath(item.rel_path).suffix.lower()) is None:
             status, reason = "unsupported", "unsupported_format"
-        if row is not None and (row["size"], row["mtime"]) == (item.size, item.mtime) and row["status"] in ("indexed", status):
+        if row is not None and (row["size"], row["mtime"]) == (item.size, item.mtime):
+            retained = row["status"] in ("indexed", status)
+            retained = retained or (status == "pending" and row["reason"] in ("ocr_required", "unread_document_parts") and row["content_sha"] is not None)
+        else:
+            retained = False
+        if retained:
             self._conn.execute("UPDATE docs SET seen_gen=? WHERE rel_path=?", (gen, item.rel_path))
             return  # unchanged since it was last indexed (or last judged): nothing to redo
         self._conn.execute("DELETE FROM postings WHERE key=?", (item.rel_path,))  # a changed file is answered from nothing until it is indexed again
@@ -521,7 +896,18 @@ class DocumentIndex(IndexStore):
         pending (indexed by `run`, newest first, a slice at a time); a removed file is forgotten with its text. Returns counts only."""
         return {"detected": self.detect_arrivals(), "applied": self.apply_arrivals(max_events)}
 
-    def detect_arrivals(self) -> int:
+    def _untracked_local_files(self) -> Snapshot:
+        """A previous full scan may have known files before the default watcher ran."""
+        rows = self._conn.execute(
+            "SELECT d.rel_path, d.size, d.mtime, CASE WHEN d.status='unobserved' THEN d.status "
+            "WHEN d.reason IN ('symlink_refused','unreadable_entry','unreadable_directory','unsupported_entry') "
+            "THEN d.reason ELSE 'file' END AS kind FROM docs d "
+            "WHERE NOT EXISTS (SELECT 1 FROM watch_snapshot w WHERE w.rel_path=d.rel_path) "
+            "AND NOT EXISTS (SELECT 1 FROM arrivals a WHERE a.rel_path=d.rel_path)"
+        )
+        return {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"]) for r in rows}
+
+    def detect_arrivals(self, *, yield_to: Callable[[], bool] | None = None) -> int:
         """Ask the feed what changed against the stored snapshot and record each change as ONE journal entry, in the same transaction that moves the
         snapshot forward: a crash before the commit records nothing (the next look finds the same changes again), and after it each change is in the
         journal exactly once (the next look no longer sees it). Access is checked before anything is listed; the index lock is not held while listing."""
@@ -530,11 +916,21 @@ class DocumentIndex(IndexStore):
             with self._lock:
                 known: Snapshot = {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"]) for r in self._conn.execute("SELECT * FROM watch_snapshot")}
                 cursor = self._meta("feed_cursor") or None
-            changes, new_cursor, cut_off = (self.feed or SnapshotFeed(self.scanner)).changes(known, cursor)
+                baseline = self._untracked_local_files() if self.feed is None else {}
+                known.update(baseline)
+            if yield_to is not None:
+                self._transaction(lambda: self._set_meta("scan_state", "running"))
+            changes, new_cursor, cut_off = (self.feed or SnapshotFeed(self.scanner, yield_to)).changes(known, cursor)
+            _check_yield(yield_to)
             self._hit("arrival:listed")
 
             def record() -> None:
+                self._conn.executemany(
+                    "INSERT OR IGNORE INTO watch_snapshot (rel_path, size, mtime, kind) VALUES (?,?,?,?)",
+                    [(name, *metadata) for name, metadata in baseline.items()],
+                )
                 for c in changes:
+                    _check_yield(yield_to)
                     self._conn.execute(
                         "INSERT INTO arrivals (rel_path, change, size, mtime, kind) VALUES (?,?,?,?,?)", (c.rel_path, c.change, c.size, c.mtime, c.kind)
                     )
@@ -544,6 +940,8 @@ class DocumentIndex(IndexStore):
                         self._conn.execute(
                             "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind) VALUES (?,?,?,?)", (c.rel_path, c.size, c.mtime, c.kind)
                         )
+                    self._hit("arrival:staged")
+                _check_yield(yield_to)
                 self._hit("arrival:recorded")  # a failure here rolls the whole look back
                 self._set_meta("feed_cursor", new_cursor or "")
                 self._set_meta("scan_cut_off", "1" if cut_off else "0")
@@ -552,7 +950,7 @@ class DocumentIndex(IndexStore):
             self._transaction(record)
             return len(changes)
 
-    def apply_arrivals(self, max_events: int = ARRIVAL_BATCH) -> int:
+    def apply_arrivals(self, max_events: int = ARRIVAL_BATCH, *, yield_to: Callable[[], bool] | None = None) -> int:
         """Apply the oldest unapplied journal entries, at most `max_events`, each in its own transaction that also advances the durable cursor and drops the
         entry: after a restart the entries not yet applied are replayed, each exactly once. Access is checked again before every entry, so a withdrawal stops
         the batch before the next file is touched. Returns how many were applied."""
@@ -563,6 +961,8 @@ class DocumentIndex(IndexStore):
                 cursor = int(self._meta("arrival_cursor", "0"))
                 rows = self._conn.execute("SELECT * FROM arrivals WHERE seq > ? ORDER BY seq LIMIT ?", (cursor, max(max_events, 0))).fetchall()
             for row in rows:
+                if yield_to is not None and yield_to():
+                    break  # leave this durable entry for the next round
                 self._require()
                 self._hit("arrival:before")
                 self._transaction(functools.partial(self._apply_arrival, row))
@@ -573,6 +973,8 @@ class DocumentIndex(IndexStore):
         if row["change"] == "removed":
             self._conn.execute("DELETE FROM postings WHERE key=?", (row["rel_path"],))
             self._conn.execute("DELETE FROM docs WHERE rel_path=?", (row["rel_path"],))  # a source that is gone is gone: its text and passages with it
+        elif row["change"] == "withheld":
+            self._withhold_paths([(row["rel_path"],)])
         else:
             self._note_file(Found(row["rel_path"], int(row["size"]), row["mtime"], row["kind"]), int(self._meta("generation", "0")))
         self._hit("arrival:mid_commit")
@@ -607,7 +1009,12 @@ class DocumentIndex(IndexStore):
                 break
             if yield_to is not None and yield_to():
                 break  # this item remains pending for a later slice
-            self._index_one(rel_path)
+            try:
+                self._index_one(rel_path, yield_to=lambda: self.cancelled.is_set() or bool(yield_to and yield_to()))
+            except ExtractionDeferred:
+                if self.cancelled.is_set():
+                    self._set_pause("cancelled")
+                break  # leave this document pending; do not make a scheduling decision look like a broken file
             done += 1
         return {"indexed_now": done, **self.coverage()}
 
@@ -622,36 +1029,111 @@ class DocumentIndex(IndexStore):
             ).fetchall()
         return [r["rel_path"] for r in rows]
 
-    def _index_one(self, rel_path: str) -> None:
+    def _index_one(self, rel_path: str, *, yield_to: Callable[[], bool] | None = None) -> None:
         self._hit("doc:before")
         status, reason, data = "indexed", None, None
         extracted: Extracted | None = None
+        review_pages: tuple[int, ...] = ()
+        raw: bytes | None = None
+        grant = self._access.grant_id(self.source_type) if isinstance(self._access, SourceAccess) else None
         try:
             raw = self.scanner.read(rel_path)
             suffix = PurePosixPath(rel_path).suffix.lower()
             extractor = EXTRACTORS.get(suffix)
             if extractor is None:
                 raise ExtractionError("unsupported_format")
-            extracted = extract_binary(suffix, raw) if suffix in (".docx", ".pdf") else extractor.extract(raw)
             data = hashlib.sha256(raw).hexdigest()
+            extracted = extract_binary(suffix, raw, yield_to=yield_to) if suffix in BINARY_FORMATS else extractor.extract(raw)
+            if extracted.review_pages:
+                status, reason, review_pages = "failed", "ocr_required", extracted.review_pages
+            elif extracted.unread_document_parts:
+                status, reason = "failed", "unread_document_parts"
         except ExtractionError as error:
             status, reason = ("unsupported" if error.reason == "unsupported_format" else "failed"), error.reason
+            review_pages = error.review_pages
+            if reason != "ocr_required":
+                data = None
+        candidates = self._prepare_ocr(raw, review_pages, grant, yield_to) if raw is not None and review_pages else {}
         self._hit("doc:extracted")
-        self._transaction(lambda: self._store(rel_path, status, reason, data, extracted))
+        if (
+            candidates
+            and isinstance(self._access, SourceAccess)
+            and (grant is None or self.source_type not in self._access.retain_granted({self.source_type: grant}))
+        ):
+            raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
+        self._transaction(lambda: self._store(rel_path, status, reason, data, extracted, review_pages, candidates))
         self._hit("doc:after_commit")
 
-    def _store(self, rel_path: str, status: str, reason: str | None, content_sha: str | None, extracted: Extracted | None) -> None:
+    def _prepare_ocr(
+        self,
+        raw: bytes,
+        pages: tuple[int, ...],
+        grant: str | None,
+        yield_to: Callable[[], bool] | None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        worker = self._automatic_ocr
+        if worker is None:
+            return {}
+
+        def check() -> bool:
+            self._require()
+            if isinstance(self._access, SourceAccess) and (grant is None or self.source_type not in self._access.retain_granted({self.source_type: grant})):
+                raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
+            return self.cancelled.is_set() or (yield_to is not None and yield_to())
+
+        candidates = {}
+        for page in pages[:OCR_MAX_PAGES_PER_DOCUMENT]:
+            if check():
+                raise ExtractionDeferred
+            try:
+                lines = worker(raw, page, check)
+            except ExtractionError:
+                continue  # no native result is safer than invented or unfinished derived text
+            if check():
+                raise ExtractionDeferred
+            if lines:
+                candidates[str(page)] = lines
+        return candidates
+
+    def _store(
+        self,
+        rel_path: str,
+        status: str,
+        reason: str | None,
+        content_sha: str | None,
+        extracted: Extracted | None,
+        review_pages: tuple[int, ...] = (),
+        ocr_candidates: dict[str, list[dict[str, Any]]] | None = None,
+    ) -> None:
         text = json_blocks = created = pages = None
         if extracted is not None:
             text, json_blocks, created = extracted.text, json.dumps(extracted.blocks), extracted.created
             pages = json.dumps(extracted.pages) if extracted.pages else None
         changed = self._conn.execute(
-            "UPDATE docs SET status=?, reason=?, content_sha=?, text=?, blocks=?, created=?, pages=? WHERE rel_path=? AND status='pending'",
-            (status, reason, content_sha, text, json_blocks, created, pages, rel_path),
+            "UPDATE docs SET status=?, reason=?, content_sha=?, text=?, blocks=?, created=?, pages=?, review_pages=?, ocr_candidates=? WHERE rel_path=? AND status='pending'",
+            (
+                status,
+                reason,
+                content_sha,
+                text,
+                json_blocks,
+                created,
+                pages,
+                json.dumps(review_pages) if review_pages else None,
+                json.dumps(ocr_candidates) if ocr_candidates else None,
+                rel_path,
+            ),
         ).rowcount
         if changed and text is not None:
             self._post(rel_path, text)
+        if changed and ocr_candidates:
+            self._post_ocr(source_id_for(rel_path), ocr_candidates)
         self._hit("doc:mid_commit")
+
+    def _discard_cached_text(self) -> None:
+        self._conn.execute(
+            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {_SEARCHABLE}"
+        )
 
     # -- the owner revokes the designation: nothing stays behind ------------------------------------------------------------------------------------
     def purge(self) -> None:
@@ -664,22 +1146,26 @@ class DocumentIndex(IndexStore):
             self._conn.execute("DELETE FROM watch_snapshot")
             self._conn.execute("DELETE FROM meta")
 
-        self._transaction(wipe, guarded=False)  # the purge is what a revocation triggers: it must always be able to run
+        with self._lock:
+            self._transaction(wipe, guarded=False)  # a revocation must always be able to purge
+            self.scanner._max_files = MAX_FILES
 
     # -- coverage: what was searched, and what was not --------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:
         with self._lock:
-            counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM docs GROUP BY status")}
+            counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM docs WHERE status != 'unobserved' GROUP BY status")}
             reasons = {r["reason"]: r["n"] for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE reason IS NOT NULL GROUP BY reason")}
             failed_reasons = {
                 r["reason"]: r["n"]
                 for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE status='failed' AND reason IS NOT NULL GROUP BY reason")
             }
-            missing = self._conn.execute("SELECT count(*) AS n FROM docs WHERE mtime IS NULL AND status != 'failed'").fetchone()["n"]
+            missing = self._conn.execute("SELECT count(*) AS n FROM docs WHERE mtime IS NULL AND status NOT IN ('failed','unobserved')").fetchone()["n"]
             newest = self._conn.execute("SELECT max(mtime) AS t FROM docs WHERE status='indexed'").fetchone()["t"]
             queued = int(self._conn.execute("SELECT count(*) AS n FROM arrivals").fetchone()["n"])
+            listing_finished = self._meta("scan_state") == "done"
+            limited = listing_finished and self._meta("scan_cut_off") == "1"
             scan_done = (
-                self._meta("scan_state") == "done" and self._meta("scan_cut_off") != "1" and queued == 0
+                listing_finished and not limited and queued == 0
             )  # an arrival noticed but not yet applied means the index does not yet reflect the folder
             paused = self._meta("paused") or None
         out = {
@@ -692,6 +1178,8 @@ class DocumentIndex(IndexStore):
             "reasons": reasons,
             "failed_reasons": failed_reasons,
             "scan_complete": scan_done,
+            **({"coverage_limited": True} if limited else {}),
+            **({"listing_limit": self.scanner.file_limit} if limited and self.scanner.file_limit > 0 else {}),
             "paused": paused,
             "arrivals_queued": queued,
             "newest_ts": None if newest is None else float(newest),  # seconds since the epoch, UTC: compared as numbers, formatted only for display
@@ -708,15 +1196,15 @@ class DocumentIndex(IndexStore):
         return {r["source_id"]: (str(r["content_sha"]), _dated(r["mtime"])) for r in rows}
 
     # -- triage: which files could not be read, and why (codes only, never a name or any content) ------------------------------------------------------
-    def unreadable(self, limit: int = TRIAGE_LIMIT) -> tuple[list[dict[str, Any]], bool]:
+    def unreadable(self, limit: int = TRIAGE_LIMIT, *, offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
         """Each file the index could not read (failed or unsupported), as its opaque id, a format code from its extension, its reason code, size and modification time;
         and whether there were more than `limit`. Nothing of its name or content is returned. Empty unless access is current right now."""
         if not self._access.permitted(self.source_type):
             return [], False
         with self._lock:
             rows = self._conn.execute(
-                "SELECT source_id, rel_path, reason, size, mtime FROM docs WHERE status IN ('failed','unsupported') ORDER BY (mtime IS NULL), mtime DESC, source_id LIMIT ?",
-                (limit + 1,),
+                "SELECT source_id, rel_path, reason, size, mtime, review_pages, content_sha FROM docs WHERE status IN ('failed','unsupported') ORDER BY (mtime IS NULL), mtime DESC, source_id LIMIT ? OFFSET ?",
+                (limit + 1, offset),
             ).fetchall()
         items = [
             {
@@ -725,10 +1213,218 @@ class DocumentIndex(IndexStore):
                 "reason_code": TRIAGE_REASON.get(r["reason"] or "", "extraction_failed"),
                 "size_bytes": int(r["size"]),
                 "modified": iso_utc(r["mtime"]),
+                **_review_page_details(r["review_pages"]),
+                **({"scan_version": r["content_sha"]} if r["reason"] == "ocr_required" and r["content_sha"] else {}),
             }
             for r in rows[:limit]
         ]
         return items, len(rows) > limit
+
+    def _post_ocr(self, source_id: str, candidates: dict[str, list[dict[str, Any]]]) -> None:
+        for page, lines in candidates.items():
+            tokens = terms(" ".join(line["text"] for line in lines))[:_OCR_POSTINGS_PAGE_LIMIT]
+            self._conn.executemany("INSERT INTO ocr_postings(term,source_id,page) VALUES(?,?,?)", [(word, source_id, int(page)) for word in tokens])
+
+    @property
+    def ocr_drafts_available(self) -> bool:
+        return self._automatic_ocr is not None and self._access.permitted(self.source_type)
+
+    def search_ocr_drafts(self, query: str) -> list[dict[str, Any]]:
+        """Search derived text separately. This route never supplies evidence to a generated answer."""
+        self._require()
+        wanted = terms(query)[:OCR_SEARCH_MAX_TERMS]
+        if not wanted or not self.ocr_drafts_available:
+            return []
+        marks = ",".join("?" * len(wanted))
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT p.source_id,p.page,d.content_sha FROM ocr_postings p JOIN docs d USING(source_id) "
+                f"WHERE p.term IN ({marks}) AND d.content_sha IS NOT NULL GROUP BY p.source_id,p.page "
+                "HAVING count(*)=? ORDER BY max(d.mtime) DESC,p.source_id,p.page LIMIT ?",
+                (*wanted, len(wanted), OCR_SEARCH_MAX_RESULTS),
+            ).fetchall()
+        found = []
+        for row in rows:
+            self._require()
+            item = self.scan_snapshot(row["source_id"], row["page"], row["content_sha"])
+            if item is not None and item[2]:
+                wanted_words = set(wanted)
+                best = max(item[2], key=lambda line: len(wanted_words.intersection(terms(line["text"]))))
+                with self._lock:
+                    reviewed = self._checked_ocr(row["source_id"], row["page"], item[1]) == self.ocr_text_digest(item[2])
+                found.append(
+                    {
+                        "file_id": row["source_id"],
+                        "page": row["page"],
+                        "scan_version": item[1],
+                        "excerpt": best["text"][:_OCR_EXCERPT_LIMIT],
+                        **({"reviewed": True} if reviewed else {}),
+                    }
+                )
+        return found
+
+    def _store_added_ocr(self, file_id: str, page: int, version: str, lines: list[dict[str, Any]]) -> bool:
+        current = self._scan_snapshot_row(file_id)
+        if current is None or current["content_sha"] != version:
+            return False
+        candidates = json.loads(current["ocr_candidates"] or "{}")
+        if str(page) not in candidates:
+            candidates[str(page)] = lines
+            self._conn.execute("UPDATE docs SET ocr_candidates=? WHERE source_id=?", (json.dumps(candidates), file_id))
+            self._post_ocr(file_id, candidates)
+        return True
+
+    def prepare_selected_ocr(
+        self,
+        file_id: str,
+        page: int,
+        version: str,
+        grant: str,
+        is_owner_current: Callable[[], bool],
+        commit_if_current: Callable[[Callable[[], None]], bool],
+    ) -> None:
+        """A separate owner request may prepare one more page. It never approves its text."""
+        if not self.ocr_drafts_available or not is_owner_current():
+            return
+        snap = self.scan_snapshot(file_id, page, version)
+        if snap is None or snap[2]:
+            return
+        try:
+            lines = self._prepare_ocr(snap[0], (page,), grant, lambda: not is_owner_current()).get(str(page))
+        except ExtractionDeferred:
+            return
+        if not lines:
+            return
+        with self._lock:
+            if self.scan_snapshot(file_id, page, version) is None:
+                return
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if not self._store_added_ocr(file_id, page, version, lines) or not commit_if_current(lambda: self._conn.execute("COMMIT")):
+                    raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def is_ocr_reviewed(self, file_id: str, page: int, version: str, lines: list[dict[str, Any]]) -> bool:
+        with self._lock:
+            return bool(lines) and self._checked_ocr(file_id, page, version) == self.ocr_text_digest(lines)
+
+    def ocr_review_version(self) -> str:
+        """A content-free fence for permission changes while an exact response is serialized."""
+        with self._lock:
+            return str(self._conn.execute("SELECT revision FROM ocr_review_clock WHERE singleton=1").fetchone()[0])
+
+    def _checked_ocr(self, file_id: str, page: int, version: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT draft_digest FROM ocr_reviewed WHERE source_id=? AND page=? AND scan_version=?",
+            (file_id, page, version),
+        ).fetchone()
+        return row["draft_digest"] if row is not None else None
+
+    def change_ocr_review(
+        self,
+        file_id: str,
+        page: int,
+        version: str,
+        digest: str,
+        reviewed: bool,
+        commit_if_current: Callable[[Callable[[], None]], bool],
+    ) -> bool | None:
+        """Save review of one unchanged automatic transcript or forget it. Never take text from the request."""
+        self._require()
+        with self._lock:
+            snapshot = self.scan_snapshot(file_id, page, version)
+            if snapshot is None or not snapshot[2] or digest != self.ocr_text_digest(snapshot[2]):
+                return None
+
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if reviewed:
+                    self._conn.execute("INSERT OR IGNORE INTO ocr_reviewed VALUES(?,?,?,?,?)", (file_id, page, version, digest, "d" + secrets.token_hex(12)))
+                else:
+                    self._conn.execute("DELETE FROM ocr_reviewed WHERE source_id=? AND page=?", (file_id, page))
+                if not commit_if_current(lambda: self._conn.execute("COMMIT")):
+                    raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            return reviewed
+
+    @staticmethod
+    def ocr_text_digest(lines: list[dict[str, Any]]) -> str:
+        # Validated lines cannot contain a newline; joining is unambiguous in UTF-8.
+        return sha256_text("\n".join(line["text"] for line in lines))
+
+    def _scan_snapshot_row(self, file_id: str):
+        with self._lock:
+            return self._conn.execute(
+                "SELECT rel_path,content_sha,review_pages,ocr_candidates FROM docs WHERE source_id=? AND status='failed' AND reason='ocr_required'",
+                (file_id,),
+            ).fetchone()
+
+    def _withdraw_changed_scan(self, file_id: str, expected_version: str, old_row: Any) -> None:
+        """A PDF observed with other bytes cannot revive a previous OCR approval even if later restored."""
+        with self._lock:
+            if self._scan_snapshot_row(file_id) != old_row:
+                return
+
+            def remove() -> None:
+                self._conn.execute(
+                    "UPDATE docs SET status='pending',reason=NULL,content_sha=NULL,text=NULL,blocks=NULL,pages=NULL,"
+                    "created=NULL,review_pages=NULL,ocr_candidates=NULL WHERE source_id=? AND content_sha=?",
+                    (file_id, expected_version),
+                )
+                self._conn.execute("DELETE FROM postings WHERE key=?", (old_row["rel_path"],))
+
+            self._transaction(remove)
+
+    def scan_snapshot(self, file_id: str, page: int, expected_version: str) -> tuple[bytes, str, list[dict[str, Any]]] | None:
+        """Read only one exact selected PDF already listed for scan review, never a caller path."""
+        self._require()
+        row = self._scan_snapshot_row(file_id)
+        if row is None or row["content_sha"] != expected_version or PurePosixPath(row["rel_path"]).suffix.lower() != ".pdf":
+            return None
+        if page not in _review_page_details(row["review_pages"]).get("pages_needing_review", []):
+            return None
+        try:
+            raw = self.scanner.read(row["rel_path"])
+        except ExtractionError:
+            return None
+        self._require()
+        version = hashlib.sha256(raw).hexdigest()
+        if version != row["content_sha"]:
+            self._withdraw_changed_scan(file_id, expected_version, row)
+            return None
+        if self._scan_snapshot_row(file_id) != row:
+            return None
+        prepared = json.loads(row["ocr_candidates"] or "{}") if self._automatic_ocr is not None else {}
+        return raw, version, prepared.get(str(page), [])
+
+    def _unreadable_count(self) -> int:
+        return int(self._conn.execute("SELECT COUNT(*) FROM docs WHERE status IN ('failed','unsupported')").fetchone()[0])
+
+    def retry_unreadable(self, file_id: str, commit_if_current: Callable[[Callable[[], None]], bool]) -> bool:
+        """Queue one transient failure without opening a file. Commit under the grant that authorized the queue change."""
+        self._require()
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                changed = self._conn.execute(
+                    "UPDATE docs SET status='pending', reason=NULL WHERE source_id=? AND status='failed' AND reason IN ('unreadable','timeout')",
+                    (file_id,),
+                ).rowcount
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if commit_if_current(commit):
+                    return bool(changed)
+                self._conn.execute("ROLLBACK")
+                return False
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
 
     def unreadable_path(self, file_id: str) -> str | None:
         """The recorded relative path for one failed item. No file is opened here."""
@@ -745,13 +1441,83 @@ class DocumentIndex(IndexStore):
         return relative
 
     # -- the source store: what a citation is checked against ------------------------------------------------------------------------------------------
+    def _reviewed_row(self, source_id: str):
+        with self._lock:
+            return self._conn.execute(
+                "SELECT r.*,d.rel_path,d.mtime FROM ocr_reviewed r JOIN docs d USING(source_id) WHERE r.evidence_id=? AND r.scan_version=d.content_sha",
+                (source_id,),
+            ).fetchone()
+
+    def _get_reviewed(self, source_id: str) -> StoredSource | None:
+        if not self.ocr_drafts_available:
+            return None
+        row = self._reviewed_row(source_id)
+        if row is None:
+            return None
+        try:
+            item = self.scan_snapshot(row["source_id"], row["page"], row["scan_version"])
+        except PermissionRevoked:
+            return None
+        if item is None or not item[2] or self.ocr_text_digest(item[2]) != row["draft_digest"] or self._reviewed_row(source_id) != row:
+            return None
+        lines = [line["text"] for line in item[2]]
+        start, blocks = 0, []
+        for line in lines:
+            blocks.append((start, start + len(line)))
+            start += len(line) + 1
+        return StoredSource(
+            source_id,
+            self.source_type,
+            "\n".join(lines),
+            page_starts=(0,) * row["page"],
+            blocks=tuple(blocks),
+            sensitivity=self.label,
+            dated=_dated(row["mtime"]),
+            form="reviewed_ocr",
+        )
+
+    def _reviewed_matches(self, words: Sequence[str]) -> list[dict[str, Any]]:
+        if not self.ocr_drafts_available:
+            return []
+        marks = ",".join("?" * len(words))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT r.evidence_id,r.page,count(*) AS matches FROM ocr_postings p JOIN ocr_reviewed r USING(source_id,page) "
+                f"WHERE p.term IN ({marks}) GROUP BY r.evidence_id,r.page ORDER BY matches DESC,r.evidence_id LIMIT ?",
+                (*words, RESULT_LIMIT * 4),
+            ).fetchall()
+        found = []
+        for row in rows:
+            source = self._get_reviewed(row["evidence_id"])
+            if source is None:
+                continue
+            for start, end in source.blocks:
+                text = source.text[start:end]
+                if not set(words).intersection(_tokens(text)):
+                    continue
+                found.append(
+                    {
+                        "evidence": {
+                            "source_id": source.source_id,
+                            "source_type": self.source_type,
+                            "version_sha256": source.version_sha256,
+                            "locator": {"kind": "page", "page": row["page"]},
+                            "span": {"start": start, "end": end},
+                        },
+                        "text": text,
+                    }
+                )
+        return found
+
     def get(self, source_id: str) -> StoredSource | None:
         """The source as it was indexed, but only while the file on disk still has exactly the indexed bytes. Changed, deleted, replaced by a link or unreadable: None (fail closed)."""
         if not self._access.permitted(self.source_type):
             return None  # not permitted now: no stored text and no byte on disk is touched
         with self._lock:
-            row = self._conn.execute("SELECT * FROM docs WHERE source_id=? AND status='indexed'", (source_id,)).fetchone()
-        if row is None or not self._current(row):
+            row = self._conn.execute(f"SELECT * FROM docs WHERE source_id=? AND {_SEARCHABLE}", (source_id,)).fetchone()
+        if row is None:
+            return self._get_reviewed(source_id)
+        if not self._current(row):
             return None
         return StoredSource(
             row["source_id"],
@@ -764,11 +1530,50 @@ class DocumentIndex(IndexStore):
             form=FORMAT_OF.get(PurePosixPath(row["rel_path"]).suffix.lower(), "other"),
         )
 
+    def reveal_path(self, source_id: str, version_sha256: str) -> str | None:
+        """Owner-only callers can reveal the exact vetted original, never an arbitrary location."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            row = self._conn.execute(f"SELECT * FROM docs WHERE source_id=? AND {_SEARCHABLE}", (source_id,)).fetchone()
+        if row is None:
+            selected = self._get_reviewed(source_id)
+            mapped = self._reviewed_row(source_id)
+            if selected is None or selected.version_sha256 != version_sha256 or mapped is None:
+                return None
+            relative, original = PurePosixPath(mapped["rel_path"]), mapped["source_id"]
+        elif sha256_text(row["text"]) != version_sha256 or not self._current(row):
+            return None
+        else:
+            relative, original = PurePosixPath(row["rel_path"]), source_id
+        if relative.is_absolute() or ".." in relative.parts or source_id_for(str(relative)) != original:
+            return None
+        path = str(self.scanner.root.joinpath(*relative.parts))
+        return path if path.isprintable() and len(path.encode("utf-8")) <= MAX_REVEAL_PATH and self._access.permitted(self.source_type) else None
+
     def _current(self, row: Any) -> bool:
         try:
-            return hashlib.sha256(self.scanner.read(row["rel_path"])).hexdigest() == row["content_sha"]
-        except (ExtractionError, PermissionRevoked):
-            return False  # unreadable, changed, or access ended just now: not a current source
+            if hashlib.sha256(self.scanner.read(row["rel_path"])).hexdigest() == row["content_sha"]:
+                return self._access.permitted(self.source_type)
+        except PermissionRevoked:
+            return False
+        except ExtractionError:
+            pass  # an unreadable old version cannot still count as searched
+        try:
+            self._transaction(functools.partial(self._mark_unconfirmed, row))
+        except PermissionRevoked:
+            return False  # the revocation path owns this store now
+        return False
+
+    def _mark_unconfirmed(self, row: Any) -> None:
+        """Withdraw only the matching derived version. Leave the owner's original untouched."""
+        changed = self._conn.execute(
+            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL "
+            f"WHERE source_id=? AND content_sha=? AND seen_gen=? AND {_SEARCHABLE}",
+            (row["source_id"], row["content_sha"], row["seen_gen"]),
+        ).rowcount
+        if changed:
+            self._conn.execute("DELETE FROM postings WHERE key=?", (row["rel_path"],))
 
     # -- the retriever: a ranked search over what is indexed so far -------------------------------------------------------------------------------------
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
@@ -778,16 +1583,26 @@ class DocumentIndex(IndexStore):
         if source_type != self.source_type or not words:
             return []
         self._require()
-        return self._rank(
-            words, self._fetch, self._block_passages, lambda row: (-(row["mtime"] or 0.0), row["rel_path"]), lambda sid: self.get(sid) is not None
+        ordinary = self._rank(
+            words,
+            self._fetch,
+            self._block_passages,
+            lambda row: (-(row["mtime"] or 0.0), row["rel_path"]),
+            lambda sid: self.get(sid) is not None,
+            ordered=lambda value: self._ordered_bounds(value, "JOIN docs d ON d.rel_path=p.key", "d.mtime"),
         )
+        reviewed = self._reviewed_matches(words)
+        if not reviewed:
+            return ordinary
+        wanted = set(words)
+        return sorted([*ordinary, *reviewed], key=lambda hit: -len(wanted.intersection(_tokens(hit["text"]))))[:RESULT_LIMIT]
 
     def _fetch(self, keys: list[str]) -> list[Any]:
         rows: list[Any] = []
         with self._lock:
             for at in range(0, len(keys), FETCH_CHUNK):
                 part = keys[at : at + FETCH_CHUNK]
-                rows += self._conn.execute(f"SELECT * FROM docs WHERE status='indexed' AND rel_path IN ({','.join('?' for _ in part)})", part).fetchall()
+                rows += self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} AND rel_path IN ({','.join('?' for _ in part)})", part).fetchall()
         return rows
 
     def _block_passages(self, row: Any) -> Iterator[dict[str, Any]]:
@@ -797,11 +1612,11 @@ class DocumentIndex(IndexStore):
 
     def _indexed(self) -> Iterator[Any]:
         with self._lock:
-            rows = self._conn.execute("SELECT * FROM docs WHERE status='indexed' ORDER BY (mtime IS NULL), mtime DESC, rel_path").fetchall()
+            rows = self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} ORDER BY (mtime IS NULL), mtime DESC, rel_path").fetchall()
         return iter(rows)
 
     def _passage(self, row: Any, number: int, start: int, end: int, page: int | None = None) -> dict[str, Any]:
-        """One passage. A PDF passage is cited by its page (1-based), any other by its block (a .docx block is one paragraph)."""
+        """One exact passage: a PDF page, a Word paragraph, a delimited record, or another text block."""
         evidence = {
             "source_id": row["source_id"],
             "source_type": self.source_type,

@@ -8,17 +8,23 @@ itself with the `untrusted_content` origin, which the gateway refuses.
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from hashlib import sha256
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from .actions import ActionGateway, Outcome
+from .actions import ActionGateway, Outcome, run_workflow
+from .approval_queue import ApprovalQueue
+from .booking_workflow import BookingWorkflow
 from .bulk import BulkOperations
 from .devices import DeviceDirectory, DeviceError
 from .errors import CoreError
-from .recordstore import RecordStore
+from .legacy_projects import prepare_checked_legacy_case, prepare_checked_legacy_projects
+from .records import LOCAL_EDIT_DOMAINS
+from .recordstore import RecordStore, StoreError
 from .sync import QueuedOp, SyncService
 from .watchers import Notification, calendar_conflicts, record_duplicates
 
@@ -32,15 +38,19 @@ def _outcome(o: Outcome) -> dict[str, Any]:
         "status": o.status,
         "code": o.code,
         "action_id": o.action_id,
-        "result": o.result,
+        "result": {k: v for k, v in o.result.items() if k != "_undo_link"} if o.result is not None else None,
         "approval_id": o.approval_id,
         "category": o.category,
         "exact_payload": o.exact_payload,
+        **({"approval_expires_at": o.approval_expires_at} if o.approval_expires_at is not None else {}),
     }
 
 
-EDIT_DOMAINS = frozenset({"calendar", "contacts", "notes", "travel"})
+RECORD_PAGE_SIZE = 500
+_RECORD_CURSOR = re.compile(r"(0|[1-9][0-9]{0,8}):([0-9a-f]{20})\Z")
 DEFAULT_EVENT = timedelta(hours=1)  # an event with no end is treated as an hour long
+PAPERWORK_LOOKAHEAD_DAYS = 7
+HOME_ATTENTION_LIMIT = 50
 
 
 def _moment(text: str) -> datetime | None:
@@ -53,21 +63,44 @@ def _moment(text: str) -> datetime | None:
 
 class Operations:
     def __init__(
-        self, gateway: ActionGateway, sync: SyncService, store: RecordStore | None = None, storage_alerts: Callable[[], list[Notification]] | None = None
+        self,
+        gateway: ActionGateway,
+        sync: SyncService,
+        store: RecordStore | None = None,
+        storage_alerts: Callable[[], list[Notification]] | None = None,
+        connector_binding: Callable[[str], str | None] = lambda _: None,
+        travel_quote: Callable[[str], dict[str, Any]] = lambda _: {"status": "unavailable"},
     ) -> None:
         self._gateway, self._sync, self._store, self._storage_alerts = gateway, sync, store, storage_alerts
         self._bulk = None if store is None else BulkOperations(gateway, store, gateway.clock)
+        self._approval_queue = None if store is None else ApprovalQueue(gateway, store, connector_binding)
+        self._booking_workflow = BookingWorkflow(gateway, lambda: connector_binding("travel"), travel_quote)
 
-    def records(self, domain: str) -> dict[str, Any]:
-        """The owner's own records of one domain, newest first. A domain the edits store does not hold is not found."""
-        if self._store is None or domain not in EDIT_DOMAINS:
+    def records(self, domain: str, cursor: str | None = None) -> dict[str, Any]:
+        """Owner records with an explicit page boundary; a changed snapshot cannot silently drop or repeat items."""
+        if self._store is None or domain not in LOCAL_EDIT_DOMAINS:
             raise CoreError("not_found")
-        rows = sorted(self._store.in_domain(domain), key=lambda s: (s.record.date, s.record.record_id), reverse=True)
+        offset, expected = 0, None
+        if cursor is not None:
+            match = _RECORD_CURSOR.fullmatch(cursor)
+            if match is None:
+                raise CoreError("invalid_request")
+            offset, expected = int(match[1]), match[2]
+            if offset % RECORD_PAGE_SIZE:
+                raise CoreError("invalid_request")
+        try:
+            total, revision, rows = self._store.page(domain, offset=offset, limit=RECORD_PAGE_SIZE, expected_revision=expected)
+        except StoreError as error:
+            raise CoreError(error.code) from None
         return {
             "records": [
                 {"id": s.record.record_id, "title": _line(s.record.title), "date": s.record.date, "version": s.version, "fields": dict(s.record.fields)}
-                for s in rows[:500]
-            ]
+                for s in rows
+            ],
+            "offset": offset,
+            "total": total,
+            "next_cursor": f"{offset + RECORD_PAGE_SIZE}:{revision}" if offset + len(rows) < total else None,
+            "previous_cursor": (f"{max(0, offset - RECORD_PAGE_SIZE)}:{revision}" if offset else None),
         }
 
     def attention(self) -> dict[str, Any]:
@@ -80,7 +113,7 @@ class Operations:
             for n in (self._storage_alerts() if self._storage_alerts is not None else [])
         ]
         if self._store is None:
-            return {"items": storage}
+            return {"items": storage[:HOME_ATTENTION_LIMIT], "more": len(storage) > HOME_ATTENTION_LIMIT}
         titles: dict[str, str] = {}
         events, own = [], {}
         for domain in ("calendar", "contacts"):
@@ -90,13 +123,18 @@ class Operations:
             start = _moment(fields.get("starts", ""))
             if start is None:
                 continue
-            end = _moment(fields.get("ends", "")) or start + DEFAULT_EVENT
-            events.append((record_id, start, max(end, start)))
-        duplicates = [n for domain in ("calendar", "contacts") for n in record_duplicates(domain, own[domain])]
+            end_text = fields.get("ends", "").strip()
+            end = _moment(end_text) if end_text else start + DEFAULT_EVENT
+            if end is not None and end > start:
+                events.append((record_id, start, end))
+        limit = HOME_ATTENTION_LIMIT + 1
+        duplicates = [n for domain in ("calendar", "contacts") for n in record_duplicates(domain, own[domain], limit=limit)]
         twice = {tuple(n.dedupe_key.split(":")[1:]) for n in duplicates}
-        found = [n for n in calendar_conflicts(events) if tuple(n.dedupe_key.split(":")[1:]) not in twice] + duplicates
-        items = storage
-        for n in found[: 50 - len(storage)]:
+        overlaps = calendar_conflicts(events, limit=limit)
+        found = [n for n in overlaps if tuple(n.dedupe_key.split(":")[1:]) not in twice] + duplicates
+        more = len(overlaps) == limit or len(storage) + len(found) > HOME_ATTENTION_LIMIT
+        items = storage[:HOME_ATTENTION_LIMIT]
+        for n in found[: HOME_ATTENTION_LIMIT - len(items)]:
             first = n.dedupe_key.split(":")[1]
             verb = "overlaps" if n.kind == "calendar_conflict" else "may be the same as"
             items.append(
@@ -106,38 +144,201 @@ class Operations:
                     "title": _line(f"“{titles.get(first, '')}” {verb} “{titles.get(n.record_id, '')}”"),
                     "priority": n.priority,
                     "key": n.dedupe_key,
+                    "area": (n.suggested_action or "").split(".", 1)[0],
                 }
             )
-        return {"items": items}
+        return {"items": items, "more": more}
 
-    def act(self, action: str, payload: dict[str, Any], idempotency_key: str, approval_id: str | None) -> dict[str, Any]:
-        return _outcome(self._gateway.propose(action, payload, origin="owner_request", idempotency_key=idempotency_key, approval_id=approval_id))
+    def paperwork_deadlines(self, today: date) -> dict[str, int] | None:
+        """Counts only, across all local pages. Dates are as entered; no deadline is inferred."""
+        if self._store is None:
+            return None
+        counts = {"overdue": 0, "today": 0, "next_seven_days": 0}
+        for item in self._store.in_domain("admin"):
+            fields = item.record.fields
+            raw = fields.get("due_on", "")
+            if fields.get("status") != "open" or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
+                continue
+            try:
+                days = (date.fromisoformat(raw) - today).days
+            except ValueError:
+                continue
+            if days < 0:
+                counts["overdue"] += 1
+            elif days == 0:
+                counts["today"] += 1
+            elif days <= PAPERWORK_LOOKAHEAD_DAYS:
+                counts["next_seven_days"] += 1
+        return counts
 
-    def approve(self, approval_id: str) -> dict[str, Any]:
-        return {"granted": self._gateway.grant(approval_id, by_owner=True)}  # reached only through the owner-client check in the API
+    def copy_legacy_project_group(
+        self,
+        payload: dict[str, Any],
+        key: str,
+        *,
+        owner_active: Callable[[], bool],
+        library_case: bool = False,
+    ) -> dict[str, Any]:
+        if not owner_active():
+            raise CoreError("forbidden")
+        prepare = prepare_checked_legacy_case if library_case else prepare_checked_legacy_projects
+        checked = prepare(payload, owner_active=owner_active)
+        if not owner_active():
+            raise CoreError("forbidden")
+        return self.act("projects.import_legacy", checked, key, None, owner_active=owner_active)
 
-    def undo(self, action_id: str) -> dict[str, Any]:
-        return _outcome(self._gateway.undo(action_id))
+    def act(
+        self, action: str, payload: dict[str, Any], idempotency_key: str, approval_id: str | None, *, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]:
+        queue = self._approval_queue
+        scope = queue.binding(action) if queue is not None else None
+        check = None if queue is None or approval_id is None else lambda: queue.may_use(approval_id, require_draft=bool(scope))
 
-    def bulk_preview(self, request: dict[str, Any]) -> dict[str, Any]:
+        def dispatch_allowed() -> bool:
+            return owner_active() and (queue is None or queue.binding(action) == scope)
+
+        result = self._gateway.propose(
+            action,
+            payload,
+            origin="owner_request",
+            idempotency_key=idempotency_key,
+            approval_id=approval_id,
+            precondition=check,
+            dispatch_condition=dispatch_allowed,
+        )
+        if queue is not None:
+            if approval_id is not None and self._gateway.pending_approval(approval_id) is None:
+                queue.prune(approval_id)
+            if result.status == "needs_approval" and not queue.capture(action, result, scope):
+                self._gateway.decline(result.approval_id or "", by_owner=True)
+                result = Outcome("refused", "approval_queue_unavailable")
+        return _outcome(result)
+
+    def approval_history(self, query: str) -> dict[str, Any]:
+        return self._gateway.approval_history(query)
+
+    def pending_approvals(self) -> dict[str, Any]:
+        return self._approval_queue.list() if self._approval_queue is not None else {"items": [], "truncated": False}
+
+    def review_approval(self, approval_id: str) -> dict[str, Any]:
+        review = self._approval_queue.review(approval_id) if self._approval_queue is not None else None
+        if review is None:
+            raise CoreError("not_found")
+        name, result = review
+        return {"action": name, "outcome": _outcome(result)}
+
+    def sweep_approval_previews(self) -> None:
+        if self._approval_queue is not None:
+            self._approval_queue.prune_if_due()
+
+    def travel_workflow(self, request: dict[str, Any], *, apply: bool, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        workflow = self._booking_workflow.apply if apply else self._booking_workflow.prepare
+        return workflow(request, owner_active=owner_active)
+
+    def stop_preparation(self, request_key: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        if self._store is None:
+            raise CoreError("not_found")
+        key = sha256(("preparation-" + request_key).encode()).hexdigest()
+        return {"status": self._gateway.stop_running_workflow(key, owner_active=owner_active)}
+
+    def save_preparation(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """One owner-chosen recipe. Never accepts action names, recipients, links, approvals or credentials."""
+        if self._store is None:
+            raise CoreError("not_found")
+        key = "preparation-" + request["request_key"]
+        token = sha256(key.encode()).hexdigest()[:24]
+        title, start = request["title"].strip(), request["starts"]
+        note = request["note"].strip()
+        if not title or not note or _moment(start) is None:
+            raise CoreError("invalid_request")
+        primary = request.get("recipe", "event")
+        if primary not in ("event", "trip"):
+            raise CoreError("invalid_request")
+        field_set = {"starts": start, "ends": request["ends"]}
+        if primary == "trip":
+            field_set["journey_status"] = "planned"
+        area = "travel" if primary == "trip" else "calendar"
+        steps = [
+            (area + ".create", {"id": ("trip-" if primary == "trip" else "event-") + token, "title": title, "date": start, "fields": field_set}),
+            ("notes.create", {"id": "note-" + token, "title": title, "date": start, "fields": {"text": note}}),
+        ]
+        if (follow_up := request.get("follow_up_on")) is not None:
+            try:
+                if date.fromisoformat(follow_up).isoformat() != follow_up:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise CoreError("invalid_request") from None
+            steps.append(
+                (
+                    "commitments.create",
+                    {"id": "commitment-" + token, "title": title, "date": follow_up, "fields": {"person": "Me", "due_on": follow_up, "status": "open"}},
+                )
+            )
+        local = {spec.name for spec in self._gateway.specs() if spec.connector is None and spec.effects == frozenset({"local_reversible"})}
+        if not all(name in local for name, _ in steps):
+            raise CoreError("not_found")  # a differently configured action must not silently become part of a local recipe
+        report = run_workflow(self._gateway, steps, key=key, owner_active=owner_active)
+        return {
+            "status": report.status,
+            "code": report.detail
+            if report.detail in {"", "workflow_plan_changed", "workflow_running", "workflow_state_unavailable", "workflow_step_undone", "bad_time_range"}
+            else "other",
+            "confirmed": report.completed,
+            "reversed": report.compensated,
+            "unreversed": report.stuck,
+            "uncertain": report.uncertain,
+        }
+
+    def approve(self, approval_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        queue = self._approval_queue
+
+        def current() -> bool:
+            return owner_active() and (queue is None or queue.may_use(approval_id)) and owner_active()
+
+        # Recheck the exact review and connector along with the owner at the durable grant.
+        return {"granted": self._gateway.grant(approval_id, by_owner=True, owner_active=current)}
+
+    def decline(self, approval_id: str) -> dict[str, Any]:
+        declined = self._gateway.decline(approval_id, by_owner=True)
+        if declined and self._approval_queue is not None:
+            self._approval_queue.prune(approval_id)
+        return {"granted": False, "declined": declined}
+
+    def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        return _outcome(self._gateway.undo(action_id, owner_active=owner_active))
+
+    def bulk_preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
         """UC-035: what a bulk change would do, item by item, with the exact count; nothing is written."""
         if self._bulk is None:
             raise CoreError("not_found")
-        return self._bulk.preview(request)
+        return self._bulk.preview(request, owner=owner)
 
-    def bulk_execute(self, preview_id: str, set_digest: str, count: int) -> dict[str, Any]:
+    def bulk_execute(
+        self, preview_id: str, set_digest: str, count: int, *, owner: str | None = None, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]:
         if self._bulk is None:
             raise CoreError("not_found")
-        return self._bulk.execute(preview_id, set_digest, count)
+        return self._bulk.execute(preview_id, set_digest, count, owner=owner, owner_active=owner_active)
 
-    def bulk_undo(self, bulk_id: str) -> dict[str, Any]:
+    def bulk_status(self, bulk_id: str) -> dict[str, Any]:
         if self._bulk is None:
             raise CoreError("not_found")
-        return self._bulk.undo(bulk_id)
+        return self._bulk.status(bulk_id)
+
+    def bulk_undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        if self._bulk is None:
+            raise CoreError("not_found")
+        return self._bulk.undo(bulk_id, owner_active=owner_active)
+
+    def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]:
+        return self._gateway.reversible_policy(allowed)
 
     def receipts(self) -> dict[str, Any]:
         """The owner's executed actions and what can be undone, from the durable journal and receipts (UC-015, UC-L13; ATLAS-ACT-019)."""
         return {"receipts": self._gateway.receipts()}
+
+    def receipt_page(self, cursor: str | None = None, action_id: str | None = None) -> dict[str, Any]:
+        return self._gateway.receipt_page(cursor=cursor, action_id=action_id)
 
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         queue = [QueuedOp(o["op_id"], o["name"], o["payload"]) for o in ops]
@@ -151,8 +352,19 @@ class Operations:
 class DeviceOperations:
     """Device pairing and revocation for the API. Every refusal is the same user-safe error as everywhere else; a pairing guess learns nothing."""
 
-    def __init__(self, directory: DeviceDirectory, identity_public_key: Ed25519PublicKey) -> None:
+    def __init__(
+        self,
+        directory: DeviceDirectory,
+        identity_public_key: Ed25519PublicKey,
+        sign_reply: Callable[[bytes], bytes] | None = None,
+    ) -> None:
         self._directory, self._core_key = directory, identity_public_key
+        self._sign_reply = sign_reply
+
+    def authenticate_reply(self, message: bytes) -> tuple[str, str] | None:
+        if self._sign_reply is None:
+            return None
+        return base64.b64encode(self._core_key.public_bytes_raw()).decode(), base64.b64encode(self._sign_reply(message)).decode()
 
     def offer(self, by_client: str) -> dict[str, Any]:
         try:

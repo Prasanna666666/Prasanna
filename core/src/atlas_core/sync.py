@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .actions import ActionGateway
+from .contracts import INVENTORY_OWNER_FIELDS, TRAVEL_OWNER_FIELDS
 from .identity import ClientRegistry
 
 QUEUE_OPS = frozenset(
@@ -39,6 +40,9 @@ QUEUE_OPS = frozenset(
         "travel.create",
         "travel.edit",
         "travel.archive",
+        "inventory.create",
+        "inventory.edit",
+        "inventory.archive",
     }
 )
 MAX_OPS = 500
@@ -111,7 +115,7 @@ class SyncService:
         if not self._registry.known(device_id) or self._is_revoked(device_id) or len(ops) > MAX_OPS:
             return [OpResult(o.op_id, "rejected", "device_not_allowed") for o in ops]
         with self._lock:
-            return [self._apply_one(device_id, op) for op in ops]
+            return [OpResult(op.op_id, "rejected", "device_not_allowed") if self._is_revoked(device_id) else self._apply_one(device_id, op) for op in ops]
 
     def _apply_one(self, device_id: str, op: QueuedOp) -> OpResult:
         key, digest = (device_id, op.op_id), self._digest(op)
@@ -120,13 +124,14 @@ class SyncService:
             return OpResult(op.op_id, "rejected", "operation_id_reused")  # one id is one operation, whatever the process has forgotten
         seen = self._applied.get(key)
         if seen is not None:
-            return OpResult(op.op_id, "duplicate", current_version=seen.current_version)
+            # A duplicate indicates a previously applied write, never a refused or conflicting request.
+            return OpResult(op.op_id, "duplicate", current_version=seen.current_version) if seen.status == "applied" else seen
         if known is None:
             self._digests[key] = digest
             self._receipt({"device": device_id, "op": op.op_id, "digest": digest})  # the intent, durable BEFORE the record changes
         result = self._one(device_id, op)
-        if result.status in ("applied", "conflict"):
-            self._applied[key] = result  # a conflict is final for this op id: the device resolves it with a NEW op
+        if result.status in ("applied", "conflict", "rejected"):
+            self._applied[key] = result  # a final refusal stays refused: the device resolves it with a NEW op
             self._receipt(
                 {"device": device_id, "op": op.op_id, "digest": digest, "status": result.status, "code": result.code, "version": result.current_version}
             )
@@ -138,11 +143,18 @@ class SyncService:
     def _one(self, device_id: str, op: QueuedOp) -> OpResult:
         if op.name not in QUEUE_OPS:
             return OpResult(op.op_id, "rejected", "operation_not_allowed")
+        fields = op.payload.get("fields")
+        domain = op.name.partition(".")[0]
+        private = {"inventory": INVENTORY_OWNER_FIELDS, "travel": TRAVEL_OWNER_FIELDS}.get(domain, ())
+        if isinstance(fields, dict) and (fields.keys() & private):
+            return OpResult(op.op_id, "rejected", "operation_not_allowed")
         outcome = self._gateway.propose(op.name, op.payload, origin="owner_request", idempotency_key=f"{device_id}:{op.op_id}")
         if outcome.status == "done":
             return OpResult(op.op_id, "applied", current_version=self._version_of(op.payload.get("id", "")))
-        if outcome.status == "failed" or outcome.code in ("conflict", "exists", "not_found"):  # a stale version, a replayed create, a missing record
+        if outcome.code in ("conflict", "exists", "not_found"):  # a stale version, a replayed create, a missing record
             return OpResult(op.op_id, "conflict", "stale_or_missing", self._version_of(op.payload.get("id", "")))
+        if outcome.status == "failed":
+            return OpResult(op.op_id, "rejected", "outcome_unknown")
         return OpResult(op.op_id, "rejected", outcome.code or outcome.status)
 
 
@@ -155,5 +167,5 @@ class CachePolicy:
 
 def cache_policy(authorised_domains: frozenset[str], now: datetime | None = None) -> CachePolicy:
     """What a device may keep: only the owner's own-record domains it is authorised for, for a limited time. Finance and Health are never cached on a device (the Core's rules keep them local)."""
-    allowed = frozenset({"calendar", "contacts", "notes", "travel"}) & authorised_domains
+    allowed = frozenset({"calendar", "contacts", "notes", "travel", "inventory"}) & authorised_domains
     return CachePolicy(allowed, (now or datetime.now(UTC)) + CACHE_TTL)

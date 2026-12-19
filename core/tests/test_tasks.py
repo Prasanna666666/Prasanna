@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sqlite3
 from pathlib import Path
@@ -168,9 +169,17 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
     for path in SRC.glob("*.py"):
         text = path.read_text()
         assert not re.search(r"finance\.db|library\.db|aperture\.db|ATLAS_DB_KEY|database_key", text), path.name
+
     # the only four stores, each its own new file opened with the key it is given (the document index of WP3.2, the mail index of WP3.3 and the designation store of G-O19 are separate from the task store and from each other; neither touches an existing database)
     # backup.py opens the Core's OWN stores with the keys it is given, only to snapshot them into a new backup file (Stage 4); it never opens another application's database
-    assert sorted(p.name for p in SRC.glob("*.py") if "connect(" in p.read_text() and "sqlite3" not in p.read_text()) == [
+    # Match calls to the database connector, not an unrelated IPC method or a definition named connect.
+    def opens_store(path: Path) -> bool:
+        content = path.read_text()
+        return "sqlite3" not in content and any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "connect" for node in ast.walk(ast.parse(content))
+        )
+
+    assert sorted(p.name for p in SRC.glob("*.py") if opens_store(p)) == [
         "backup.py",
         "designation.py",
         "documents.py",
@@ -180,3 +189,62 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
         "tasks.py",
     ]
     assert T0  # the fixtures are synthetic
+
+
+@pytest.mark.parametrize("consent_after_restart", [True, False])
+def test_restart_after_committed_allow_before_queue_uses_same_task_and_rechecks_consent(tmp_path, consent_after_restart):
+    w = World(tmp_path, [grant("documents")])
+    req = request(max_retries=0)
+    decision, _ = w.service._d.policy.decide(req["source_scope"], w.clock())
+    row, _ = w.store.create(req, decision, w.clock(), "client-mac-0001")
+    task = row["task_id"]
+    w.store.transition(task, "policy_checked", w.clock(), step="policy_checked", data={"model_mode": "auto"})
+    if not consent_after_restart:
+        w.grants._grants.clear()
+    w.restart()
+    assert w.service.recover() == []
+    retried, created = w.service.submit(req, "client-mac-0001")
+    assert not created and retried["task_id"] == task and retried["attempt"] == 0
+    assert w.store.creator(task) == "client-mac-0001" and w.store.checkpoint(task) == ("policy_checked", {"model_mode": "auto"})
+    final = w.service.run(task)
+    if consent_after_restart:
+        assert final["state"] == "completed" and len(w.model.calls) == 1
+    else:
+        assert (final["state"], final["terminal_reason"]) == ("failed", "denied")
+        assert w.retriever.calls == [] and w.model.calls == []
+
+
+def test_restart_after_committed_denial_is_not_replayed_even_if_consent_changes(tmp_path):
+    w = World(tmp_path, [])
+    req = request()
+    decision, _ = w.service._d.policy.decide(req["source_scope"], w.clock())
+    row, _ = w.store.create(req, decision, w.clock())
+    task = row["task_id"]
+    w.store.transition(task, "policy_checked", w.clock(), step="policy_checked")
+    w.grants._grants = InMemoryGrants([grant("documents")])._grants
+    w.restart()
+    assert w.store.record(task)["terminal_reason"] == "needs_attention"
+    assert w.store.has_queued() is False and w.retriever.calls == []
+
+
+@pytest.mark.parametrize("at_startup", [True, False])
+@pytest.mark.parametrize("phase", ["requested", "policy_checked", "queued"])
+def test_elapsed_submission_expires_at_exact_deadline_without_a_worker(tmp_path, at_startup, phase):
+    w = World(tmp_path, [grant("documents")])
+    req = request(seconds=10)
+    decision, _ = w.service._d.policy.decide(req["source_scope"], w.clock())
+    row, _ = w.store.create(req, decision, w.clock())
+    task = row["task_id"]
+    if phase != "requested":
+        w.store.transition(task, "policy_checked", w.clock(), step="policy_checked")
+    if phase == "queued":
+        w.store.transition(task, "queued", w.clock())
+    w.clock.advance(10)
+    if at_startup:
+        w.restart()
+    else:
+        assert w.service.expire_due() == [task]
+    assert w.service.recover() == []
+    assert (w.store.record(task)["state"], w.store.record(task)["terminal_reason"]) == ("expired", "expired")
+    assert [event["error"]["code"] for event in w.store.events_after(task, 0) if event["type"] == "error"] == ["task_expired"]
+    assert w.retriever.calls == [] and w.model.calls == []

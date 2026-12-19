@@ -5,7 +5,12 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 from typing import Any, Protocol
+
+from .rules import load_rules
+
+CONTEXT_SIDE = 800
 
 
 class CitationError(Exception):
@@ -28,7 +33,7 @@ class StoredSource:
     dated: str | None = None  # when this version of the source was made (file modification time, message date), as an ISO 8601 time; None if unknown
     form: str | None = None  # a document's file format (pdf, docx, text, markdown), set by the index that stored it; None for a message or record
 
-    @property
+    @cached_property
     def version_sha256(self) -> str:
         return sha256_text(self.text)
 
@@ -74,6 +79,13 @@ def resolve(ref: dict[str, Any], store: SourceStore) -> str:
     source = store.get(ref["source_id"])
     if source is None:
         raise CitationError("unresolvable")
+    return resolve_stored(ref, source)
+
+
+def resolve_stored(ref: dict[str, Any], source: StoredSource) -> str:
+    """Verify a span against the same immutable snapshot used for its display metadata."""
+    if source.source_id != ref["source_id"]:
+        raise CitationError("unresolvable")
     if source.version_sha256 != ref["version_sha256"]:
         raise CitationError("stale")
     if source.source_type != ref["source_type"]:
@@ -91,3 +103,20 @@ def check_citation(citation: dict[str, Any], store: SourceStore) -> str:
     if "quote" in citation and citation["quote"] not in text:
         raise CitationError("quote_mismatch")
     return text
+
+
+def preview_context(ref: dict[str, Any], source: StoredSource) -> dict[str, Any]:
+    """Bounded context within the precise citation locator, never a different message part or record."""
+    resolve_stored(ref, source)
+    start, end = ref["span"]["start"], ref["span"]["end"]
+    low, high = _bounds(ref["locator"], source)
+    if source.source_type == load_rules().mail_index_source and ref["locator"]["kind"] != "message_part":
+        containing = [(a, b) for a, b in source.parts.values() if a <= start and end <= b]
+        low, high = containing[0] if len(containing) == 1 else (start, end)
+    before, after = max(low, start - CONTEXT_SIDE), min(high, end + CONTEXT_SIDE)
+    return {
+        "before": source.text[before:start],
+        "after": source.text[end:after],
+        "earlier_omitted": before > low,
+        "later_omitted": after < high,
+    }

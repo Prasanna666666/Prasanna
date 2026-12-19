@@ -14,15 +14,21 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .mail import InMemoryMailbox
+from .packing import validate_packing_wire
 from .rules import load_rules
 
-_MONEY = re.compile(r"-?\d{1,12}\.\d{2}\Z")
+# One boundary defines the owner's common local workspaces, routes and reversible actions.
+LOCAL_EDIT_DOMAINS = frozenset({"calendar", "contacts", "notes", "travel", "inventory", "admin", "projects", "commitments", "groceries"})
+
+_MONEY = re.compile(r"-?[0-9]{1,20}\.[0-9]{2,6}\Z")
 _ID = re.compile(r"[A-Za-z0-9._-]{1,120}\Z")
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 _CURRENCY = re.compile(r"[A-Z]{3}\Z")
 
 
@@ -57,7 +63,9 @@ class Record:
             raise RecordError("unknown_field")
         if any(not isinstance(v, str) for v in self.fields.values()):
             raise RecordError("not_text")
-        if any(r not in self.fields or not self.fields[r].strip() for r in schema["required"]):
+        _check_text_fields(self.fields, schema)
+        required = ("kind",) if self.fields.get("kind") in schema.get("minimal_archive_kinds", ()) else schema["required"]
+        if any(r not in self.fields or not self.fields[r].strip() for r in required):
             raise RecordError("missing_field")
         for name in schema.get("money", ()):
             if name in self.fields:
@@ -72,11 +80,58 @@ class Record:
             if name in self.fields and self.fields[name] not in allowed:
                 raise RecordError("bad_kind")
 
+        _check_stage(self.fields, schema.get("stage_rules"))
+
+
+def _check_stage(fields: Mapping[str, str], rule: dict[str, Any] | None) -> None:
+    if rule is None or not (stage := fields.get(rule["field"])):
+        return
+    if not fields.get(rule["required"], "").strip():
+        raise RecordError("missing_field")
+    expected = "resolved" if stage in rule["done"] else "open"
+    if fields.get("status") != expected:
+        raise RecordError("bad_kind")
+
+
+def _check_text_fields(fields: Mapping[str, str], schema: dict[str, Any]) -> None:
+    if any(len(fields.get(name, "")) > limit for name, limit in schema.get("text_limits", {}).items()):
+        raise RecordError("field_too_long")
+    if any(name in fields and re.fullmatch(pattern, fields[name]) is None for name, pattern in schema.get("text_patterns", {}).items()):
+        raise RecordError("bad_kind")
+    if "packing_checklist" in fields:
+        try:
+            validate_packing_wire(fields["packing_checklist"])
+        except (ValueError, UnicodeError):
+            raise RecordError("bad_kind") from None
+
+
+def _check_zones(fields: Mapping[str, str], zones: Mapping[str, str]) -> None:
+    for label, stamp in zones.items():
+        name = fields.get(label, "")
+        if not name:
+            continue
+        if not fields.get(stamp) or not re.fullmatch(r"[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*", name):
+            raise RecordError("bad_kind")
+        try:
+            ZoneInfo(name)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise RecordError("bad_kind") from None
+
 
 def check_times(record: Record) -> None:
     """A time the owner's own records are WRITTEN with (an event's or a trip's start and end) carries its offset from UTC, so it means one moment:
     a time without one (2026-10-20T09:00) is refused as `ambiguous_time`, never read as UTC, which would move it by the owner's offset (UC-L21).
     An end before its start is refused as `bad_time_range`. Records already stored are read as they are; only new writes are checked."""
+    _check_zones(record.fields, _schema()[record.domain].get("zones", {}))
+    for name in _schema()[record.domain].get("dates", ()):
+        day = record.fields.get(name, "").strip()
+        if day:
+            try:
+                if not _DAY.fullmatch(day):
+                    raise ValueError
+                date.fromisoformat(day)
+            except ValueError:
+                raise RecordError("bad_date") from None
     moments = {}
     for name in _schema()[record.domain].get("times", ()):
         text = record.fields.get(name, "").strip()
@@ -94,7 +149,7 @@ def check_times(record: Record) -> None:
 
 
 def _check_money(text: str) -> Decimal:
-    """An amount is written with exactly two decimals and is read back as an exact Decimal: no float is ever involved."""
+    """A stored amount carries two to six decimals and is read back as an exact Decimal: no float is ever involved."""
     if not _MONEY.match(text):
         raise RecordError("bad_amount")
     return Decimal(text)
@@ -112,13 +167,18 @@ def _check_number(text: str) -> Decimal:
 
 def render(record: Record) -> str:
     """The text the index stores and the model may later be shown: the record's title, then one `name: value` line per field in the domain's fixed order, exactly as written."""
-    lines = [f"record: {record.title}", *(f"{name}: {record.fields[name]}" for name in _schema()[record.domain]["fields"] if name in record.fields)]
+    schema = _schema()[record.domain]
+    if record.fields.get("kind") == "historical_document":
+        return "Legacy Finance extraction, not checked against the original. See the private Finance archive for the recorded amount."
+    indexed = (name for name in schema["fields"] if name in record.fields and name not in schema.get("not_indexed", ()))
+    lines = [f"record: {record.title}", *(f"{name}: {record.fields[name]}" for name in indexed)]
     return "\n".join(lines)  # the title leads the body so the passage that holds the figures also matches the words the owner asks with
 
 
 def as_message(record: Record) -> dict[str, str]:
     """The five stored fields the Mail index takes: the id, a label for where it came from, the date, the title and the rendered text."""
-    return {"message_id": record.record_id, "sender": f"{record.domain} record", "date": record.date, "subject": record.title, "body": render(record)}
+    subject = "Archived Finance document" if record.fields.get("kind") == "historical_document" else record.title
+    return {"message_id": record.record_id, "sender": f"{record.domain} record", "date": record.date, "subject": subject, "body": render(record)}
 
 
 class InMemoryRecords(InMemoryMailbox):

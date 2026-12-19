@@ -64,6 +64,10 @@ These documents define what Atlas is intended to do. They are not proof that a c
 
 At the 2026-11-25 reconciliation, PR #8 is open, draft and unmerged. Its branch contains macOS app, Core, iOS client, tests and technical documentation. Stage 2 and WP3.1/WP3.2 have bounded exact-commit acceptances recorded in [Handover](HANDOVER.md). Stage 3 is not accepted; final-stage gates remain open. Stage 4–8 work is present on the branch but is not architect-reviewed or accepted. See [Implementation conformance](IMPLEMENTATION_CONFORMANCE.md) and the technical stage records in `core/docs/`.
 
+The current [software handoff scope](../../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md)
+keeps testing on a Mac separate from software completion and portable evidence.
+The full product scope has not been reduced.
+
 ## Status vocabulary
 
 - **DECIDED** — explicitly established by the owner.

@@ -1,17 +1,23 @@
 """Exact Finance calculations by code (Stage 5; G-021: the local model may read authorised Finance data, but every figure it is given or may state is computed and checked here, never by the model).
 
-All money is `Decimal` with two places (no float anywhere). Every aggregate is computed twice by independent routes (Decimal sums, and integer minor units) and `summary_records` refuses to emit a
+Recorded money is `Decimal` with up to six supplied places (no float anywhere). Every aggregate is computed twice by independent routes (Decimal sums, and integer micros) and `summary_records` refuses to emit a
 figure when the two disagree. A summary is itself a Finance record whose note lists the ids of every input, so a citation of it leads to its inputs, and `verify_summary` recomputes it from them.
 Percentages are rounded half-up to one place and labelled as rounded; they are never presented as exact. Nothing here moves money or reaches a network.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
+import hashlib
+import json
+import re
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from typing import Any
 
+from .legacy_statement_links import statement_members_digest
 from .records import Record
 from .rules import load_rules
 
@@ -20,8 +26,11 @@ MONEY_DOMAIN = next(
     name for name, schema in load_rules().raw["records"].items() if schema.get("money")
 )  # the one domain whose records carry money: named by the policy data, not here
 CENT = Decimal("0.01")
+RECORDED_PRECISION = 6
+RECORDED_SCALE = 10**RECORDED_PRECISION
 ONE_PLACE = Decimal("0.1")
 SUMMARY_PREFIX = "sum-"
+_MANUAL_PLAN_ID = re.compile(r"^manual-fin-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 TRANSACTION_KINDS = ("expense", "income")  # the Finance records that are money moving; budgets, payslips, goals and statements are not added to them
 DUPLICATE_OF = "duplicate_of"  # set by the owner on a transaction they confirmed is another record imported twice: kept, never counted again
 
@@ -55,8 +64,8 @@ class Tx:
         return self.day[:7]
 
     @property
-    def minor(self) -> int:
-        return int(self.amount * 100)
+    def micros(self) -> int:
+        return _integer_micros(self.amount)
 
 
 def transactions(records: Iterable[Record]) -> list[Tx]:
@@ -74,8 +83,8 @@ def transactions(records: Iterable[Record]) -> list[Tx]:
 
 
 def all_transactions(records: Iterable[Record]) -> list[Tx]:
-    """Every transaction record, confirmed duplicates included (what the store holds, for reconciliation and display)."""
-    out = []
+    """Count an identical repetition of one stable identity once. Conflicting versions are not reconciled by guessing."""
+    unique: dict[str, Tx] = {}
     for r in records:
         if r.domain != MONEY_DOMAIN or r.record_id.startswith(SUMMARY_PREFIX):
             continue  # a summary is derived: it never feeds another summary
@@ -84,19 +93,21 @@ def all_transactions(records: Iterable[Record]) -> list[Tx]:
         day = r.date[:10]
         if len(day) != DAY_LENGTH or day[4] != "-" or day[7] != "-":
             raise CalcError("bad_date")
-        out.append(
-            Tx(
-                r.record_id,
-                day,
-                Decimal(r.fields["amount"]),
-                r.fields["kind"],
-                r.fields.get("category", "uncategorised") or "uncategorised",
-                r.fields.get("merchant", ""),
-                r.fields.get("currency", ""),
-                r.fields.get(DUPLICATE_OF, "") or "",
-            )
+        transaction = Tx(
+            r.record_id,
+            day,
+            Decimal(r.fields["amount"]),
+            r.fields["kind"],
+            r.fields.get("category", "uncategorised") or "uncategorised",
+            r.fields.get("merchant", ""),
+            r.fields.get("currency", ""),
+            r.fields.get(DUPLICATE_OF, "") or "",
         )
-    return out
+        previous = unique.get(transaction.record_id)
+        if previous is not None and previous != transaction:
+            raise CalcError("conflicting_transaction_versions")
+        unique[transaction.record_id] = transaction
+    return list(unique.values())
 
 
 def possible_duplicates(txs: Iterable[Tx]) -> list[list[str]]:
@@ -110,10 +121,23 @@ def possible_duplicates(txs: Iterable[Tx]) -> list[list[str]]:
 
 
 def _decimal_sum(values: Iterable[Decimal]) -> Decimal:
-    total = Decimal("0.00")
-    for v in values:
-        total += v
-    return total.quantize(CENT)
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return recorded_money(sum(values, start=Decimal("0.00")))
+
+
+def _integer_micros(amount: Decimal) -> int:
+    exponent = amount.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent < -RECORDED_PRECISION:
+        raise CalcError("bad_amount")
+    numerator, denominator = amount.as_integer_ratio()
+    if RECORDED_SCALE % denominator:
+        raise CalcError("bad_amount")
+    return numerator * (RECORDED_SCALE // denominator)
+
+
+def _from_micros(micros: int) -> Decimal:
+    return Decimal(micros).scaleb(-RECORDED_PRECISION)
 
 
 def _minor_sum(values: Iterable[int]) -> Decimal:
@@ -125,7 +149,7 @@ def total(txs: Iterable[Tx]) -> Decimal:
     items = list(txs)
     if len({t.currency for t in items}) > 1:
         raise CalcError("mixed_currency")  # no sum, share or percentage across currencies without an explicit, sourced conversion (there is none)
-    by_decimal, by_minor = _decimal_sum(t.amount for t in items), _minor_sum(t.minor for t in items)
+    by_decimal, by_minor = _decimal_sum(t.amount for t in items), _from_micros(sum(t.micros for t in items))
     if by_decimal != by_minor:
         raise CalcError("sums_disagree")
     return by_decimal
@@ -161,9 +185,11 @@ class Change:
 
 
 def month_over_month(txs: Iterable[Tx], month: str, category: str | None = None, kind: str = "expense") -> Change:
-    items = [t for t in txs if t.kind == kind and (category is None or t.category == category)]
+    items = [t for t in txs if t.kind == kind and (category is None or t.category == category) and t.month in (month, previous_month(month))]
+    if len({t.currency for t in items}) > 1:
+        raise CalcError("mixed_currency")
     now, before = total(t for t in items if t.month == month), total(t for t in items if t.month == previous_month(month))
-    delta = (now - before).quantize(CENT)
+    delta = recorded_money(now - before)
     percent = None if before == 0 else (delta / before * 100).quantize(ONE_PLACE, rounding=ROUND_HALF_UP)
     return Change(before, now, delta, percent)
 
@@ -184,6 +210,134 @@ def recurring(txs: Iterable[Tx], min_months: int = 3) -> list[tuple[str, Decimal
         if len(best) >= min_months:
             found.append((merchant, amount, best))
     return found
+
+
+_RECURRING_MONTHS = 3
+_RECURRING_LIMIT = 20
+_RECURRING_REFERENCES = 36
+
+
+def recent_monthly_charges(txs: Iterable[Tx]) -> dict[str, Any]:
+    """Reported patterns, not predicted bills: exactly one matching payment per observed month, same exact unit and payee."""
+    groups: dict[tuple[str, str, Decimal], dict[str, list[Tx]]] = defaultdict(lambda: defaultdict(list))
+    for tx in txs:
+        merchant = "".join(c if c.isprintable() else " " for c in tx.merchant)
+        merchant = " ".join(merchant.split())
+        if tx.kind == "expense" and merchant and tx.currency:
+            groups[(tx.currency, merchant, tx.amount)][tx.month].append(tx)
+    rows = []
+    for (currency, merchant, amount), monthly in groups.items():
+        payments: list[Tx] = []
+        last_month = ""
+        for month, matches in sorted(monthly.items()):
+            if len(matches) != 1:
+                payments, last_month = [], ""
+                continue
+            if last_month != previous_month(month):
+                payments = []
+            payments.append(matches[0])
+            last_month = month
+        if len(payments) >= _RECURRING_MONTHS:
+            rows.append(
+                {
+                    "merchant": merchant[:120],
+                    "currency": currency,
+                    "amount": str(amount),
+                    "first_day": payments[0].day,
+                    "last_day": payments[-1].day,
+                    "months": len(payments),
+                    "record_ids": [tx.record_id for tx in payments[-_RECURRING_REFERENCES:]],
+                }
+            )
+    if not rows:
+        return {}
+    rows.sort(key=lambda row: (row["last_day"], row["currency"], row["merchant"], row["amount"]), reverse=True)
+    return {"recurring_charges": rows[:_RECURRING_LIMIT], "more_recurring_charges": len(rows) > _RECURRING_LIMIT}
+
+
+_EXPENSE_REF = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def _bill_key(row: Record) -> tuple[str, Decimal, str, str, str]:
+    merchant = " ".join(row.fields.get("merchant", row.title).casefold().split())
+    return (row.date[:DAY_LENGTH], Decimal(row.fields["amount"]), row.fields["currency"], "expense", merchant)
+
+
+def _bill_match(matches: list[Tx], plans: int) -> dict[str, str]:
+    if not matches:
+        return {}
+    if len(matches) != 1 or plans != 1:
+        return {"expense_match": "ambiguous"}
+    expense = matches[0]
+    if not _EXPENSE_REF.fullmatch(expense.record_id):
+        return {}
+    return {
+        "expense_match": "unique",
+        "matching_expense_id": expense.record_id,
+        "matching_expense_merchant": expense.merchant[:120],
+        "matching_expense_category": expense.category[:120],
+    }
+
+
+def _bill_payment(record: Record, match: dict[str, str], links: Mapping[str, tuple[str | None, int]], grant: str | None) -> dict[str, str]:
+    if grant is None or not _MANUAL_PLAN_ID.fullmatch(record.record_id):
+        return {}
+    saved, revision = links.get(record.record_id, (None, 0))
+    candidate = match.get("matching_expense_id")
+    if saved is None and candidate is None:
+        return {}
+    state = "confirmed" if saved is not None and saved == candidate else ("needs_review" if saved else "not_confirmed")
+    stamp = [grant, record.record_id, record.date, record.title, dict(record.fields), saved, revision, match]
+    token = hashlib.sha256(json.dumps(stamp, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+    return {"payment_state": state, "payment_review": token}
+
+
+def _matching_bills(records: Iterable[Record], txs: Iterable[Tx]) -> list[tuple[Record, dict[str, str]]]:
+    rows = sorted(
+        (record for record in records if record.domain == MONEY_DOMAIN and record.fields.get("kind") == "planned_bill"),
+        key=lambda record: (record.date, record.record_id),
+    )
+    if not rows:
+        return []
+    plans = Counter(_bill_key(row) for row in rows)
+    expenses: dict[tuple[str, Decimal, str, str, str], list[Tx]] = defaultdict(list)
+    for tx in txs:
+        if tx.kind == "expense" and tx.merchant and not tx.duplicate_of:
+            expenses[tx.identity].append(tx)
+    return [(row, _bill_match(expenses[key], plans[key])) for row in rows for key in [_bill_key(row)]]
+
+
+def currently_confirmed_bills(records: Iterable[Record], txs: Iterable[Tx], links: Mapping[str, tuple[str | None, int]]) -> set[str]:
+    confirmed = {item: expense for item, (expense, _) in links.items() if expense is not None}
+    return {
+        row.record_id
+        for row, match in _matching_bills(records, txs)
+        if row.record_id in confirmed and confirmed[row.record_id] == match.get("matching_expense_id")
+    }
+
+
+def planned_bills(
+    records: Iterable[Record], txs: Iterable[Tx] = (), *, links: Mapping[str, tuple[str | None, int]] | None = None, grant: str | None = None
+) -> dict[str, Any]:
+    """Owner plans stay separate from payments; an exact recorded expense is only a candidate."""
+    rows = _matching_bills(records, txs)
+    if not rows:
+        return {}
+    return {
+        "planned_bills": [
+            {
+                "description": row.title[:120],
+                "due_date": row.date[:DAY_LENGTH],
+                "amount": row.fields["amount"],
+                "currency": row.fields["currency"],
+                **({"plan_id": row.record_id} if _MANUAL_PLAN_ID.fullmatch(row.record_id) else {}),
+                **match,
+                **_bill_payment(row, match, links or {}, grant),
+            }
+            for row, match in rows[:_RECURRING_LIMIT]
+        ],
+        "more_planned_bills": len(rows) > _RECURRING_LIMIT,
+    }
 
 
 UNUSUAL_FACTOR = Decimal(3)
@@ -225,13 +379,15 @@ def unusual(txs: Iterable[Tx], factor: Decimal = UNUSUAL_FACTOR, history: int = 
 def budget_variance(txs: Iterable[Tx], month: str, budgets: Mapping[str, Decimal]) -> dict[str, tuple[Decimal, Decimal, Decimal]]:
     """Per budgeted category: (spent, budget, variance = budget - spent). Positive variance means under budget."""
     spent = by_category(txs, month)
-    return {c: (spent.get(c, Decimal("0.00")), b, (b - spent.get(c, Decimal("0.00"))).quantize(CENT)) for c, b in sorted(budgets.items())}
+    return {c: (spent.get(c, Decimal("0.00")), b, recorded_money(b - spent.get(c, Decimal("0.00")))) for c, b in sorted(budgets.items())}
 
 
 def cash_flow(txs: Iterable[Tx], month: str) -> tuple[Decimal, Decimal, Decimal]:
-    items = list(txs)
+    items = [t for t in txs if t.month == month]
+    if len({t.currency for t in items}) > 1:
+        raise CalcError("mixed_currency")
     income, expense = by_month(items, "income").get(month, Decimal("0.00")), by_month(items, "expense").get(month, Decimal("0.00"))
-    return income, expense, (income - expense).quantize(CENT)
+    return income, expense, recorded_money(income - expense)
 
 
 def currencies(txs: Iterable[Tx]) -> list[str]:
@@ -280,7 +436,10 @@ def verify_summary(summary: Record, records: Iterable[Record]) -> bool:
     note = summary.fields.get("note", "")
     if not summary.record_id.startswith(SUMMARY_PREFIX) or "computed by code from" not in note:
         return False
-    named = [s.strip() for s in note.split(":", 1)[1].split(",")]
+    caption, separator, listed = note.partition(":")
+    named = [part.strip() for part in listed.split(",")]
+    if not separator or len(set(named)) != len(named) or caption != f"computed by code from {len(named)} transactions":
+        return False
     try:
         index = {t.record_id: t for t in transactions(records)}  # a confirmed duplicate is not a counted input
     except CalcError:
@@ -300,7 +459,28 @@ _MONTH_LENGTH = 7
 def _day_or_error(text: str) -> str:
     if len(text) != DAY_LENGTH or text[4] != "-" or text[7] != "-" or not (text[:4] + text[5:7] + text[8:]).isdigit():
         raise CalcError("bad_period")
+    try:
+        if date.fromisoformat(text).isoformat() != text:
+            raise ValueError
+    except ValueError:
+        raise CalcError("bad_period") from None
     return text
+
+
+def recorded_money(value: object) -> Decimal:
+    """Preserve exact recorded precision while keeping legacy two-place presentation for shorter values."""
+    if isinstance(value, bool) or not isinstance(value, Decimal | int | str):
+        raise CalcError("not_exact")
+    try:
+        amount = Decimal(value)
+        if not amount.is_finite() or amount.adjusted() > 19:  # noqa: PLR2004 - aggregate integrity bound
+            raise CalcError("bad_amount")
+        micros = _integer_micros(amount)
+        out = _from_micros(micros)
+        scale = next((places for places in range(2, RECORDED_PRECISION + 1) if micros % 10 ** (RECORDED_PRECISION - places) == 0), RECORDED_PRECISION)
+        return out.quantize(Decimal(1).scaleb(-scale))
+    except (InvalidOperation, OverflowError, ValueError):
+        raise CalcError("bad_amount") from None
 
 
 def exact_money(value: object) -> Decimal:
@@ -330,6 +510,8 @@ class StatementCheck:
     computed_closing: Decimal
     difference: Decimal  # closing - computed_closing, exact; zero when matched
     transaction_ids: tuple[str, ...]  # every transaction in the period and currency, oldest first
+    statement_id: str | None = None  # source of the stated figures, when taken from a saved statement
+    archive_membership_verified: bool = False
 
     @property
     def matched(self) -> bool:
@@ -342,28 +524,52 @@ def reconcile_statement(txs: Iterable[Tx], start: str, end: str, opening: object
     start, end = _day_or_error(start), _day_or_error(end)
     if end < start:
         raise CalcError("bad_period")
-    open_, close = exact_money(opening), exact_money(closing)
+    open_, close = recorded_money(opening), recorded_money(closing)
     inside = sorted((t for t in txs if t.currency == currency and start <= t.day <= end), key=lambda t: (t.day, t.record_id))
     income, expenses = total(t for t in inside if t.kind == "income"), total(t for t in inside if t.kind == "expense")
-    computed = (open_ + income - expenses).quantize(CENT)
-    by_minor = int(open_ * 100) + sum(t.minor for t in inside if t.kind == "income") - sum(t.minor for t in inside if t.kind == "expense")
-    if Decimal(by_minor) / 100 != computed:
+    computed = recorded_money(open_ + income - expenses)
+    by_minor = _integer_micros(open_) + sum(t.micros for t in inside if t.kind == "income") - sum(t.micros for t in inside if t.kind == "expense")
+    if _from_micros(by_minor) != computed:
         raise CalcError("sums_disagree")
-    return StatementCheck(start, end, currency, open_, close, income, expenses, computed, (close - computed).quantize(CENT), tuple(t.record_id for t in inside))
+    return StatementCheck(start, end, currency, open_, close, income, expenses, computed, recorded_money(close - computed), tuple(t.record_id for t in inside))
+
+
+def _archived_statement_transactions(statement: Record, rows: list[Record]) -> list[Tx]:
+    fields = statement.fields
+    if str(len(rows)) != fields.get("legacy_statement_row_count") or not rows or len({row.record_id for row in rows}) != len(rows):
+        return []
+    if statement_members_digest(rows) != fields.get("legacy_statement_members_sha256"):
+        return []
+    eligible: list[Tx] = []
+    for row in rows:
+        detail = row.fields
+        direction = detail.get("legacy_direction", detail.get("kind", ""))
+        currency = detail["currency"]
+        if direction not in TRANSACTION_KINDS or currency != fields["currency"] or not fields["period_start"] <= row.date <= fields["period_end"]:
+            return []
+        eligible.append(Tx(row.record_id, row.date, recorded_money(detail["amount"]), direction, "", "", currency))
+    return eligible
 
 
 def statement_checks(records: Iterable[Record], txs: Iterable[Tx]) -> list[StatementCheck]:
     """Every Finance statement record (a period with a stated opening and closing balance, e.g. migrated from the legacy app) reconciled against the counted transactions, oldest period first."""
     items = list(txs)
     found = []
-    for r in records:
+    saved = list(records)
+    members: dict[str, list[Record]] = defaultdict(list)
+    for row in saved:
+        if row.domain == MONEY_DOMAIN and (identity := row.fields.get("legacy_statement_ref")):
+            members[identity].append(row)
+    for r in saved:
         if r.domain == MONEY_DOMAIN and r.fields.get("kind") == "statement":
             fields = r.fields
-            found.append(
-                reconcile_statement(
-                    items, fields.get("period_start", ""), fields.get("period_end", ""), fields.get("opening", ""), fields["amount"], fields["currency"]
-                )
+            archived = r.record_id.startswith("legacy-stmt-")
+            # Never compare an old account statement to coincidentally matching global totals.
+            eligible = _archived_statement_transactions(r, members.get(r.record_id, [])) if archived else items
+            check = reconcile_statement(
+                eligible, fields.get("period_start", ""), fields.get("period_end", ""), fields.get("opening", ""), fields["amount"], fields["currency"]
             )
+            found.append(replace(check, statement_id=r.record_id, archive_membership_verified=archived and bool(eligible)))
     return sorted(found, key=lambda c: (c.end, c.start, c.currency))
 
 
@@ -392,7 +598,7 @@ def budget_lines(records: Iterable[Record], txs: Iterable[Tx], month: str) -> li
             category = r.fields.get("category", "uncategorised") or "uncategorised"
             if category in budgets[r.fields["currency"]]:
                 raise CalcError("duplicate_budget")
-            budgets[r.fields["currency"]][category] = exact_money(r.fields["amount"])
+            budgets[r.fields["currency"]][category] = recorded_money(r.fields["amount"])
     items = list(txs)
     lines = []
     for currency in sorted(budgets):
@@ -463,3 +669,129 @@ def amortise(principal: object, annual_rate_percent: object, months: int) -> Sch
     if total_paid != (loan + total_interest).quantize(CENT) or _minor_sum(int(i.payment * 100) for i in rows) != total_paid or balance != 0:
         raise CalcError("sums_disagree")
     return Schedule(loan, rate, payment, tuple(rows), total_interest, total_paid)
+
+
+ARCHIVE_PAGE_SIZE = 25
+_ARCHIVE_KINDS = {"holdings": "historical_holding", "document_amounts": "historical_document"}
+_ARCHIVE_IDS = {"holdings": r"legacy-holding-[0-9]{1,19}", "document_amounts": r"legacy-doc-[0-9a-f]{64}"}
+_ARCHIVE_FIELDS = {
+    "holdings": {"category": "kind", "historical_cost": "cost", "unit_price": "unit_price"},
+    "document_amounts": {"archived_vat": "vat", "archived_due_date": "due_date"},
+}
+
+
+def _archived_rows(records: Iterable[Record], archive: str) -> list[Record]:
+    by_id: dict[str, Record] = {}
+    kind, identifier = _ARCHIVE_KINDS[archive], _ARCHIVE_IDS[archive]
+    for record in records:
+        if record.domain != MONEY_DOMAIN or record.fields.get("kind") != kind:
+            continue
+        if not re.fullmatch(identifier, record.record_id) or by_id.setdefault(record.record_id, record) != record:
+            raise CalcError("archive_conflict")
+        if archive == "holdings" and record.fields.get("category") not in {"investment", "asset", "debt"}:
+            raise CalcError("archive_conflict")
+    return sorted(by_id.values(), key=lambda row: (row.date, row.record_id), reverse=True)
+
+
+def _archive_projection(rows: list[Record], archive: str) -> list[dict[str, str]]:
+    return [
+        {
+            "id": row.record_id,
+            "label": row.title,
+            **({"date": row.date} if row.date else {}),
+            **{name: row.fields[name] for name in ("amount", "currency") if name in row.fields},
+            **{target: row.fields[source] for source, target in _ARCHIVE_FIELDS[archive].items() if source in row.fields},
+        }
+        for row in rows
+    ]
+
+
+def _bounded_archive(records: Iterable[Record], archive: str) -> dict[str, Any]:
+    prefix = "historical_documents" if archive == "document_amounts" else "historical_holdings"
+    try:
+        rows = _archived_rows(records, archive)
+    except CalcError:
+        return {prefix + "_conflict": True}
+    if not rows:
+        return {}
+    visible = _archive_projection(rows[:30], archive)
+    return {prefix: visible, "more_" + prefix: len(rows) > len(visible), prefix + "_count": len(rows)}
+
+
+def historical_holdings(records: Iterable[Record]) -> dict[str, Any]:
+    """Dated legacy valuation records, never counted as cash flow or represented as live holdings."""
+    return _bounded_archive(records, "holdings")
+
+
+def historical_documents(records: Iterable[Record]) -> dict[str, Any]:
+    """Legacy extracted amounts are archival only, not cash flow, actual receipts, or live bills."""
+    return _bounded_archive(records, "document_amounts")
+
+
+def finance_archive_page(records: Iterable[Record], archive: str, grant: str, cursor: str | None) -> dict[str, Any]:
+    """Page through the exact owner-authorized archive; never mix different grant or record snapshots."""
+    try:
+        rows = _archived_rows(records, archive)
+    except CalcError:
+        return {"state": "conflict"}
+    page_size = ARCHIVE_PAGE_SIZE
+    identity = [(row.record_id, row.date, row.title, sorted(row.fields.items())) for row in rows]
+    fingerprint = hashlib.sha256(json.dumps([grant, archive, identity], ensure_ascii=True).encode()).hexdigest()
+    offset = 0
+    if cursor:
+        raw_offset, observed = cursor.split(":", 1)
+        offset = int(raw_offset)
+        if observed != fingerprint or offset >= len(rows) or offset % page_size:
+            return {"state": "changed"}
+    return {
+        "state": "ready",
+        "archive": archive,
+        "total": len(rows),
+        "offset": offset,
+        "rows": _archive_projection(rows[offset : offset + page_size], archive),
+        "previous": f"{offset - page_size}:{fingerprint}" if offset else None,
+        "next": f"{offset + page_size}:{fingerprint}" if offset + page_size < len(rows) else None,
+    }
+
+
+EVIDENCE_PAGE_SIZE = 25
+EVIDENCE_LABEL_LIMIT = 120
+
+
+def monthly_evidence(txs: Iterable[Tx], month: str, currency: str, grant: str, cursor: str | None) -> dict[str, Any]:
+    """Explain one currency/month from exactly the records used by Finance totals. Nothing is written."""
+    selected = sorted((tx for tx in txs if tx.currency == currency and tx.month == month), key=lambda tx: (tx.day, tx.record_id), reverse=True)
+    identity = [(t.record_id, t.day, str(t.amount), t.kind, t.merchant, t.category) for t in selected]
+    snapshot = hashlib.sha256(json.dumps([grant, month, currency, identity], ensure_ascii=True).encode()).hexdigest()
+    offset = 0
+    if cursor:
+        raw_offset, expected = cursor.split(":", 1)
+        offset = int(raw_offset)
+        if expected != snapshot or offset >= len(selected) or offset % EVIDENCE_PAGE_SIZE:
+            return {"state": "changed"}
+    income, expense, net = cash_flow(selected, month)
+    window = selected[offset : offset + EVIDENCE_PAGE_SIZE]
+    return {
+        "state": "ready",
+        "currency": currency,
+        "month": month,
+        "count": len(selected),
+        "offset": offset,
+        "income": str(income),
+        "expense": str(expense),
+        "net": str(net),
+        "rows": [
+            {
+                "record_id": t.record_id,
+                "date": t.day,
+                "amount": str(t.amount),
+                "kind": t.kind,
+                "payee": t.merchant[:EVIDENCE_LABEL_LIMIT],
+                "category": t.category[:EVIDENCE_LABEL_LIMIT],
+                "label_trimmed": any(len(label) > EVIDENCE_LABEL_LIMIT for label in (t.merchant, t.category)),
+            }
+            for t in window
+        ],
+        "next": f"{offset + EVIDENCE_PAGE_SIZE}:{snapshot}" if offset + len(window) < len(selected) else None,
+        "previous": f"{max(0, offset - EVIDENCE_PAGE_SIZE)}:{snapshot}" if offset else None,
+    }

@@ -14,9 +14,12 @@ tasks, runs independent ones in parallel, bounds retries and time, honours cance
 
 from __future__ import annotations
 
+import math
 import threading
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,6 +27,7 @@ from typing import Any
 SENSITIVITY = ("low", "medium", "high", "restricted")
 TERMINAL = frozenset({"completed", "failed", "cancelled", "expired", "skipped"})
 MAX_TASKS = 32
+MAX_OWNER_ID = 120
 MAX_RETRIES = 2
 PLAN_CONFIDENCE_FLOOR = 0.6
 POLL_SECONDS = 0.01  # how often a running executor is checked against its deadline and the cancel flag
@@ -53,6 +57,18 @@ class AgentSpec:
 
 
 @dataclass(frozen=True)
+class ExecutionTerms:
+    """Trusted, immutable requirements for one owner-authorized workflow step."""
+
+    owner: str
+    deadline: datetime
+    max_retries: int
+    expected_output: str
+    evidence: str
+    termination: str = "result_cancel_or_deadline"
+
+
+@dataclass(frozen=True)
 class TaskContract:
     task_id: str
     task_type: str
@@ -65,6 +81,7 @@ class TaskContract:
     depends_on: tuple[str, ...] = ()
     high_impact: bool = False
     seconds: float = 30.0
+    terms: ExecutionTerms | None = None
 
 
 @dataclass
@@ -74,6 +91,7 @@ class TaskResult:
     verified: bool | None = None
     attempts: int = 0
     code: str = ""
+    output_checked: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,6 +112,14 @@ class RunReport:
     reasons: list[str] = field(default_factory=list)
 
 
+def workflow_checks(results: list[TaskResult]) -> dict[str, int]:
+    return {
+        "planned": len(results),
+        "ran": sum(task.attempts > 0 for task in results),
+        "checked": sum(task.state == "completed" and task.output_checked and task.verified is not False for task in results),
+    }
+
+
 class Registry:
     def __init__(self) -> None:
         self._agents: dict[str, AgentSpec] = {}
@@ -108,6 +134,10 @@ class Registry:
 
     def seal(self) -> None:
         self._sealed = True
+
+    @property
+    def sealed(self) -> bool:
+        return self._sealed
 
     def get(self, role: str) -> AgentSpec | None:
         return self._agents.get(role)
@@ -134,13 +164,57 @@ def _check_task(t: TaskContract, by_id: Mapping[str, TaskContract], registry: Re
         parent = by_id.get(t.parent)
         if parent is None:
             raise PlanRejected("unknown_parent")
+        if parent.sensitivity not in SENSITIVITY:
+            raise PlanRejected("sensitivity_above_agent_ceiling")
         if not (t.sources <= parent.sources and t.tools <= parent.tools) or SENSITIVITY.index(t.sensitivity) > SENSITIVITY.index(parent.sensitivity):
             raise PlanRejected("child_exceeds_parent")  # a child inherits no more authority than its parent
     if any(d not in by_id or d == t.task_id for d in t.depends_on):
         raise PlanRejected("bad_dependency")
 
 
-def validate(plan: list[TaskContract], registry: Registry) -> None:
+def _validate_terms(contract: TaskContract, by_id: Mapping[str, TaskContract]) -> None:
+    terms = contract.terms
+    if terms is None:
+        raise PlanRejected("missing_execution_terms")
+    if (
+        not isinstance(terms.owner, str)
+        or not terms.owner.strip()
+        or len(terms.owner) > MAX_OWNER_ID
+        or not terms.owner.isprintable()
+        or not isinstance(contract.objective, str)
+        or not contract.objective.strip()
+        or type(terms.max_retries) is not int
+        or not 0 <= terms.max_retries <= MAX_RETRIES
+        or not isinstance(terms.deadline, datetime)
+        or terms.deadline.utcoffset() is None
+        or not terms.expected_output
+        or not terms.evidence
+        or terms.termination != "result_cancel_or_deadline"
+    ):
+        raise PlanRejected("invalid_execution_terms")
+    relatives = (*contract.depends_on, *((contract.parent,) if contract.parent else ()))
+    for identifier in relatives:
+        related = by_id[identifier]
+        if related.terms is None or related.terms.owner != terms.owner:
+            raise PlanRejected("foreign_execution_owner")
+        if identifier == contract.parent and (terms.deadline > related.terms.deadline or terms.max_retries > related.terms.max_retries):
+            raise PlanRejected("child_exceeds_execution_terms")
+        if identifier in contract.depends_on and (
+            not related.sources <= contract.sources or SENSITIVITY.index(related.sensitivity) > SENSITIVITY.index(contract.sensitivity)
+        ):
+            raise PlanRejected("dependency_exceeds_authority")
+
+
+def _validate_plan_terms(plan: list[TaskContract], by_id: Mapping[str, TaskContract]) -> None:
+    for contract in plan:
+        _validate_terms(contract, by_id)
+    if len({contract.terms.owner for contract in plan if contract.terms is not None}) != 1:
+        raise PlanRejected("foreign_execution_owner")
+
+
+def validate(plan: list[TaskContract], registry: Registry, *, require_terms: bool = False) -> None:
+    if not registry.sealed:
+        raise PlanRejected("registry_not_sealed")
     if not plan or len(plan) > MAX_TASKS:
         raise PlanRejected("plan_size")
     by_id = {t.task_id: t for t in plan}
@@ -148,6 +222,18 @@ def validate(plan: list[TaskContract], registry: Registry) -> None:
         raise PlanRejected("duplicate_task")
     for t in plan:
         _check_task(t, by_id, registry)
+        if not math.isfinite(t.seconds) or t.seconds <= 0:
+            raise PlanRejected("invalid_task_budget")
+    if require_terms or any(t.terms is not None for t in plan):
+        _validate_plan_terms(plan, by_id)
+    for t in plan:
+        seen_parents = {t.task_id}
+        ancestor = t.parent
+        while ancestor is not None:
+            if ancestor in seen_parents:
+                raise PlanRejected("parent_cycle")
+            seen_parents.add(ancestor)
+            ancestor = by_id[ancestor].parent
     seen: set[str] = set()
     pending = list(plan)
     while pending:  # a cycle is a plan that can never run
@@ -165,6 +251,9 @@ class RunOptions:
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     total_seconds: float = 120.0
     workers: int = 4
+    require_terms: bool = False
+    output_check: Callable[[TaskContract, Any], bool] | None = None
+    context_output_check: Callable[[TaskContext, Any], bool] | None = None
 
 
 @dataclass
@@ -195,6 +284,17 @@ def supervise(
     """Run one agent step in its own daemon thread and wait only until `deadline` or the owner's cancel. Python cannot safely stop a thread, so a
     blocked step is ABANDONED: the caller moves on, and nothing it returns later is used. A step that returns after its deadline is expired, not
     completed. Used by the orchestrator's own runs and by the Core task path (TaskService) for retrieval and drafting."""
+    cutoff = time.monotonic() + max(0.0, (deadline - clock()).total_seconds())
+
+    def ended() -> Supervised | None:
+        if cancelled():
+            return Supervised("cancelled")
+        if clock() >= deadline or time.monotonic() >= cutoff:
+            return Supervised("expired")
+        return None
+
+    if (stop := ended()) is not None:
+        return stop
     box: dict[str, Any] = {}
     done = threading.Event()
 
@@ -207,15 +307,13 @@ def supervise(
             done.set()
 
     threading.Thread(target=run, daemon=True, name=name).start()
-    while not done.wait(poll):
-        if cancelled():
-            return Supervised("cancelled")
-        if clock() > deadline:
-            return Supervised("expired")
+    while not done.wait(min(poll, max(0.0, cutoff - time.monotonic()))):
+        if (stop := ended()) is not None:
+            return stop
+    if (stop := ended()) is not None:
+        return stop
     if "error" in box:
         return Supervised("crashed", error=box["error"])
-    if clock() > deadline:
-        return Supervised("expired")
     return Supervised("ok", box.get("value"))
 
 
@@ -229,39 +327,59 @@ class _Run:
     def execute(self, contract: TaskContract) -> None:
         result = self.report.tasks[contract.task_id]
         inputs = {d: self.report.tasks[d].output for d in contract.depends_on}
+        deadline = min(self.deadline, self.options.clock() + timedelta(seconds=contract.seconds))
+        retries = MAX_RETRIES
+        if contract.terms is not None:
+            deadline = min(deadline, contract.terms.deadline)
+            retries = contract.terms.max_retries
         while True:
             if self.options.cancelled():
                 result.state = "cancelled"
                 return
-            if self.options.clock() > self.deadline:
+            if self.options.clock() >= deadline:
                 result.state, result.code = "expired", "deadline"
                 return
             result.state, result.attempts = "running", result.attempts + 1
-            outcome = self._call(contract, inputs)
+            outcome = self._call(contract, inputs, deadline)
             if outcome.kind in ("expired", "cancelled"):
                 result.state, result.code = outcome.kind, ("deadline" if outcome.kind == "expired" else "")
                 return  # the executor is abandoned, never waited for; its late result is discarded and it is not run again
             if outcome.kind == "transient":
-                if result.attempts > MAX_RETRIES:
+                if result.attempts > retries:
                     result.state, result.code = "failed", "retries_exhausted"
                     return
                 continue
-            if outcome.kind == "failed":
-                result.state, result.code = "failed", "executor_failed"
+            if outcome.kind in ("failed", "invalid_output"):
+                result.state, result.code = "failed", "executor_failed" if outcome.kind == "failed" else "invalid_output"
                 return
-            result.output = outcome.value
+            result.output_checked = self.options.output_check is not None or self.options.context_output_check is not None
             if contract.high_impact:
-                verifier = self.options.verifier
-                result.verified = bool(verifier and verifier(contract, result.output))  # no verifier, no verification
-            result.state = "completed"
+                self._verify(contract, result, outcome.value, deadline)
+            else:
+                result.output, result.state = outcome.value, "completed"
             return
 
-    def _call(self, contract: TaskContract, inputs: Mapping[str, Any]) -> _Outcome:
-        """Run the executor under `supervise`, bounded by the task's own budget (`seconds`), the run's total budget and the owner's cancel."""
-        started = self.options.clock()
-        task_deadline = min(self.deadline, started + timedelta(seconds=contract.seconds))
+    def _verify(self, contract: TaskContract, result: TaskResult, output: Any, deadline: datetime) -> None:
+        verifier = self.options.verifier
+        checked = (
+            supervise(lambda: verifier(contract, output), deadline=deadline, cancelled=self.options.cancelled, clock=self.options.clock)
+            if verifier is not None
+            else Supervised("ok", False)
+        )
+        if checked.kind in ("expired", "cancelled"):
+            result.state, result.code = checked.kind, "verification_" + checked.kind
+            return
+        result.state, result.verified = "completed", checked.kind == "ok" and checked.value is True
+        if result.verified:
+            result.output = output
+        else:
+            result.code = "verification_unavailable"
+
+    def _call(self, contract: TaskContract, inputs: Mapping[str, Any], task_deadline: datetime) -> _Outcome:
+        """Run under the same deadline across every attempt and any required verification."""
+        context_check = self.options.context_output_check
         done = supervise(
-            lambda: self.executors[contract.role](TaskContext(contract, inputs)),
+            lambda: self.executors[contract.role](TaskContext(contract, deepcopy(inputs) if context_check else inputs)),
             deadline=task_deadline,
             cancelled=self.options.cancelled,
             clock=self.options.clock,
@@ -269,17 +387,34 @@ class _Run:
         )
         if done.kind == "crashed":
             return _Outcome("transient" if isinstance(done.error, Transient) else "failed")
+        check = self.options.output_check
+        if done.kind == "ok" and (check is not None or context_check is not None):
+
+            def matches() -> bool:
+                return (check is None or check(contract, done.value)) and (
+                    context_check is None or context_check(TaskContext(contract, deepcopy(inputs)), done.value)
+                )
+
+            admitted = supervise(matches, deadline=task_deadline, cancelled=self.options.cancelled, clock=self.options.clock)
+            if admitted.kind in ("cancelled", "expired"):
+                return _Outcome(admitted.kind)
+            if admitted.kind != "ok" or admitted.value is not True:
+                return _Outcome("invalid_output")
         return _Outcome(done.kind, done.value)
 
     def _state(self, task_id: str) -> str:
         return self.report.tasks[task_id].state
 
+    def _usable(self, task_id: str) -> bool:
+        result = self.report.tasks[task_id]
+        return result.state == "completed" and result.verified is not False
+
     def drive(self) -> None:
         remaining = set(self.by_id)
         with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             while remaining:
-                ready = [self.by_id[i] for i in sorted(remaining) if all(self._state(d) == "completed" for d in self.by_id[i].depends_on)]
-                blocked = [i for i in sorted(remaining) if any(self._state(d) in TERMINAL - {"completed"} for d in self.by_id[i].depends_on)]
+                ready = [self.by_id[i] for i in sorted(remaining) if all(self._usable(d) for d in self.by_id[i].depends_on)]
+                blocked = [i for i in sorted(remaining) if any(self._state(d) in TERMINAL and not self._usable(d) for d in self.by_id[i].depends_on)]
                 for i in blocked:
                     self.report.tasks[i].state, self.report.tasks[i].code = "skipped", "dependency_not_completed"
                     remaining.discard(i)
@@ -307,7 +442,12 @@ class _Run:
 
 
 def run(plan: list[TaskContract], registry: Registry, executors: Mapping[str, Executor], options: RunOptions | None = None) -> RunReport:
-    validate(plan, registry)
-    state = _Run(plan, executors, options or RunOptions())
+    limits = options or RunOptions()
+    validate(plan, registry, require_terms=limits.require_terms)
+    if limits.require_terms and limits.output_check is None and limits.context_output_check is None:
+        raise PlanRejected("missing_output_check")
+    if not math.isfinite(limits.total_seconds) or limits.total_seconds <= 0 or limits.workers <= 0:
+        raise PlanRejected("invalid_run_budget")
+    state = _Run(plan, executors, limits)
     state.drive()
     return state.finish()

@@ -50,6 +50,31 @@ final class CitationInspectorTests: XCTestCase {
         XCTAssertEqual(core.asked.count, 1)
     }
 
+    func testOnlyTheExactCheckedCitedSourceCanBeDisplayed() async throws {
+        let version = ["version_sha256": Self.versionHash, "dated_kind": "unknown"]
+        let correct = Self.passage(type: "documents", location: ["kind": "page", "page": 2], version: version)
+        let answer = AnswerView(["citations": [["evidence": correct["evidence"]!, "quote": "1250.50"]]])
+        let citation = try XCTUnwrap(answer.citations.first)
+        let core = ScriptedCore()
+        core.reply = correct
+        guard case .loaded = await CitationInspector.load(client: core, taskID: "t", index: 0, expecting: citation) else {
+            return XCTFail("matching evidence should open")
+        }
+        core.reply["evidence"] = (correct["evidence"] as! [String: Any]).merging(["source_id": "an-unrelated-file"]) { _, next in next }
+        guard case .failed = await CitationInspector.load(client: core, taskID: "t", index: 0, expecting: citation) else {
+            return XCTFail("another source must not open even if it contains the same figure")
+        }
+        core.reply = Self.passage(type: "documents", location: ["kind": "page", "page": 2], version: version, checked: false)
+        guard case .unavailable = await CitationInspector.load(client: core, taskID: "t", index: 0, expecting: citation) else {
+            return XCTFail("unchecked text must not open")
+        }
+        core.reply = correct
+        core.reply["citation_index"] = 1
+        guard case .unavailable = await CitationInspector.load(client: core, taskID: "t", index: 0, expecting: citation) else {
+            return XCTFail("another citation index must not open")
+        }
+    }
+
     func testEverySourceTypeSaysWhereThePassageIsInPlainWords() {
         XCTAssertEqual(CitationInspector.place(["kind": "paragraph", "paragraph": 3]), "Paragraph 3")
         XCTAssertEqual(CitationInspector.place(["kind": "section", "section": 1]), "Section 1")
@@ -71,6 +96,19 @@ final class CitationInspectorTests: XCTestCase {
         for code in ["message_text", "message_date", "partially_verified", Self.versionHash] { XCTAssertFalse((shown?.checks ?? []).joined().contains(code), code) }
     }
 
+    func testUnavailableSupportingPassageDoesNotReadAsFullyRechecked() {
+        var raw = Self.passage(type: "documents", location: ["kind": "page", "page": 2], version: ["version_sha256": Self.versionHash, "dated_kind": "unknown"])
+        var why = raw["why"] as! [String: Any]
+        var supports = why["supports"] as! [[String: Any]]
+        supports[1]["checked"] = false
+        why["supports"] = supports
+        raw["why"] = why
+
+        let checks = CitationInspector.from(raw)?.checks ?? []
+        XCTAssertTrue(checks.last?.contains("could not recheck every cited passage") ?? false)
+        XCTAssertFalse(checks.joined().contains("Every figure and date"))
+    }
+
     func testAnIncompleteReplyAndEachRefusalAreSaidPlainly() async {
         let core = ScriptedCore()
         core.reply = ["citation_index": 0, "text": "x"]  // an older Core: no location, version or why
@@ -90,5 +128,23 @@ final class CitationInspectorTests: XCTestCase {
         XCTAssertTrue(message.contains("cannot reach the Internet"))
         XCTAssertTrue(message.contains("Answers from your own files and mail still work"))
         XCTAssertNotEqual(message, Catalogue.shared.error("internal_error"))
+    }
+}
+
+extension CitationInspectorTests {
+    func testFocusReturnsOnlyToTheSameStillVisibleEvidence() throws {
+        let version = ["version_sha256": Self.versionHash, "dated_kind": "unknown"]
+        let original = Self.passage(type: "documents", location: ["kind": "page", "page": 2], version: version)
+        let answer = AnswerView(["citations": [["evidence": original["evidence"]!, "quote": "1250.50"]]])
+        let citation = try XCTUnwrap(answer.citations.first)
+        let turn = UUID()
+        let anchor = CitationFocusAnchor(turn: turn, citation: citation)
+        XCTAssertEqual(anchor.survivingTarget(in: answer), .citation(turn: turn, index: 0))
+        XCTAssertNil(anchor.survivingTarget(in: nil))
+        var changed = try XCTUnwrap(original["evidence"] as? [String: Any])
+        changed["version_sha256"] = String(repeating: "cd", count: 32)
+        let revised = AnswerView(["citations": [["evidence": changed, "quote": "1250.50"]]])
+        XCTAssertNil(anchor.survivingTarget(in: revised), "Another file version still using citation index zero is not the same source.")
+        XCTAssertNil(CitationFocusAnchor(turn: turn, citation: citation, conflict: (0, 0)).survivingTarget(in: answer))
     }
 }

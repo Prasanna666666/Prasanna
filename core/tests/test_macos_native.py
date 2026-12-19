@@ -185,10 +185,81 @@ def test_connector_credentials_round_trip_through_the_real_keychain_and_a_missin
 
     box, made = items
     name = f"ci-connector-{uuid.uuid4().hex}"
-    made.append(f"atlas-{name}")
-    secrets = KeychainSecrets(box)
+    scope = "e" * 64
+    made.append(f"atlas-install-{scope}-{name}")
+    secrets = KeychainSecrets(box, scope)
     assert secrets.get(name) is None
     secrets.set(name, '{"address": "http://127.0.0.1:1", "token": "it\'s a $secret"}')
     assert secrets.get(name) == '{"address": "http://127.0.0.1:1", "token": "it\'s a $secret"}'
     secrets.delete(name)
     assert secrets.get(name) is None
+
+
+def test_signed_model_pack_import_uses_the_real_owner_keys_and_survives_core_restart(tmp_path):
+    """Use a signed synthetic manifest. The model is registered, not loaded as real weights."""
+    import tempfile
+    from pathlib import Path
+
+    from atlas_client import AtlasClient
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from test_macos import signed_manifest
+
+    from atlas_core.launcher import CoreProcess
+
+    data = tmp_path / "core-data"
+    source = tmp_path / "signed-pack"
+    key = tmp_path / "pinned.pub"
+    weights = source / "primary-1" / "w.safetensors"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"w")
+    signed_manifest(source, key)
+    signature = source / "manifest.sig"
+    good_signature = signature.read_bytes()
+    signer, owner_id = Ed25519PrivateKey.generate(), "owner-pack-native-0001"
+    items = KeychainItems()
+    created = [f"atlas-{name}" for name in KEY_NAMES] + ["atlas-model-record", KeychainAnchor.SERVICE, OWNER_ITEM, JOURNAL_ITEM]
+    for service in created:
+        assert items.read(service) is None, "refusing to run against an existing Atlas Keychain"
+
+    def install():
+        result = subprocess.run(
+            [sys.executable, "-I", "-m", "atlas_core.maintenance", "install-model-pack", str(data), str(source), str(key)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        return result.returncode, result.stdout
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="atp", dir="/tmp") as short:
+            sock = Path(short) / "run" / "core.sock"
+            client = AtlasClient(str(sock), signer, owner_id)
+            first = CoreProcess(data, sock, extra_args=("--manifest-pubkey", str(key)))
+            try:
+                first.start()
+                assert client.enrol_self(bootstrap_code=first.bootstrap_code)["role"] == "owner"
+                assert not any(row["kind"] == "model" for row in client._json("GET", "/v1/capabilities")["capabilities"])
+                assert install() == (1, "install-model-pack: refused target_in_use\n")
+            finally:
+                first.stop()
+
+            signature.write_bytes(bytes(64))
+            assert install() == (1, "install-model-pack: refused bad_signature\n")
+            assert not (data / "models").exists()
+            signature.write_bytes(good_signature)
+            assert install() == (0, "install-model-pack: ok 1\n")
+            assert install() == (1, "install-model-pack: refused model_store_not_empty\n")
+            assert weights.read_bytes() == b"w" and weights.stat().st_mode & 0o200
+
+            second = CoreProcess(data, sock, extra_args=("--manifest-pubkey", str(key)))
+            try:
+                second.start()
+                again = AtlasClient(str(sock), signer, owner_id)
+                assert {"kind": "model", "id": "primary-1", "state": "available", "asks_first": False} in again._json("GET", "/v1/capabilities")["capabilities"]
+            finally:
+                second.stop()
+    finally:
+        for service in created:
+            items.delete(service)

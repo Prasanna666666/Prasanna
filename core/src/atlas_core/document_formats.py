@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import io
 import logging
 import re
@@ -12,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
-from xml.etree.ElementTree import ParseError
+from xml.etree.ElementTree import Element, ParseError
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
@@ -22,6 +23,8 @@ MAX_BLOCK_CHARS = 1_200  # a longer paragraph is split into several blocks, each
 MAX_BLOCKS = 5_000  # a document that would need more blocks is 'oversized' (a parser bomb is refused, not cut)
 MAX_TEXT_CHARS = 4 * MAX_BYTES  # more extracted text than this from a (compressed) file is 'oversized': a decompression bomb is refused, not cut
 MAX_PAGES = 2_000  # a PDF with more pages is 'oversized'
+_PAGE_MARKS = frozenset({b"Do", b"INLINE IMAGE", b"sh", b"Tj", b"TJ", b"'", b'"', b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"})
+_PDF_VECTOR_MARKS = frozenset({b"sh", b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"})
 MAX_ZIP_MEMBERS = 2_000  # an Office file listing more parts is 'corrupt' (a zip bomb or not an Office file)
 EXTRACT_SECONDS = 20.0  # the parsing process is stopped if a binary document is still not extracted after this long
 _BREAK = re.compile(r"\n[ \t\r]*\n")  # a blank line ends a paragraph
@@ -31,9 +34,10 @@ _CREATED = re.compile(r"\A---\r?\n(?:.*\r?\n)*?created:[ \t]*(\d{4}-\d{2}-\d{2})
 class ExtractionError(Exception):
     """A document that cannot be extracted in full. `reason` is a code (never content): unsupported_format, encrypted, corrupt, oversized, unreadable or timeout."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, review_pages: tuple[int, ...] = ()) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.review_pages = review_pages
 
 
 @dataclass(frozen=True)
@@ -41,7 +45,10 @@ class Extracted:
     text: str
     blocks: tuple[tuple[int, int], ...]
     created: str | None = None  # a date the document itself states: kept separately, never used for ordering
+    review_pages: tuple[int, ...] = ()  # PDF: pages with visible marks but no usable text
     pages: tuple[int, ...] = ()  # PDF: the offset in `text` where each page starts (page 1 at 0); a passage is then cited by its page
+    review_text_pages: tuple[int, ...] = ()  # PDF: affected pages that also have exact readable text
+    unread_document_parts: bool = False  # DOCX: supported body is searchable but the package contains unparsed content
 
 
 class Extractor(Protocol):
@@ -75,26 +82,871 @@ def _created(text: str) -> str | None:
         return None  # an impossible date is no date; it is not guessed
 
 
+def _strict_text(data: bytes) -> str:
+    if len(data) > MAX_BYTES:
+        raise ExtractionError("oversized")
+    if b"\x00" in data:
+        raise ExtractionError("corrupt")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ExtractionError("corrupt") from None
+
+
 class TextExtractor:
-    """Plain UTF-8 text and Markdown. Strict: invalid UTF-8 or a NUL byte is 'corrupt' (a binary file in disguise), never decoded with replacement characters."""
+    """Plain UTF-8 text and Markdown, with exact substrings for citations."""
 
     def extract(self, data: bytes) -> Extracted:
-        if len(data) > MAX_BYTES:
-            raise ExtractionError("oversized")
-        if b"\x00" in data:
-            raise ExtractionError("corrupt")
-        try:
-            text = data.decode("utf-8-sig")  # a leading byte-order mark is dropped; evidence offsets are into this exact text, whose hash is the version
-        except UnicodeDecodeError:
-            raise ExtractionError("corrupt") from None
+        text = _strict_text(data)
         blocks = paragraph_blocks(text)
         if not blocks:
-            raise ExtractionError("corrupt")  # nothing extractable: a file that yields no text is not 'indexed'
+            raise ExtractionError("corrupt")
         return Extracted(text, blocks, _created(text))
+
+
+class DelimitedTextExtractor:
+    """UTF-8 delimited text only. Never alter cell spelling, type values, or evaluate formulas."""
+
+    def __init__(self, delimiter: str) -> None:
+        self.delimiter = delimiter
+
+    def extract(self, data: bytes) -> Extracted:
+        text = _strict_text(data)
+        stream = io.StringIO(text, newline="")
+        blocks: list[tuple[int, int]] = []
+        start = 0
+        try:
+            for row in csv.reader(stream, delimiter=self.delimiter, strict=True):
+                following = stream.tell()
+                # Quote spans address the original record, including embedded newlines.
+                end = following
+                if text[end - 2 : end] == "\r\n":
+                    end -= 2
+                elif text[end - 1 : end] in "\r\n":
+                    end -= 1
+                if any(cell.strip() for cell in row):
+                    if end - start > MAX_BLOCK_CHARS or len(blocks) >= MAX_BLOCKS:
+                        raise ExtractionError("oversized")
+                    blocks.append((start, end))
+                start = following
+        except csv.Error:
+            raise ExtractionError("corrupt") from None
+        if not blocks:
+            raise ExtractionError("corrupt")
+        return Extracted(text, tuple(blocks))
 
 
 _CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # an OLE compound file: how Office stores a password-protected .docx
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MC_ALT = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
+_DOCX_EXTRA = re.compile(r"word/(?:header[^/]*|footer[^/]*|footnotes|endnotes|comments[^/]*)\.xml|word/(?:charts|diagrams|embeddings|media)/.+", re.IGNORECASE)
+_WORD_SKIP = frozenset({_MC_ALT, f"{_W}drawing", f"{_W}pict", f"{_W}object", f"{_W}altChunk"})
+_WORD_PRIOR = frozenset({f"{_W}del", f"{_W}moveFrom"})
+_WORD_HIDDEN = frozenset({f"{_W}vanish", f"{_W}webHidden"})
+_ODF_TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+_ODF_OFFICE = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
+_ODF_TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+_ODF_DRAW = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
+_ODF_STYLE = "{urn:oasis:names:tc:opendocument:xmlns:style:1.0}"
+_ODF_PRESENTATION = "{urn:oasis:names:tc:opendocument:xmlns:presentation:1.0}"
+_ODF_MANIFEST = "{urn:oasis:names:tc:opendocument:xmlns:manifest:1.0}"
+_ODT_MIME = b"application/vnd.oasis.opendocument.text"
+_ODP_MIME = b"application/vnd.oasis.opendocument.presentation"
+_ODS_MIME = b"application/vnd.oasis.opendocument.spreadsheet"
+_ODF_MEDIA_TYPE_LIMIT = 256
+_ODF_CONTAINERS = frozenset({f"{_ODF_TEXT}{tag}" for tag in ("section", "list", "list-header", "list-item")}) | frozenset(
+    f"{_ODF_TABLE}{tag}" for tag in ("table", "table-header-rows", "table-rows", "table-row", "table-cell")
+)
+
+
+def _bounded_zip_part(archive: zipfile.ZipFile, name: str, limit: int) -> bytes:
+    members = [member for member in archive.infolist() if member.filename == name]
+    if len(members) != 1:
+        raise ExtractionError("corrupt")
+    if members[0].file_size > limit:
+        raise ExtractionError("oversized")
+    with archive.open(members[0]) as stream:
+        extracted = stream.read(limit + 1)
+    if len(extracted) > limit:
+        raise ExtractionError("oversized")
+    return extracted
+
+
+def _odp_layout_shown(styles: tuple[Element, ...]) -> bool:
+    layout = [node for tree in styles for node in tree.iter(f"{_ODF_DRAW}layer") if node.get(f"{_ODF_DRAW}name") == "layout"]
+    return all(_odp_shown(layer) for layer in layout)
+
+
+def _odf_body(data: bytes, mime: bytes, kind: str) -> tuple[Element, bool, tuple[Element, ...]]:
+    """Open just the format declaration, manifest and body; never extract the ZIP to disk."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = archive.infolist()
+            if len(members) > MAX_ZIP_MEMBERS:
+                raise ExtractionError("oversized")
+            if any(member.flag_bits & 1 for member in members):
+                raise ExtractionError("encrypted")
+            if _bounded_zip_part(archive, "mimetype", _ODF_MEDIA_TYPE_LIMIT) != mime:
+                raise ExtractionError("corrupt")
+            manifest = ElementTree.fromstring(_bounded_zip_part(archive, "META-INF/manifest.xml", MAX_BYTES), forbid_dtd=True)
+            if manifest.tag != f"{_ODF_MANIFEST}manifest":
+                raise ExtractionError("corrupt")
+            if next(manifest.iter(f"{_ODF_MANIFEST}encryption-data"), None) is not None:
+                raise ExtractionError("encrypted")
+            root = ElementTree.fromstring(_bounded_zip_part(archive, "content.xml", MAX_TEXT_CHARS), forbid_dtd=True)
+            if root.tag != f"{_ODF_OFFICE}document-content":
+                raise ExtractionError("corrupt")
+            bodies = root.findall(f"{_ODF_OFFICE}body/{_ODF_OFFICE}{kind}")
+            if len(bodies) != 1:
+                raise ExtractionError("corrupt")
+            # Styles, including headers and footers, and embedded parts are outside this reader.
+            scripts = root.findall(f"{_ODF_OFFICE}scripts")
+            extras = any(len(node) > 0 or node.attrib or (node.text or "").strip() for node in scripts) or any(
+                member.filename.startswith(("Pictures/", "Object", "Scripts/", "Basic/", "Dialogs/")) or member.filename == "styles.xml" for member in members
+            )
+            styles: tuple[Element, ...] = (root,)
+            if kind in {"presentation", "spreadsheet"} and "styles.xml" in archive.namelist():
+                styles += (_zip_xml_part(archive, "styles.xml", f"{_ODF_OFFICE}document-styles"),)
+            return bodies[0], extras, styles
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, ParseError, DefusedXmlException):
+        raise ExtractionError("corrupt") from None
+
+
+def _odt_hidden(element) -> bool:
+    return (
+        element.attrib.get(f"{_ODF_TEXT}display", "true") != "true" or f"{_ODF_TEXT}condition" in element.attrib or f"{_ODF_TABLE}visibility" in element.attrib
+    )
+
+
+def _odt_inline(element) -> tuple[str, bool]:
+    if _odt_hidden(element) or element.tag == f"{_ODF_TEXT}hidden-paragraph":
+        return "", True
+    fragments = [element.text or ""]
+    partial = False
+    total = len(fragments[0])
+    for child in element:
+        value, omitted = _odt_inline_text(child)
+        tail = child.tail or ""
+        total += len(value) + len(tail)
+        if total > MAX_TEXT_CHARS:
+            raise ExtractionError("oversized")
+        fragments.extend((value, tail))
+        partial |= omitted
+    return "".join(fragments), partial
+
+
+def _odt_inline_text(element) -> tuple[str, bool]:
+    if _odt_hidden(element):
+        return "", True
+    tag = element.tag
+    if tag in (f"{_ODF_TEXT}span", f"{_ODF_TEXT}a"):
+        return _odt_inline(element)
+    if tag == f"{_ODF_TEXT}s":
+        count = element.attrib.get(f"{_ODF_TEXT}c", "1")
+        if not count.isascii() or not count.isdigit() or len(count) > len(str(MAX_BLOCK_CHARS)) or not 1 <= int(count) <= MAX_BLOCK_CHARS:
+            raise ExtractionError("oversized")
+        return " " * int(count), False
+    if tag == f"{_ODF_TEXT}tab":
+        return "\t", False
+    if tag == f"{_ODF_TEXT}line-break":
+        return "\n", False
+    return "", True  # annotations, fields, embedded content and unknown inline data are not quoted
+
+
+class OdtExtractor:
+    """Index literal paragraphs from OpenDocument Text, without rendering, external references or scripts."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        body, partial, _ = _odf_body(data, _ODT_MIME, "text")
+        paragraphs: list[str] = []
+        stack, total = [iter(body)], 0
+        while stack:
+            node = next(stack[-1], None)
+            if node is None:
+                stack.pop()
+            elif not _odt_hidden(node) and node.tag in _ODF_CONTAINERS:
+                stack.append(iter(node))
+            elif not _odt_hidden(node) and node.tag in (f"{_ODF_TEXT}p", f"{_ODF_TEXT}h"):
+                if next(node.iter(f"{_ODF_TEXT}hidden-paragraph"), None) is not None:
+                    partial = True
+                    continue
+                try:
+                    literal, omitted = _odt_inline(node)
+                except RecursionError:
+                    raise ExtractionError("oversized") from None
+                partial |= omitted
+                if omitted:
+                    continue  # never join two text fragments across content we could not read
+                if literal := literal.strip():
+                    total += len(literal) + 2
+                    if total > MAX_TEXT_CHARS or len(paragraphs) >= MAX_BLOCKS:
+                        raise ExtractionError("oversized")
+                    paragraphs.append(literal)
+            else:
+                partial = True
+        text = "\n\n".join(paragraphs)
+        blocks = paragraph_blocks(text)
+        if not blocks:
+            raise ExtractionError("unread_document_parts" if partial else "unreadable")
+        return Extracted(text, blocks, unread_document_parts=partial)
+
+
+def _odp_shown(element: Element) -> bool:
+    return all(
+        element.get(field) in (None, "visible", "true")
+        for field in (
+            f"{_ODF_PRESENTATION}visibility",
+            f"{_ODF_DRAW}display",
+            f"{_ODF_TEXT}display",
+        )
+    )
+
+
+_ODP_LIST = frozenset(f"{_ODF_TEXT}{tag}" for tag in ("list", "list-item", "list-header"))
+
+
+def _odp_text_rows(box: Element, paragraphs: list[Element]) -> bool:
+    """Preserve each visible literal bullet as its own paragraph, without inventing bullet labels."""
+    stack = [iter(box)]
+    skipped = False
+    while stack:
+        item = next(stack[-1], None)
+        if item is None:
+            stack.pop()
+        elif _odt_hidden(item) or not _odp_shown(item):
+            skipped = True
+        elif item.tag in _ODP_LIST:
+            stack.append(iter(item))
+        elif item.tag in (f"{_ODF_TEXT}p", f"{_ODF_TEXT}h"):
+            if len(paragraphs) == MAX_BLOCKS:
+                raise ExtractionError("oversized")
+            paragraphs.append(item)
+        else:
+            skipped = True
+    return skipped
+
+
+def _odp_boxes(slide: Element) -> tuple[list[Element], bool]:
+    """Only direct text frames. Do not traverse notes, OLE objects, charts, hidden shapes, groups or opaque layers."""
+    paragraphs: list[Element] = []
+    skipped = False
+    for frame in slide:
+        if (
+            frame.tag != f"{_ODF_DRAW}frame"
+            or not _odp_shown(frame)
+            or frame.get(f"{_ODF_DRAW}layer") not in (None, "layout")
+            or frame.get(f"{_ODF_PRESENTATION}placeholder") not in (None, "false")
+        ):
+            skipped = True
+            continue
+        boxes = list(frame)
+        if len(boxes) != 1 or boxes[0].tag != f"{_ODF_DRAW}text-box" or not _odp_shown(boxes[0]):
+            skipped = True
+            continue
+        skipped |= _odp_text_rows(boxes[0], paragraphs)
+    return paragraphs, skipped
+
+
+class OdpExtractor:
+    """Literal paragraphs in explicit slide text boxes, with original slide numbers."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        body, partial, styles = _odf_body(data, _ODP_MIME, "presentation")
+        if not _odp_layout_shown(styles):
+            raise ExtractionError("unread_document_parts")
+        slides = body.findall(f"{_ODF_DRAW}page")
+        if len(slides) > MAX_PAGES:
+            raise ExtractionError("oversized")
+        partial |= len(slides) != len(body)
+        passages: list[str] = []
+        size = 0
+        for number, slide in enumerate(slides, 1):
+            if not _odp_shown(slide):
+                partial = True
+                continue
+            lines, skipped = _odp_boxes(slide)
+            partial |= skipped
+            for line in lines:
+                value, unread = _odp_paragraph(line)
+                partial |= unread
+                if value:
+                    size = _append_slide_passages(value, number, passages, size)
+        if not passages:
+            raise ExtractionError("unread_document_parts" if partial else "unreadable")
+        text = "\n\n".join(passages)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial)
+
+
+def _odp_paragraph(line: Element) -> tuple[str, bool]:
+    try:
+        # Keep each published block tied to its slot; never join text across an omitted inline element.
+        rendered, skipped = _odt_inline(line)
+        rendered = rendered.replace("\n", " ").replace("\t", " ")
+        if skipped or _SLIDE_UNSAFE_TEXT.search(rendered):
+            return "", True
+        return rendered.strip(), False
+    except RecursionError:
+        raise ExtractionError("oversized") from None
+
+
+def _append_slide_passages(value: str, number: int, passages: list[str], size: int) -> int:
+    prefix = f"Slide {number}: "
+    room = MAX_BLOCK_CHARS - len(prefix)
+    for low in range(0, len(value), room):
+        piece = prefix + value[low : low + room]
+        size += len(piece) + 2
+        if len(passages) >= MAX_BLOCKS or size > MAX_TEXT_CHARS:
+            raise ExtractionError("oversized")
+        passages.append(piece)
+    return size
+
+
+_XL_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_XL_RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+_XL_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_XL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+_XL_SHARED = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
+_XL_STYLES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
+_XL_TARGET = re.compile(r"(?:/xl/)?worksheets/[A-Za-z0-9._-]+\.xml\Z")
+_XL_ADDRESS = re.compile(r"[A-Z]{1,3}([1-9][0-9]{0,6})\Z")
+_XL_NUMBER = re.compile(r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][-+]?[0-9]+)?\Z")
+_XL_MAX_DECLARED_XML = 3 * MAX_TEXT_CHARS
+_XL_MAX_CELL_TEXT = MAX_BLOCK_CHARS // 2
+_XL_MAX_SHEET_NAME = 31
+_XL_INDEX_DIGITS = 8
+
+
+def _zip_xml_part(archive: zipfile.ZipFile, name: str, element: str):
+    root = ElementTree.fromstring(_bounded_zip_part(archive, name, MAX_TEXT_CHARS), forbid_dtd=True)
+    if root.tag != element:
+        raise ExtractionError("corrupt")
+    return root
+
+
+def _xlsx_relations(archive: zipfile.ZipFile) -> tuple[dict[str, str], bool, bool]:
+    root = _zip_xml_part(archive, "xl/_rels/workbook.xml.rels", f"{_XL_REL}Relationships")
+    result: dict[str, str] = {}
+    identities: set[str] = set()
+    shared = False
+    styles = False
+    for relation in root.findall(f"{_XL_REL}Relationship"):
+        identity = relation.get("Id")
+        if not identity or identity in identities:
+            raise ExtractionError("corrupt")
+        identities.add(identity)
+        path = relation.get("Target") or ""
+        if relation.get("Type") == _XL_STYLES:
+            if styles or path not in ("styles.xml", "/xl/styles.xml") or relation.get("TargetMode") not in (None, "Internal"):
+                raise ExtractionError("unread_document_parts")
+            styles = True
+        if relation.get("TargetMode") not in (None, "Internal"):
+            continue  # never resolve an external relationship
+        if relation.get("Type") == _XL_TYPE and _XL_TARGET.fullmatch(path):
+            result[identity] = "xl/" + path.removeprefix("/xl/")
+        if relation.get("Type") == _XL_SHARED:
+            if shared or path not in ("sharedStrings.xml", "/xl/sharedStrings.xml"):
+                raise ExtractionError("unread_document_parts")
+            shared = True
+    return result, shared, styles
+
+
+def _xlsx_rich(element) -> str:
+    parts = []
+    for child in element:
+        if child.tag == f"{_XL_NS}t":
+            parts.append(child.text or "")
+        elif child.tag == f"{_XL_NS}r":
+            parts.append(child.findtext(f"{_XL_NS}t", default=""))
+    return "".join(parts)
+
+
+def _xlsx_strings(archive: zipfile.ZipFile, linked: bool) -> list[str]:
+    if not linked:
+        return []
+    root = _zip_xml_part(archive, "xl/sharedStrings.xml", f"{_XL_NS}sst")
+    return [_xlsx_rich(child) for child in root.findall(f"{_XL_NS}si")]
+
+
+def _xlsx_general_numbers(archive: zipfile.ZipFile, linked: bool) -> bool:
+    if not linked:
+        return "xl/styles.xml" not in archive.namelist()
+    root = _zip_xml_part(archive, "xl/styles.xml", f"{_XL_NS}styleSheet")
+    cell = root.find(f"{_XL_NS}cellXfs/{_XL_NS}xf")
+    base = root.find(f"{_XL_NS}cellStyleXfs/{_XL_NS}xf")
+    return cell is not None and cell.get("numFmtId") == "0" and cell.get("xfId", "0") == "0" and (base is None or base.get("numFmtId") == "0")
+
+
+def _xlsx_cell(cell, shared: list[str], general_numbers: bool) -> tuple[str | None, bool]:
+    value = cell.findtext(f"{_XL_NS}v")
+    kind = cell.get("t", "n")
+    if cell.find(f"{_XL_NS}f") is not None:
+        return None, True  # stale cached formula outputs are not literal cells
+    if kind == "inlineStr":
+        inline = cell.find(f"{_XL_NS}is")
+        return (_xlsx_rich(inline), False) if inline is not None else (None, True)
+    if not value:
+        return None, False
+    if kind == "s":
+        index = int(value) if value.isascii() and value.isdigit() and len(value) <= _XL_INDEX_DIGITS else len(shared)
+        return (shared[index], False) if index < len(shared) else (None, True)
+    if kind == "n" and general_numbers and cell.get("s", "0") == "0" and _XL_NUMBER.fullmatch(value):
+        return value, False  # preserve literal decimal spelling; no number/date/currency conversion
+    boolean = {"0": "FALSE", "1": "TRUE"}.get(value) if kind == "b" else None
+    return boolean, boolean is None
+
+
+def _xlsx_passages(cells: list[str]) -> list[str]:
+    """Keep neighbouring values with their labels, without combining two worksheet rows."""
+    out: list[str] = []
+    current = ""
+    for cell in cells:
+        joined = current + " | " + cell if current else cell
+        if len(joined) > MAX_BLOCK_CHARS:
+            out.append(current)
+            current = cell
+        else:
+            current = joined
+    if current:
+        out.append(current)
+    return out
+
+
+def _xlsx_row(row, name: str, shared: list[str], seen: set[str], general_numbers: bool) -> tuple[list[str], bool]:
+    groups: dict[str, list[str]] = {}
+    partial = False
+    for cell in row.findall(f"{_XL_NS}c"):
+        address = cell.get("r") or ""
+        value, omitted = _xlsx_cell(cell, shared, general_numbers and row.get("s", "0") == "0")
+        partial |= omitted
+        if not omitted and (value is None or not value.strip()):
+            continue
+        if address in seen:
+            raise ExtractionError("corrupt")  # no first-wins citations for contradictory records
+        location = _XL_ADDRESS.fullmatch(address)
+        if location is None or row.get("r", location[1]) != location[1]:
+            partial = True
+            continue
+        if len(seen) >= MAX_BLOCKS:
+            raise ExtractionError("oversized")
+        seen.add(address)
+        if value is None:
+            continue
+        if not value.isprintable():
+            partial = True
+            continue
+        if len(value) > _XL_MAX_CELL_TEXT:
+            raise ExtractionError("oversized")
+        groups.setdefault(location[1], []).append(f"[{name}!{address}] {value}")
+    return [chunk for cells in groups.values() for chunk in _xlsx_passages(cells)], partial or len(groups) > 1
+
+
+def _xlsx_sheet(root, name: str, shared: list[str], *, general_numbers: bool) -> tuple[list[str], bool]:
+    data = root.find(f"{_XL_NS}sheetData")
+    if data is None:
+        return [], True
+    formatting = root.find(f"{_XL_NS}sheetFormatPr")
+    if formatting is not None and formatting.get("zeroHeight", "0") not in ("0", "false"):
+        return [], True
+    other_tags = {child.tag for child in root} - {f"{_XL_NS}{tag}" for tag in ("dimension", "sheetData", "sheetViews", "sheetFormatPr", "pageMargins", "cols")}
+    partial = bool(other_tags)  # worksheet-level controls, drawings and overrides are not interpreted
+    if any(col.get("hidden", "0") not in ("0", "false") or col.get("style", "0") != "0" for col in root.findall(f"{_XL_NS}cols/{_XL_NS}col")):
+        # Column formatting can hide or reinterpret values. Refuse the worksheet
+        # for this literal reader instead of ignoring column visibility.
+        return [], True
+    lines: list[str] = []
+    seen: set[str] = set()
+    for row in data.findall(f"{_XL_NS}row"):
+        if row.get("hidden") not in (None, "0", "false"):
+            partial = True
+            continue
+        found, omitted = _xlsx_row(row, name, shared, seen, general_numbers)
+        lines.extend(found)
+        partial |= omitted
+    return lines, partial
+
+
+def _xlsx_cells(archive: zipfile.ZipFile) -> tuple[list[str], bool]:
+    root = _zip_xml_part(archive, "xl/workbook.xml", f"{_XL_NS}workbook")
+    sheets = root.find(f"{_XL_NS}sheets")
+    if sheets is None:
+        raise ExtractionError("corrupt")
+    relations, linked_strings, linked_styles = _xlsx_relations(archive)
+    shared = _xlsx_strings(archive, linked_strings)
+    general_numbers = _xlsx_general_numbers(archive, linked_styles)
+    seen: set[str] = set()
+    names: set[str] = set()
+    lines: list[str] = []
+    partial = any(name.startswith(("xl/drawings/", "xl/externalLinks/", "xl/pivot", "xl/comments")) for name in archive.namelist())
+    for sheet in sheets.findall(f"{_XL_NS}sheet"):
+        name, path = sheet.get("name") or "", relations.get(sheet.get(_XL_RID) or "")
+        if sheet.get("state", "visible") != "visible" or not path or path in seen or not name or not name.isprintable() or len(name) > _XL_MAX_SHEET_NAME:
+            partial = True
+            continue
+        if name.casefold() in names:
+            raise ExtractionError("corrupt")
+        seen.add(path)
+        names.add(name.casefold())
+        parsed, omitted = _xlsx_sheet(_zip_xml_part(archive, path, f"{_XL_NS}worksheet"), name, shared, general_numbers=general_numbers)
+        partial |= omitted
+        if len(parsed) + len(lines) > MAX_BLOCKS:
+            raise ExtractionError("oversized")
+        lines.extend(parsed)
+    return lines, partial
+
+
+class XlsxExtractor:
+    """Quoted literal workbook cells with sheet and cell labels; never evaluates formulas."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        if data.startswith(_CFB):
+            raise ExtractionError("encrypted")
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                members = archive.infolist()
+                if len(members) > MAX_ZIP_MEMBERS or sum(member.file_size for member in members) > _XL_MAX_DECLARED_XML:
+                    raise ExtractionError("oversized")
+                if any(member.flag_bits & 1 for member in members):
+                    raise ExtractionError("encrypted")
+                lines, partial = _xlsx_cells(archive)
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, ParseError, DefusedXmlException):
+            raise ExtractionError("corrupt") from None
+        text = "\n\n".join(lines)
+        if not text:
+            raise ExtractionError("unread_document_parts" if partial else "unreadable")
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial)
+
+
+_ODS_MAX_ROWS = 1_048_576
+_ODS_MAX_COLUMNS = 16_384
+
+
+def _ods_repeat(node: Element, axis: str, limit: int) -> int:
+    raw = node.get(f"{_ODF_TABLE}number-{axis}-repeated", "1")
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > len(str(limit)) or not 1 <= int(raw) <= limit:
+        raise ExtractionError("oversized")
+    return int(raw)
+
+
+def _ods_position(col: int) -> str:
+    pieces = []
+    while col > 0:
+        col, digit = divmod(col - 1, 26)
+        pieces.append(chr(ord("A") + digit))
+    return "".join(reversed(pieces))
+
+
+def _ods_value(cell: Element) -> tuple[str | None, bool]:
+    attributes = cell.attrib
+    if any(f"{_ODF_TABLE}{key}" in attributes for key in ("formula", "number-columns-spanned", "number-rows-spanned")):
+        return None, True
+    kind = cell.get(f"{_ODF_OFFICE}value-type")
+    if kind is None and len(cell) == 0:
+        return None, False
+    if len(cell) != 1 or cell[0].tag != f"{_ODF_TEXT}p":
+        return None, True
+    try:
+        display, partial = _odt_inline(cell[0])
+    except RecursionError:
+        raise ExtractionError("oversized") from None
+    if partial or not display.isprintable():
+        return None, bool(display) or partial
+    if len(display) > _XL_MAX_CELL_TEXT:
+        raise ExtractionError("oversized")
+    literal_string = kind == "string" and cell.get(f"{_ODF_OFFICE}string-value", display) == display
+    literal_number = kind == "float" and cell.get(f"{_ODF_OFFICE}value") == display and _XL_NUMBER.fullmatch(display)
+    if literal_string or literal_number:
+        return display or None, False
+    return None, True  # don't interpret dates, currencies, cached values or formatted numeric cells
+
+
+def _ods_row(row: Element, sheet: str, number: int, repeat: int, styles: _OdsStyles) -> tuple[list[str], bool]:
+    if not _ods_shown(row, "table-row", styles):
+        return [], True
+    col, partial = 1, False
+    cells: list[str] = []
+    for cell in row:
+        if cell.tag not in (f"{_ODF_TABLE}table-cell", f"{_ODF_TABLE}covered-table-cell"):
+            return [], True  # column coordinates are not trustworthy around an unknown node
+        count = _ods_repeat(cell, "columns", _ODS_MAX_COLUMNS)
+        if col + count - 1 > _ODS_MAX_COLUMNS:
+            raise ExtractionError("oversized")
+        value, omitted = _ods_value(cell) if cell.tag == f"{_ODF_TABLE}table-cell" else (None, True)
+        partial |= omitted or (value is not None and (count != 1 or repeat != 1))
+        if value is not None and count == repeat == 1:
+            if len(cells) >= MAX_BLOCKS:
+                raise ExtractionError("oversized")
+            cells.append(f"[{sheet}!{_ods_position(col)}{number}] {value}")
+        col += count
+    return _xlsx_passages(cells), partial
+
+
+_OdsStyles = dict[tuple[str, str | None], bool]
+_ODS_STYLE_FAMILIES = frozenset({"table", "table-row", "table-column"})
+_ODS_ZERO_EXTENT = re.compile(r"[+-]?(?:0+(?:\.0*)?|\.0+)(?:cm|mm|in|pt|pc|px|\*)?\Z")
+
+
+def _ods_styles(styles: tuple[Element, ...]) -> _OdsStyles:
+    out: _OdsStyles = {}
+    for tree in styles:
+        for style in tree.iter():
+            if style.tag not in (f"{_ODF_STYLE}style", f"{_ODF_STYLE}default-style"):
+                continue
+            family = style.get(f"{_ODF_STYLE}family") or ""
+            if family not in _ODS_STYLE_FAMILIES:
+                continue
+            name = style.get(f"{_ODF_STYLE}name") if style.tag == f"{_ODF_STYLE}style" else None
+            if style.tag == f"{_ODF_STYLE}style" and not name:
+                continue
+            key = family, name
+            props = style.findall(f"{_ODF_STYLE}{family}-properties")
+            dimensions = (f"{_ODF_STYLE}row-height", f"{_ODF_STYLE}column-width", f"{_ODF_STYLE}rel-column-width")
+            out[key] = (
+                key not in out
+                and style.get(f"{_ODF_STYLE}parent-style-name") is None
+                and all(
+                    p.get(f"{_ODF_TABLE}display", "true") == "true" and all(not _ODS_ZERO_EXTENT.fullmatch(p.get(attr, "")) for attr in dimensions)
+                    for p in props
+                )
+            )
+    return out
+
+
+def _ods_shown(node: Element, family: str, styles: _OdsStyles) -> bool:
+    style = node.get(f"{_ODF_TABLE}style-name")
+    return (
+        node.get(f"{_ODF_TABLE}display", "true") == "true"
+        and node.get(f"{_ODF_TABLE}visibility", "visible") == "visible"
+        and styles.get((family, None), True)
+        and (style is None or styles.get((family, style), False))
+    )
+
+
+def _ods_rows(sheet: Element, styles: _OdsStyles) -> tuple[list[Element], bool]:
+    rows: list[Element] = []
+    for child in sheet:
+        if child.tag == f"{_ODF_TABLE}table-row":
+            rows.append(child)
+        elif child.tag == f"{_ODF_TABLE}table-header-rows" and all(row.tag == f"{_ODF_TABLE}table-row" for row in child):
+            rows.extend(child)
+        elif child.tag == f"{_ODF_TABLE}table-column" and _ods_shown(child, "table-column", styles):
+            continue
+        else:
+            return [], True  # hidden columns, groups, foreign sources: do not claim literal cell locations
+    return rows, False
+
+
+class OdsExtractor:
+    """Explicit, visible literal OpenDocument cells with worksheet/cell labels."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        body, partial, style_roots = _odf_body(data, _ODS_MIME, "spreadsheet")
+        styles = _ods_styles(style_roots)
+        lines: list[str] = []
+        sizes, names = 0, set()
+        for sheet in body:
+            name = sheet.get(f"{_ODF_TABLE}name") or ""
+            if (
+                sheet.tag != f"{_ODF_TABLE}table"
+                or not 1 <= len(name) <= _XL_MAX_SHEET_NAME
+                or not name.isprintable()
+                or any(ch in name for ch in "![]|")
+                or not _ods_shown(sheet, "table", styles)
+            ):
+                partial = True
+                continue
+            if name.casefold() in names:
+                raise ExtractionError("corrupt")
+            names.add(name.casefold())
+            rows, omitted = _ods_rows(sheet, styles)
+            partial |= omitted
+            number = 1
+            for row in rows:
+                repeat = _ods_repeat(row, "rows", _ODS_MAX_ROWS)
+                if number + repeat - 1 > _ODS_MAX_ROWS:
+                    raise ExtractionError("oversized")
+                found, omitted = _ods_row(row, name, number, repeat, styles)
+                partial |= omitted
+                sizes += sum(len(line) + 2 for line in found)
+                if sizes > MAX_TEXT_CHARS or len(lines) + len(found) > MAX_BLOCKS:
+                    raise ExtractionError("oversized")
+                lines.extend(found)
+                number += repeat
+        if not lines:
+            raise ExtractionError("unread_document_parts" if partial else "unreadable")
+        text = "\n\n".join(lines)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial)
+
+
+_PPT = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_DRAW = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_PPT_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
+_PPT_TARGET = re.compile(r"(?:/ppt/)?slides/slide[1-9][0-9]{0,6}\.xml\Z")
+_CONTENT_TYPES = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+_PPT_MAIN = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+_SLIDE_UNSAFE_TEXT = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+_PPT_EXTRAS = ("ppt/notesSlides/", "ppt/comments/", "ppt/media/", "ppt/charts/", "ppt/embeddings/", "ppt/diagrams/")
+
+
+def _slide_paths(archive: zipfile.ZipFile) -> list[str]:
+    parts = _zip_xml_part(archive, "[Content_Types].xml", f"{_CONTENT_TYPES}Types")
+    declared = [node.get("ContentType") for node in parts.findall(f"{_CONTENT_TYPES}Override") if node.get("PartName") == "/ppt/presentation.xml"]
+    if declared != [_PPT_MAIN]:
+        raise ExtractionError("unsupported_format")
+    presentation = _zip_xml_part(archive, "ppt/presentation.xml", f"{_PPT}presentation")
+    relationships = _zip_xml_part(archive, "ppt/_rels/presentation.xml.rels", f"{_XL_REL}Relationships")
+    targets: dict[str, str] = {}
+    seen: set[str] = set()
+    for relation in relationships.findall(f"{_XL_REL}Relationship"):
+        key, target = relation.get("Id") or "", relation.get("Target") or ""
+        if not key or key in seen:
+            raise ExtractionError("corrupt")
+        seen.add(key)
+        if relation.get("Type") == _PPT_TYPE and relation.get("TargetMode") in (None, "Internal") and _PPT_TARGET.fullmatch(target):
+            targets[key] = "ppt/" + target.removeprefix("/ppt/")
+    slides = presentation.findall(f"{_PPT}sldIdLst/{_PPT}sldId")
+    if len(slides) > MAX_PAGES:
+        raise ExtractionError("oversized")
+    paths = [targets.get(item.get(_XL_RID, ""), "") for item in slides]
+    if "" in paths or len(set(paths)) != len(paths):
+        raise ExtractionError("corrupt")
+    return paths
+
+
+def _slide_paragraph(node: Element) -> tuple[str | None, bool]:
+    pieces: list[str] = []
+    for child in node:
+        if child.tag == f"{_DRAW}r":
+            value = child.findtext(f"{_DRAW}t", "")
+            if _SLIDE_UNSAFE_TEXT.search(value):
+                return None, True
+            pieces.append(value)
+        elif child.tag == f"{_DRAW}br":
+            pieces.append(" ")
+        elif child.tag not in (f"{_DRAW}pPr", f"{_DRAW}endParaRPr"):
+            return None, True  # dynamic fields and unusual runs are not exact visible text
+    return "".join(pieces).strip() or None, False
+
+
+def _slide_passages(archive: zipfile.ZipFile, path: str, number: int) -> tuple[list[str], bool]:
+    root = _zip_xml_part(archive, path, f"{_PPT}sld")
+    if root.get("show") not in (None, "1", "true"):
+        return [], True
+    tree = root.find(f"{_PPT}cSld/{_PPT}spTree")
+    if tree is None:
+        raise ExtractionError("corrupt")
+    passages: list[str] = []
+    # Masters, inherited placeholders, visual relationships and alternate content are not read.
+    sidecar = path.replace("slides/", "slides/_rels/", 1) + ".rels"
+    omitted = sidecar in archive.namelist()
+    for item in tree:
+        if item.tag in (f"{_PPT}nvGrpSpPr", f"{_PPT}grpSpPr"):
+            continue
+        props = item.find(f"{_PPT}nvSpPr/{_PPT}cNvPr")
+        if item.tag != f"{_PPT}sp" or props is None or props.get("hidden") not in (None, "0", "false"):
+            omitted = True
+            continue
+        for node in item.findall(f"{_PPT}txBody/{_DRAW}p"):
+            value, partial = _slide_paragraph(node)
+            omitted |= partial
+            if value:
+                prefix = f"Slide {number}: "
+                room = MAX_BLOCK_CHARS - len(prefix)
+                for low in range(0, len(value), room):
+                    passages.append(prefix + value[low : low + room])
+                    if len(passages) > MAX_BLOCKS:
+                        raise ExtractionError("oversized")
+    return passages, omitted
+
+
+class PptxExtractor:
+    """Visible text boxes from explicitly ordered PowerPoint slides in a bounded ZIP worker."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if len(data) > MAX_BYTES:
+            raise ExtractionError("oversized")
+        if data.startswith(_CFB):
+            raise ExtractionError("encrypted")
+        passages: list[str] = []
+        size = 0
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                members = archive.infolist()
+                if len(members) > MAX_ZIP_MEMBERS or sum(member.file_size for member in members) > _XL_MAX_DECLARED_XML:
+                    raise ExtractionError("oversized")
+                if any(member.flag_bits & 1 for member in members):
+                    raise ExtractionError("encrypted")
+                paths = _slide_paths(archive)
+                omitted = any(member.filename.startswith(_PPT_EXTRAS) for member in members)
+                for number, path in enumerate(paths, 1):
+                    found, partial = _slide_passages(archive, path, number)
+                    omitted |= partial
+                    size += sum(len(line) + 2 for line in found)
+                    if len(passages) + len(found) > MAX_BLOCKS or size > MAX_TEXT_CHARS:
+                        raise ExtractionError("oversized")
+                    passages.extend(found)
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, ParseError, DefusedXmlException):
+            raise ExtractionError("corrupt") from None
+        if not passages:
+            raise ExtractionError("unread_document_parts" if omitted else "unreadable")
+        text = "\n\n".join(passages)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=omitted)
+
+
+class _WordVisibleBody:
+    """Drop a paragraph as one unit if any of its visible reading order is uncertain."""
+
+    def __init__(self) -> None:
+        self.paragraphs: list[str] = []
+        self._stack: list[tuple[list[str], bool]] = []
+        self._ignored = 0
+        self.omitted = False
+
+    def _omit(self) -> None:
+        self.omitted = True
+        if self._stack:
+            self._stack[-1] = ([], True)
+
+    def start(self, element: Element) -> None:
+        tag = element.tag
+        if self._ignored:
+            self._ignored += 1
+        elif tag in _WORD_SKIP or tag in _WORD_PRIOR:
+            self._ignored = 1
+            self._omit()
+        elif tag == f"{_W}p":
+            self._stack.append(([], False))
+        elif tag in _WORD_HIDDEN and element.attrib.get(f"{_W}val", "true").casefold() not in {"0", "false", "off"}:
+            self._omit()
+
+    def end(self, element: Element) -> None:
+        if self._ignored:
+            self._ignored -= 1
+        elif self._stack:
+            self._accept_text(element)
+        element.clear()
+
+    def _accept_text(self, element: Element) -> None:
+        tag = element.tag
+        chunks, withheld = self._stack[-1]
+        if tag == f"{_W}p":
+            self._stack.pop()
+            if not withheld and (piece := "".join(chunks).strip()):
+                self.paragraphs.append(piece)
+        elif not withheld:
+            if tag == f"{_W}t":
+                chunks.append(element.text or "")
+            elif tag == f"{_W}tab":
+                chunks.append("\t")
+            elif tag in (f"{_W}br", f"{_W}cr"):
+                chunks.append("\n")
 
 
 class DocxExtractor:
@@ -114,9 +966,11 @@ class DocxExtractor:
                     raise ExtractionError("corrupt")
                 if any(m.flag_bits & 0x1 for m in members):
                     raise ExtractionError("encrypted")
-                info = next((m for m in members if m.filename == "word/document.xml"), None)
-                if info is None:
+                bodies = [member for member in members if member.filename == "word/document.xml"]
+                if len(bodies) != 1:
                     raise ExtractionError("corrupt")
+                info = bodies[0]
+                extras = any(_DOCX_EXTRA.fullmatch(member.filename) for member in members)
                 if info.file_size > MAX_TEXT_CHARS:
                     raise ExtractionError("oversized")
                 with archive.open(info) as part:
@@ -125,44 +979,70 @@ class DocxExtractor:
             raise ExtractionError("corrupt") from None
         if len(xml) > MAX_TEXT_CHARS:
             raise ExtractionError("oversized")
-        text = "\n\n".join(self._paragraphs(xml))
+        paragraphs, omitted = self._paragraphs(xml)
+        text = "\n\n".join(paragraphs)
         blocks = paragraph_blocks(text)
         if not blocks:
-            raise ExtractionError("unreadable")  # a document without any text is not 'indexed'
-        return Extracted(text, blocks)
+            raise ExtractionError("unread_document_parts" if extras or omitted else "unreadable")
+        return Extracted(text, blocks, unread_document_parts=extras or omitted)
 
     @staticmethod
-    def _paragraphs(xml: bytes) -> list[str]:
-        out: list[str] = []
-        stack: list[list[str]] = []
+    def _paragraphs(xml: bytes) -> tuple[list[str], bool]:
+        body = _WordVisibleBody()
         try:
-            for event, element in ElementTree.iterparse(io.BytesIO(xml), events=("start", "end"), forbid_dtd=True):
-                tag = element.tag
+            for event, element in DocxExtractor._document_events(xml):
                 if event == "start":
-                    if tag == f"{_W}p":
-                        stack.append([])
-                    continue
-                if tag == f"{_W}p" and stack:
-                    piece = "".join(stack.pop()).strip()
-                    if piece:
-                        out.append(piece)
-                elif stack and tag == f"{_W}t":
-                    stack[-1].append(element.text or "")
-                elif stack and tag == f"{_W}tab":
-                    stack[-1].append("\t")
-                elif stack and tag in (f"{_W}br", f"{_W}cr"):
-                    stack[-1].append("\n")
-                if tag != f"{_W}t":
-                    element.clear()
+                    body.start(element)
+                else:
+                    body.end(element)
         except (ParseError, DefusedXmlException):
             raise ExtractionError("corrupt") from None
-        return [re.sub(r"\n[ \t\r]*\n", "\n", p) for p in out]  # a paragraph stays one paragraph: its line breaks never make it two
+        return [re.sub(r"\n[ \t\r]*\n", "\n", p) for p in body.paragraphs], body.omitted
+
+    @staticmethod
+    def _document_events(xml: bytes):
+        events = iter(ElementTree.iterparse(io.BytesIO(xml), events=("start", "end"), forbid_dtd=True))
+        first = next(events, None)
+        if first is None or first[1].tag != f"{_W}document":
+            raise ExtractionError("corrupt")
+        return events
+
+
+_MAX_PDF_FORM_DEPTH = 12
+_MAX_PDF_FORMS_PER_PAGE = 128
+
+
+def _invoked_object(resources, operands):
+    xobjects = resources.get("/XObject") if resources is not None else None
+    entry = xobjects.get_object().get(operands[0]) if xobjects and len(operands) == 1 else None
+    return entry.get_object() if entry is not None else None
+
+
+def _paints_unread_visuals(contents, resources, reader, form_budget, depth: int = 0) -> bool:
+    """Flag non-text painting, including invoked images, vector paths and nested Forms."""
+    if depth >= _MAX_PDF_FORM_DEPTH:
+        return True  # unresolved deeper artwork cannot be advertised as fully searchable
+    for operands, operator in contents.operations:
+        if operator == b"INLINE IMAGE" or operator in _PDF_VECTOR_MARKS:
+            return True
+        if operator != b"Do":
+            continue
+        target = _invoked_object(resources, operands)
+        if target is None or target.get("/Subtype") != "/Form" or next(form_budget, None) is None:
+            return True  # image, unknown artwork, or a complex Form past the review budget
+        from pypdf.generic import ContentStream
+
+        form_resources = target.get("/Resources", resources)
+        local = form_resources.get_object() if form_resources else None
+        if _paints_unread_visuals(ContentStream(target, reader), local, reader, form_budget, depth + 1):
+            return True
+    return False
 
 
 class PdfExtractor:
     """PDF text, one page at a time, with the page each passage is on (`pages`), so a citation names the page. Uses pypdf (the optional `pdf` extra); without it a PDF
     is reported as unsupported. Refused, never guessed or cut: a password-protected PDF ('encrypted'), one pypdf cannot parse ('corrupt'), more than `MAX_PAGES` pages or
-    `MAX_TEXT_CHARS` of text ('oversized'), no text layer at all ('unreadable': a scan is not read without OCR), and one still not done after `EXTRACT_SECONDS` ('timeout').
+    `MAX_TEXT_CHARS` of text ('oversized'), a file with no usable text (preserve the pages needing OCR), and one still not done after `EXTRACT_SECONDS` ('timeout').
     pypdf's own log and warnings are silenced while it runs: they could carry fragments of the document."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
@@ -177,7 +1057,7 @@ class PdfExtractor:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                texts = self._page_texts(data, deadline)
+                texts, review, omitted = self._page_texts(data, deadline)
         except ExtractionError:
             raise
         except Exception:  # noqa: BLE001 - any parser failure on untrusted bytes (a RecursionError included) is a 'corrupt' file, never a crash of the index
@@ -192,11 +1072,14 @@ class PdfExtractor:
         text = "\n\n".join(parts)  # a blank line between pages: no block ever spans two pages
         blocks = paragraph_blocks(text)
         if not blocks:
-            raise ExtractionError("unreadable")
-        return Extracted(text, blocks, pages=tuple(starts))
+            raise ExtractionError("ocr_required", review) if review else ExtractionError("unread_document_parts" if omitted else "unreadable")
+        return Extracted(
+            text, blocks, pages=tuple(starts), review_pages=review, review_text_pages=tuple(n for n in review if texts[n - 1]), unread_document_parts=omitted
+        )
 
-    def _page_texts(self, data: bytes, deadline: float) -> list[str]:
+    def _page_texts(self, data: bytes, deadline: float) -> tuple[list[str], tuple[int, ...], bool]:
         import pypdf
+        from pypdf.generic import DictionaryObject
 
         reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
         if reader.is_encrypted:
@@ -204,16 +1087,37 @@ class PdfExtractor:
         if len(reader.pages) > MAX_PAGES:
             raise ExtractionError("oversized")
         texts: list[str] = []
+        review: list[int] = []
+        # Attachments, form fields and annotations are never parsed as page text.
+        root_entry = reader.trailer.get("/Root")
+        root = root_entry.get_object() if root_entry is not None else None
+        if not isinstance(root, DictionaryObject):
+            raise ExtractionError("corrupt")
+        names = root.get("/Names")
+        directory = names.get_object() if names is not None else None
+        omitted = bool(root.get("/AcroForm") or (names is not None and (not isinstance(directory, DictionaryObject) or directory.get("/EmbeddedFiles"))))
         total = 0
-        for page in reader.pages:
+        for number, page in enumerate(reader.pages, 1):
             if self._clock() > deadline:
                 raise ExtractionError("timeout")
             piece = (page.extract_text() or "").replace("\x00", "")
             total += len(piece)
             if total > MAX_TEXT_CHARS:
                 raise ExtractionError("oversized")
-            texts.append(piece.strip())
-        return texts
+            text = piece.strip()
+            omitted = omitted or bool(page.get("/Annots"))
+            contents = page.get_contents()
+            if contents is not None and self._needs_review(contents, page, reader, text):
+                review.append(number)
+            texts.append(text)
+        return texts, tuple(review), omitted
+
+    @staticmethod
+    def _needs_review(contents, page, reader, text: str) -> bool:
+        if not text:
+            return any(operator in _PAGE_MARKS for _, operator in contents.operations)
+        resources = page.get("/Resources")
+        return _paints_unread_visuals(contents, resources.get_object() if resources else None, reader, iter(range(_MAX_PDF_FORMS_PER_PAGE)))
 
 
 logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)  # pypdf's messages can quote the document; they are never logged
@@ -228,6 +1132,17 @@ def _pdf_available() -> bool:
 
 
 # the audited formats; anything else is reported as unsupported
-EXTRACTORS: dict[str, Extractor] = {".txt": TextExtractor(), ".md": TextExtractor(), ".docx": DocxExtractor()}
+EXTRACTORS: dict[str, Extractor] = {
+    ".txt": TextExtractor(),
+    ".md": TextExtractor(),
+    ".docx": DocxExtractor(),
+    ".odt": OdtExtractor(),
+    ".xlsx": XlsxExtractor(),
+    ".pptx": PptxExtractor(),
+    ".odp": OdpExtractor(),
+    ".ods": OdsExtractor(),
+    ".csv": DelimitedTextExtractor(","),
+    ".tsv": DelimitedTextExtractor("\t"),
+}
 if _pdf_available():
     EXTRACTORS[".pdf"] = PdfExtractor()

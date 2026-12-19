@@ -14,7 +14,7 @@ final class MemoryTests: XCTestCase {
             correction = (memoryId, expectedVersion, text)
             return reply
         }
-        func setMemoryExpiry(_ memoryId: String, expectedVersion: Int, expiresAt: String?) throws -> [String: Any] {
+        func setReviewedMemoryExpiry(_ memoryId: String, expectedVersion: Int, expiresAt: String?, priorExpiry: String?) throws -> [String: Any] {
             expiry = (memoryId, expectedVersion, expiresAt)
             return reply
         }
@@ -75,14 +75,48 @@ final class MemoryTests: XCTestCase {
         XCTAssertEqual(item.historyLines, ["Earlier until 2026-11-21: \u{201C}The synthetic gym locker code is 4417\u{201D}. Taken from one of your files (page 2)."])
     }
 
+    func testEarlierMemoryVersionReopensOnlyItsExactEvidence() throws {
+        let version = String(repeating: "a", count: 64)
+        let evidence: [String: Any] = [
+            "source_id": "doc-0001", "source_type": "documents", "version_sha256": version,
+            "locator": ["kind": "page", "page": 2], "span": ["start": 80, "end": 92]
+        ]
+        let provenance: [String: Any] = ["kind": "source", "location": "page 2", "evidence": evidence]
+        let earlier: [String: Any] = ["version": 1, "text": "old synthetic fact", "provenance": provenance]
+        let item = try XCTUnwrap(MemoryOutcome.item(record(["history": [earlier]])))
+        let expected = try XCTUnwrap(item.sourceVersions[1])
+        XCTAssertNil(item.sourceVersions[2])
+        XCTAssertTrue(item.historyLines[0].contains("You linked this to page 2"))
+        let response: [String: Any] = [
+            "evidence": evidence, "location": ["kind": "page", "page": 2], "text": "Exact text.", "truncated": false,
+        ]
+        XCTAssertEqual(MemorySourceSnippet(response, expecting: expected)?.text, "Exact text.")
+        var replaced = response
+        var wrong = evidence
+        wrong["span"] = ["start": 81, "end": 92]
+        replaced["evidence"] = wrong
+        XCTAssertNil(MemorySourceSnippet(replaced, expecting: expected))
+    }
+
     func testExpiryEmptyTruncatedAndMalformedListsAreSaidPlainly() {
-        guard case .loaded(let items) = MemoryOutcome.listing(["items": [record(["expires_at": "2026-12-31T00:00:00+00:00"])], "truncated": false]) else { return XCTFail() }
+        guard case .loaded(let items) = MemoryOutcome.listing(["items": [record(["expires_at": "2026-12-31T00:00:00+00:00"])], "truncated": false], at: .distantPast) else { return XCTFail() }
         XCTAssertEqual(items[0].expiryLine, "Atlas forgets this on 2026-12-31.")
         guard case .empty = MemoryOutcome.listing(["items": [], "truncated": false]) else { return XCTFail() }
         guard case .partial(_, let note) = MemoryOutcome.listing(["items": [record()], "truncated": true]) else { return XCTFail() }
         XCTAssertTrue(note.hasPrefix("More memories match"))
         guard case .unavailable(.unknownState) = MemoryOutcome.listing([:]) else { return XCTFail() }
         guard case .unavailable(.unknownState) = MemoryOutcome.listing(["items": [["text": "no id"]]]) else { return XCTFail() }  // half a memory is never shown
+    }
+
+    func testLateAndInvalidExpiryCannotDisplayAStoredValue() {
+        let due = Date(timeIntervalSince1970: 1_767_225_600)
+        let stale = record(["expires_at": "2026-01-01T01:00:00+01:00"])
+        let fresh = record(["memory_id": "mem-0123456789abcdee"])
+        guard case .loaded(let items) = MemoryOutcome.listing(["items": [stale, fresh]], at: due) else { return XCTFail() }
+        XCTAssertEqual(items.map(\.memoryId), ["mem-0123456789abcdee"])
+        guard case .empty = MemoryOutcome.listing(["items": [stale]], at: due) else { return XCTFail() }
+        guard case .unavailable(.unknownState) = MemoryOutcome.listing(["items": [record(["expires_at": "invalid"])]], at: due)
+        else { return XCTFail() }
     }
 
     func testEveryKindLevelAndRefusalIsInWordsAndNoCodeReachesTheScreen() {

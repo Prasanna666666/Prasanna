@@ -49,6 +49,10 @@ A pure, deterministic operation. It deep-copies the 1.0 document, keeps its root
 | `failed` is non-empty | `partial_work` | no (same reason) |
 `searched = total` for `complete` cannot be expressed in a schema; it is an invariant for the coverage implementation package (pending test in `STAGE3_TRACEABILITY.md`).
 
+### Library and model-unavailable search coverage
+
+`LibraryResult` and `SearchOnlyResult` can add `coverage_limited: true` to an individual source when a listing limit or a provider window leaves some of the source undiscovered. The total is the count found within the available range, not a count of the full source. An owner-selected folder whose scanner reached a known maximum also reports `listing_limit` in Index Status and results; bounded provider windows with no exact item maximum omit it. Even if every found item was read, that source is incomplete and a no-match remains a partial no-match. If its grant is no longer valid, Atlas withholds the flag and counts.
+
 ### Locator kinds
 | Kind | Required | Optional | Refused |
 |---|---|---|---|
@@ -81,3 +85,58 @@ The verifier builds the message from the version it **applies**, so stripping or
 
 ## What WP3.1 does not do
 No consent, grant or revoke behaviour, owner-interactive enforcement, replay state, OS-access discovery, indexing, parsing, egress, model adapter, Mail processing, owner data, Mac-only work or new dependency; no change to the 1.0 files or to the runtime.
+
+### Pending approval previews and decision history
+
+`GET /v1/actions/pending` lists up to 30 unexpired current previews with only an
+action kind, opaque approval reference and expiry. `POST /v1/actions/pending/review`
+takes exactly that reference and retrieves the same payload originally proposed.
+It never grants the approval or runs the action. The existing grant and execution
+calls still require an explicit owner decision and the same exact payload. Approval
+recovery is refused after link replacement or permission loss; expiry and decline
+make the draft unavailable.
+
+`POST /v1/actions/decisions` searches the approval state, action and opaque
+reference in the durable audit/approval journals (up to 50 matching rows, with
+truncation disclosed). The approval search never returns the payload or the outcome
+of the provider's action. Action receipts report that separately.
+
+### Exact booking and purchase quote currencies
+
+The bridge quotes total and cancellation amounts in the named currency's own
+minor units. The Mac displays only the exact, known units for EUR, USD, GBP, INR,
+CAD, AUD and CHF (two places), JPY and KRW (zero), and BHD, KWD and OMR (three).
+An unknown currency prevents quote review rather than asking the owner to approve
+an ambiguous amount. This applies to connected quotes, not legacy Finance table
+storage. The signed action still binds the original amount, currency and terms.
+
+### Book an exact quote and save a private calendar entry
+
+Travel's booking workflow first reviews one provider quote and the owner's
+separate calendar dates, title and optional note. The signed review binds both
+the exact payload and the current travel link; editing the dates, changing the
+quote or replacing the link requires another review. The preview does not book
+or save any records. The owner approves the charge in a separate action. Atlas
+writes the local records only after the provider confirms the same amount and
+currency. An unclear provider reply is never retried, and the same supplier
+quote identity cannot send a second charge under a different plan. A confirmed
+booking with an unsuccessful local follow-up is reported as such, never canceled
+or described as rolled back.
+
+### Authenticated JSON replies to a paired phone
+
+A phone may request `x-atlas-reply-proof: v1` on a signed API 1.1 request.
+Complete JSON responses include `x-atlas-reply-core-key` and
+`x-atlas-reply-signature` (base64 Ed25519 public key and signature). The signed
+message is newline-joined ASCII: `atlas-core-reply/v1`, method, exact target,
+client ID, request nonce, lowercase hex request SHA-256, HTTP status, applied
+version, lowercase hex response SHA-256. The phone pins the public key's
+fingerprint from the verified pairing exchange and checks the proof before
+processing data or a refusal. An unsigned, changed or unexpected reply gives no
+authority to wipe cached data or apply state changes. This does not encrypt
+body data; the network still needs HTTPS or an owner-controlled encrypted VPN.
+
+
+### Saved-memory Settings pages
+
+Send `settings_page: true` to `POST /v1/memory/search` for one Settings page. The response includes `next_cursor` only when a further page is available. Repeat the same query and optional category with that cursor. A correction, deletion, expiry or Core restart invalidates old cursors; changing filters starts a new search. Atlas rechecks source authority before disclosing each page. The Settings cursor never applies to Ask previews or paired devices.

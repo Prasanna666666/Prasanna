@@ -18,8 +18,9 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Protocol
 
+from .access import SourceAccess
 from .errors import CoreError
-from .recordstore import RecordStore
+from .recordstore import RecordStore, StoreError
 from .rules import load_rules
 
 OWNER = "owner"  # one owner initially (PRD); the baseline is keyed by owner so a later second owner gets their own
@@ -35,6 +36,14 @@ def _digest(snapshot: Mapping[str, list[str]]) -> str:
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
+def _scope_key(source_type: str, source_id: str) -> str:
+    return source_type + "\x00" + source_id
+
+
+def _upgrade_baseline(old: dict[str, list[str]]) -> dict[str, list[str]]:
+    return {key if "\x00" in key else _scope_key(value[0], key): value for key, value in old.items()}
+
+
 def _change(existed: bool, exists: bool) -> str | None:
     if existed and exists:
         return "edited"
@@ -42,27 +51,65 @@ def _change(existed: bool, exists: bool) -> str | None:
 
 
 class ChangeLog:
-    def __init__(self, store: RecordStore, indexes: Mapping[str, Any], clock: Callable[[], datetime]) -> None:
-        self._store, self._indexes, self._clock = store, indexes, clock
+    def __init__(self, store: RecordStore, indexes: Mapping[str, Any], clock: Callable[[], datetime], access: SourceAccess | None = None) -> None:
+        self._store, self._indexes, self._clock, self._access = store, indexes, clock, access
         self._page_key = secrets.token_bytes(32)
         self._lock = threading.RLock()
 
+    def authorization_snapshot(self) -> Callable[[], bool]:
+        """Bind the owner-facing reply to the grant identities in effect before the read."""
+        access = self._access
+        if access is None:
+            return lambda: True
+        rules = load_rules()
+        sources = tuple(source for source in self._indexes if not rules.is_restricted(source))
+
+        def bindings() -> tuple[str | None, ...]:
+            return tuple(access.grant_id(source) for source in sources)
+
+        observed = bindings()
+        return lambda: bindings() == observed
+
     def _snapshot(self) -> tuple[dict[str, list[str]], dict[str, str | None], list[str]]:
-        """{source id: [type, hash]} of the permitted, non-restricted indexes, each item's date, and the types not checked now."""
+        """Fingerprints scoped by source type, never read from a restricted or incomplete index."""
         rules = load_rules()
         snapshot: dict[str, list[str]] = {}
         dates: dict[str, str | None] = {}
-        unchecked = []
+        unchecked: set[str] = set()
+        grants: dict[str, str] = {}
         for source_type in sorted(self._indexes):
-            index = self._indexes[source_type]
-            prints = None if rules.is_restricted(source_type) or not hasattr(index, "fingerprints") else index.fingerprints()
-            if prints is None:
-                unchecked.append(source_type)
+            if rules.is_restricted(source_type):
+                unchecked.add(source_type)
                 continue
+            grant = None if self._access is None else self._access.grant_id(source_type)
+            if self._access is not None and grant is None:
+                unchecked.add(source_type)
+                continue
+            prints = self._complete_fingerprints(self._indexes[source_type])
+            if prints is None:
+                unchecked.add(source_type)
+                continue
+            if grant is not None:
+                grants[source_type] = grant
             for source_id, (sha, when) in prints.items():
-                snapshot[source_id] = [source_type, sha]
-                dates[source_id] = when
-        return snapshot, dates, unchecked
+                key = _scope_key(source_type, source_id)
+                snapshot[key] = [source_type, sha]
+                dates[key] = when
+        if self._access is not None:
+            unchecked.update(set(grants) - self._access.retain_granted(grants))
+            snapshot = {key: pair for key, pair in snapshot.items() if pair[0] not in unchecked}
+        return snapshot, dates, sorted(unchecked)
+
+    @staticmethod
+    def _complete_fingerprints(index: Any) -> dict[str, tuple[str, str | None]] | None:
+        if not hasattr(index, "fingerprints"):
+            return None
+        if not hasattr(index, "coverage"):
+            return index.fingerprints()
+        if not index.coverage()["complete"]:
+            return None
+        prints = index.fingerprints()
+        return prints if index.coverage()["complete"] else None
 
     def _collect(self) -> tuple[dict[str, Any], dict[str, list[str]], dict[str, list[str]]]:
         seq = self._store.latest_seq()
@@ -78,6 +125,7 @@ class ChangeLog:
             summary = {**out, "state": "no_baseline", "counts": {"added": 0, "edited": 0, "removed": 0}, "records": [], "sources": [], "truncated": False}
             return summary, snapshot, {}
         base_seq, since, old = base
+        old = _upgrade_baseline(old)
         records = []
         for row in self._store.changes_since(base_seq):
             change = _change(row["existed"], row["exists"])
@@ -92,7 +140,7 @@ class ChangeLog:
             change = _change(source_id in old, source_id in snapshot)
             if change == "edited" and old[source_id][1] == snapshot[source_id][1]:
                 continue
-            item = {"source_id": source_id, "source_type": source_type, "change": change}
+            item = {"source_id": source_id.split("\x00", 1)[1], "source_type": source_type, "change": change}
             if dates.get(source_id):
                 item["dated"] = dates[source_id]
             sources.append(item)
@@ -139,7 +187,15 @@ class ChangeLog:
                 "seen_receipt": None if more else self._token("seen", report, previous),
             }
 
-    def seen(self, through_seq: int, sources_digest: str, receipt: str | None = None) -> dict[str, Any]:
+    def seen(
+        self,
+        through_seq: int,
+        sources_digest: str,
+        receipt: str | None = None,
+        *,
+        owner_active: Callable[[], bool] = lambda: True,
+        grants_current: Callable[[], bool] = lambda: True,
+    ) -> dict[str, Any]:
         """Advance the baseline to what the owner was shown. A position or digest that is not the current one means something changed since the
         summary was read: refused as a conflict (read again), never advanced past a change the owner has not seen."""
         with self._lock:
@@ -152,5 +208,15 @@ class ChangeLog:
             elif not receipt.isascii() or not hmac.compare_digest(receipt, self._token("seen", report, previous)):
                 raise CoreError("conflict")
             kept = {k: v for k, v in previous.items() if v[0] in report["not_checked"]}  # an unchecked source keeps its old baseline
-            self._store.set_baseline(OWNER, through_seq, {**kept, **snapshot})
+
+            def check_before_commit() -> None:
+                if not grants_current():
+                    raise CoreError("conflict")
+                if not owner_active():
+                    raise CoreError("forbidden")
+
+            try:
+                self._store.set_baseline(OWNER, through_seq, {**kept, **snapshot}, before_commit=check_before_commit)
+            except StoreError as error:
+                raise CoreError(error.code) from None
             return self.summary()

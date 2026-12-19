@@ -17,6 +17,7 @@ from test_designation import DOCS, MAIL, Env
 from atlas_core import mail as mail_module
 from atlas_core.access import GRANTED, MISSING, UNKNOWN, AllowAll
 from atlas_core.contracts import validate
+from atlas_core.errors import CoreError
 from atlas_core.evidence import CitationError, resolve
 from atlas_core.mail import InMemoryMailbox, Listed, ListPage, MailIndex, source_id_for
 from atlas_core.policy import PermissionRevoked
@@ -446,7 +447,11 @@ def test_a_message_changed_while_the_model_is_answering_cannot_be_verified_or_ci
     w, _, _, mailbox = world(tmp_path)
     w.model.on_call = lambda: mailbox.messages[INVOICE["message_id"]].update(body="replaced content entirely")
     record = ask(w)
-    assert record["state"] != "completed" and "1250.50" not in json.dumps(w.service.answer(record["task_id"])["citations"])
+    assert record["state"] == "failed"
+    with pytest.raises(CoreError, match="conflict"):
+        w.service.answer(record["task_id"])
+    events = json.dumps(w.service.events_after(record["task_id"], 0))
+    assert "1250.50" not in events and BODY_SENTINEL not in events
 
 
 # ---- restart, idempotency, cancellation, slices, redaction, encryption -------------------------------------------------------------------------------------
@@ -752,7 +757,8 @@ def test_the_core_never_iterates_past_the_limit_of_an_oversized_page(tmp_path, s
 
 def test_the_bounded_listing_returns_the_newest_first(tmp_path, small):
     index, _ = make(tmp_path, many(12, "by_id"))
-    listed, malformed, cut_off = index._list_bounded()
+    listed, malformed, cut_off, window = index._list_bounded()
+    assert window is None
     assert malformed == 0
     assert [x.message_id for x in listed] == [f"m{i:03d}@x.invalid" for i in (11, 10, 9, 8, 7)] and cut_off is True
 
@@ -919,3 +925,38 @@ def test_a_schema_2_mail_index_is_upgraded_on_open_and_an_interrupted_upgrade_is
         assert found and "5800" in found[0]["text"] and resolve(found[0]["evidence"], again) == found[0]["text"]
     finally:
         again.close()
+
+
+def test_mail_listing_yields_after_one_page_without_erasing_known_messages(tmp_path, small):
+    mailbox = many(8, "as_given")
+    index, _ = make(tmp_path, mailbox)
+    try:
+        assert index.scan()
+        initial = _admitted(index)
+        assert len(initial) == 5
+        listed = mailbox.lists
+        assert index.scan(yield_to=lambda: mailbox.lists > listed) is False
+        assert mailbox.lists == listed + 1 and _admitted(index) == initial
+        assert not index.coverage()["scan_complete"]
+        assert index.scan() and _admitted(index) == initial
+    finally:
+        index.close()
+
+
+def test_mail_preempts_during_index_snapshot_commit_without_erasing_previous_rows(tmp_path):
+    mailbox = many(4, "as_given")
+    index, _ = make(tmp_path, mailbox)
+    try:
+        assert index.scan()
+        initial = _admitted(index)
+        old_id = next(iter(mailbox.messages))
+        mailbox.messages.pop(old_id)
+        staged = []
+        index.hook = lambda label: staged.append(label) if label == "scan:staged" else None
+        assert index.scan(yield_to=lambda: bool(staged)) is False
+        assert staged == ["scan:staged"] and _admitted(index) == initial
+        index.hook = None
+        assert index.scan()
+        assert old_id not in _admitted(index) and len(_admitted(index)) == len(initial) - 1
+    finally:
+        index.close()

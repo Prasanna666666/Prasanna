@@ -5,14 +5,20 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import T0, StubModel, World, grant, request
+from conftest import KEY, T0, StubModel, World, grant, request
 from test_api import Harness
 
 from atlas_core import contracts
+from atlas_core.actions import ActionGateway
+from atlas_core.briefing import BriefingService, BriefingSources
+from atlas_core.connectors import ConnectorHub, MemorySecrets
 from atlas_core.coverage import build_coverage, required_limitations
 from atlas_core.gate import ModelAnswer
+from atlas_core.memory import MemoryStore
 
 H = "x-atlas-api-version"
 
@@ -46,7 +52,7 @@ def test_a_1_1_answer_carries_coverage_model_and_the_echo_header(h):
     body = json.loads(r.body)
     assert r.status == 200 and r.headers[H] == "1.1"
     assert body["coverage"]["state"] == "complete" and body["coverage"]["searched"] == 4 and body["coverage"]["pending"] == []
-    assert body["model"] == {"model_id": "primary-1", "role": "primary", "runtime": "stub"}
+    assert body["model"] == {"model_id": "primary-1", "role": "primary", "runtime": "stub"}  # old/fake gateways may not carry a routing receipt
     contracts.validate("AnswerEnvelope", body, "1.1")
 
 
@@ -199,3 +205,415 @@ def test_compute_through_the_signed_route_handles_large_rationals_and_the_last_c
     result = h.call("POST", "/v1/compute", {"kind": kind, "args": args}, version="1.1", headers={H: "1.1"})
     assert result.status == 200
     assert json.loads(result.body) == {"kind": kind, "value": value, "approximate": approximate, "exact": approximate is None, "clamped": False}
+
+
+def test_cricket_history_is_owner_only_bounded_and_versioned(tmp_path):
+    path = "/v1/interests/cricket-history"
+    body = {"question": "When did NZ last beat AUS in a Test?"}
+    world = World(tmp_path, [])
+    world.clock.now = datetime(2026, 12, 12, tzinfo=UTC)
+    owner = Harness(world)
+    status, payload = owner.json("POST", path, body, version="1.1")
+    assert status == 200
+    assert payload["answer"]["covered_through"] == "2026-12-08"
+    assert payload["answer"]["stale"] is True
+    assert payload["answer"]["match"]["completed"] == "2011-12-12"
+    assert owner.json("POST", path, {"question": "When did AUS last beat NZ in a Test?"}, version="1.1") == (200, {"answer": None})
+    assert owner.json("POST", path, {"question": ""}, version="1.1")[0] == 400
+    assert owner.json("POST", path, body, version="1.0")[0] == 404
+    assert owner.json("POST", path, body, version="1.1", sign=False)[0] == 401
+    assert Harness(world, owner=False).json("POST", path, body, version="1.1")[0] == 403
+
+
+def test_news_briefing_is_owner_only_and_does_not_invent_live_coverage(tmp_path):
+    path = "/v1/interests/news"
+    world = World(tmp_path, [])
+    world.clock.now = datetime(2026, 12, 12, tzinfo=UTC)
+    owner = Harness(world)
+    status, payload = owner.json("GET", path, version="1.1")
+    assert status == 200 and payload["catalogue_through"] == "2026-12-12"
+    assert len(payload["stories"]) == 2
+    assert owner.json("GET", path, sign=False, version="1.1")[0] == 401
+    assert Harness(world, owner=False).json("GET", path, version="1.1")[0] == 403
+    world.clock.now = datetime(2027, 2, 1, tzinfo=UTC)
+    assert owner.json("GET", path, version="1.1") == (200, {"catalogue_through": "2026-12-12", "stories": []})
+
+
+def test_home_energy_signed_owner_route_uses_live_grant_and_fails_closed(tmp_path):
+    class EnergyBridge:
+        def __init__(self):
+            self.reads = []
+            self.report = {
+                "starts_at": "2026-10-25T00:00:00+02:00", "ends_at": "2026-10-26T00:00:00+01:00", "intervals": [
+                    {"starts_at": "2026-10-25T00:00:00+02:00", "ends_at": "2026-10-25T02:00:00+01:00", "energy_wh": 605, "quality": "measured"},
+                ],
+            }  # fmt: skip
+
+        def check(self, credentials):
+            return "ok"
+
+        def read(self, scope, credentials):
+            self.reads.append(scope)
+            return self.report
+
+        def act(self, action, payload, credentials):
+            pytest.fail("The energy report must never trigger a connector action.")
+
+    world = World(tmp_path, [])
+    bridge = EnergyBridge()
+    hub = ConnectorHub(ActionGateway(world.clock), MemorySecrets(), {"home": bridge})
+    owner, phone = Harness(world), Harness(world, owner=False)
+    owner.api._connectors = phone.api._connectors = hub
+    path = "/v1/home/energy"
+    connect = "/v1/connectors/home/connect"
+    disconnect = "/v1/connectors/home/disconnect"
+    fields = {"fields": {"address": "http://synthetic.invalid", "token": "fixture"}}
+    absent = {"status": "not_connected", "summary": None}
+
+    assert owner.json("GET", path, version="1.1") == (200, absent)
+    assert owner.json("GET", path, sign=False, version="1.1")[0] == 401
+    assert phone.json("GET", path, version="1.1")[0] == 403
+    assert phone.json("POST", connect, fields, version="1.1")[0] == 403
+    assert owner.json("GET", path, version="1.0")[0] == 404
+    assert bridge.reads == []
+    status, connector = owner.json("POST", connect, fields, version="1.1")
+    assert status == 200 and connector["state"] == "connected"
+    assert bridge.reads == []
+
+    status, result = owner.json("GET", path, version="1.1")
+    assert status == 200 and result["status"] == "available"
+    assert result["summary"]["measured_wh"] == 605
+    assert result["summary"]["measured_seconds"] == 10_800
+    assert result["summary"]["missing_seconds"] == 79_200
+    assert bridge.reads == ["energy"]
+
+    assert "comparison" not in result["summary"]  # incomplete coverage must not imply a comparison
+    midpoint = "2026-10-25T11:30:00+01:00"
+    bridge.report["intervals"] = [
+        {"starts_at": bridge.report["starts_at"], "ends_at": midpoint, "energy_wh": 1000, "quality": "measured"},
+        {"starts_at": midpoint, "ends_at": bridge.report["ends_at"], "energy_wh": 1500, "quality": "measured"},
+    ]
+    status, measured = owner.json("GET", path, version="1.1")
+    assert status == 200 and measured["summary"]["comparison"] == {
+        "split_at": "2026-10-25T10:30:00+00:00",
+        "earlier_wh": 1000,
+        "later_wh": 1500,
+    }
+    world.clock.now = datetime(2026, 12, 14, tzinfo=UTC)
+    epoch = int(datetime.fromisoformat(midpoint).timestamp())
+    compared_path = f"{path}?change_at={epoch}"
+    status, payload = owner.json("GET", compared_path, version="1.1")
+    assert status == 200
+    assert payload["summary"]["change_comparison"] == {**measured["summary"]["comparison"], "duration_seconds": 45_000}
+    reads_before = list(bridge.reads)
+    assert owner.json("GET", compared_path + "&change_at=0", version="1.1")[0] == 400
+    assert owner.json("GET", path + "?change_at=9999999999", version="1.1")[0] == 400
+    assert phone.json("GET", compared_path, version="1.1")[0] == 403
+    assert bridge.reads == reads_before
+
+    bridge.report = {}
+    assert owner.json("GET", path, version="1.1") == (200, {"status": "unavailable", "summary": None})
+    assert owner.json("POST", disconnect, version="1.1")[0] == 200
+    assert owner.json("GET", path, version="1.1") == (200, absent)
+    assert bridge.reads == ["energy", "energy", "energy", "energy"]
+
+
+def test_governed_memory_owner_correction_reopen_and_deletion_through_signed_handler(tmp_path):
+    world = World(tmp_path, [])
+    owner, phone = Harness(world), Harness(world, owner=False)
+    path = tmp_path / "memory.db"
+    original = "Synthetic memory about the Garnet anchor"
+    replacement = "Corrected synthetic memory about the Indigo anchor"
+    first = MemoryStore(path, KEY, world.clock)
+    owner.api._memory = phone.api._memory = first
+    try:
+        assert phone.json("POST", "/v1/memory/remember", {"text": original}, version="1.1")[0] == 403
+        assert owner.json("POST", "/v1/memory/search", {"query": ""}, version="1.0")[0] == 404
+        status, created = owner.json("POST", "/v1/memory/remember", {"text": original}, version="1.1")
+        assert status == 201
+        key = created["memory_id"]
+        change = {"memory_id": key, "expected_version": 1, "text": replacement}
+        assert owner.json("POST", "/v1/memory/correct", change, version="1.1")[0] == 200
+        assert owner.json("POST", "/v1/memory/correct", change, version="1.1")[0] == 409
+        assert phone.json("POST", "/v1/memory/search", {"query": ""}, version="1.1")[0] == 403
+    finally:
+        first.close()
+    second = MemoryStore(path, KEY, world.clock)
+    owner.api._memory = second
+    try:
+        assert owner.json("POST", "/v1/memory/search", {"query": "Garnet"}, version="1.1")[1]["items"] == []
+        status, found = owner.json("POST", "/v1/memory/search", {"query": "Indigo"}, version="1.1")
+        assert status == 200
+        (current,) = found["items"]
+        assert (current["memory_id"], current["text"], current["history"][0]["text"]) == (key, replacement, original)
+        status, receipt = owner.json("POST", "/v1/memory/delete", {"memory_ids": [key]}, version="1.1")
+        assert status == 200 and receipt["deleted"] == [key] and receipt["versions_removed"] == 2 and receipt["residual_copies"] == "none"
+        assert owner.json("POST", "/v1/memory/search", {"query": ""}, version="1.1")[1]["items"] == []
+        audit = owner.json("GET", "/v1/memory/deletions", version="1.1")[1]
+        assert audit["items"] == [{"memory_id": key, "deleted_at": receipt["deleted_at"], "versions_removed": 2, "reason": "owner_request"}]
+        assert all(text not in "\n".join(world.lines) for text in (original, replacement))
+    finally:
+        second.close()
+
+
+def test_briefing_schedule_in_the_dst_gap_can_only_be_set_and_read_by_the_owner(tmp_path):
+    world = World(tmp_path, [])
+    world.clock.now = datetime(2026, 3, 29, 0, 45, tzinfo=UTC)
+    tz = ZoneInfo("Europe/Amsterdam")
+    sources = BriefingSources(records=lambda: [("notes", "synthetic-brief-deadline", "Synthetic DST deadline", {"due": "2026-03-29T10:00:00+02:00"})])
+    briefing = BriefingService(tmp_path, sources, world.clock, tz=tz)
+    owner, phone = Harness(world), Harness(world, owner=False)
+    owner.api._briefing = phone.api._briefing = briefing
+    schedule = {"schedule": {"cadence": "daily", "hour": 2, "minute": 30}}
+    assert phone.json("POST", "/v1/briefing/schedule", schedule, version="1.1")[0] == 403
+    assert phone.json("GET", "/v1/briefing", version="1.1")[0] == 403
+    status, planned = owner.json("POST", "/v1/briefing/schedule", schedule, version="1.1")
+    assert status == 200 and planned["next_at"] == "2026-03-29T01:30:00+00:00"
+    assert briefing.tick() is None
+    world.clock.now = datetime(2026, 3, 29, 1, 30, tzinfo=UTC)
+    produced = briefing.tick()
+    assert produced is not None
+    restarted = BriefingService(tmp_path, sources, world.clock, tz=tz)
+    owner.api._briefing = restarted
+    assert restarted.tick() is None
+    status, loaded = owner.json("GET", "/v1/briefing", version="1.1")
+    assert status == 200 and loaded["latest"]["id"] == produced
+    deadlines = next(s for s in loaded["latest"]["sections"] if s["area"] == "deadlines")
+    assert [item["title"] for item in deadlines["items"]] == ["Synthetic DST deadline"]
+    stored = (tmp_path / "briefing.json").read_text()
+    assert "Synthetic DST deadline" not in stored and "synthetic-brief-deadline" not in stored
+    assert {item["area"] for item in loaded["latest"]["skipped"]} >= {"weather", "travel_updates"}
+
+
+def test_coverage_freezes_each_source_before_generation_and_withdrawal_removes_details(h, monkeypatch):
+    core = h.w.service
+    original = core._model.generate
+    core._d.coverage["documents"] = lambda: report(searched=1, total=4, pending=3)
+
+    def complete_and_grow(*args, **kwargs):
+        core._d.coverage["documents"] = lambda: report(searched=10, total=10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(core._model, "generate", complete_and_grow)
+    tid = done(h)
+    path = f"/v1/tasks/{tid}/answer"
+    status, result = h.json("GET", path, version="1.1")
+    assert status == 200 and result["coverage"]["searched"] == 1
+    assert result["coverage"]["sources"] == [{"source_type": "documents", "state": "indexing", "searched": 1, "total": 4}]
+    assert "indexing_incomplete" in result["limitations"]
+    h.w.grants._grants[:] = []
+    _, safe = h.json("GET", path, version="1.1")
+    assert not safe["coverage"].get("sources") and safe["coverage"]["searched"] == 0
+
+
+def test_privacy_preview_finds_corrected_source_links_after_withdrawal_without_text(tmp_path):
+    w = World(tmp_path, [])
+    owner, phone = Harness(w), Harness(w, owner=False)
+    allowed = True
+    source = "synthetic-source-ref"
+    store = MemoryStore(tmp_path / "linked-memory.db", KEY, w.clock, known_source=lambda key: allowed and key == source)
+    owner.api._memory = phone.api._memory = store
+    try:
+        private = store.remember("Barely visible initial fact", source={"source_id": source})
+        fixed = store.correct(private["memory_id"], private["version"], "Corrected private fact")
+        unlinked = store.remember("Other owner statement")
+        allowed = False
+        path, body = "/v1/memory/privacy-preview", {"source_id": source}
+        assert phone.json("POST", path, body, version="1.1")[0] == 403
+        assert owner.json("POST", path, body, sign=False, version="1.1")[0] == 401
+        status, preview = owner.json("POST", path, body, version="1.1")
+        assert status == 200 and preview["memory_ids"] == [fixed["memory_id"]] and not preview["truncated"]
+        assert len(preview["snapshot"]) == 64 and "private fact" not in str(preview)
+        assert store.get(unlinked["memory_id"])["text"] == "Other owner statement"
+        deletion_request = {"memory_ids": preview["memory_ids"], "review": {"source_id": source, "snapshot": preview["snapshot"]}}
+        assert phone.json("POST", "/v1/memory/delete", deletion_request, version="1.1")[0] == 403
+        stale = {**deletion_request, "memory_ids": [unlinked["memory_id"]]}
+        assert owner.json("POST", "/v1/memory/delete", stale, version="1.1")[0] == 409
+        allowed = True
+        store.correct(fixed["memory_id"], fixed["version"], "Changed after review")
+        assert owner.json("POST", "/v1/memory/delete", deletion_request, version="1.1")[0] == 409
+        allowed = False
+        current = owner.json("POST", path, body, version="1.1")[1]
+        assert current["memory_ids"] == preview["memory_ids"] and current["snapshot"] != preview["snapshot"]
+        deletion_request["review"]["snapshot"] = current["snapshot"]
+        reply, deletion = owner.json("POST", "/v1/memory/delete", deletion_request, version="1.1")
+        assert reply == 200 and deletion["versions_removed"] == 3 and deletion["residual_copies"] == "none"
+        assert owner.json("POST", path, body, version="1.1")[1]["memory_ids"] == []
+    finally:
+        store.close()
+
+
+def test_signed_answer_does_not_promote_unsupported_denomination_to_completed(h):
+    h.w.model.answer_text = "The total due is 1250.50 USD."
+    task_id = done(h)
+    assert h.w.service._d.store.record(task_id)["state"] == "partially_completed"
+    reply = h.call("GET", f"/v1/tasks/{task_id}/answer", version="1.1")
+    body = json.loads(reply.body)
+    assert reply.status == 200 and body["verification"]["status"] == "partially_verified"
+    assert body["verification"]["unproven_figures"] == [1250.50] and "figures_unproven" in body["limitations"]
+    contracts.validate("AnswerEnvelope", body, "1.1")
+
+
+def test_private_memory_can_save_the_exact_inspected_citation_and_keep_its_provenance_after_correction(h, tmp_path):
+    key, path = KEY + "m", tmp_path / "cited-memory.db"
+    grant_id = grant("documents")["grant_id"]
+    task = done(h)
+    status, passage = h.json("GET", f"/v1/tasks/{task}/citations/0", version="1.1")
+    assert status == 200 and passage["why"]["checked"]
+    evidence = passage["evidence"]
+    binding = [grant_id]
+
+    def source_binding(source_id):
+        current = h.w.sources.get(source_id)
+        return (binding[0], current.version_sha256) if current else None
+
+    owner_path = "/v1/memory/remember"
+    h.api._memory = store = MemoryStore(path, key, h.w.clock, source_binding=source_binding)
+    phone = Harness(h.w, owner=False)
+    phone.api._memory = store
+    payload = {
+        "text": "My synthetic note about the total",
+        "citation": {"task_id": task, "citation_index": 0, "expected_version": evidence["version_sha256"]},
+    }
+    try:
+        assert phone.json("POST", owner_path, payload, version="1.1")[0] == 403
+        assert h.json("POST", owner_path, payload | {"source": {"source_id": evidence["source_id"]}}, version="1.1")[0] == 400
+        assert h.json("POST", owner_path, payload | {"citation": payload["citation"] | {"expected_version": "0" * 64}}, version="1.1")[0] == 409
+        binding[0] = "grant-documents-replacement"
+        assert h.json("POST", owner_path, payload, version="1.1")[0] == 403
+        assert store.search("")["items"] == []
+        binding[0] = grant_id
+        status, saved = h.json("POST", owner_path, payload, version="1.1")
+        assert status == 201
+        proof = saved["provenance"]
+        preview = {"memory_id": saved["memory_id"], "version": 1}
+        source_path = "/v1/memory/source"
+        assert phone.json("POST", source_path, preview, version="1.1")[0] == 403
+        assert h.json("POST", source_path, preview | {"source_id": evidence["source_id"]}, version="1.1")[0] == 400
+        assert h.json("POST", source_path, preview, version="1.1") == (
+            200,
+            {"text": passage["text"], "location": passage["location"], "evidence": evidence, "truncated": False},
+        )
+        assert proof == {"kind": "source", "source_id": evidence["source_id"], "location": "page 1", "evidence": evidence}
+        correction = {"text": "My updated synthetic note", "memory_id": saved["memory_id"], "expected_version": 1}
+        status, result = h.json("POST", "/v1/memory/correct", correction, version="1.1")
+        assert status == 200 and result["provenance"] == {"kind": "owner_correction"} and result["history"][0]["provenance"] == proof
+    finally:
+        store.close()
+
+    h.api._memory = store = MemoryStore(path, key, h.w.clock, source_binding=source_binding)
+    try:
+        assert store.get(saved["memory_id"])["history"][0]["provenance"] == proof
+        assert h.json("POST", source_path, preview, version="1.1")[0] == 200
+        assert h.json("POST", source_path, preview | {"version": 2}, version="1.1")[0] == 404
+        current = h.w.sources.get(evidence["source_id"])
+        assert current is not None
+        h.w.sources.sources[current.source_id] = dataclasses.replace(current, text=current.text + " Revised.")
+        assert h.json("POST", "/v1/memory/search", {"query": ""}, version="1.1")[1]["items"] == []
+        assert h.json("POST", owner_path, payload, version="1.1")[0] != 201
+        assert h.json("POST", source_path, preview, version="1.1")[0] == 404
+        deleted = h.json("POST", "/v1/memory/delete", {"memory_ids": [saved["memory_id"]]}, version="1.1")
+        assert deleted[0] == 200 and deleted[1]["versions_removed"] == 2
+        assert not any(payload["text"] in line for line in h.w.lines)
+    finally:
+        store.close()
+
+
+def test_explicit_citation_context_is_owner_only_and_cannot_cross_the_cited_page(h, monkeypatch):
+    from conftest import DOC_PAGE1, passage
+
+    source = h.w.sources.get("doc00001")
+    start = DOC_PAGE1.index("1250.50")
+    end = start + len("1250.50")
+    monkeypatch.setattr(h.w.retriever, "search", lambda *_: [passage(source, start, end, {"kind": "page", "page": 1})])
+    h.w.model.answer_text = "1250.50"
+    tid = done(h)
+    route = f"/v1/tasks/{tid}/citations/0"
+    assert h.json("GET", route, version="1.1")[0] == 200
+    assert "context" not in h.json("GET", route, version="1.1")[1]
+    result = h.json("GET", route + "?context=1", version="1.1")
+    assert result[0] == 200 and result[1]["context"] == {
+        "before": DOC_PAGE1[:start],
+        "after": DOC_PAGE1[end:] + "\n",
+        "earlier_omitted": False,
+        "later_omitted": False,
+    }
+    assert h.json("GET", route + "?context=1&context=1", version="1.1")[0] == 400
+    phone = Harness(h.w, owner=False)
+    assert phone.json("GET", route + "?context=1", version="1.1")[0] == 403
+    h.w.grants.grants_for("documents")[0]["revoked"] = True
+    assert h.json("GET", route + "?context=1", version="1.1")[0] == 403
+
+
+def test_citation_context_contains_only_the_same_message_part_and_discloses_bounds():
+    from conftest import evidence, source
+
+    from atlas_core.evidence import CitationError, preview_context
+
+    header, body = "Other person: NEVER ADJACENT", "b" * 1000 + "anchor" + "å" * 1000
+    full = header + "\n" + body
+    start, body_start = full.index("anchor"), len(header) + 1
+    msg = source("mail-1", "mail", full, parts={"headers": (0, len(header)), "body": (body_start, len(full))})
+    ref = evidence(msg, start, start + 6, {"kind": "message_part", "message_part": "body"})
+    assert preview_context(ref, msg) == {"before": "b" * 800, "after": "å" * 800, "earlier_omitted": True, "later_omitted": True}
+    loose = evidence(msg, body_start, body_start + 2)
+    assert preview_context(loose, msg)["before"] == ""
+    with pytest.raises(CitationError, match="stale"):
+        preview_context(ref, dataclasses.replace(msg, text=full + "!"))
+
+
+def test_typed_record_preview_preserves_the_original_version_and_omits_other_records():
+    from conftest import evidence, source
+
+    from atlas_core.evidence import preview_context
+    from atlas_core.explain import location
+
+    row = "record: Bus pass\namount: 240.00\ncurrency: EUR"
+    item = source("typed-finance-1", "finance", row, parts={"body": (0, len(row))})
+    start = row.index("240.00")
+    ref = evidence(item, start, start + len("240.00"))
+    context = preview_context(ref, item)
+    assert location(ref, item) == {"kind": "record_fields", "fields": ["amount"]}
+    assert context["before"] + "240.00" + context["after"] == row
+    assert not context["earlier_omitted"] and not context["later_omitted"]
+
+
+def test_memory_source_withdrawn_during_preview_is_not_delivered(h, tmp_path, monkeypatch):
+    grant_id = grant("documents")["grant_id"]
+    task = done(h)
+    _, passage = h.json("GET", f"/v1/tasks/{task}/citations/0", version="1.1")
+    ref = passage["evidence"]
+    binding = [(grant_id, ref["version_sha256"])]
+    h.api._memory = store = MemoryStore(tmp_path / "cited-memory.db", KEY, h.w.clock, source_binding=lambda _: binding[0])
+    try:
+        posted = {"text": "Private synthetic note", "citation": {"task_id": task, "citation_index": 0, "expected_version": ref["version_sha256"]}}
+        status, saved = h.json("POST", "/v1/memory/remember", posted, version="1.1")
+        assert status == 201
+        resolve_preview = h.w.service.saved_memory_source
+
+        def withdraw(evidence):
+            result = resolve_preview(evidence)
+            binding[0] = None
+            return result
+
+        monkeypatch.setattr(h.w.service, "saved_memory_source", withdraw)
+        response = h.json("POST", "/v1/memory/source", {"memory_id": saved["memory_id"], "version": 1}, version="1.1")
+        assert response[0] == 404 and "text" not in response[1]
+    finally:
+        store.close()
+
+
+def test_signed_exact_calculator_reports_basis_without_model_evidence_or_logging_private_inputs(h):
+    before = len(h.w.model.calls)
+    route = "/v1/compute"
+    status, converted = h.json("POST", route, {"kind": "convert", "args": ["0", "c", "f"], "explain": True}, version="1.1")
+    assert status == 200 and converted["value"] == "32" and converted["basis"]["addend"] == "32"
+    status, priced = h.json("POST", route, {"kind": "apply_rate", "args": ["99087.123456", "EUR", "JPY", "2.5", "2026-12-18"]}, version="1.1")
+    assert status == 200 and priced["value"] == "247717.80864"
+    assert priced["basis"]["rule"] == "owner_dated_rate"
+    previous = h.json("POST", route, {"kind": "arithmetic", "args": ["1/3"]}, version="1.1")
+    assert previous == (200, {"kind": "arithmetic", "value": "1/3", "exact": False, "approximate": "0.333333", "clamped": False})
+    invalid = {"kind": "apply_rate", "args": ["1", "EUR", "JPY", "live", "2026-12-18"]}
+    assert h.json("POST", route, invalid, version="1.1")[0] == 400
+    assert len(h.w.model.calls) == before and not h.w.retriever.calls
+    assert all("99087.123456" not in line for line in h.w.lines)

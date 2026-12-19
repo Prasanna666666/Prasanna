@@ -10,7 +10,9 @@ import os
 import secrets
 import threading
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +67,12 @@ class _Client:
     key: Ed25519PublicKey
     revoked: bool = False
     owner: bool = False  # an enrolled owner-interactive client: the only kind that may change consent
+
+
+@dataclass(frozen=True)
+class VerifiedClient:
+    id: str
+    enrollment: _Client
 
 
 class NonceCache:
@@ -156,6 +164,7 @@ class ClientRegistry:
         self._clients: dict[str, _Client] = {}
         self._nonces = NonceCache(self._rules.limit("nonce_ttl_seconds"), path.with_suffix(".nonces") if path is not None else None)
         self._path, self._lock = path, threading.Lock()
+        self._request_client: ContextVar[VerifiedClient | None] = ContextVar("atlas-request-client", default=None)
         if path is not None and path.exists():
             for client_id, row in json.loads(path.read_text()).items():
                 self._clients[client_id] = _Client(Ed25519PublicKey.from_public_bytes(base64.b64decode(row["key"])), bool(row["revoked"]), bool(row["owner"]))
@@ -207,7 +216,7 @@ class ClientRegistry:
                 self._save()
 
     def is_owner(self, client_id: str) -> bool:
-        client = self._clients.get(client_id)
+        client = self._current_client(client_id)
         return client is not None and client.owner and not client.revoked
 
     def revoke(self, client_id: str) -> None:
@@ -224,11 +233,31 @@ class ClientRegistry:
         return client_id in self._clients
 
     def is_active(self, client_id: str) -> bool:
-        client = self._clients.get(client_id)
+        client = self._current_client(client_id)
         return client is not None and not client.revoked
+
+    def _current_client(self, client_id: str) -> _Client | None:
+        client = self._clients.get(client_id)
+        bound = self._request_client.get()
+        if bound is not None and bound.id == client_id and client is not bound.enrollment:
+            return None
+        return client
+
+    @contextmanager
+    def bind_request(self, client: VerifiedClient) -> Iterator[None]:
+        marker = self._request_client.set(client)
+        try:
+            if not self.is_active(client.id):
+                raise CoreError("forbidden")
+            yield
+        finally:
+            self._request_client.reset(marker)
 
     def verify(self, method: str, target: str, headers: Mapping[str, str], body: bytes, now: datetime, version: str = "1.0") -> str:
         """The client id of a valid request. Raises CoreError('unauthenticated') for anything missing, wrong, stale or replayed, and 'forbidden' for a revoked client."""
+        return self.verify_request(method, target, headers, body, now, version).id
+
+    def verify_request(self, method: str, target: str, headers: Mapping[str, str], body: bytes, now: datetime, version: str = "1.0") -> VerifiedClient:
         client_id, stamp, nonce, signature = (headers.get(h, "") for h in (H_CLIENT, H_TIME, H_NONCE, H_SIG))
         client = self._clients.get(client_id)
         if client is None or not (stamp and nonce and signature) or not self._fresh(stamp, now):
@@ -241,7 +270,9 @@ class ClientRegistry:
             raise CoreError("forbidden")
         if not self._nonces.first_use(f"{client_id}:{nonce}", now.timestamp()):
             raise CoreError("unauthenticated")
-        return client_id
+        if self._clients.get(client_id) is not client or client.revoked:
+            raise CoreError("forbidden")
+        return VerifiedClient(client_id, client)
 
     def _fresh(self, stamp: str, now: datetime) -> bool:
         try:

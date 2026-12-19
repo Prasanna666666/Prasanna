@@ -65,6 +65,7 @@ class ProbeEngine(EchoEngine):
             except OSError as e:
                 result[label] = f"blocked:{e.errno}"
         result["secret_in_env"] = "ATLAS_TEST_SECRET" in os.environ
+        result["python_usersite_disabled"] = os.environ.get("PYTHONNOUSERSITE") == "1"
         result["env_keys"] = sorted(os.environ)
         yield json.dumps(result)
 

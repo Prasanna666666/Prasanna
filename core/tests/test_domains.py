@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
 
 import pytest
 from conftest import KEY
@@ -71,6 +72,8 @@ class DomainWorld(World):
                 records={name: (source, KEY + name[:3]) for name, source in self.sources.items()}, open_bootstrap=True, clock=self.clock, egress=gateway, live_network=self.live,
             )
         )  # fmt: skip
+        if self.transport is not None:
+            core.public_research._gate = replace(core.public_research.snapshot(), synthetic_task_research=True)
         self.cores.append(core)
         return core
 
@@ -103,14 +106,20 @@ def test_a_domain_is_offered_for_designation_only_when_its_adapter_is_configured
     bare = World(tmp_path)
     core = bare.build()
     try:
-        assert core.designation.designable() == ["documents", "mail"]  # no Finance, Health, Calendar, Contacts or Notes: none has an adapter in this Core
+        assert core.designation.designable() == ["documents"]  # Only Documents is configured; even Mail has no reader.
     finally:
         bare.close()
+    (tmp_path / "mail").mkdir()
+    with_mail = World(tmp_path / "mail", mail=True)
+    try:
+        assert with_mail.build().designation.designable() == ["documents", "mail"]
+    finally:
+        with_mail.close()
     (tmp_path / "w").mkdir()
     world = DomainWorld(tmp_path / "w")
     try:
-        core = started(world)
-        assert core.designation.designable() == ["calendar", "contacts", "documents", "finance", "health", "mail", "notes"]
+        core = world.build()
+        assert core.designation.designable() == ["calendar", "contacts", "documents", "finance", "health", "notes"]
     finally:
         world.close()
 
@@ -636,5 +645,88 @@ def test_two_budgets_for_one_category_withhold_every_figure_with_a_code(tmp_path
         out = world.client().finance_summary()
         assert (out["state"], out["code"], out["latest"]) == ("failed", "duplicate_budget", None)
         contracts.validate("FinanceSummary", out, "1.1")
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize("domain", ["finance", "health"])
+def test_signed_review_withholds_original_section_when_grant_replaced_after_agents_finish(tmp_path, monkeypatch, domain):
+    from atlas_core import review as review_module
+    from atlas_core.api import Request
+    from atlas_core.identity import sign_request
+
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "finance", "health")
+        compose = review_module._compose
+        before_replacement = {}
+
+        def replace_before_compose(ctx):
+            before_replacement.update(ctx.inputs[domain])
+            core.designation.withdraw(domain, f"withdraw-before-review-compose-{domain}")
+            world.enable(core, domain)
+            return compose(ctx)
+
+        monkeypatch.setattr(review_module, "_compose", replace_before_compose)
+        path = "/v1/review"
+        headers = sign_request(world.key, "client-mac-0001", "GET", path, b"", world.clock(), version="1.1")
+        response = core.api.handle(Request("GET", path, headers))
+        assert response.status == 200 and before_replacement["state"] == "ready"
+        sections = {section["area"]: section for section in json.loads(response.body)["sections"]}
+        assert sections[domain]["state"] == "denied"
+        assert before_replacement["summary"] not in response.body.decode()
+        assert sections["finance" if domain == "health" else "health"]["state"] == "ready"
+    finally:
+        world.close()
+
+
+def test_finance_review_explains_unreconciled_records_without_claiming_no_spending():
+    from atlas_core import contracts
+    from atlas_core.review import run_review
+
+    report = run_review(lambda: {"state": "failed", "code": "bad_duplicate"}, lambda: {"state": "empty"}, None)
+    contracts.validate("ReviewResult", report, "1.1")
+    finances = next(section for section in report["sections"] if section["area"] == "finance")
+    assert finances["state"] == "unavailable" and "could not reconcile" in finances["summary"]
+
+
+def test_finance_review_does_not_label_one_month_in_one_currency_as_all_transactions():
+    from atlas_core.review import run_review
+
+    report = run_review(
+        lambda: {
+            "state": "ready",
+            "currency": "EUR",
+            "latest": {"total": "10.00", "month": "2026-12"},
+            "transaction_count": 999,
+            "other_currencies": [{"currency": "INR"}],
+        },
+        lambda: {"state": "empty"},
+        None,
+    )
+    finances = next(section for section in report["sections"] if section["area"] == "finance")
+    assert finances["summary"] == "Recorded spending: 10.00 EUR in 2026-12. Other currencies are shown separately in Finance."
+
+
+@pytest.mark.parametrize("domain", ["finance", "health"])
+def test_private_summary_wire_rechecks_the_exact_domain_grant(tmp_path, domain):
+    from atlas_core.api import Request
+    from atlas_core.identity import sign_request
+
+    world = DomainWorld(tmp_path)
+    try:
+        core = world.build()
+        world.enable(core, domain)
+        route = f"/v1/{domain}/summary"
+        head = sign_request(world.key, "client-mac-0001", "GET", route, b"", world.clock(), version="1.1")
+        prepared = core.api.handle(Request("GET", route, head))
+        assert prepared.status == 200 and json.loads(prepared.body)["state"] == "ready"
+        core.designation.withdraw(domain, f"withdraw-{domain}-before-wire")
+        world.enable(core, domain)
+        wire = prepared.for_delivery()
+        assert wire.status == 403
+        assert json.loads(wire.body)["code"] == "source_denied"
+        assert prepared.body != wire.body
     finally:
         world.close()

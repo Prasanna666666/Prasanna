@@ -19,15 +19,8 @@ final class AccessibilityAuditTests: XCTestCase {
             let line = "AUDIT ISSUE: \(issue.auditType) | \(issue.compactDescription) | \(issue.detailedDescription) | \(element)"
             print(line)  // shows in the CI log, so a finding names the element it is about
             self.add(XCTAttachment(string: line))
-            // One finding is set aside, and only this one: the audit says the Pair button's text cannot change size, in every form the button has been given, yet the test below measures that it DOES
-            // grow at the largest text size. Everything else, for every element, still fails the test.
-            if issue.auditType == .contrast, let e = issue.element {
-                // The audit's contrast verdict has changed between runs of identical code. The property is measured here from the real screenshot, and a finding is set aside only if the element's measured
-                // contrast is at least 4.5:1, the WCAG AA threshold for normal text.
-                let ratio = self.measuredContrast(app, e.frame)
-                print("MEASURED CONTRAST: \(ratio) for \(e.label)")
-                if ratio >= 4.5 { return true }
-            }
+            // The one exemption is separately measured by testThePairButtonReallyGrowsWithTheTextSize.
+            // Never waive contrast findings based on unrelated light or dark pixels in a screenshot.
             return issue.auditType == .dynamicType && (issue.element?.label ?? "") == "Pair"
         }
     }
@@ -71,6 +64,20 @@ final class AccessibilityAuditTests: XCTestCase {
         try audit(app)
     }
 
+    func testAnEmptyPairingAttemptPresentsRecoveryOnTheSameScreen() throws {
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Pair with your Mac"].waitForExistence(timeout: 10))
+        let pair = app.buttons["Pair"]
+        XCTAssertTrue(pair.exists)
+        pair.tap()
+        let message = app.staticTexts["Paste or scan the pairing code your Mac shows first."]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Pair with your Mac"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
     func testThePairingScreenStillWorksAtTheLargestTextSize() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -81,22 +88,47 @@ final class AccessibilityAuditTests: XCTestCase {
         keep(app, "pairing-screen-largest-text")
     }
 
-    /// WCAG contrast ratio between the lightest and the darkest colour inside a frame of the real screenshot.
-    private func measuredContrast(_ app: XCUIApplication, _ frame: CGRect) -> Double {
-        guard let cg = app.screenshot().image.cgImage else { return 0 }
-        let width = cg.width, height = cg.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let scale = CGFloat(width) / app.frame.width
-        let x0 = max(Int(frame.minX * scale), 0), x1 = min(Int(frame.maxX * scale), width), y0 = max(Int(frame.minY * scale), 0), y1 = min(Int(frame.maxY * scale), height)
-        func linear(_ v: UInt8) -> Double { let d = Double(v) / 255; return d <= 0.03928 ? d / 12.92 : pow((d + 0.055) / 1.055, 2.4) }
-        var low = 2.0, high = -1.0
-        for y in y0..<max(y1, y0) { for x in x0..<max(x1, x0) {
-            let i = (y * width + x) * 4
-            let l = 0.2126 * linear(pixels[i]) + 0.7152 * linear(pixels[i + 1]) + 0.0722 * linear(pixels[i + 2])
-            low = min(low, l); high = max(high, l)
-        } }
-        return high < 0 ? 0 : (high + 0.05) / (low + 0.05)
+}
+
+extension AccessibilityAuditTests {
+    func testRealAskEvidenceAndDraftControlsRemainReachableAtTheLargestTextSizeWithoutPairing() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["ATLAS_INTERNAL_ACCESSIBILITY_FIXTURE"] = "1"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.navigationBars["Ask"].waitForExistence(timeout: 10))
+        let citation = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Page 2")).firstMatch
+        for _ in 0..<6 where !citation.isHittable { app.swipeUp() }
+        XCTAssertTrue(citation.isHittable)
+        citation.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "The evidence sheet has an accessible close action.")
+        XCTAssertTrue(app.staticTexts["Documents · Page 2"].exists)
+        done.tap()
+        XCTAssertTrue(citation.waitForExistence(timeout: 10), "Closing the sheet restores the same question and citation.")
+        let send = app.buttons["send-question"]
+        XCTAssertTrue(send.exists)
+        XCTAssertFalse(send.isEnabled, "An empty draft cannot be sent by keyboard or touch.")
+        keep(app, "paired-ask-largest-text-synthetic")
+    }
+}
+
+extension AccessibilityAuditTests {
+    func testCalendarReviewNamesTheFrozenZoneAtLargeTextInBothSupportedRegions() throws {
+        for zone in ["Europe/Amsterdam", "Asia/Kolkata"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["ATLAS_INTERNAL_ACCESSIBILITY_FIXTURE"] = "1"
+            app.launchEnvironment["ATLAS_INTERNAL_REGION_FIXTURE"] = zone
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+            app.launch()
+            XCTAssertTrue(app.navigationBars["Add to Calendar"].waitForExistence(timeout: 10))
+            let local = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", zone)).firstMatch
+            for _ in 0..<4 where !local.isHittable { app.swipeUp() }
+            XCTAssertTrue(local.exists, "The review names the frozen date zone even when text is large.")
+            XCTAssertFalse(app.buttons["Add"].isEnabled, "An empty draft cannot be sent.")
+            keep(app, "regional-offline-calendar-" + zone.replacingOccurrences(of: "/", with: "-"))
+            app.terminate()
+        }
     }
 }

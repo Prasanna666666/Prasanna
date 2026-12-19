@@ -418,3 +418,116 @@ def test_an_index_whose_constructor_fails_after_opening_its_database_closes_it_a
         core.close()
     finally:
         world.close()
+
+
+def test_core_rolls_back_a_bound_listener_whose_serving_thread_never_started(tmp_path, monkeypatch):
+    from atlas_core import app
+    from atlas_core.transport import PrivateSocketUnavailable
+
+    w = World(tmp_path)
+    closed = []
+
+    class BoundServer:
+        def serve_forever(self):
+            pytest.fail("the harness simulates failed thread creation")
+
+        def shutdown(self):
+            pytest.fail("shutdown would wait forever on a listener that never ran")
+
+        def server_close(self):
+            closed.append("listener")
+
+        def drain(self, _timeout):
+            return True
+
+    def bad_start(_target):
+        raise RuntimeError("synthetic start failure")
+
+    try:
+        core = w.build()
+        monkeypatch.setattr(core, "_start_worker", bad_start)
+        monkeypatch.setattr(app, "serve_unix", lambda *_args: BoundServer())
+        with pytest.raises(PrivateSocketUnavailable):
+            core.start()
+        assert closed == ["listener"] and core._lock_fd < 0 and core.close()
+        assert closed == ["listener"]
+        assert w.build().close()
+    finally:
+        w.close()
+
+
+def test_shutdown_retries_a_failed_closer_without_repeating_successes_or_releasing_lock(tmp_path, monkeypatch):
+    from atlas_core.app import CoreAlreadyRunning
+
+    w = World(tmp_path)
+    core = w.build()
+    completed = []
+    real_task_close = core.tasks.close
+    real_designation_close = core.designation.close
+
+    def tasks():
+        completed.append("tasks")
+        if completed.count("tasks") == 1:
+            raise OSError("synthetic first close failure")
+        real_task_close()
+
+    def designation():
+        completed.append("designation")
+        real_designation_close()
+
+    try:
+        monkeypatch.setattr(core.tasks, "close", tasks)
+        monkeypatch.setattr(core.designation, "close", designation)
+        assert not core.close() and core._lock_fd >= 0
+        assert completed == ["tasks", "designation"]
+        with pytest.raises(CoreAlreadyRunning):
+            w.build()
+        assert core.close() and core._lock_fd < 0 and core.close()
+        assert completed == ["tasks", "designation", "tasks"]
+        assert w.build().close()
+    finally:
+        w.close()
+
+
+def test_a_listener_that_wont_stop_cannot_exceed_the_core_shutdown_deadline(tmp_path, monkeypatch):
+    from threading import Event
+
+    from atlas_core import app
+
+    w = World(tmp_path)
+    accepted, release, shutdown_entered, stopped = Event(), Event(), Event(), Event()
+    calls = []
+
+    class BoundServer:
+        def serve_forever(self):
+            accepted.set()
+            stopped.wait(3)
+
+        def shutdown(self):
+            calls.append("stop")
+            shutdown_entered.set()
+            release.wait(3)
+            stopped.set()
+
+        def server_close(self):
+            assert stopped.is_set()
+            calls.append("close")
+
+        def drain(self, _timeout):
+            return True
+
+    try:
+        monkeypatch.setattr(app, "serve_unix", lambda *_args: BoundServer())
+        core = w.build()
+        core.start()
+        assert accepted.wait(1)
+        began = time.monotonic()
+        assert core.close(drain_seconds=0.05) is False
+        assert time.monotonic() - began < 0.5
+        assert shutdown_entered.is_set() and calls == ["stop"] and core._lock_fd >= 0
+        release.set()
+        assert core.close(drain_seconds=1.0) is True
+        assert calls == ["stop", "close"] and core._lock_fd < 0
+    finally:
+        release.set()
+        w.close()

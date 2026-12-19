@@ -10,6 +10,8 @@ struct BulkRecordsSheet: View {
     @State private var kind: BulkKind = .rename
     @State private var find = ""
     @State private var replacement = ""
+    @State private var organiseField = "location"
+    @State private var organiseValue = ""
     @State private var preview: BulkPreview?
     @State private var busy = false
     @State private var submitted = false
@@ -42,7 +44,12 @@ struct BulkRecordsSheet: View {
     }
 
     private var canPreview: Bool {
-        !selected.isEmpty && selected.count <= 200 && (kind != .rename || (!find.isEmpty && find.count <= 200 && replacement.count <= 200))
+        guard !selected.isEmpty, selected.count <= 200 else { return false }
+        switch kind {
+        case .rename: return !find.isEmpty && find.count <= 200 && replacement.count <= 200
+        case .archive: return true
+        case .setField: return domain == .inventory && organiseValue.unicodeScalars.count <= 200
+        }
     }
 
     private var selectionContent: some View {
@@ -50,10 +57,18 @@ struct BulkRecordsSheet: View {
             Picker("Change", selection: $kind) {
                 Text("Rename").tag(BulkKind.rename)
                 Text("Archive").tag(BulkKind.archive)
+                if domain == .inventory { Text("Organise inventory").tag(BulkKind.setField) }
             }
             if kind == .rename {
                 TextField("Find in titles", text: $find).textFieldStyle(.roundedBorder)
                 TextField("Replace with", text: $replacement).textFieldStyle(.roundedBorder)
+            }
+            if kind == .setField {
+                Picker("Field", selection: $organiseField) {
+                    Text("Location").tag("location")
+                    Text("Category").tag("category")
+                }
+                TextField("New value (blank clears it)", text: $organiseValue).textFieldStyle(.roundedBorder)
             }
             Text("\(selected.count) selected")
             if selected.count > 200 { StateNotice(text: "Choose 200 records or fewer.") }
@@ -74,9 +89,17 @@ struct BulkRecordsSheet: View {
     private func previewContent(_ preview: BulkPreview) -> some View {
         VStack(alignment: .leading, spacing: Space.sm) {
             Text(preview.confirmTitle).font(.headline)
+            if preview.kind == .setField, let field = preview.field {
+                Text("Set " + field + " for the listed inventory items.").font(TextStyle.caption)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.sm) {
-                    ForEach(preview.items) { item in Text(item.line) }
+                    ForEach(preview.items) { item in
+                        VStack(alignment: .leading) {
+                            if preview.kind == .setField { Text(item.title).font(.headline) }
+                            Text(item.line)
+                        }
+                    }
                     ForEach(Array(preview.leftAlone.enumerated()), id: \.offset) { _, item in
                         Text("\(rows.first { $0.id == item.id }?.title ?? "Selected record"): \(item.reason)")
                     }
@@ -91,7 +114,13 @@ struct BulkRecordsSheet: View {
         busy = true
         message = nil
         defer { busy = false }
-        let change = kind == .rename ? ["find": find, "replace": replacement] : [:]
+        let change: [String: String]
+        switch kind {
+        case .rename: change = ["find": find, "replace": replacement]
+        case .archive: change = [:]
+        case .setField:
+            change = ["field": organiseField, "value": organiseValue.split(whereSeparator: \.isWhitespace).joined(separator: " ")]
+        }
         do { preview = try await model.previewBulk(domain, kind: kind, selected: selected, change: change) }
         catch { message = (error as? AtlasError)?.message ?? "Atlas could not prepare a preview." }
     }

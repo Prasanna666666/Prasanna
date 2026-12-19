@@ -67,12 +67,31 @@ public enum LaunchState: Equatable {
 
     /// Resolves the owner's identity from a provider. A failure is kept as a launch state, never discarded.
     public static func resolveIdentity<Identity>(_ provider: () throws -> Identity) -> (identity: Identity?, state: LaunchState?) {
-        do { return (try provider(), nil) } catch { return (nil, .identityUnavailable(identityFailureMessage)) }
+        do { return (try provider(), nil) }
+        catch AtlasError.local(let code) where code == "keychain_interaction_required" { return (nil, .needsOwnerSignIn) }
+        catch { return (nil, .identityUnavailable(identityFailureMessage)) }
+    }
+
+    /// Authenticate before showing the app. A new installation gets one enrollment attempt, never a loop.
+    @MainActor
+    public static func readOwnerConsent<Consent>(
+        canEnrol: Bool, read: () async throws -> Consent, enrol: () async throws -> Void
+    ) async throws -> Consent {
+        do { return try await read() }
+        catch AtlasError.core(let code) where canEnrol && code == "unauthenticated" {
+            try await enrol()
+            return try await read()
+        }
     }
 
     /// Maps the launcher's failure text to a launch state.
     public static func from(launchError text: String) -> LaunchState {
-        text.contains("needs owner sign-in") ? .needsOwnerSignIn : .coreUnavailable(UnavailableReason.coreUnreachable.message)
+        if text == "bundled runtime unavailable" {
+            return .coreUnavailable("This copy of Atlas is incomplete. Reinstall Atlas and open it again.")
+        }
+        if text.contains("needs owner sign-in") { return .needsOwnerSignIn }
+        if text.contains("private_socket_unavailable") { return .coreUnavailable("Atlas couldn’t open its private connection on this Mac.") }
+        return .coreUnavailable(UnavailableReason.coreUnreachable.message)
     }
 }
 

@@ -192,3 +192,234 @@ def test_a_model_whose_import_record_does_not_verify_is_not_available(world):
     record.write_text(json.dumps({**json.loads(record.read_text()), "mac": "0" * 64}))
     assert not store.is_imported("primary-1")
     assert _by_id(world.client().capabilities())[("model", "primary-1")] == ("not_installed", False)
+
+
+def test_signed_capabilities_distinguish_local_limited_and_connector_gated_actions(tmp_path):
+    from atlas_core.api import Request
+    from atlas_core.connectors import MemorySecrets
+    from atlas_core.identity import sign_request
+
+    class Bridge:
+        def check(self, credentials):
+            return "ok"
+
+    w = OpsWorld(tmp_path, secrets=MemorySecrets(), connector_adapters={"home": Bridge()})
+    core = w.build()
+    try:
+        path = "/v1/capabilities"
+
+        def report(client="client-mac-0001", key=w.key):
+            headers = sign_request(key, client, "GET", path, b"", w.clock(), version="1.1")
+            return core.api.handle(Request("GET", path, headers))
+
+        def rows():
+            response = report()
+            assert response.status == 200
+            body = json.loads(response.body)
+            contracts.validate("CapabilityList", body, "1.1")
+            return _by_id(body["capabilities"])
+
+        first = rows()
+        assert first[("action", "home.control_device")] == ("not_connected", False)
+        assert first[("action", "home.unlock_door")] == ("not_connected", True)
+        assert first[("feature", "calculator")] == ("available", False)
+        assert first[("feature", "local_health_csv")] == ("not_set_up", False)
+        assert first[("future", "live_sports_feeds")] == ("not_built", False)
+        assert report("phone-device-0001", w.device_key).status == 403
+        core.connectors.link("home", {"address": "https://synthetic.invalid", "token": "fixture"})
+        linked = rows()
+        assert linked[("connector", "home")] == ("connected", False)
+        assert linked[("action", "home.unlock_door")] == ("available", True)
+        assert linked[("feature", "home_energy_report")] == ("available", False)
+        core.connectors.unlink("home")
+        assert rows()[("action", "home.unlock_door")] == ("not_connected", True)
+    finally:
+        w.close()
+
+
+def test_storage_pressure_is_a_kept_content_free_and_muteable_category(tmp_path):
+    from atlas_core.watchers import storage_pressure
+
+    center = centre(tmp_path)
+    (alert,) = storage_pressure("critical", NOON)
+    assert center.offer(alert) == "delivered"
+    body = center.listing()
+    contracts.validate("NotificationList", body, "1.1")
+    (item,) = body["notifications"]
+    assert item["kind"] == "storage_pressure" and item["suggested_action"] is None
+    center.set_category("storage_pressure", False)
+    (update,) = storage_pressure("low", NOON)
+    assert center.offer(update) == "muted"
+    assert len(center.listing()["notifications"]) == 1
+
+
+def test_recent_lexically_earlier_notification_id_is_retained_across_restart(tmp_path, monkeypatch):
+    from atlas_core import watchers
+
+    monkeypatch.setattr(watchers, "MAX_SEEN", 2)
+    center = centre(tmp_path)
+    for key in ("zz-prior", "mm-later", "aa-newest"):
+        assert center.offer(Notification("bill_due", "tx-1", "normal", key)) == "delivered"
+    reopened = centre(tmp_path)
+    assert reopened.offer(Notification("bill_due", "tx-1", "normal", "aa-newest")) == "duplicate"
+    assert reopened.offer(Notification("bill_due", "tx-1", "normal", "mm-later")) == "duplicate"
+
+
+def test_signed_capabilities_require_an_everyday_model_not_a_research_only_model(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from test_first_use_workflow import _api
+
+    w = OpsWorld(tmp_path)
+    try:
+        primary = w.manifest.get("primary-1")
+        deep = replace(primary, model_id="deep-test-only", role="deep")
+        core = w.build()
+        call = _api(w, core)
+        assert _by_id(call("GET", "/v1/capabilities")["capabilities"])[("feature", "everyday_local_model")] == ("available", False)
+        monkeypatch.setattr(w.manifest, "entries", lambda: [deep, primary])
+        monkeypatch.setattr(core.models, "is_available", lambda model_id: model_id == deep.model_id)
+        result = _by_id(call("GET", "/v1/capabilities")["capabilities"])
+        assert result[("model", deep.model_id)] == ("available", False)
+        assert result[("model", primary.model_id)] == ("not_installed", False)
+        assert result[("feature", "everyday_local_model")] == ("not_installed", False)
+    finally:
+        w.close()
+
+
+def test_owner_refusal_and_unsaved_notification_changes_do_not_change_journal_or_view(tmp_path, monkeypatch):
+    center = centre(tmp_path)
+    assert center.offer(CONFLICT) == "delivered"
+    nid = notification_id(CONFLICT.dedupe_key)
+    expected = center.listing()
+    for operation in (
+        lambda: center.dismiss(nid, owner_active=lambda: False),
+        lambda: center.set_category("calendar_conflict", False, owner_active=lambda: False),
+    ):
+        with pytest.raises(CoreError, match="forbidden"):
+            operation()
+    assert center.listing() == expected
+
+    def disk_full():
+        raise OSError("fixture disk full")
+
+    monkeypatch.setattr(center, "_save", disk_full)
+    with pytest.raises(CoreError, match="internal_error"):
+        center.read(nid)
+    with pytest.raises(CoreError, match="internal_error"):
+        center.set_category("calendar_conflict", False)
+    assert center.listing() == centre(tmp_path).listing() == expected
+
+
+@pytest.mark.parametrize("change", ["grant", "owner"])
+def test_signed_notification_list_withholds_items_when_authority_changes_during_encoding(tmp_path, monkeypatch, change):
+    from conftest import KEY
+    from test_first_use_workflow import _api
+
+    from atlas_core.records import InMemoryRecords
+
+    world = OpsWorld(tmp_path, records={"finance": (InMemoryRecords("finance"), KEY + "notice-fixture")})
+    world.clock.now = NOON
+    try:
+        core = world.build()
+        world.enable(core, "finance")
+        grant = core.access.grant_id("finance")
+        assert grant is not None
+        notice = Notification("unusual_transaction", "opaque-synthetic-record", "normal", "synthetic-dedupe", grant_id=grant)
+        assert core.notifications.offer(notice) == "delivered"
+        call = _api(world, core)
+        route = "/v1/notifications"
+        assert call("GET", route)["notifications"][0]["kind"] == notice.kind
+        encode = core.api._reply
+
+        def revoke_after_encoding(status, value, contract, version="1.0"):
+            reply = encode(status, value, contract, version)
+            if contract == "NotificationList":
+                if change == "grant":
+                    core.designation.withdraw("finance", "withdraw-notification-during-reply")
+                else:
+                    world.clients.revoke("client-mac-0001")
+            return reply
+
+        monkeypatch.setattr(core.api, "_reply", revoke_after_encoding)
+        code = 409 if change == "grant" else 403
+        assert "notifications" not in call("GET", route, status=code)
+    finally:
+        world.close()
+
+
+def test_a_banner_is_sent_only_after_the_kept_notification_is_on_disk(tmp_path, monkeypatch):
+    delivered = []
+    center = centre(tmp_path, sent=delivered)
+
+    def cannot_save():
+        raise OSError("fixture disk full")
+
+    with monkeypatch.context() as context:
+        context.setattr(center, "_save", cannot_save)
+        assert center.offer(CONFLICT) == "unavailable"
+        assert delivered == [] and center.listing()["notifications"] == []
+    assert center.offer(CONFLICT) == "delivered"
+    assert delivered == [{"k": CONFLICT.kind, "id": CONFLICT.record_id}]
+    assert centre(tmp_path).offer(CONFLICT) == "duplicate"
+
+
+def test_failed_persistence_of_a_held_notification_keeps_it_held_for_later(tmp_path, monkeypatch):
+    sent = []
+    moment = NIGHT
+    center = centre(tmp_path, clock=lambda: moment, sent=sent)
+    assert center.offer(CONFLICT) == "held"
+    moment = NOON
+
+    def cannot_save():
+        raise OSError("fixture disk full")
+
+    with monkeypatch.context() as context:
+        context.setattr(center, "_save", cannot_save)
+        assert center.release_held() == 0
+        assert center.held == [CONFLICT] and sent == []
+    assert center.release_held() == 1 and len(sent) == 1
+    assert centre(tmp_path).release_held() == 0
+
+
+def test_one_signed_workspace_registry_matches_each_local_record_route_and_persistent_action(tmp_path):
+    from test_first_use_workflow import _api
+
+    from atlas_core.records import LOCAL_EDIT_DOMAINS
+
+    unique = "2026-12-18T10:00:00+00:00"
+    sample = {
+        "calendar": {"starts": unique},
+        "contacts": {"name": "Synthetic contact"},
+        "notes": {"text": "Synthetic note"},
+        "travel": {"starts": unique},
+        "inventory": {"category": "Synthetic item"},
+        "admin": {"status": "open"},
+        "projects": {"status": "open"},
+        "commitments": {"person": "Synthetic person", "status": "open"},
+        "groceries": {"status": "needed"},
+    }
+    assert sample.keys() == LOCAL_EDIT_DOMAINS
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        call = _api(world, core)
+        all_caps = _by_id(call("GET", "/v1/capabilities")["capabilities"])
+        assert {name for (kind, name), (state, _) in all_caps.items() if kind == "records" and state == "available"} == set(sample)
+        for domain, fields in sample.items():
+            assert all_caps[("action", f"{domain}.create")] == ("available", False)
+            assert all_caps[("action", f"{domain}.edit")] == ("available", False)
+            assert all_caps[("action", f"{domain}.archive")] == ("available", False)
+            payload = {"id": f"{domain}-unified", "title": f"Synthetic {domain}", "date": "2026-12-18", "fields": fields}
+            made = call("POST", "/v1/actions", {"action": f"{domain}.create", "idempotency_key": f"workspace-{domain}-create", "payload": payload})
+            assert made["status"] == "done"
+        core.close()
+        core = world.build()
+        call = _api(world, core)
+        for domain, fields in sample.items():
+            shown = call("GET", f"/v1/records/{domain}")
+            assert shown["total"] == 1 and shown["records"][0]["id"] == f"{domain}-unified"
+            assert shown["records"][0]["fields"] == fields
+        assert call("GET", "/v1/records/nonexistent", status=404)["code"] == "not_found"
+    finally:
+        world.close()

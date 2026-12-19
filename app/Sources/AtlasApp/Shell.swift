@@ -1,3 +1,4 @@
+import AppKit
 import AtlasKit
 import SwiftUI
 
@@ -5,27 +6,82 @@ import SwiftUI
 struct RootView: View {
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var showsRecoveryCheck = false
 
     var body: some View {
         Group {
-            if let message = model.launch.message {
-                LaunchView(message: message, showsRetry: model.launch != .startingCore) { Task { await model.retryLaunch() } }
+            if model.replacementSetupPending {
+                ReplacementRestorePanel(model: model)
+            } else if model.importingModelPack {
+                VStack(spacing: Space.md) {
+                    ProgressView(model.modelPackProgress ?? "Setting up the local model…")
+                    Text("Keep Atlas open. This can take several minutes.")
+                }.padding(Space.xl)
+            } else if let message = model.launch.message {
+                VStack(spacing: Space.md) {
+                    LaunchView(message: message, showsRetry: model.launch != .startingCore) { Task { await model.retryLaunch() } }
+                    if model.launch == .needsOwnerSignIn {
+                        Text("Sign in and unlock this Mac locally. If it still says it needs sign-in, choose Try again. Your iPhone can’t start Atlas while the Mac is locked.")
+                            .font(.caption).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let outcome = model.modelPackMessage { Text(outcome).fixedSize(horizontal: false, vertical: true) }
+                    if Launcher.canInspectBackup, model.launch != .startingCore {
+                        Button("Check a backup for recovery…") { showsRecoveryCheck = true }
+                            .sheet(isPresented: $showsRecoveryCheck) { BackupInspectionPanel().atlasForegroundPrivacy(always: true) }
+                    }
+                }
+            } else if model.sourceWithdrawalPending {
+                SourceWithdrawalReviewPanel(model: model)
+                    .task { await model.monitorSourceAccess() }
+            } else if model.appleAccountReviewPending {
+                AppleAccountReviewPanel(model: model)
             } else if model.needsGetStarted {
                 GetStartedView(model: model)
+                    .safeAreaInset(edge: .top) {
+                        if model.replacementSetupOutcome == .restored {
+                            StateNotice(text: ReplacementRestoreOutcome.restored.message).padding(Space.md)
+                        }
+                    }
             } else {
                 Shell(model: model)
+                    .task { await model.monitorSourceAccess() }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if !model.permissionGuide.isEmpty {
+                            HStack {
+                                Text("macOS changed access to \(model.permissionGuide.joined(separator: ", ")). Atlas stopped reading those sources.")
+                                Spacer()
+                                Button("Review source access") { model.select(.settings); model.dismissPermissionGuide() }
+                                Button("Dismiss") { model.dismissPermissionGuide() }
+                            }.padding(Space.md).background(.regularMaterial)
+                        }
+                    }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Atlas")  // the audit found this outer container without a description
         .background(rootBackground)
+        .atlasForegroundPrivacy()
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            model.approvalForegroundEnded()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification)) { _ in
+            Task { await model.resumeAfterLocalSessionUnlock() }
+        }
+        .task(id: model.notificationsOn && !model.needsGetStarted && !model.appleAccountReviewPending && !model.sourceWithdrawalPending) {
+            guard !model.needsGetStarted else { return }
+            guard !model.appleAccountReviewPending, !model.sourceWithdrawalPending else { return }
+            await model.pollNotificationBanners()
+        }
         .sheet(item: approvalBinding) { identity in
-            if let flow = model.approval, flow.summary.approvalID == identity.id {
+            if !model.needsGetStarted, let flow = model.approval, flow.summary.approvalID == identity.id {
                 ApprovalSheet(
                     flow: flow,
                     approve: { Task { await model.approveCurrent(identity.id) } },
-                    decline: { model.declineCurrent(identity.id) }
+                    decline: { Task { await model.declineCurrent(identity.id) } },
+                    close: model.dismissApproval
                 )
+                .atlasForegroundPrivacy(always: true)
             }
         }
     }
@@ -36,12 +92,12 @@ struct RootView: View {
         #if DEBUG
         if ProcessInfo.processInfo.environment["ATLAS_UI_TEST_SYSTEM_BACKGROUND"] == "1" { return Color(nsColor: .windowBackgroundColor) }
         #endif
-        return Theme(scheme).background
+        return Theme(scheme, contrast: contrast).background
     }
 
     /// The sheet is bound to the approval's id so it appears and goes away with the approval.
     private var approvalBinding: Binding<ApprovalIdentity?> {
-        Binding(get: { model.approval.map { ApprovalIdentity(id: $0.summary.approvalID) } }, set: { if $0 == nil { model.dismissApproval() } })
+        Binding(get: { (model.needsGetStarted || model.appleAccountReviewPending || model.sourceWithdrawalPending) ? nil : model.approval.map { ApprovalIdentity(id: $0.summary.approvalID) } }, set: { if $0 == nil { model.dismissApproval() } })
     }
 }
 
@@ -64,43 +120,126 @@ struct LaunchView: View {
 struct Shell: View {
     @ObservedObject var model: AppModel
     @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var opensPalette = false
+    @State private var sheetEvidenceRequest: UUID?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         GeometryReader { geometry in
             let layout = NavigationLayout.forWidth(Double(geometry.size.width))
+            let request = model.evidenceRequest
+            let narrowRequest = layout.inspectorIsTrailingColumn ? nil : request
+            // Once presented as a sheet, keep this exact request in its native sheet.
+            // Widening the parent must not dismiss the evidence or reset VoiceOver focus.
+            let presentsEvidenceSheet = request != nil && (narrowRequest != nil || sheetEvidenceRequest == request)
             NavigationSplitView(columnVisibility: $columns) {
-                List(Sidebar.destinations(model.availability), id: \.self, selection: Binding(get: { Optional(model.selection) }, set: { if let value = $0 { model.select(value) } })) { destination in
+                List(Sidebar.workspace(model.availability, selection: model.selection), id: \.self, selection: Binding(get: { Optional(model.selection) }, set: { if let value = $0, value != model.selection { model.navigateWorkspace(value) } })) { destination in
                     Label(destination.title, systemImage: destination.symbol).tag(destination)
                 }
                 .navigationSplitViewColumnWidth(min: 180, ideal: Metrics.sidebarWidth, max: 280)
                 .accessibilityLabel("Navigation")
+                .accessibilityIdentifier("atlas-workspace-navigation")
+                .accessibilityHint("Choose an area. All areas are also available from the Go menu.")
             } detail: {
                 HStack(spacing: 0) {
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if layout.inspectorIsTrailingColumn, model.selectedCitation != nil {
+                    if request != nil, !presentsEvidenceSheet {
                         Divider()
-                        EvidenceInspector(citation: model.selectedCitation, state: model.evidence, close: model.closeEvidence).frame(width: Metrics.inspectorWidth)
+                        evidenceInspector.frame(width: Metrics.inspectorWidth)
+                            .atlasForegroundPrivacy(always: true)
                     }
                 }
-                .sheet(isPresented: Binding(get: { !layout.inspectorIsTrailingColumn && model.selectedCitation != nil }, set: { if !$0 { model.closeEvidence() } })) {
-                    EvidenceInspector(citation: model.selectedCitation, state: model.evidence, close: model.closeEvidence).frame(minWidth: 420, minHeight: 320)
+                .sheet(isPresented: Binding(get: {
+                    presentsEvidenceSheet && model.evidenceRequest == request
+                }, set: { presented in
+                    // A late dismissal callback must not close a replacement citation.
+                    if !presented, let request, model.evidenceRequest == request { model.closeEvidence() }
+                })) {
+                    if model.evidenceRequest == request, request != nil {
+                        evidenceInspector.frame(minWidth: 420, minHeight: 320)
+                            .atlasForegroundPrivacy(always: true)
+                    }
                 }
             }
-            .onChange(of: layout) { _, newLayout in columns = newLayout.sidebarIsCompact ? .detailOnly : .automatic }
+            .onChange(of: narrowRequest, initial: true) { _, value in
+                if let value { sheetEvidenceRequest = value }
+            }
+            .onChange(of: layout, initial: true) { _, newLayout in columns = newLayout.sidebarIsCompact ? .detailOnly : .automatic }
         }
-        .background(Theme(scheme).background)
+        .onChange(of: model.availability) { _, _ in model.reconcileWorkspaceNavigation() }
+        .background(Theme(scheme, contrast: contrast).background)
+        .safeAreaInset(edge: .bottom) {
+            if let phase = model.runningPhase, model.selection != .ask {
+                HStack {
+                    Label("Ask Atlas: " + phase.label, systemImage: phase.symbol)
+                    Spacer()
+                    Button("Open question") { model.select(.ask) }
+                    Button("Stop") { Task { await model.cancel() } }
+                }.padding(Space.md).background(.regularMaterial)
+            }
+        }
+        .toolbar {
+            if model.canReturnToSpaceQuestion {
+                ToolbarItem(placement: .automatic) {
+                    Button("Back to question", action: model.returnToSpaceQuestion)
+                }
+            }
+            ToolbarItemGroup(placement: .automatic) {
+                Button { model.navigateWorkspace(.activity) } label: { Label("All activity", systemImage: Destination.activity.symbol) }
+                    .help("Review questions, updates and decisions")
+                Button { model.navigateWorkspace(.settings) } label: { Label("Settings", systemImage: Destination.settings.symbol) }
+                    .help("Review privacy, sources and this Mac")
+            }
+            ToolbarItem(placement: .automatic) {
+                Button { opensPalette = true } label: { Label("Find in Atlas", systemImage: "magnifyingglass") }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .help("Find an area or prepare a search (Command-K)")
+            }
+        }
+        .sheet(isPresented: $opensPalette) { CommandPalettePanel(model: model).atlasForegroundPrivacy() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            model.closeEvidence()
+        }
+    }
+
+    private var evidenceInspector: some View {
+        let request = model.evidenceRequest
+        return EvidenceInspector(citation: model.selectedCitation, state: model.evidence, revealNotice: model.evidenceRevealNotice,
+                                 reveal: {
+                                     guard let request else { return }
+                                     Task { await model.revealEvidenceDocument(request: request) }
+                                 }, close: {
+                                     if let request, model.evidenceRequest == request { model.closeEvidence() }
+                                 },
+                                 saveMemory: { text in
+                                     guard let request else { return false }
+                                     return await model.saveCitedMemory(text, request: request)
+                                 },
+                                 loadContext: {
+                                     guard let request else { return nil }
+                                     return await model.loadCitationContext(request: request)
+                                 },
+                                 pinSpaceTitle: model.evidenceSpaceTitle,
+                                 pinSpace: {
+                                     guard let request else { return false }
+                                     return await model.pinSpaceEvidence(request: request)
+                                 }, selectedAttachments: model.selectedMailAttachmentControls(request: request))
+            .id(request)
     }
 
     @ViewBuilder private var detail: some View {
-        switch model.selection {
+        switch Sidebar.restored(model.selection.restorationKey, in: model.availability) {
         case .home: HomeView(model: model)
         case .ask: AskView(model: model)
+        case .explore: ExploreView(model: model)
         case .activity: ActivityView(model: model)
         case .settings: SettingsView(model: model)
         case .library: LibraryView(model: model)
         case .lifeArea(let name):
-            if let domain = OwnDomain(areaTitle: name) { RecordsView(model: model, domain: domain) } else if name == SourceNames.title("finance") { FinanceAreaView(model: model) } else if name == SourceNames.title("health") { HealthAreaView(model: model) } else if name == "Connections" { ConnectionsView(model: model) } else if name == "Web" { WebView(model: model) } else { StateNotice(text: UnavailableReason.notAvailableYet.message).padding(Space.xl) }
+            if let domain = OwnDomain(areaTitle: name) { RecordsView(model: model, domain: domain).id(domain) } else if name == SourceNames.title("finance") { FinanceAreaView(model: model) } else if name == SourceNames.title("health") { HealthAreaView(model: model) } else if name == SourceNames.title("photos"), let grant = model.photoGrantID { PhotoTimelinePanel(readPage: model.readPhotoPage, readPreview: model.readLocalPhotoPreview, describe: model.describeLocalPhoto, readVideo: model.readLocalVideo, readOriginal: model.prepareOriginalPhoto, checkExport: model.exportPhotoStillAllowed,
+                                                                                                                                          checkRow: model.checkPhotoRow, scanArchive: model.scanWholePhotoArchive,
+                                                                                                                                          clearIndex: model.clearPhotoTopicIndex).id(grant) } else if name == "Connections" { ConnectionsView(model: model) } else if name == "Web" { WebView(model: model) } else { StateNotice(text: UnavailableReason.notAvailableYet.message).padding(Space.xl) }
         }
     }
 }

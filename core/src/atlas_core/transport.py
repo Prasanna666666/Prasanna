@@ -6,9 +6,11 @@ Linux (SO_PEERCRED) and macOS (LOCAL_PEERCRED) are both exercised by the CI test
 
 from __future__ import annotations
 
+import errno
 import os
 import socket
 import socketserver
+import stat
 import struct
 import sys
 import threading
@@ -27,6 +29,10 @@ SOCKET_MODE, DIR_MODE = 0o600, 0o700
 READ_TIMEOUT = 15.0  # seconds a client may stay silent while sending its request; the stream of a long answer is not affected (the server only writes there)
 MAX_LENGTH_DIGITS = len(str(MAX_BODY_BYTES))  # a longer number cannot be within the cap (and is never converted, so a huge one cannot raise)
 MAX_CONNECTIONS = 64  # simultaneous connections served; one owner, so this is generous, and the rest are closed unserved
+
+
+class PrivateSocketUnavailable(OSError):
+    """The Core couldn't safely bind the private local socket."""
 
 
 def peer_uid(sock: socket.socket) -> int | None:
@@ -97,6 +103,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         return body if len(body) == length else None
 
     def _reply(self, response: Response) -> None:
+        response = response.for_delivery()
         self.send_response(response.status)
         for key, value in response.headers.items():
             self.send_header(key, value)
@@ -191,13 +198,20 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 def _answers(path: Path) -> bool:
     """True if something is listening on this Unix socket path right now."""
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    probe.settimeout(2)
     try:
-        return probe.connect_ex(str(path)) == 0  # refused, no such file, not a socket: nobody is listening
-    except OSError:
-        return False
+        probe.settimeout(2)
+        code = probe.connect_ex(str(path))
+        if code == 0:
+            return True
+        if code in {errno.ECONNREFUSED, errno.ENOENT, errno.ENOTSOCK}:
+            return False
+        raise OSError(code, "the Core socket could not be checked safely")
     finally:
         probe.close()
+
+
+def _owned_socket_node(info: os.stat_result) -> bool:
+    return stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid()
 
 
 def serve_unix(
@@ -215,11 +229,31 @@ def serve_unix(
             f"The Core socket path is {len(os.fsencode(sock_path))} bytes; a Unix socket path may be at most {MAX_SOCKET_PATH} on this system. Use a shorter data folder."
         )
     sock_path.parent.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
-    os.chmod(sock_path.parent, DIR_MODE)
+    fd = os.open(sock_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if os.fstat(fd).st_uid != os.getuid():
+            raise OSError("the Core socket directory must be owned by this user")
+        os.fchmod(fd, DIR_MODE)
+    finally:
+        os.close(fd)
     if os.path.lexists(sock_path):
+        existing = sock_path.lstat()
+        if stat.S_ISLNK(existing.st_mode):
+            raise OSError("the Core socket must not be a symbolic link")
+        if not _owned_socket_node(existing):
+            raise OSError("the existing path is not a socket owned by this user; it was left unchanged")
         if _answers(sock_path):
             raise OSError("a Core is already answering on this socket; it is not replaced")  # never unlink a live owner's socket
+        fresh = sock_path.lstat()
+        if (existing.st_dev, existing.st_ino, existing.st_ctime_ns) != (fresh.st_dev, fresh.st_ino, fresh.st_ctime_ns):
+            raise OSError("the Core socket changed while it was being checked")
         sock_path.unlink()  # a leftover file nothing listens on
     server = UnixServer(str(sock_path), make_handler(api, allowed_uids if allowed_uids is not None else [os.getuid()], read_timeout), max_connections)
-    os.chmod(sock_path, SOCKET_MODE)
+    try:
+        if not _owned_socket_node(sock_path.lstat()):
+            raise OSError("the Core socket was replaced after binding")
+        os.chmod(sock_path, SOCKET_MODE)
+    except OSError:
+        server.server_close()
+        raise
     return server

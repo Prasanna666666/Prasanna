@@ -44,4 +44,14 @@ final class HealthTests: XCTestCase {
         guard case .unavailable(.unknownState) = HealthOutcome.from(["state": "whatever"]) else { return XCTFail() }
         guard case .unavailable(.unknownState) = HealthOutcome.from(["state": "ready", "measures": []]) else { return XCTFail() }  // ready without figures fails safe
     }
+    func testFilteredSummaryRequiresADateRangeFromTheCore() {
+        guard case .unavailable(.unknownState) = HealthOutcome.from(["state": "empty"], requested: .week) else {
+            return XCTFail("an older reader must not label all readings as one week")
+        }
+        let result = HealthOutcome.from([
+            "state": "empty", "period": ["from": "2026-12-08", "through": "2026-12-14"]
+        ], requested: .week)
+        guard case .empty = result else { return XCTFail("expected empty selected period") }
+    }
+
 }

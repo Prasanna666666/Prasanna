@@ -182,3 +182,28 @@ def test_an_amount_whose_integer_part_looks_like_a_year_is_still_checked():
     assert unproven_figures("Paid 1999.00 on 2026-10-05.", ["amount 1999.00 date 2026-10-05"]) == []
     assert unproven_figures("Paid 1999.01 on 2026-10-05.", ["amount 1999.00 date 2026-10-05"]) == [1999.01]
     assert unproven_figures("In 2026 you spent 850.00, due 14.03.2027.", ["spent 850.00"]) == []  # a bare year and a dotted date are dates
+
+
+def test_explicit_units_require_evidence_with_same_unit_and_signed_decimal():
+    from kit.audit import unproven_marked_figures as audit
+
+    assert audit("Used 5 kWh and 2 W", ["Used 5 Wh and 2 Wh"]) == [2.0, 5.0]
+    assert audit("50 kg", ["50", "height in kg"]) == [50.0]
+    assert audit("30 m² and 1 mW", ["30 m³ and 1 MW"]) == [1.0, 30.0]
+    assert audit("Saved 20%", ["saved 20.00 %"]) == []
+    assert audit("EUR -4.25", ["amount EUR (4.25)"]) == []
+    assert audit("USD 5", ["cost $5"]) == [5.0]
+    assert audit("$5 CAD", ["charged CAD 5"]) == []
+    assert audit("JPY 5800", ["支払総額は５８００円です。"]) == []
+    assert audit("₹४,५२,०००", ["due INR 452000"]) == []
+    assert audit("€5 USD", ["due USD 5", "due €5"]) == [5.0]
+
+
+def test_currency_sign_before_symbol_and_accounting_sign_keep_exact_polarity():
+    from kit.audit import unproven_figures, unproven_marked_figures
+
+    for audit in (unproven_figures, unproven_marked_figures):
+        assert audit("−€4.25", ["amount EUR -4.25"]) == []
+        assert audit("−€4.25", ["amount EUR 4.25"]) == [-4.25]
+        assert audit("EUR -4.25", ["amount (€4.25)"]) == []
+        assert audit("EUR 4.25", ["amount (€4.25)"]) == [4.25]

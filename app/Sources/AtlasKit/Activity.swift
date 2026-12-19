@@ -1,8 +1,8 @@
 import Foundation
 
 /// One chronological surface for tasks, updates, risks, decisions and actions (UI/UX specification 4.7). Only real events appear; nothing is invented to fill the space.
-public struct ActivityItem: Identifiable, Equatable {
-    public enum Kind: Equatable { case task, update, risk, decision, action }
+public struct ActivityItem: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case task, update, risk, decision, action }
 
     public let id: String
     public let kind: Kind
@@ -10,11 +10,12 @@ public struct ActivityItem: Identifiable, Equatable {
     public let detail: String
     public let date: Date
     public let needsAttention: Bool
+    public let destination: Destination?
     /// Items with the same key are one event (a notification and the task it came from must not appear twice).
     public let dedupeKey: String
 
-    public init(id: String, kind: Kind, title: String, detail: String, date: Date, needsAttention: Bool = false, dedupeKey: String? = nil) {
-        self.id = id; self.kind = kind; self.title = title; self.detail = detail; self.date = date; self.needsAttention = needsAttention; self.dedupeKey = dedupeKey ?? id
+    public init(id: String, kind: Kind, title: String, detail: String, date: Date, needsAttention: Bool = false, dedupeKey: String? = nil, destination: Destination? = nil) {
+        self.id = id; self.kind = kind; self.title = title; self.detail = detail; self.date = date; self.needsAttention = needsAttention; self.dedupeKey = dedupeKey ?? id; self.destination = destination
     }
 
     /// The symbol that goes with the label (status never relies on colour alone).
@@ -65,16 +66,77 @@ extension ActivityItem {
         guard let key = raw["key"] as? String, let detail = raw["title"] as? String else { return nil }
         switch raw["kind"] as? String {
         case "calendar_conflict":
-            return ActivityItem(id: "attention-" + key, kind: .risk, title: "Two events overlap", detail: detail, date: now, needsAttention: true, dedupeKey: key)
+            return ActivityItem(id: "attention-" + key, kind: .risk, title: "Two events overlap", detail: detail, date: now, needsAttention: true, dedupeKey: key, destination: .lifeArea(OwnDomain.calendar.title))
         case "possible_duplicate":  // reported by the Core, never merged: the owner decides whether to archive one (UC-L23)
-            return ActivityItem(id: "attention-" + key, kind: .decision, title: "Possibly recorded twice", detail: detail, date: now, needsAttention: true, dedupeKey: key)
+            let area = (raw["area"] as? String).flatMap(OwnDomain.init(rawValue:))
+            let destination = [OwnDomain.calendar, .contacts].first(where: { $0 == area }).map { Destination.lifeArea($0.title) }
+            return ActivityItem(id: "attention-" + key, kind: .decision, title: "Possibly recorded twice", detail: detail,
+                                date: now, needsAttention: true, dedupeKey: key, destination: destination)
         case "storage_pressure":  // content-free from the Core (its level only): the words are the app's own, and the details are in Settings (UC-044, UC-L24)
             let critical = raw["record_id"] as? String == "critical"
             return ActivityItem(
                 id: "attention-" + key, kind: .risk, title: critical ? "This Mac is nearly out of space" : "This Mac is running low on space",
-                detail: "Atlas has paused work that can wait. Nothing was deleted. Settings shows what Atlas keeps.", date: now, needsAttention: true, dedupeKey: key)
+                detail: "Atlas has paused work that can wait. Nothing was deleted. Settings shows what Atlas keeps.", date: now, needsAttention: true, dedupeKey: key, destination: .settings)
         default:
             return nil
         }
+    }
+}
+
+
+public struct PaperworkDeadlineCounts: Equatable, Sendable {
+    public let overdue: Int
+    public let today: Int
+    public let nextSevenDays: Int
+
+    public init?(_ raw: Any?) {
+        guard let fields = raw as? [String: Int], Set(fields.keys) == Set(["overdue", "today", "next_seven_days"]),
+              let overdue = fields["overdue"], overdue >= 0, let today = fields["today"], today >= 0,
+              let next = fields["next_seven_days"], next >= 0 else { return nil }
+        self.overdue = overdue
+        self.today = today
+        self.nextSevenDays = next
+    }
+
+    public var headline: String? {
+        let segments: [String?] = [
+            overdue > 0 ? "\(overdue) overdue" : nil,
+            today > 0 ? "\(today) due today" : nil,
+            nextSevenDays > 0 ? "\(nextSevenDays) due in the next 7 days" : nil,
+        ]
+        let text = segments.compactMap { $0 }.joined(separator: ", ")
+        return text.isEmpty ? nil : "Paperwork: " + text
+    }
+}
+
+public struct HomeAttentionSnapshot: Sendable {
+    public let items: [ActivityItem]
+    public let paperwork: PaperworkDeadlineCounts?
+    public let more: Bool
+}
+
+public struct HomeSignal: Equatable {
+    public enum Kind: Equatable { case storage, overdue, pendingApproval, dueToday }
+    public let kind: Kind
+    public let message: String
+    public let action: String
+    public let destination: Destination
+
+    public static func choose(attention: [ActivityItem], paperwork: PaperworkDeadlineCounts?, pendingApprovals: Int?) -> Self? {
+        if let critical = attention.first(where: { $0.dedupeKey.hasPrefix("storage_pressure:critical:") }) {
+            return Self(kind: .storage, message: critical.title, action: "Review storage", destination: .settings)
+        }
+        let admin = Destination.lifeArea(OwnDomain.admin.title)
+        if let paperwork, paperwork.overdue > 0, let headline = paperwork.headline {
+            return Self(kind: .overdue, message: headline, action: "Review paperwork", destination: admin)
+        }
+        if let pendingApprovals, pendingApprovals > 0 {
+            return Self(kind: .pendingApproval, message: "There are decisions ready for your review.",
+                        action: "Review pending decisions", destination: .activity)
+        }
+        if let paperwork, paperwork.today > 0, let headline = paperwork.headline {
+            return Self(kind: .dueToday, message: headline, action: "Review paperwork", destination: admin)
+        }
+        return nil
     }
 }

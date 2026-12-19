@@ -435,7 +435,7 @@ def test_a_backup_file_swapped_after_verification_is_caught_and_nothing_is_left_
     a_core_with_a_finished_task(world)
     folder = make_backup(world, tmp_path)
     target, provisioned = tmp_path / "restore-swap", []
-    real_verify = backup_module.verify_backup
+    real_verify = backup_module._verify_manifest
 
     def swap_after_verify(*args, **kwargs):
         result = real_verify(*args, **kwargs)
@@ -446,7 +446,7 @@ def test_a_backup_file_swapped_after_verification_is_caught_and_nothing_is_left_
         victim.write_bytes(victim.read_bytes()[:-1] + bytes([victim.read_bytes()[-1] ^ 1]))  # same size, one bit changed
         return result
 
-    monkeypatch.setattr(backup_module, "verify_backup", swap_after_verify)
+    monkeypatch.setattr(backup_module, "_verify_manifest", swap_after_verify)
     with pytest.raises(BackupError) as refused:
         restore_backup(folder, PASS, target, provision_keys=provisioned.append)
     assert refused.value.code == "hash_mismatch" and provisioned == [] and _empty(target)
@@ -480,9 +480,9 @@ def test_a_restore_leaves_no_active_device_the_owner_cannot_see_or_revoke(world,
     clients.write_text(
         json.dumps(
             {
-                "owner-1": {"key": "AA==", "owner": True, "revoked": False},
-                "phone-1": {"key": "AA==", "owner": False, "revoked": False},
-                "phone-2": {"key": "AA==", "owner": False, "revoked": False},
+                "owner-1": {"key": "A" * 43 + "=", "owner": True, "revoked": False},
+                "phone-1": {"key": "A" * 43 + "=", "owner": False, "revoked": False},
+                "phone-2": {"key": "A" * 43 + "=", "owner": False, "revoked": False},
             }
         )
     )
@@ -754,3 +754,416 @@ def test_an_action_key_replayed_after_a_restore_never_runs_its_action_again(tmp_
     manifest = json.loads((folder / "manifest.json").read_text())  # the journals are in the inventory, restored, and hold no payload content
     assert {"actions-idempotency.jsonl", "actions-approvals.jsonl"} <= set(manifest["files"]) & set(report.files)
     assert b"alex@example.invalid" not in (folder / "actions-idempotency.jsonl").read_bytes() + (folder / "actions-approvals.jsonl").read_bytes()
+
+
+def test_portable_drill_binds_the_marker_to_the_restored_snapshot_and_replaces_a_link(tmp_path, monkeypatch):
+    from atlas_core import backup as b
+
+    world = World(tmp_path)
+    try:
+        core = world.build()
+        data_dir = core.config.data_dir
+        folder = create_backup(data_dir, tmp_path / "verified", db_keys=DB_KEYS, keys=BUNDLE, passphrase=PASS, clock=NOW)
+        import hashlib
+
+        manifest = json.loads((folder / b.MANIFEST).read_text())
+        expected = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        original = b.restore_backup
+
+        def replace_manifest_after_restore(*args, **kwargs):
+            result = original(*args, **kwargs)
+            (folder / b.MANIFEST).write_text("{}")
+            return result
+
+        monkeypatch.setattr(b, "restore_backup", replace_manifest_after_restore)
+        private = tmp_path / "unchanged"
+        private.write_text("unchanged")
+        marker = data_dir / b.DRILL_FILE
+        marker.symlink_to(private)
+        assert not b.drill_passed(data_dir, NOW)
+        assert b.run_restore_drill(folder, PASS, tmp_path / "scratch", data_dir, NOW).ok
+        assert not marker.is_symlink() and private.read_text() == "unchanged"
+        assert json.loads(marker.read_text())["manifest_sha256"] == expected
+        assert b.drill_passed(data_dir, NOW)
+        assert not list(data_dir.glob(".atlas-drill-*"))
+    finally:
+        world.close()
+
+
+def test_portable_restore_preserves_original_error_if_asset_vanishes_before_copy(tmp_path, monkeypatch):
+    from atlas_core import backup as b
+
+    world = World(tmp_path)
+    try:
+        core = world.build()
+        folder = create_backup(core.config.data_dir, tmp_path / "verified", db_keys=DB_KEYS, keys=BUNDLE, passphrase=PASS, clock=NOW)
+        target = tmp_path / "restore-candidate"
+        target.mkdir()
+        provisioned = []
+        real = b._verify_manifest
+
+        def vanish_after_verification(*args, **kwargs):
+            result = real(*args, **kwargs)
+            (folder / "tasks.db").unlink()
+            return result
+
+        monkeypatch.setattr(b, "_verify_manifest", vanish_after_verification)
+        with pytest.raises(BackupError) as refused:
+            restore_backup(folder, PASS, target, provision_keys=provisioned.append)
+        assert refused.value.code == "missing_file"
+        assert provisioned == [] and _empty(target)
+    finally:
+        world.close()
+
+
+def test_replacement_restore_requires_the_fresh_device_code_without_reviving_old_clients(tmp_path):
+    import base64
+
+    from test_first_use_workflow import CLIENT, SETUP_CODE, _api
+    from test_maintenance import cli
+
+    from atlas_core.api import Request
+    from atlas_core.identity import sign_request
+    from atlas_core.records import Record
+    from atlas_core.recordstore import RecordStore
+
+    previous = "previous-mac-0001"
+    (tmp_path / "old").mkdir()
+    old = World(tmp_path / "old", durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        core = old.build()
+        core.clients.register(previous, old.key.public_key(), owner=True)
+        core.clients.register("phone-before-restore", old.key.public_key())
+        old.enable(core, "documents")
+        stored = RecordStore(core.config.data_dir / "edits.db", KEY + "e", frozenset({"notes"}))
+        try:
+            stored.create(Record("restored-note-1", "notes", "2026-10-01", "Checked restored note", {"text": "Synthetic contents"}))
+        finally:
+            stored.close()
+        folder = create_backup(core.config.data_dir, tmp_path / "backups", db_keys={**DB_KEYS, "edits.db": KEY + "e"}, keys=BUNDLE, passphrase=PASS, clock=NOW)
+    finally:
+        old.close()
+
+    target = tmp_path / "new" / "core"
+    args = ["restore-replacement", str(folder), str(target)]
+    assert cli(args, passphrase="incorrect replacement phrase")[0] == 1
+    assert not target.exists()
+    code, line, keys = cli(args)
+    assert code == 0 and "re-enrol on this Mac" in line and keys["db:tasks.db"] == DB_KEYS["tasks.db"]
+    restored_store = RecordStore(target / "edits.db", keys["db:edits.db"], frozenset({"notes"}))
+    try:
+        assert restored_store.get("restored-note-1").record.fields["text"] == "Synthetic contents"
+    finally:
+        restored_store.close()
+    old_rows = json.loads((folder / "clients.json").read_text())
+    new_rows = json.loads((target / "clients.json").read_text())
+    assert old_rows[previous]["revoked"] is False and all(row["revoked"] for row in new_rows.values())
+    assert new_rows.keys() == old_rows.keys()
+    assert cli(args)[0] == 1  # neither the same backup nor the replacement flag can overwrite an initialized target
+
+    fresh_code = SETUP_CODE + "-replacement"
+    fresh = World(target.parent, durable_clients=True, bootstrap_code=fresh_code)
+    try:
+        fresh_core = fresh.build()
+        assert not fresh_core.clients.has_owner()
+        call = _api(fresh, fresh_core)
+        enrol = {"client_id": CLIENT, "role": "owner", "public_key": base64.b64encode(fresh.key.public_key().public_bytes_raw()).decode()}
+        call("POST", "/v1/enrol", {**enrol, "bootstrap_code": SETUP_CODE}, status=401, signed=False)
+        call("POST", "/v1/enrol", {**enrol, "bootstrap_code": fresh_code}, status=201, signed=False)
+        assert call("GET", "/v1/consent")["grants"] == []
+        headers = sign_request(old.key, previous, "GET", "/v1/consent", b"", fresh.clock(), version="1.1")
+        assert fresh_core.api.handle(Request("GET", "/v1/consent", headers)).status == 403
+        fresh_core.close()
+        reopened = fresh.build()
+        assert _api(fresh, reopened)("GET", "/v1/consent")["grants"] == []
+    finally:
+        fresh.close()
+
+
+def test_encrypted_restore_rehearsal_uses_signed_requests_without_reusing_old_identity_or_source_grant(tmp_path):
+    """Keep the live-socket tests; this additionally verifies the real encrypted stores and signed API in-process."""
+    from conftest import request
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from test_first_use_workflow import CLIENT, _api
+
+    from atlas_core.api import Request
+    from atlas_core.identity import ClientRegistry, sign_request
+
+    world = World(tmp_path, durable_clients=True)
+
+    def index_documents(core):
+        index = core.indexes["documents"]
+        index.scan()
+        while index.run(20)["pending"]:
+            pass
+
+    def ask(core, call, key):
+        objective, scope = world.question("en-total")
+        task = call("POST", "/v1/tasks", request(scope=scope, objective=objective, key=key), status=201)
+        task_id = task["task_id"]
+        assert core.service.run(task_id)["state"] == "completed"
+        answer = call("GET", f"/v1/tasks/{task_id}/answer")
+        assert "1250.50" in answer["answer"]
+        return task_id
+
+    try:
+        original = world.build()
+        original.clients.register(CLIENT, world.key.public_key(), owner=True)
+        old_signer = world.key
+        world.enable(original, "documents")
+        index_documents(original)
+        task_id = ask(original, _api(world, original), "original-owner-question")
+        assert original.close()
+
+        folder = make_backup(world, tmp_path)
+        assert verify_backup(folder, PASS).authenticated
+        protected = b"".join(file.read_bytes() for file in folder.iterdir())
+        for marker in (b"1250.50", SENTINEL_DOC.encode(), PASS.encode()):
+            assert marker not in protected
+
+        target = tmp_path / "replacement" / "core"
+        provisioned = {}
+        report = restore_backup(folder, PASS, target, provision_keys=provisioned.update, reenrol_owner=True)
+        assert report.grants_restored is False
+        assert report.rows["tasks.db"]["tasks"] == 1
+        assert (target / "history" / "designation-history.db").is_file()
+        assert not (target / "documents.db").exists()
+
+        world.clients = ClientRegistry(path=target / "clients.json")
+        assert world.clients.known(CLIENT) and not world.clients.is_active(CLIENT)
+        new_signer = Ed25519PrivateKey.generate()
+        new_id = "replacement-owner"
+        world.clients.register(new_id, new_signer.public_key(), owner=True)
+        assert world.clients.is_owner(new_id)
+        replacement = restored_core(world, target, provisioned)
+        route = f"/v1/tasks/{task_id}/answer"
+        old_headers = sign_request(old_signer, CLIENT, "GET", route, b"", world.clock(), version="1.1")
+        assert replacement.api.handle(Request("GET", route, old_headers, b"")).status == 403
+
+        def call(method, route, body=None, *, status=200):
+            raw = b"" if body is None else json.dumps(body).encode()
+            headers = sign_request(new_signer, new_id, method, route, raw, world.clock(), version="1.1")
+            response = replacement.api.handle(Request(method, route, headers, raw))
+            assert response.status == status
+            return json.loads(response.body)
+
+        hidden = call("GET", route)
+        assert "1250.50" not in json.dumps(hidden) and not hidden["citations"]
+        assert replacement.designation.lifecycle("documents") != "enabled"
+
+        world.os = replacement.config.os_permissions
+        world.enable(replacement, "documents")
+        index_documents(replacement)
+        assert "1250.50" not in json.dumps(call("GET", route))
+        assert ask(replacement, call, "replacement-owner-question") != task_id
+    finally:
+        world.close()
+
+
+def test_backup_publication_never_replaces_an_empty_folder_created_during_verification(world, tmp_path, monkeypatch):
+    from atlas_core import backup
+
+    world.build().close()
+    original_publish = backup.rename_directory
+    competing = []
+
+    def competing_publish(source, target):
+        target.mkdir(mode=0o700)
+        competing.append((target, target.stat().st_ino))
+        original_publish(source, target)
+
+    monkeypatch.setattr(backup, "rename_directory", competing_publish)
+    with pytest.raises(BackupError, match="backup_exists"):
+        make_backup(world, tmp_path)
+    path, inode = competing[0]
+    assert list(path.iterdir()) == [] and path.stat().st_ino == inode
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_restore_never_activates_keys_if_verified_files_cannot_be_flushed(world, tmp_path, monkeypatch):
+    from atlas_core import backup
+
+    world.build().close()
+    folder = make_backup(world, tmp_path)
+    target = tmp_path / "replacement"
+    provisioned = []
+
+    def fail(_folder):
+        raise OSError("synthetic storage durability refusal")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup, "sync_directory_tree", fail)
+        with pytest.raises(OSError, match="storage durability refusal"):
+            restore_backup(folder, PASS, target, provision_keys=provisioned.append)
+
+    assert not provisioned
+    assert not target.exists() or {path.name for path in target.iterdir()} <= {backup.FOLDER_LOCK}
+    assert verify_backup(folder, PASS).authenticated
+    assert restore_backup(folder, PASS, target, provision_keys=provisioned.append).grants_restored is False
+    assert len(provisioned) == 1
+
+
+def test_restore_refuses_authenticated_malformed_identity_before_activating_keys(world, tmp_path):
+    core = world.build()
+    core.close()
+    roster = world.tmp / "core" / "clients.json"
+    roster.write_text(json.dumps({"invalid-identity": {"key": "AA==", "owner": True, "revoked": False}}))
+    folder = make_backup(world, tmp_path)
+    assert verify_backup(folder, PASS).authenticated
+    keys = []
+    with pytest.raises(BackupError, match="bad_manifest"):
+        restore_backup(folder, PASS, tmp_path / "rejected-restore", provision_keys=keys.append)
+    assert not keys
+
+
+@pytest.mark.parametrize("name", ["tasks.db", "actions-audit.jsonl"])
+def test_backup_refuses_a_selected_store_or_journal_that_is_not_an_ordinary_local_file(world, tmp_path, monkeypatch, name):
+    from atlas_core import backup
+
+    world.build().close()
+    source = world.tmp / "core" / name
+    source.unlink(missing_ok=True)
+    other = tmp_path / "outside-selected-source"
+    other.write_bytes(b"synthetic data outside the backup")
+    source.symlink_to(other)
+
+    def unexpected_snapshot(*_):
+        pytest.fail("A non-ordinary selected source must be refused before any snapshot")
+
+    monkeypatch.setattr(backup, "_snapshot", unexpected_snapshot)
+    with pytest.raises(BackupError, match="could_not_complete"):
+        make_backup(world, tmp_path)
+    assert other.read_bytes() == b"synthetic data outside the backup"
+    assert not (tmp_path / "backups").exists()
+
+
+def test_backup_abandons_a_journal_that_changes_while_its_descriptor_is_open(world, tmp_path, monkeypatch):
+    from atlas_core import backup
+
+    world.build().close()
+    journal = world.tmp / "core" / "actions-audit.jsonl"
+    journal.write_text('{"status":"synthetic"}\n', encoding="utf-8")
+    renamed = journal.with_name("earlier-audit-file")
+    open_real = os.open
+
+    def changed_after_open(path, flags, *args, **kwargs):
+        fd = open_real(path, flags, *args, **kwargs)
+        if path == journal:
+            journal.rename(renamed)
+            journal.write_text('{"status":"new local state"}\n', encoding="utf-8")
+        return fd
+
+    monkeypatch.setattr(backup.os, "open", changed_after_open)
+    with pytest.raises(BackupError, match="could_not_complete"):
+        make_backup(world, tmp_path)
+    assert list((tmp_path / "backups").iterdir()) == []
+    assert renamed.read_text() == '{"status":"synthetic"}\n'
+    assert journal.read_text() == '{"status":"new local state"}\n'
+
+
+@pytest.mark.parametrize("plant", ["ordinary_file", "symbolic_link"])
+def test_failed_restore_preserves_an_unrelated_occupant_that_appears_before_exclusive_create(world, tmp_path, monkeypatch, plant):
+    from atlas_core import backup
+
+    world.build().close()
+    folder = make_backup(world, tmp_path)
+    target = tmp_path / "target-with-late-occupant"
+    owner_file = tmp_path / "unrelated-original"
+    owner_file.write_bytes(b"synthetic owner file")
+    original = backup._copy_verified
+    provisioned = []
+
+    def interrupted(source, out, *args, **kwargs):
+        if out.name == "tasks.db":
+            if plant == "symbolic_link":
+                out.symlink_to(owner_file)
+            else:
+                out.write_bytes(b"synthetic late data")
+        return original(source, out, *args, **kwargs)
+
+    monkeypatch.setattr(backup, "_copy_verified", interrupted)
+    with pytest.raises(FileExistsError):
+        restore_backup(folder, PASS, target, provision_keys=provisioned.append)
+    occupant = target / "tasks.db"
+    if plant == "symbolic_link":
+        assert occupant.is_symlink() and occupant.readlink() == owner_file
+    else:
+        assert occupant.read_bytes() == b"synthetic late data"
+    assert owner_file.read_bytes() == b"synthetic owner file" and not provisioned
+    assert {path.name for path in target.iterdir()} == {"tasks.db", "core.lock"}
+
+
+def test_restore_refuses_keys_and_preserves_any_owner_files_added_after_copy_verification(world, tmp_path, monkeypatch):
+    from atlas_core import backup
+
+    world.build().close()
+    folder = make_backup(world, tmp_path)
+    target = tmp_path / "target-with-owner-file"
+    original = backup._check_copies
+    provisioned = []
+
+    def interrupted(*args, **kwargs):
+        original(*args, **kwargs)
+        (target / "unrelated").write_bytes(b"synthetic extra data")
+        (target / "edits.db-wal").write_bytes(b"synthetic sidecar not created by this restore")
+        (target / "tasks.db").write_bytes(b"synthetic replacement in the same file")
+        (target / backup.HISTORY_DIR / "unrelated").write_bytes(b"synthetic added history")
+
+    monkeypatch.setattr(backup, "_check_copies", interrupted)
+    with pytest.raises(BackupError, match="target_not_empty"):
+        restore_backup(folder, PASS, target, provision_keys=provisioned.append)
+    assert not provisioned
+    assert (target / "unrelated").read_bytes() == b"synthetic extra data"
+    assert (target / "edits.db-wal").read_bytes() == b"synthetic sidecar not created by this restore"
+    assert (target / "tasks.db").read_bytes() == b"synthetic replacement in the same file"
+    assert (target / backup.HISTORY_DIR / "unrelated").read_bytes() == b"synthetic added history"
+    assert not (target / "edits.db").exists()
+
+
+@pytest.mark.parametrize("fresh_owner", [False, True])
+def test_restore_never_activates_keys_when_verified_backup_claims_two_active_owners(world, tmp_path, fresh_owner):
+    core = world.build()
+    core.close()
+    roster = world.tmp / "core" / "clients.json"
+    key = "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="
+    original = {
+        "first-owner": {"key": key, "owner": True, "revoked": False},
+        "second-owner": {"key": key, "owner": True, "revoked": False},
+    }
+    roster.write_text(json.dumps(original))
+    folder = make_backup(world, tmp_path)
+    assert verify_backup(folder, PASS).authenticated
+    target = tmp_path / "restored"
+    keys = []
+    with pytest.raises(BackupError, match="bad_manifest"):
+        restore_backup(folder, PASS, target, provision_keys=keys.append, reenrol_owner=fresh_owner)
+    assert not keys and {path.name for path in target.iterdir()} == {"core.lock"}
+    assert json.loads(roster.read_text()) == original
+
+
+def test_key_provision_rejects_replaced_target_after_data_verification(world, tmp_path):
+    from test_maintenance import OLD, _Items
+
+    from atlas_core import keyrestore
+    from atlas_core.maintenance import provision_staged
+
+    world.build().close()
+    folder = make_backup(world, tmp_path)
+    target, saved = tmp_path / "restore", tmp_path / "original-copy"
+    lock = tmp_path / "account.lock"
+    items = _Items(OLD.copy())
+
+    def changed_after_copy(bundle):
+        target.rename(saved)
+        reservation = keyrestore.reserve(target)
+        try:
+            (target / "unrelated.txt").write_text("synthetic owner file", encoding="utf-8")
+            provision_staged(items, bundle, target, lock, require_reservation=True)
+        finally:
+            os.close(reservation)
+
+    with pytest.raises(keyrestore.KeyRestoreError, match="restore_target_changed"):
+        restore_backup(folder, PASS, target, provision_keys=changed_after_copy)
+    assert items.store == OLD
+    assert (target / "unrelated.txt").read_text(encoding="utf-8") == "synthetic owner file"
+    assert (saved / "tasks.db").is_file()
