@@ -14,6 +14,40 @@ def test_hosted_startup_diagnostic_reports_fixed_milestones_not_worker_output():
     assert summarize(b"interpreter\nimports\nattested\n", 0) == {"phase": "attested", "exit": 0}
 
 
+def test_synthetic_model_probe_captures_diagnostic_stderr_only_when_supported():
+    script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
+    command = ["confined-launcher", "python3", "-c", script["SENTINEL"]]
+    sent = []
+
+    def old_spawn(argv):
+        sent.append((argv, False))
+        return "old"
+
+    def new_spawn(argv, *, capture_diagnostic_stderr=False):
+        sent.append((argv, capture_diagnostic_stderr))
+        return "new"
+
+    assert script["synthetic_spawn"](SimpleNamespace(_spawn=old_spawn), command) == "old"
+    assert script["synthetic_spawn"](SimpleNamespace(_spawn=new_spawn), command) == "new"
+    assert sent == [(command, False), (command, True)]
+
+
+def test_local_startup_probes_classify_stderr_without_opening_logs(monkeypatch):
+    script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("diagnostic report access is forbidden in local mode")
+
+    monkeypatch.setattr(Path, "home", forbidden)
+    monkeypatch.setitem(sys.modules, "native_crash_summary", SimpleNamespace(recent_startup_denials=forbidden, recent_termination=forbidden))
+    child = SimpleNamespace(pid=4321, returncode=-6, communicate=lambda **_: (b"", b"dyld[4321]: /synthetic/path"))
+    assert script["finish"](child, 123.0, collect_system_logs=False) == {
+        "phase": "before interpreter",
+        "exit": -6,
+        "stderr_category": "dynamic loader",
+    }
+
+
 def test_gathering_boot_diagnostics_never_replaces_the_existing_policy():
     script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
     baseline = '(deny network*)(deny file-write*)(allow process-exec* (literal "synthetic-python"))'

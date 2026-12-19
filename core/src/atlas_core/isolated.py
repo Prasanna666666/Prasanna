@@ -102,7 +102,8 @@ class IsolatedEngine:
         self.network_denied = expected
         return self._proc
 
-    def _spawn(self, command: list[str]) -> subprocess.Popen[bytes]:
+    def _spawn(self, command: list[str], *, capture_diagnostic_stderr: bool = False) -> subprocess.Popen[bytes]:
+        # Only bounded synthetic startup probes opt in; real model workers never expose stderr.
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
         env["PYTHONPATH"] = os.pathsep.join(self._module_roots())
         env["PYTHONNOUSERSITE"] = "1"
@@ -110,7 +111,7 @@ class IsolatedEngine:
             command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if capture_diagnostic_stderr else subprocess.DEVNULL,
             bufsize=0,
             env=env,
             close_fds=True,

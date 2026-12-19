@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -23,6 +24,25 @@ from atlas_core.policy import InMemoryGrants, PolicyEngine
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="network confinement exists for Linux (seccomp) and macOS (sandbox-exec) only")
 MECHANISM = "launcher" if sys.platform == "darwin" else "seccomp"  # macOS confines the worker from the outside with sandbox-exec; Linux filters inside it
+
+
+def test_model_worker_never_captures_stderr_without_synthetic_opt_in(monkeypatch):
+    calls = []
+
+    def spawn(command, **kwargs):
+        calls.append((command, kwargs))
+        return "process"
+
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    worker = IsolatedEngine()
+    command = ["confined-launcher", "python3"]
+    assert worker._spawn(command) == "process"
+    assert worker._spawn(command, capture_diagnostic_stderr=True) == "process"
+    assert calls[0][0] == calls[1][0] == command
+    before, after = calls[0][1].copy(), calls[1][1].copy()
+    assert before.pop("stderr") == subprocess.DEVNULL
+    assert after.pop("stderr") == subprocess.PIPE
+    assert before == after
 
 
 def test_write_probe_is_exclusive_and_cleans_up_its_own_control_file(tmp_path):

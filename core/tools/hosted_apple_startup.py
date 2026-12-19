@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import platform
@@ -41,7 +42,7 @@ def startup_stderr_category(stderr: bytes) -> str:
     return "unclassified stderr" if sample else "no stderr"
 
 
-def finish(process: subprocess.Popen[bytes], started: float, *, exact_native_sentinel: bool = False) -> dict[str, int | str]:
+def finish(process: subprocess.Popen[bytes], started: float, *, exact_native_sentinel: bool = False, collect_system_logs: bool = True) -> dict[str, int | str]:
     try:
         stdout, stderr = process.communicate(timeout=BOOT_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -53,6 +54,8 @@ def finish(process: subprocess.Popen[bytes], started: float, *, exact_native_sen
     if report["exit"] != 0:
         if stderr is not None:
             report["stderr_category"] = startup_stderr_category(stderr)
+        if not collect_system_logs:
+            return report
         sys.path.insert(0, str(ROOT / "tests"))
         try:
             from native_crash_summary import recent_startup_denials, recent_termination
@@ -74,7 +77,7 @@ def document_environment(imports: list[str]) -> dict[str, str]:
     return {"PYTHONPATH": os.pathsep.join(imports), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
-def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str, ...] = ()) -> dict[str, int | str]:
+def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str, ...] = (), *, collect_system_logs: bool = True) -> dict[str, int | str]:
     roots, files, imports = document_worker._runtime_paths()
     prefix = sandbox.document_launch_prefix([*roots, *public_roots], [*files, *exact_files], sys.executable)
     started = time.time()
@@ -86,7 +89,7 @@ def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str,
         env=document_environment(imports),
         cwd="/",
     ) as process:
-        return finish(process, started)
+        return finish(process, started, collect_system_logs=collect_system_logs)
 
 
 def native_document_startup(directory: Path) -> dict[str, int | str]:
@@ -163,11 +166,19 @@ def compile_boundary_fixture(directory: Path) -> dict[str, str]:
     return results
 
 
-def model_startup(engine: IsolatedEngine) -> dict[str, int | str]:
+def synthetic_spawn(engine: IsolatedEngine, command: list[str]) -> subprocess.Popen[bytes]:
+    """Keep the original probe runnable with older packaged Core builds."""
+    spawn = engine._spawn
+    if "capture_diagnostic_stderr" in inspect.signature(spawn).parameters:
+        return spawn(command, capture_diagnostic_stderr=True)
+    return spawn(command)
+
+
+def model_startup(engine: IsolatedEngine, *, collect_system_logs: bool = True) -> dict[str, int | str]:
     command = engine._command()
     started = time.time()
-    with engine._spawn([*command[: command.index("-m")], "-c", SENTINEL]) as process:
-        return finish(process, started)
+    with synthetic_spawn(engine, [*command[: command.index("-m")], "-c", SENTINEL]) as process:
+        return finish(process, started, collect_system_logs=collect_system_logs)
 
 
 def paired_policies(baseline: str, document: str, cpu: str) -> dict[str, str]:
@@ -197,7 +208,7 @@ def paired_startup(scope: sandbox.WorkerReadScope) -> dict[str, dict[str, int | 
         control = before_module.copy()
         control[profile_index] = profile + sandbox._private_data_rules(scope, ())
         started = time.time()
-        with engine._spawn([*control, "-c", SENTINEL]) as process:
+        with synthetic_spawn(engine, [*control, "-c", SENTINEL]) as process:
             reports[label] = finish(process, started)
     return reports
 
@@ -223,7 +234,40 @@ def document_public_startup_controls() -> dict[str, dict[str, int | str]]:
     }
 
 
+def local_bundle_startup() -> int:
+    """Run only synthetic exact-policy sentinels. Do not query logs or owner files."""
+    runtime = Path(sys.base_prefix).resolve()
+    executable = Path(sys.executable).resolve()
+    if (
+        sys.platform != "darwin"
+        or platform.machine() != "arm64"
+        or runtime.parts[-3:] != ("Contents", "Resources", "python")
+        or runtime.parents[2].suffix != ".app"
+        or executable.parent != runtime / "bin"
+        or not executable.is_file()
+    ):
+        print("Run this check using Atlas.app’s bundled Python on an Apple-silicon Mac.", file=sys.stderr)
+        return 2
+    try:
+        with TemporaryDirectory(prefix="atlas-local-startup-") as directory:
+            scope = sandbox.WorkerReadScope(directory)
+            checks = {
+                "document": document_startup(collect_system_logs=False),
+                "local_ai": model_startup(IsolatedEngine("mlx", strict_mlx_candidate=True, owner_scope=scope), collect_system_logs=False),
+            }
+    except (OSError, ValueError, sandbox.SandboxUnavailable, subprocess.SubprocessError):
+        print("Atlas could not start the synthetic check.", file=sys.stderr)
+        return 2
+    print(json.dumps(checks, sort_keys=True))
+    return int(any(outcome["phase"] != "attested" or outcome["exit"] != 0 for outcome in checks.values()))
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--local-bundle"]:
+        return local_bundle_startup()
+    if sys.argv[1:]:
+        print("Usage: hosted_apple_startup.py [--local-bundle]", file=sys.stderr)
+        return 2
     if sys.platform != "darwin" or platform.machine() != "arm64" or os.environ.get("GITHUB_ACTIONS") != "true":
         print("Startup comparison runs only on GitHub-hosted Apple silicon.", file=sys.stderr)
         return 2
