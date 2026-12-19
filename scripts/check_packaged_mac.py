@@ -192,6 +192,65 @@ assert Path(sys.base_prefix).resolve() == Path(sys.prefix).resolve()
 assert "TaskRecord" in type_names("1.0")
 assert "EnrolRequest" in type_names("1.1")
 assert Path(pypdf.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+with TemporaryDirectory(prefix="atlas-cipher-check-") as temporary:
+    database = Path(temporary) / "probe.db"
+    key = "PRAGMA key = 'synthetic package check'"
+    with closing(dbapi2.connect(str(database))) as connection:
+        connection.execute(key)
+        assert connection.execute("PRAGMA cipher_version").fetchone()[0]
+        provider = connection.execute("PRAGMA cipher_provider").fetchone()
+        if provider != ("commoncrypto",):
+            raise RuntimeError(f"Expected the CommonCrypto codec, got {provider!r}.")
+        connection.execute("CREATE TABLE smoke (value INTEGER)")
+        connection.execute("INSERT INTO smoke VALUES (1)")
+        connection.commit()
+    with database.open("rb") as handle:
+        assert handle.read(16) != b"SQLite format 3\\x00"
+    with closing(dbapi2.connect(str(database))) as connection:
+        connection.execute(key)
+        assert connection.execute("SELECT value FROM smoke").fetchone() == (1,)
+print("Packaged CommonCrypto encryption round trip verified.", flush=True)
+def unexpected_platform_access(*args):
+    raise AssertionError("Offline export check attempted live platform access")
+
+with TemporaryDirectory(prefix="atlas-legacy-check-") as legacy:
+    root = Path(legacy)
+    source = root / "legacy.sqlite"
+    original = root / "old-note.txt"
+    original.write_bytes(b"Synthetic legacy Atlas text")
+    digest = hashlib.sha256(original.read_bytes()).hexdigest()
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE documents(sha256 TEXT, text TEXT, area TEXT)")
+        db.execute("INSERT INTO documents VALUES (?, 'old parsed text', '')", (digest,))
+        db.commit()
+    unchanged = source.read_bytes()
+
+    def maintenance(*args):
+        output = StringIO()
+        status = run(list(args), stdin=StringIO(), out=output, read_key=unexpected_platform_access,
+                     write_keys=unexpected_platform_access, open_sink=unexpected_platform_access)
+        assert status == 0
+        return output.getvalue()
+
+    report = json.loads(maintenance("inspect-legacy-migration", str(source)))
+    assert report["known_tables"] == {"documents": 1} and not report["migration_performed"]
+    checked = json.loads(maintenance("check-legacy-batch", str(source), "", str(original)))
+    assert checked["ready"] and not checked["recovery_performed"]
+    archive = root / "restored.zip"
+    assert not archive.exists()
+    maintenance("recover-legacy-batch", str(source), str(archive), "", checked["review_sha256"], str(original))
+    with ZipFile(archive) as check:
+        assert check.read("001-old-note.txt") == b"Synthetic legacy Atlas text"
+    assert source.read_bytes() == unchanged
+print("Packaged offline legacy recovery verified.", flush=True)
+if machine() == "arm64":
+    import mlx.core
+    import mlx_lm
+
+    for module in (mlx.core, mlx_lm):
+        assert Path(module.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+    print("Bundled Apple model libraries imported.", flush=True)
+# A parser failure must still fail the bundle after the independent runtime proofs.
 pdf = BytesIO()
 writer = pypdf.PdfWriter()
 page = writer.add_blank_page(width=144, height=144)
@@ -240,61 +299,6 @@ except ExtractionError:
 assert len(found.pages) == 2 and found.review_pages == (2,)
 assert found.text[slice(*found.blocks[0])] == "Synthetic Atlas PDF"
 run_path(sys.argv[2])["check_attachment_fixture"](pdf.getvalue())
-with TemporaryDirectory(prefix="atlas-cipher-check-") as temporary:
-    database = Path(temporary) / "probe.db"
-    key = "PRAGMA key = 'synthetic package check'"
-    with closing(dbapi2.connect(str(database))) as connection:
-        connection.execute(key)
-        assert connection.execute("PRAGMA cipher_version").fetchone()[0]
-        provider = connection.execute("PRAGMA cipher_provider").fetchone()
-        if provider != ("commoncrypto",):
-            raise RuntimeError(f"Expected the CommonCrypto codec, got {provider!r}.")
-        connection.execute("CREATE TABLE smoke (value INTEGER)")
-        connection.execute("INSERT INTO smoke VALUES (1)")
-        connection.commit()
-    with database.open("rb") as handle:
-        assert handle.read(16) != b"SQLite format 3\\x00"
-    with closing(dbapi2.connect(str(database))) as connection:
-        connection.execute(key)
-        assert connection.execute("SELECT value FROM smoke").fetchone() == (1,)
-def unexpected_platform_access(*args):
-    raise AssertionError("Offline export check attempted live platform access")
-
-with TemporaryDirectory(prefix="atlas-legacy-check-") as legacy:
-    root = Path(legacy)
-    source = root / "legacy.sqlite"
-    original = root / "old-note.txt"
-    original.write_bytes(b"Synthetic legacy Atlas text")
-    digest = hashlib.sha256(original.read_bytes()).hexdigest()
-    with closing(sqlite3.connect(source)) as db:
-        db.execute("CREATE TABLE documents(sha256 TEXT, text TEXT, area TEXT)")
-        db.execute("INSERT INTO documents VALUES (?, 'old parsed text', '')", (digest,))
-        db.commit()
-    unchanged = source.read_bytes()
-
-    def maintenance(*args):
-        output = StringIO()
-        status = run(list(args), stdin=StringIO(), out=output, read_key=unexpected_platform_access,
-                     write_keys=unexpected_platform_access, open_sink=unexpected_platform_access)
-        assert status == 0
-        return output.getvalue()
-
-    report = json.loads(maintenance("inspect-legacy-migration", str(source)))
-    assert report["known_tables"] == {"documents": 1} and not report["migration_performed"]
-    checked = json.loads(maintenance("check-legacy-batch", str(source), "", str(original)))
-    assert checked["ready"] and not checked["recovery_performed"]
-    archive = root / "restored.zip"
-    assert not archive.exists()
-    maintenance("recover-legacy-batch", str(source), str(archive), "", checked["review_sha256"], str(original))
-    with ZipFile(archive) as check:
-        assert check.read("001-old-note.txt") == b"Synthetic legacy Atlas text"
-    assert source.read_bytes() == unchanged
-if machine() == "arm64":
-    import mlx.core
-    import mlx_lm
-
-    for module in (mlx.core, mlx_lm):
-        assert Path(module.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
 """
     try:
         subprocess.run([python, "-I", "-B", "-c", check, runtime, Path(__file__).with_name("check_packaged_mail.py")], env=launch_environment(), check=True, timeout=30)  # noqa: S603 (locally built Atlas runtime)

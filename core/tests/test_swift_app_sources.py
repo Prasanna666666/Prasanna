@@ -2672,7 +2672,7 @@ def test_household_reports_local_discovery_without_advertising_unverified_grocer
     flow = ui.split("func testGroceryActionsHaveSeparateRecordSpecificAccessibilityTargets", 1)[1].split("\n    func", 1)[0]
     assert 'menuBarItems["Go"]' not in flow
     assert '"atlas-household-checking-local-records"' in flow
-    assert "groceries.exists && groceries.isEnabled && groceries.isHittable" in flow
+    assert flow.index("groceries.waitForExistence(timeout: 60)") < flow.index("groceries.click()")
     assert '"Mark bought: ' in flow
     assert 'subtitleAccessibilityID: "atlas-household-panel-summary"' in household
     assert flow.index("home.click()") < flow.index('staticTexts["atlas-household-panel-summary"]') < flow.index("groceries.click()")

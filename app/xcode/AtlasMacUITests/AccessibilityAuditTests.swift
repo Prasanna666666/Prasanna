@@ -300,11 +300,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let checkingRecords = app.descendants(matching: .any)["atlas-household-checking-local-records"].firstMatch
         let retry = app.buttons["Check local records again"]
         // Local groceries do not depend on the separate live device status request.
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            groceries.exists && groceries.isEnabled && groceries.isHittable
-        }, object: nil)
-        guard XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
-            XCTFail("The local grocery shortcut must be reachable (exists: \(groceries.exists), enabled: \(groceries.exists && groceries.isEnabled), hittable: \(groceries.exists && groceries.isHittable), discovering: \(checkingRecords.exists), retry offered: \(retry.exists)).")
+        // A live accessibility hierarchy can refresh between separate property snapshots.
+        // Wait for the real control, then let its click resolve the actionable target.
+        guard groceries.waitForExistence(timeout: 60) else {
+            XCTFail("The local grocery shortcut did not appear (discovering: \(checkingRecords.exists), retry offered: \(retry.exists)).")
             return
         }
         groceries.click()
