@@ -2,7 +2,27 @@
 
 import json
 
-from native_crash_summary import startup_denial_kinds, termination_summary
+from native_crash_summary import exact_loader_denials, startup_denial_kinds, termination_summary
+
+
+def test_detailed_loader_denial_keeps_only_exact_public_target_or_fixed_absence():
+    def row(message, **extra):
+        return {"subsystem": "com.apple.sandbox.reporting", "category": "violation", "eventMessage": message} | extra
+
+    sample = [
+        row("Violation: deny(1) file-read-data /usr/lib/dyld\nProcess: native-startup [42]\nPath: /private/not-reported"),
+        row('Sandbox: native-startup(42) deny(1) file-read-data "/usr/lib/libSystem.B.dylib"'),
+        row("Violation: deny(1) file-read-data <private>\nProcess: native-startup [42]"),
+        row("Sandbox: native-startup(42) deny(1) file-read-data"),
+        row("Sandbox: native-startup(42) deny(1) file-read-data /usr/lib/dyld/private"),
+        row("Violation: deny(1) file-read-data /usr/lib/system/libsystem_sandbox.dylib\nProcess: native-startup [43]"),
+        row("Violation: deny(1) file-read-data /usr/lib/system/libsystem_sandbox.dylib\nProcess: unrelated [42]"),
+        row("Sandbox: native-startup(42) deny(1) file-read-data /usr/lib/system/libsystem_sandbox.dylib", subsystem="not.the.reporter"),
+        row("Sandbox: native-startup(42) deny(1) file-read-data /usr/lib/system/libsystem_sandbox.dylib\nProcess: other [43]"),
+    ]
+    assert exact_loader_denials(json.dumps(sample), 42) == ("dyld image", "libSystem image", "target absent", "target redacted", "unknown target")
+    assert exact_loader_denials(json.dumps(sample[:5]), 41) == ()
+    assert exact_loader_denials("not JSON", 42) == ()
 
 
 def test_native_crash_summary_whitelists_termination_for_exact_pid():

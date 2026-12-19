@@ -63,7 +63,11 @@ def test_early_signal_reports_only_sanitized_synthetic_child_diagnostics(monkeyp
     monkeypatch.setitem(
         sys.modules,
         "native_crash_summary",
-        SimpleNamespace(recent_startup_denials=lambda pid: "file-read-data", recent_termination=result),
+        SimpleNamespace(
+            recent_startup_denials=lambda pid: "file-read-data",
+            recent_termination=result,
+            recent_exact_loader_denials=lambda pid, start, end: "target redacted",
+        ),
     )
     child = SimpleNamespace(pid=4321, returncode=-6, communicate=lambda **_: (b"", b"dyld[4321]: /synthetic/path"))
     assert script["finish"](child, 123.0) == {
@@ -77,6 +81,8 @@ def test_early_signal_reports_only_sanitized_synthetic_child_diagnostics(monkeyp
     child.communicate = lambda **_: (b"interpreter\n", b"private text")
     assert script["finish"](child, 123.0)["stderr_category"] == "unclassified stderr"
     assert len(seen) == 1
+    child.communicate = lambda **_: (b"", b"dyld[4321]: /synthetic/path")
+    assert script["finish"](child, 123.0, exact_native_sentinel=True)["exact_loader_denial"] == "target redacted"
 
 
 def test_native_startup_control_reuses_document_boundary_without_any_input_path(monkeypatch, tmp_path):

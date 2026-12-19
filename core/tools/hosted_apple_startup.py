@@ -41,13 +41,14 @@ def startup_stderr_category(stderr: bytes) -> str:
     return "unclassified stderr" if sample else "no stderr"
 
 
-def finish(process: subprocess.Popen[bytes], started: float) -> dict[str, int | str]:
+def finish(process: subprocess.Popen[bytes], started: float, *, exact_native_sentinel: bool = False) -> dict[str, int | str]:
     try:
         stdout, stderr = process.communicate(timeout=BOOT_TIMEOUT)
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
         return {"phase": "timed out", "exit": process.returncode}
+    finished = time.time()
     report = startup_result(stdout, process.returncode)
     if report["exit"] != 0:
         if stderr is not None:
@@ -60,6 +61,10 @@ def finish(process: subprocess.Popen[bytes], started: float) -> dict[str, int | 
             if report["phase"] == "before interpreter" and process.returncode < 0:
                 crash_directory = Path.home() / "Library" / "Logs" / "DiagnosticReports"
                 report["termination_category"] = recent_termination(crash_directory, process.pid, started, include_module=True)
+                if exact_native_sentinel:
+                    from native_crash_summary import recent_exact_loader_denials
+
+                    report["exact_loader_denial"] = recent_exact_loader_denials(process.pid, started, finished)
         finally:
             sys.path.pop(0)
     return report
@@ -118,7 +123,7 @@ int main(void) {
             env=document_environment(imports),
             cwd="/",
         ) as process:
-            return finish(process, started)
+            return finish(process, started, exact_native_sentinel=True)
     except (OSError, sandbox.SandboxUnavailable):
         return {"phase": "native probe launch unavailable", "exit": 2}
 

@@ -277,25 +277,8 @@ final class AccessibilityAuditTests: XCTestCase {
         let browse = app.descendants(matching: .any)["Browse or pin Spaces"].firstMatch
         if !browse.waitForExistence(timeout: 12), firstRun.waitForExistence(timeout: 30) { firstRun.click() }
         XCTAssertTrue(browse.waitForExistence(timeout: 30))
-        // Home can launch before signed local-area discovery completes. The real Go menu
-        // exposes Groceries only after that discovery, without navigating to it.
-        let go = app.menuBars.menuBarItems["Go"]
-        guard go.waitForExistence(timeout: 30) else {
-            XCTFail("The Go menu did not become available.")
-            return
-        }
-        go.click()
-        let localGroceriesReady = go.menuItems["Groceries"].waitForExistence(timeout: 60)
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
-        guard localGroceriesReady else {
-            XCTFail("Signed local-area discovery did not expose Groceries in Go.")
-            return
-        }
-        app.activate()
-        guard browse.waitForExistence(timeout: 15) else {
-            XCTFail("Home was not available after dismissing Go.")
-            return
-        }
+        // Stay in Home. The household shortcut is available before source discovery;
+        // the panel itself exposes readiness when its signed Grocery action appears.
         let home = app.buttons["atlas-pinned-space-household"]
         let householdReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             home.exists && home.isEnabled && home.isHittable
@@ -312,12 +295,14 @@ final class AccessibilityAuditTests: XCTestCase {
             return
         }
         let groceries = app.buttons["atlas-household-groceries"]
+        let checkingRecords = app.descendants(matching: .any)["atlas-household-checking-local-records"].firstMatch
+        let retry = app.buttons["Check local records again"]
         // Local groceries do not depend on the separate live device status request.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             groceries.exists && groceries.isEnabled && groceries.isHittable
         }, object: nil)
-        guard XCTWaiter.wait(for: [ready], timeout: 30) == .completed else {
-            XCTFail("The local grocery shortcut must be reachable (exists: \(groceries.exists), enabled: \(groceries.exists && groceries.isEnabled), hittable: \(groceries.exists && groceries.isHittable)).")
+        guard XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
+            XCTFail("The local grocery shortcut must be reachable (exists: \(groceries.exists), enabled: \(groceries.exists && groceries.isEnabled), hittable: \(groceries.exists && groceries.isHittable), discovering: \(checkingRecords.exists), retry offered: \(retry.exists)).")
             return
         }
         groceries.click()

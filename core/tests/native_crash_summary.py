@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 _MAX_REPORT_BYTES = 1_048_576
@@ -74,6 +75,16 @@ _PUBLIC_CRASH_MODULES = (
     ("libdyld.dylib", "/usr/lib/system/libdyld.dylib", "dynamic loader"),
     ("libsystem_kernel.dylib", "/usr/lib/system/libsystem_kernel.dylib", "system runtime"),
 )
+
+_EXACT_LOADER_FILES = {
+    "/usr/lib/dyld": "dyld image",
+    "/usr/lib/libSystem.B.dylib": "libSystem image",
+    "/usr/lib/system/libsystem_secinit.dylib": "security initializer image",
+    "/usr/lib/system/libsystem_sandbox.dylib": "sandbox runtime image",
+    "/System/Library/dyld/dyld_shared_cache_arm64e": "system shared cache",
+    "/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e": "cryptex shared cache",
+    "/private/var/db/dyld/dyld_shared_cache_arm64e": "loader cache file",
+}
 
 
 def _matched_document(raw: bytes, child_pid: int) -> dict[str, object] | None:
@@ -215,3 +226,62 @@ def recent_startup_denials(child_pid: int) -> str:
     if result.returncode or len(result.stdout) > _MAX_REPORT_BYTES:
         return "denial log unavailable"
     return ", ".join(startup_denial_kinds(result.stdout, child_pid, (sys.prefix, sys.base_prefix))) or "no matching denial kind"
+
+
+def exact_loader_denials(raw: str, child_pid: int) -> tuple[str, ...]:
+    """Apple's diagnostic reporter format, only for the inert native-startup fixture."""
+    if child_pid <= 0 or len(raw) > _MAX_REPORT_BYTES:
+        return ()
+    try:
+        entries = json.loads(raw)
+    except (ValueError, RecursionError):
+        return ()
+    if not isinstance(entries, list) or len(entries) > 1024:
+        return ()
+    process = re.compile(rf"(?m)^Process: native-startup \[{child_pid}\][ \t]*$")
+    violation = re.compile(r"(?m)^Violation: deny\(\d+\) file-read-data(?:[ \t]+([^\r\n]*))?$")
+    header = re.compile(rf"(?m)^Sandbox: native-startup\({child_pid}\) deny\(\d+\) file-read-data(?:[ \t]+([^\r\n]*))?$")
+    targets: set[str] = set()
+    for row in entries:
+        if not isinstance(row, dict) or row.get("subsystem") != "com.apple.sandbox.reporting" or row.get("category") != "violation":
+            continue
+        message = row.get("eventMessage")
+        if not isinstance(message, str) or len(message) > 32768:
+            continue
+        if re.search(r"(?m)^Process:", message):
+            if len(re.findall(r"(?m)^Process:", message)) != 1 or not process.search(message):
+                continue
+            match = violation.search(message)
+        else:
+            match = header.search(message)
+        if match:
+            target = (match[1] or "").strip().removeprefix('"').removesuffix('"')
+            targets.add(_EXACT_LOADER_FILES.get(target, "target redacted" if target == "<private>" else "unknown target" if target else "target absent"))
+    return tuple(sorted(targets))
+
+
+def recent_exact_loader_denials(child_pid: int, started: float, finished: float) -> str:
+    """Read only bounded hosted diagnostic reports for the disposable native sentinel."""
+    if not (child_pid > 0 and 0 <= finished - started <= 15):
+        return "report window unavailable"
+    stamp = "%Y-%m-%d %H:%M:%S"
+    start = datetime.fromtimestamp(started - 1).strftime(stamp)
+    end = datetime.fromtimestamp(max(finished + 1, started + 2)).strftime(stamp)
+    predicate = (
+        'subsystem == "com.apple.sandbox.reporting" AND category == "violation" '
+        f'AND (eventMessage CONTAINS "native-startup({child_pid})" OR eventMessage CONTAINS "native-startup [{child_pid}]")'
+    )
+    try:
+        result = subprocess.run(
+            ["/usr/bin/log", "show", "--start", start, "--end", end, "--style", "json", "--info", "--debug", "--predicate", predicate],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return "detailed denial report unavailable"
+    if result.returncode or len(result.stdout) > _MAX_REPORT_BYTES:
+        return "detailed denial report unavailable"
+    return ", ".join(exact_loader_denials(result.stdout, child_pid)) or "no matching detailed file denial"
