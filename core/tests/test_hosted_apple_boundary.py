@@ -53,17 +53,24 @@ def test_signed_runtime_requires_marker_denials_and_exact_negative_pin(monkeypat
         "external_filesystem_denial": denied,
         "wrong_service_pin_refused": refused,
         "production_attestation": False,
-    } | ({"loopback_tcp": "refused", "loopback_udp": "refused", "witnesses_received_no_traffic": True,
-          "loopback_denial": True, "own_temp_write": "admitted"} if denied else {})
+    } | (
+        {"loopback_tcp": "refused", "loopback_udp": "refused", "witnesses_received_no_traffic": True, "loopback_denial": True, "own_temp_write": "admitted"}
+        if denied
+        else {}
+    )
     assert len(invocations) == (2 if denied else 1)
 
 
-@pytest.mark.parametrize(("tcp", "traffic", "proven"), [(b"refused", False, True), (b"unavailable", False, False),
-                                                        (b"admitted", False, False), (b"refused", True, False)])
+@pytest.mark.parametrize(
+    ("tcp", "traffic", "proven"), [(b"refused", False, True), (b"unavailable", False, False), (b"admitted", False, False), (b"refused", True, False)]
+)
 def test_network_denial_needs_two_policy_refusals_and_clean_live_witnesses(monkeypatch, tmp_path, tcp, traffic, proven):
     checks = runpy.run_path(str(SCRIPT))["_checks"]
-    monkeypatch.setitem(checks.__globals__, "_run", lambda *a: command_result(
-        stdout=REPORT.replace(b"tcp=refused", b"tcp=" + tcp) if a[-1] == "positive" else b"wrong exact service pin refused\n"))
+    monkeypatch.setitem(
+        checks.__globals__,
+        "_run",
+        lambda *a: command_result(stdout=REPORT.replace(b"tcp=refused", b"tcp=" + tcp) if a[-1] == "positive" else b"wrong exact service pin refused\n"),
+    )
     monkeypatch.setattr(checks.__globals__["select"], "select", lambda *_: ([object()] if traffic else [], [], []))
     result = checks(tmp_path / "host", DIGEST, tmp_path, PORT, (object(), object()))
     assert result["loopback_denial"] is proven

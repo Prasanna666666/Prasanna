@@ -19,7 +19,9 @@ _SERVICE_NAME = "org.atlas.fixture.parser-boundary"
 _ZERO_HASH = "0" * 40
 _REQUIREMENT_REFUSED = 3  # codesign: valid signature, failed requirement
 _STATUS = rb"(refused|admitted|unavailable|invalid)"
-_REPORT = re.compile(rb"fixture marker; read=" + _STATUS + rb" write=" + _STATUS + rb" tcp=" + _STATUS + rb" udp=" + _STATUS + rb" own-temp-write=" + _STATUS + rb"\n")
+_REPORT = re.compile(
+    rb"fixture marker; read=" + _STATUS + rb" write=" + _STATUS + rb" tcp=" + _STATUS + rb" udp=" + _STATUS + rb" own-temp-write=" + _STATUS + rb"\n"
+)
 
 
 def _run(*args: str, seconds: int = 20) -> subprocess.CompletedProcess[bytes]:
