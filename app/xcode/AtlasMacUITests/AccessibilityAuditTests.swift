@@ -275,9 +275,15 @@ final class AccessibilityAuditTests: XCTestCase {
         let browse = app.descendants(matching: .any)["Browse or pin Spaces"].firstMatch
         if !browse.waitForExistence(timeout: 12), firstRun.waitForExistence(timeout: 30) { firstRun.click() }
         XCTAssertTrue(browse.waitForExistence(timeout: 30))
-        let home = app.buttons["Home and energy"].firstMatch
+        let home = app.buttons["atlas-browse-space-household"]
         if !home.exists { browse.click() }
-        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        let householdReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            home.exists && home.isEnabled && home.isHittable
+        }, object: nil)
+        guard XCTWaiter.wait(for: [householdReady], timeout: 15) == .completed else {
+            XCTFail("The Home and energy control in Browse Spaces must be reachable.")
+            return
+        }
         home.click()
         XCTAssertTrue(app.buttons["Edit my private heating plan…"].waitForExistence(timeout: 15), "The Home and energy sheet opened.")
         let groceries = app.buttons["atlas-household-groceries"]

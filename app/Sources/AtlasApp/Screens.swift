@@ -154,11 +154,13 @@ struct HomeView: View {
             ForEach(pinned, id: \.self) { space in
                 Button { openSpace(space) } label: { Label(space.title, systemImage: space.symbol) }
                     .accessibilityHint(space.detail)
+                    .accessibilityIdentifier("atlas-pinned-space-" + space.rawValue)
             }
             DisclosureGroup("Browse or pin Spaces", isExpanded: $browsingSpaces) {
                 ForEach(ContextSpace.allCases.filter { $0.isAvailable(in: model.availability) }, id: \.self) { space in
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Button { openSpace(space) } label: { Label(space.title, systemImage: space.symbol) }
+                            .accessibilityIdentifier("atlas-browse-space-" + space.rawValue)
                         Text(space.detail).font(TextStyle.caption)
                         if let source = space.askSource, model.scope.contains(source) {
                             Button("Draft a question in Ask") {
