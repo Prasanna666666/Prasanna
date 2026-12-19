@@ -75,7 +75,8 @@ def test_mac_parser_profile_does_not_allow_whole_user_or_virtual_environment_dir
     trusted = tmp_path / "parser-library.dylib"
     binary = tmp_path / "bin" / "python"
     profile = mac_document_profile([str(parser)], [str(trusted)], str(binary))
-    assert "(deny file-read-data)(allow file-read-data " in profile
+    assert "(allow default)" in profile and '(subpath "/Users")' in profile and "(allow file-read-data " in profile
+    assert "(deny file-read-data)(allow" not in profile  # the deny-all-reads form is killed by the loader on macOS 26.7.3
     assert f'(subpath "{parser}")' in profile
     assert f'(subpath "{parser.parent}")' not in profile
     assert f'(subpath "{tmp_path}")' not in profile

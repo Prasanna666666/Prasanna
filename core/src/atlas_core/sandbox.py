@@ -233,9 +233,14 @@ def mac_profile(
 
 
 def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], executable: str) -> str:
-    """Narrow byte-parser profile; unlike the model worker it needs no user or model data."""
+    """Narrow byte-parser profile; unlike the model worker it needs no user or model data.
+
+    Allow-by-default with explicit denials, the same design as the model worker's profile, which starts on every hosted macOS image: a deny-all-reads profile followed by an allow list
+    is killed by the dynamic loader before the interpreter runs on macOS 26.7.3 (exact-head CI, `startup` job), and no allow list tried there fixed it. The parser still has no network,
+    no file writes (except /dev/null), no process execution except its own interpreter, no Mach lookups, and cannot read any private place (the owner's home, volumes, temporary folders, keychains,
+    logs) or any of the Core's data except what it was given; it receives the document only on its standard input."""
     quote = json.dumps
-    roots = sorted({_real(p) for p in read_roots} | {"/System/Library", "/usr/lib"})
+    runtime = {_real(p) for p in read_roots}
     real_executable = _real(executable)
     executables: tuple[str, ...] = (real_executable,)
     runtime_files: set[str] = set()
@@ -253,14 +258,15 @@ def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], e
         ):
             runtime_files.add(framework)
     files = sorted({_real(p) for p in read_files} | set(executables) | runtime_files | {"/dev/null"})
-    read = "".join(f"(subpath {quote(p)})" for p in roots) + "".join(f"(literal {quote(p)})" for p in files)
+    allowed = "".join(f"(subpath {quote(p)})" for p in sorted(runtime)) + "".join(f"(literal {quote(p)})" for p in files)
     exec_only = "".join(f"(literal {quote(p)})" for p in executables)
     return "".join(
         (
             "(version 1)(allow default)",
             "(deny network*)(deny mach-lookup)",
             '(deny file-write*)(allow file-write* (literal "/dev/null"))',
-            "(deny file-read-data)(allow file-read-data " + read + ")",
+            "(deny file-read-data " + "".join(f"(subpath {quote(p)})" for p in PRIVATE_READ_ROOTS) + ")",
+            "(allow file-read-data " + allowed + ")",  # explicit exceptions inside the denied private roots (the interpreter may live under one)
             "(deny process-exec*)(allow process-exec* " + exec_only + ")",
         )
     )

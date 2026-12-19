@@ -207,7 +207,9 @@ def model_startup_without_ambient_paths(engine: IsolatedEngine) -> dict[str, int
 
 def paired_policies(baseline: str, document: str, cpu: str) -> dict[str, str]:
     """Keep the established compatibility policy and add one restriction at a time."""
-    read_start = document.index("(deny file-read-data)")
+    read_start = document.find("(deny file-read-data)")
+    if read_start < 0:  # the document profile no longer has the deny-all-reads form this control isolated
+        read_start = document.index("(deny file-read-data ")
     read_end = document.index("(deny process-exec*)", read_start)
     syscall_start = cpu.index("(allow sysctl-read")
     syscall_end = cpu.index("(allow mach-lookup", syscall_start)
