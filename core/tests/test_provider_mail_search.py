@@ -146,7 +146,8 @@ def test_repeated_searches_evict_oldest_ticket_without_reusing_or_delivering_sta
         assert delivered() and item.text.startswith("Departure")
 
 
-def test_representative_on_demand_mail_lookup_does_not_read_an_inbox(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("provider", "host"), [("gmail", "gmail.googleapis.com"), ("outlook", "graph.microsoft.com")])
+def test_representative_on_demand_mail_lookup_does_not_read_an_inbox(tmp_path, monkeypatch, provider, host):
     """Treat the mailbox as a large provider-side collection, not an Atlas index."""
     from atlas_core.provider_mail_oauth import MailCredentials
     from atlas_core.provider_mail_session import ProviderMailSession
@@ -156,42 +157,64 @@ def test_representative_on_demand_mail_lookup_does_not_read_an_inbox(tmp_path, m
     mailbox = {f"fixture-{message:05d}" for message in range(26_000)}
     chosen = "fixture-25999"
     calls = []
+    withdraw_on_open = False
+
+    def current():
+        return True
 
     def fixture(method, url, headers, payload, *, require_public, before_send):
         target = urlsplit(url)
-        assert method == "GET" and target.hostname == "graph.microsoft.com" and payload is None and require_public and before_send()
+        assert method == "GET" and target.hostname == host and payload is None and require_public and before_send()
         assert headers == {"Authorization": "Bearer syntheticReadToken"}
         if target.path.endswith("/messages"):
             query = parse_qs(target.query)
-            assert query["$top"] == ["8"] and query["$select"] == ["id"]
-            keyword = query["$search"][0]
+            if provider == "gmail":
+                assert query["maxResults"] == ["8"] and query["includeSpamTrash"] == ["false"]
+                keyword = query["q"][0]
+                reply = {"messages": [{"id": chosen}], "nextPageToken": "ignored"}
+            else:
+                assert query["$top"] == ["8"] and query["$select"] == ["id"]
+                keyword = query["$search"][0].strip('"')
+                reply = {"value": [{"id": chosen}], "@odata.nextLink": "outside-provider-page"}
             calls.append(("search", keyword))
-            if keyword == '"Unavailable"':
+            if keyword == "Unavailable":
                 return 503, b""
-            assert keyword in {'"Cold selection"', '"Warm selection"'}
-            assert chosen in mailbox
-            return 200, json.dumps({"value": [{"id": chosen}], "@odata.nextLink": "outside-provider-page"}).encode()
-        assert target.path.endswith(f"/{chosen}/$value")
+            assert keyword in {"Cold selection", "Warm selection", "Withdrawal"} and chosen in mailbox
+            return 200, json.dumps(reply).encode()
         calls.append(("original", chosen))
+        if withdraw_on_open:
+            session.disconnect("owner", provider)
+        if provider == "gmail":
+            assert target.path.endswith(f"/{chosen}") and target.query == "format=raw"
+            return 200, json.dumps({"id": chosen, "raw": base64.urlsafe_b64encode(_MESSAGE).decode().rstrip("=")}).encode()
+        assert target.path.endswith(f"/{chosen}/$value") and not target.query
         return 200, _MESSAGE
 
-    provider = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
-    provider.install("owner", MailCredentials("outlook", "Mail.Read", 1800, "syntheticReadToken", None), owner_current=lambda: True)
+    session = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
+    session.install("owner", MailCredentials(provider, _SCOPE[provider], 1800, "syntheticReadToken", None), owner_current=current)
     assert calls == []  # connect did not enumerate any of 26,000 messages
     original = hashlib.sha256(_MESSAGE).hexdigest()
     for word in ("Cold selection", "Warm selection"):
-        ticket, count, partial = provider.search("owner", "outlook", word, owner_current=lambda: True)
+        ticket, count, partial = session.search("owner", provider, word, owner_current=current)
         assert count == 1 and partial
-        selected, current = provider.open("owner", ticket, 1, owner_current=lambda: True)
-        assert current() and selected.original_sha256 == original and "14:30" in selected.text
+        selected, deliver = session.open("owner", ticket, 1, owner_current=current)
+        assert deliver() and selected.original_sha256 == original and "14:30" in selected.text
     with pytest.raises(OSError, match="mail_provider_unavailable"):
-        provider.search("owner", "outlook", "Unavailable", owner_current=lambda: True)
+        session.search("owner", provider, "Unavailable", owner_current=current)
+    ticket, count, partial = session.search("owner", provider, "Withdrawal", owner_current=current)
+    assert count == 1 and partial
+    withdraw_on_open = True
+    with pytest.raises(OSError, match="mail_connection_unavailable"):
+        session.open("owner", ticket, 1, owner_current=current)
+    assert not session.may_deliver("owner", provider, ticket)
     assert calls == [
-        ("search", '"Cold selection"'),
+        ("search", "Cold selection"),
         ("original", chosen),
-        ("search", '"Warm selection"'),
+        ("search", "Warm selection"),
         ("original", chosen),
-        ("search", '"Unavailable"'),
+        ("search", "Unavailable"),
+        ("search", "Withdrawal"),
+        ("original", chosen),
     ]
     assert list(tmp_path.iterdir()) == []  # the provider path did not create an index
 

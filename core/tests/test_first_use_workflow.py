@@ -404,3 +404,53 @@ def test_signed_sensitive_ask_withdrawal_stops_next_read_or_final_delivery(tmp_p
         assert private_value not in repr((safe, events, stored_answer, checkpoint, journal, blocked.body, caplog.text))
     finally:
         world.close()
+
+
+@pytest.mark.parametrize(
+    ("allowed_domain", "allowed_case", "allowed_question", "private_value", "blocked_domain", "blocked_question"),
+    [
+        ("finance", "rent", "What was the rent payment in October", "412.30", "health", "What was my resting heart rate"),
+        ("health", "heart", "What was my resting heart rate", "61 bpm", "finance", "What was the rent payment in October"),
+    ],
+)
+def test_signed_sensitive_scope_needs_its_own_grant(
+    tmp_path, monkeypatch, caplog, allowed_domain, allowed_case, allowed_question, private_value, blocked_domain, blocked_question
+):
+    world = DomainWorld(tmp_path)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        # Platform permission alone is not consent for the other restricted source.
+        world.os.set(allowed_domain, "granted")
+        world.os.set(blocked_domain, "granted")
+        call("POST", "/v1/consent", {"sources": [allowed_domain]}, status=201)
+        source = core.indexes[allowed_domain]
+        source.scan()
+        assert source.run(20)["pending"] == 0
+        assert world.sources[blocked_domain].reads == 0
+        world.runtime.current = allowed_case
+        model_calls = []
+        complete = world.runtime.complete
+
+        def count_model(*args, **kwargs):
+            model_calls.append(True)
+            return complete(*args, **kwargs)
+
+        monkeypatch.setattr(world.runtime, "complete", count_model)
+        denied = call("POST", "/v1/tasks", request(scope=[blocked_domain], objective=blocked_question, key="blocked-domain-001"), status=201)
+        key = denied["task_id"]
+        assert core.service.run(key)["terminal_reason"] == "denied"
+        answer = call("GET", f"/v1/tasks/{key}/answer")
+        assert not answer["citations"] and not model_calls and world.sources[blocked_domain].reads == 0
+        assert answer["not_searched"] == [{"source_type": blocked_domain, "reason_code": "restricted_domain"}]
+        assert private_value not in repr((answer, core.tasks.events_after(key, 0), caplog.text))
+
+        allowed = call("POST", "/v1/tasks", request(scope=[allowed_domain], objective=allowed_question, key="allowed-domain-001"), status=201)
+        key = allowed["task_id"]
+        assert core.service.run(key)["state"] == "completed"
+        answer = call("GET", f"/v1/tasks/{key}/answer")
+        assert private_value in answer["answer"] and model_calls
+        assert {item["evidence"]["source_type"] for item in answer["citations"]} == {allowed_domain}
+        assert world.sources[blocked_domain].reads == 0
+    finally:
+        world.close()

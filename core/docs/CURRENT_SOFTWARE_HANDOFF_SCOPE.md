@@ -135,16 +135,54 @@ and keeps the unexpected file. The untouched backup remains available for a
 fresh restore into an empty folder. This is portable fault-injection proof,
 not a native Keychain walkthrough.
 
+## Current candidate checkpoint (19 December 2026)
+
+**Local coding and verification are still open. No verified Mac download exists.**
+The owner moved all failing Mac-only work out of this local milestone on
+19 December. Do not repeat Apple-specific jobs or use the owner's Mac to
+close local work. Apply the split below without changing the product
+requirements or converting unrun checks to passes.
+
+| Removed from the local milestone | Still in the local milestone |
+| --- | --- |
+| macOS app and iOS build, launch, native UI/accessibility, Keychain and Apple permission checks | Source-level UI rules, portable Core and signed API tests, failure paths and fresh startup on the supported local test environment where possible. |
+| Packaged PDF/Mail reader startup and native OCR, approved-model MLX execution, macOS speech and target-device benchmarks | Portable parsing, precise citations, permission and withdrawal behavior, scripted model guardrails, synthetic workload tests, draft-only voice wiring and its cancellation paths. |
+| A signed and notarised Mac installer, Gatekeeper and clean installation | Release prerequisites, package scripts and portable contract checks; no claim that an installer exists. |
+| Hosted or native portions of mixed criteria in this local pass | Preserve the portable check list and evidence; final exact-head verification happens only in the single authorized final PR pass. |
+
+The deferred rows are separate release evidence. They are not local work,
+not failures of a local-only test, and not passed or waived release
+requirements. The working 217-item software register stays traceable.
+
+The working count of 207 of 217 is code presence, not release readiness.
+None of the 10 remaining final evidence requirements was closed at this
+checkpoint. That does not change the canonical register or its weights.
+
+| Area | Verified locally | Still open |
+| --- | --- | --- |
+| Finance and Health permission | Signed synthetic questions can read only the explicitly granted domain. Withdrawing permission stops later protected reads and prevents saving or delivering a prepared answer. The revocation regression also checks the saved answer, checkpoint and event stream. See [Stage 2 candidate evidence](STAGE2_CANDIDATE_EVIDENCE.md). | The exact final hosted Core proof and independent verdict. No real account data was used. |
+| Search under load | A Linux benchmark on 26,000 synthetic emails and 1,400 synthetic documents completed without failed records. Foreground searches still found data while background work remained. | The benchmark exercises optional indexing, not the default first-use path. Separate synthetic Gmail and Outlook fixtures exercise bounded search and one chosen original among 26,000 mock messages, including disconnect during fetch. That is not live-provider or target-Mac performance. |
+| Documents | Portable PDF and spreadsheet reader checks passed in a local test environment. If the strict packaged reader cannot open a PDF or Office file, Ask can accept a user-selected plain-text export or a separately pasted excerpt. The excerpt is not certified as the original. | The strict packaged Mac PDF/Mail reader has not passed startup on the current line of work. The portable fallback does not qualify automatic parsing or packaged OCR. |
+| Local AI and installation | The scripted evaluation and package script preflights can be checked locally. | The approved signed model pack and strict Apple-silicon runtime must be exercised together. A verified signed and notarised download has not been produced. |
+
+First launch does not scan or index the inbox or file library. Use
+owner-selected material and on-demand lookup where available. Optional
+indexing and optional online providers are separate choices. Atlas does not
+require the whole Mac to be offline; testing an offline answer is a release
+verification step, not an everyday device setting.
+
 ## Local completion and release sequence
 
 1. Reconcile all 217 tracked software requirements against their design,
    implementation, and exact-candidate tests. A passing test run is evidence
    for the behavior it exercises, not a feature-completion count. Keep checks
    that require native evidence separate instead of assuming they passed.
-2. Finish the local candidate before updating the existing draft PR. The
-   required checks must pass on one exact commit; do not combine successes
-   from earlier candidates. Keep the local measurements and hosted results
-   separately identified.
+2. Finish and freeze the local candidate before updating the existing draft
+   PR. Run one final end-to-end verification on that exact commit, with no
+   interim pushes or reruns. Keep local measurements and hosted results
+   separate and never combine successes from earlier candidates. If a
+   required check fails, the release remains open; record the cause before
+   any new delivery decision.
 3. Before handing over an approved release, verify the agreed artifact from
    that commit in a clean setup, check update/data preservation and rollback,
    and record the exact revision and remaining limits in the release notes.

@@ -1,22 +1,26 @@
 # Atlas — current handover
 
-**Last reconciled:** 2026-11-25  
-**Repository:** `Prasanna666666/Prasanna`  
-**Working branch:** `genesis-stage2-foundation`  
-**Shared review vehicle:** [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8)  
-**Code/test conformance snapshot:** latest implementation patches are present on this branch; exact-head validation is pending CI  
-**Branch head:** refresh from GitHub before resuming; this document deliberately avoids a self-referential HEAD hash  
-**PR state:** open, draft, unmerged. This handover does not accept a stage or authorise release.
+- **Current local checkpoint:** 2026-12-19
+- **Historical PR snapshot below:** 2026-11-25
+- **Repository:** `Prasanna666666/Prasanna`
+- **Working branch:** `genesis-stage2-foundation`
+- **Shared review vehicle:** [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8)
+- **Current status:** local candidate under verification; no final PR pass or verified Mac download
+- **Branch head:** the November snapshot below is historical; confirm the exact revision only when the final PR verification is authorized
+- **PR state:** open, draft, unmerged. This handover does not accept a stage or authorise release.
 
 ## Candidate note (2026-12-19; local implementation first)
 
 The specification baseline is consolidated in [Decisions §1A](DECISIONS.md#1a-stage-0-baseline-resolved-product-decisions-and-later-gates). This does not certify the local candidate, waive any later owner decision, establish a new PR head, or authorize release. The repo/CI facts dated 2026-11-25 below are historical. The local candidate's exact test receipt and the published PR status must be reported separately. Do not copy a historical branch or run status into a current release report.
 
-Use the [current handoff scope](../../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#local-completion-and-release-sequence)
-for the active sequence: finish local implementation and portable checks, then
-validate PR #8 on one exact commit, then verify the agreed release. Keep native
-Mac testing and packaging outside this local phase. Do not count unrun checks
-as passing or substitute the legacy Docker stack for the current design.
+Use the [current candidate checkpoint](../../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#current-candidate-checkpoint-19-december-2026)
+for what the local work actually proves. Finish local implementation and
+checks, freeze the candidate, then verify PR #8 once on that exact commit
+before the separate release verification. Do not count unrun checks as
+passing or substitute the legacy Docker stack for the current design. The
+owner excluded all failing Apple-only work from the local milestone, including
+packaged reader and model startup, device-only checks and installer verification.
+The owner’s Mac is not used. Deferred release evidence is still tracked separately.
 
 ## Start here
 
@@ -51,7 +55,7 @@ The following status distinctions are mandatory:
 - **Owner-verified** means exercised on the owner's target machine/accounts/data with owner confirmation.
 - **Release-ready** requires all applicable platform, security, installation, operational and owner gates.
 
-### Verified repository / PR facts at this reconciliation
+### Historical repository / PR facts (25 November 2026)
 
 - PR #8 is the only open shared PR found in the current working context; it is draft and unmerged.
 - Its observed head at the latest check before this handover update is `2d40ecf5bed5efee16761c7b973ad058e70d1dec`. The PR reports 285 changed paths. The branch includes macOS app sources, Core, iOS client sources, tests, contracts and canonical documentation.
@@ -98,7 +102,7 @@ Additional corrections after the initial index/UX pass: `PROGRAMME_AUDIT.md` and
 
 The later technical-document cleanup commits were: `f8c3550faef58b34074f0c7d514b457ca8e43997` (programme audit historical status), `43fc99f6492ea58911ebba49d239ae6ce845447b` (Stage 3 handover), `a3ab530dd8229498901caa825eb844679048190a` (owner checklist), `c3679dc914e31a1f0fda7c709b45ae0119aa9096` (branch-history reconciliation), `1a35610a0f9f1c26c2e2363fd494f03e3e4cc60c` (handover checkpoint), `e9fedf9ec5024f6901e6f66d4fd8117fa9546a0a` (conformance checkpoint), `72db4262079508d09d07253604177c5c1d42ed90` (review ledger), `13bcc8e329c0bda00c8a44aa4c03ecdb9dec14af` (Stage 3 threat traceability), `4b1687cb3a25990dfcc8561405800104f14fa688` (WP3.1 proposal history label), and `80dbd8584201aafce3697f28e3ec35fb6d5f42af` (Stage 3 handover correction).
 
-**Head discipline:** this document records evidence snapshots, not a self-referential current-HEAD hash. Always query the live PR before starting work or quoting counts.
+**Head discipline:** this document records evidence snapshots, not a self-referential current-HEAD hash. During local-only work use the frozen local snapshot. Confirm the live PR and exact commit for the one authorized final verification.
 
 ## Additional roadmap/decision consistency corrections — 2026-11-25
 

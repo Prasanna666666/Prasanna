@@ -15,6 +15,8 @@ Start with the [product and design documentation](docs/genesis/README.md), the
 [current handover](docs/genesis/HANDOVER.md), or the
 [software verification scope](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md).
 The repository includes development code and tests, not a verified installer.
+See the [current checkpoint](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#current-candidate-checkpoint-19-december-2026)
+for the distinction between local evidence and a downloadable Mac app.
 
 ## Legacy development stack
 

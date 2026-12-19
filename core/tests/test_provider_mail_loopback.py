@@ -730,3 +730,97 @@ def test_signed_mail_search_names_failure_without_returning_data(tmp_path, fault
     assert "private" not in repr(actual) and "syntheticReadToken" not in repr(actual) and "ticket" not in actual
     assert calls == ([] if fault == "bad_query" else [True])
     assert h.w.retriever.calls == []
+
+
+def test_slow_provider_search_does_not_block_picked_document_or_deliver_after_disconnect(tmp_path, monkeypatch):
+    """Both representative sources share the signed API; mail must not block local Ask."""
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+
+    from conftest import World
+    from test_api import CLIENT, Harness
+
+    from atlas_core.attachment_answer import answer_picked_text
+    from atlas_core.evidence import sha256_text
+    from atlas_core.gate import ModelAnswer
+    from atlas_core.provider_mail_connect import DesktopMailPort
+    from atlas_core.provider_mail_oauth import MailCredentials
+    from atlas_core.values import LanguageIn
+
+    mailbox = {f"fixture-{number:05d}" for number in range(26_000)}
+    chosen_mail = "fixture-25999"
+    folder = tmp_path / "synthetic-documents"
+    folder.mkdir()
+    chosen_doc = folder / "doc-1399.txt"
+    expected = "The selected original totals 50.80 euros."
+    for number in range(1_400):
+        path = folder / f"doc-{number:04d}.txt"
+        path.write_text(expected if path == chosen_doc else "Other synthetic document.", encoding="utf-8")
+    opened = []
+    original_open = Path.open
+
+    def track_open(path, *args, **kwargs):
+        if path.parent == folder:
+            opened.append(path.name)
+            assert path == chosen_doc
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track_open)
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def fixture(method, url, headers, body, *, require_public, before_send):
+        target = urlsplit(url)
+        assert method == "GET" and body is None and require_public and before_send()
+        assert target.hostname == "graph.microsoft.com" and target.path.endswith("/messages")
+        assert parse_qs(target.query) == {"$search": ['"synthetic mail lookup"'], "$top": ["8"], "$select": ["id"]}
+        assert "50.80" not in repr((url, headers))
+        assert chosen_mail in mailbox
+        calls.append("bounded search")
+        entered.set()
+        assert release.wait(5), "the test must release the fake provider"
+        return 200, json.dumps({"value": [{"id": chosen_mail}], "@odata.nextLink": "unused"}).encode()
+
+    sessions = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
+    sessions.install(CLIENT, MailCredentials("outlook", "Mail.Read", 60, "syntheticReadToken", None), owner_current=lambda: True)
+    h = Harness(World(tmp_path, []))
+    h.api._direct_mail = DesktopMailPort({"outlook": "fixture-app"}, sessions, ProviderMailConnect(sessions))
+
+    class LocalModel:
+        def generate(self, context):
+            context.revalidate()
+            (passage,) = context.passages
+            assert passage["evidence"]["source_type"] == "documents" and passage["text"] == expected
+            return ModelAnswer(expected, ({"evidence": passage["evidence"], "quote": expected},), LanguageIn(detected="en", confidence=0.95))
+
+    h.api._picked_text_answer = lambda text, digest, question, current: answer_picked_text(text, digest, question, current, LocalModel(), h.w.clock)
+
+    def signed(route, payload):
+        response = h.call("POST", route, payload, version="1.1").for_delivery()
+        return response.status, json.loads(response.body)
+
+    def ask_document():
+        text = chosen_doc.read_text(encoding="utf-8")
+        return signed("/v1/picked-text/ask", {"text": text, "original_sha256": sha256_text(text), "question": "What is the total?"})
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            mail = pool.submit(signed, "/v1/provider-mail/outlook/search", {"query": "synthetic mail lookup"})
+            try:
+                assert entered.wait(3)
+                doc = pool.submit(ask_document)
+                status, verified = doc.result(timeout=3)
+                assert status == 200 and verified["status"] == "verified_quotes" and verified["quotes"] == [expected]
+                assert not mail.done(), "local Ask must complete while the provider remains blocked"
+                disconnect = pool.submit(signed, "/v1/provider-mail/outlook/disconnect", {})
+                assert disconnect.result(timeout=3) == (200, {"status": "not_connected"})
+            finally:
+                release.set()
+            status, denied = mail.result(timeout=3)
+        assert status == 409 and denied["code"] == "conflict" and "ticket" not in denied
+        assert chosen_mail not in repr(denied)
+        assert calls == ["bounded search"] and opened == [chosen_doc.name] and not h.w.retriever.calls
+        assert not h.w.store.ids_in(("queued", "running", "completed"))
+        assert not list(tmp_path.glob("mail.db*")) and not list(tmp_path.glob("documents.db*"))
+    finally:
+        h.w.store.close()
