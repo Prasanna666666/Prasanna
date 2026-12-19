@@ -27,8 +27,8 @@ public enum SourceNames {
         case "contacts": return "Read local contact details. Atlas does not contact anyone."
         case "notes": return "Read the notes available from this Mac’s Notes source."
         case "photos": return "Read photo details such as dates and favourites. Atlas opens visual content only when you request a local preview, search or export."
-        case "finance": return "Read your locally stored Finance records. This does not connect a bank or move money."
-        case "health": return "Read your locally stored Health records. This does not connect a health account."
+        case "finance": return "Sensitive. Read your locally stored Finance records. This does not connect a bank or move money."
+        case "health": return "Sensitive. Read your locally stored Health records. This does not connect a health account."
         default: return "Read this source on this Mac while its permission is on."
         }
     }

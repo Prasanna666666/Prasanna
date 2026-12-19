@@ -260,7 +260,7 @@ def test_the_owner_remembers_corrects_and_searches_over_the_signed_api_and_the_m
 def test_a_privacy_request_over_the_api_finds_deletes_and_audits_without_content(mworld):
     core, owner = mworld.cores[0], mworld.client()
     mworld.enable(core, "documents")
-    core.tick()
+    mworld.wait_indexed(core)
     source_id = sorted(core.indexes["documents"].fingerprints())[0]
     cited = owner.remember(MARKER, source={"source_id": source_id, "location": "paragraph 1"})
     assert cited["provenance"] == {"kind": "source", "source_id": source_id, "location": "paragraph 1"}
@@ -282,7 +282,7 @@ def test_a_privacy_request_over_the_api_finds_deletes_and_audits_without_content
 def test_withdrawing_a_source_withholds_memories_that_cite_it_even_in_prior_versions(mworld):
     core, owner = mworld.cores[0], mworld.client()
     mworld.enable(core, "documents")
-    core.tick()
+    mworld.wait_indexed(core)
     source_id = sorted(core.indexes["documents"].fingerprints())[0]
     cited = owner.remember(MARKER, source={"source_id": source_id})
     fixed = owner.correct_memory(cited["memory_id"], 1, FIXED)

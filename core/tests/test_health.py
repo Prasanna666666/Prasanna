@@ -51,6 +51,20 @@ def test_diagnostics_hold_no_question_passage_file_name_key_or_home_path(world, 
         assert name.name not in text
 
 
+def test_redacted_diagnostics_keeps_long_storage_counts_as_valid_json(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    core = SimpleNamespace(config=SimpleNamespace(data_dir=tmp_path), indexes={})
+    count = 12_345_678_901
+    monkeypatch.setattr("atlas_core.health.storage_report", lambda *_args, **_kwargs: SimpleNamespace(bytes_by_category={"database": count}, pressure="ok"))
+    monkeypatch.setattr("atlas_core.health.health", lambda *_args, **_kwargs: [])
+    report = diagnostics(core, tmp_path, versions={"build": "example@example.invalid"})
+    parsed = json.loads(report)
+    assert parsed["storage"]["bytes_by_category"]["database"] == count
+    assert parsed["versions"]["build"] == "<email>"
+    assert "example@example.invalid" not in report
+
+
 def test_redaction_is_a_second_line_of_defence_for_anything_that_slipped_in():
     home = Path("/Users/someone")
     text = redact(

@@ -36,6 +36,8 @@ public enum ScheduledTimeLabel {
     public static func supportedZone(_ zone: TimeZone) -> String? {
         let name = zone.identifier
         if name == "GMT" || name == "UTC" { return "Etc/UTC" }
+        // Apple may expose this IANA zone under its older spelling.
+        if name == "Asia/Calcutta" || name == "Asia/Kolkata" { return "Asia/Kolkata" }
         return TimeZone.knownTimeZoneIdentifiers.contains(name) ? name : nil
     }
 

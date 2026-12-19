@@ -108,10 +108,10 @@ def test_a_partial_failure_is_reported_item_by_item_and_the_failed_item_is_untou
     client, store = world.client(), world.cores[0].edits
     real = store.delete
 
-    def refuse_n2(record_id, expected_version, origin="owner"):
+    def refuse_n2(record_id, expected_version, origin="owner", *, domain=None):
         if record_id == "n2":
             raise StoreError("conflict")  # another writer got there between the check and the write
-        return real(record_id, expected_version, origin)
+        return real(record_id, expected_version, origin, domain=domain)
 
     preview = client.bulk_preview("notes", "archive", ["n1", "n2", "n4"])
     monkeypatch.setattr(store, "delete", refuse_n2)
@@ -164,7 +164,7 @@ def test_an_item_changed_after_the_bulk_change_is_not_overwritten_by_its_undo(wo
     store = world.cores[0].edits
     assert store.get("n2").record.fields["text"] == "the owner's later words" and store.get("n1").record.fields["text"] == "synthetic note 1"
     assert client.bulk_undo(out["bulk_id"])["items"] == [
-        {"id": "n2", "status": "failed", "code": "undo_failed"},
+        {"id": "n2", "status": "failed", "code": "undo_conflict"},
         {"id": "n1", "status": "already_undone", "code": "already_undone"},
     ]
 

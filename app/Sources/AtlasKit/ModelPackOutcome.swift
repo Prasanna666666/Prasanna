@@ -5,7 +5,8 @@ public enum ModelPackOutcome: Equatable, Sendable {
 
     public static func parse(status: Int32, output: String, preflight: Bool = false, command: String? = nil) -> Self {
         let parts = output.split(whereSeparator: \.isWhitespace)
-        guard parts.count >= 3, parts[0] == (command ?? (preflight ? "check-model-pack" : "install-model-pack")) else { return .failed }
+        let expected = command ?? (preflight ? "check-model-pack" : "install-model-pack")
+        guard parts.count == 3, parts[0] == expected + ":" else { return .failed }
         if status == 0, parts.count == 3, parts[1] == "ok", let count = Int(parts[2]), count > 0 { return preflight ? .eligible : .installed }
         guard status == 1, parts.count == 3, parts[1] == "refused" else { return .failed }
         switch parts[2] {

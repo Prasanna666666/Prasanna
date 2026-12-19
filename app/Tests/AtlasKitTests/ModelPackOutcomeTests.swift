@@ -5,6 +5,7 @@ final class ModelPackOutcomeTests: XCTestCase {
     func testOnlySuccessfulTypedOutputCanSignalImport() {
         let line = "install-model-pack: ok 2\n"
         XCTAssertEqual(ModelPackOutcome.parse(status: 0, output: line), .installed)
+        XCTAssertEqual(ModelPackOutcome.parse(status: 0, output: "install-model-pack ok 2\n"), .failed)
         XCTAssertEqual(ModelPackOutcome.parse(status: 1, output: line), .failed)
         XCTAssertEqual(ModelPackOutcome.parse(status: 0, output: "install-model-pack: ok 0\n"), .failed)
         XCTAssertEqual(ModelPackOutcome.parse(status: 0, output: line + "unrecognised output"), .failed)

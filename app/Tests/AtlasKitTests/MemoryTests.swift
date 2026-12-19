@@ -128,7 +128,7 @@ final class MemoryTests: XCTestCase {
             XCTAssertFalse(text.contains("_"), "\(text) must not leak a code to the screen")
         }
         XCTAssertEqual(MemoryOutcome.provenanceWords(["kind": "owner_statement"]), "You told Atlas this.")
-        XCTAssertTrue(MemoryOutcome.errorMessage(AtlasError.core(code: "conflict")).contains("changed since you looked"))
+        XCTAssertTrue(MemoryOutcome.errorMessage(AtlasError.core(code: "conflict")).contains("Review it again before saving"))
         XCTAssertEqual(MemoryOutcome.errorMessage(AtlasError.core(code: "forbidden")), "Only your Mac can see and change what Atlas remembers.")
     }
 

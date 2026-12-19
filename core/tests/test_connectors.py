@@ -125,6 +125,7 @@ def test_the_owner_connects_checks_and_disconnects_and_the_token_is_stored_once_
     assert home["state"] == "not_connected" and [f["name"] for f in home["fields"]] == ["address", "token"]
     assert {w["name"]: w["approval"] for w in home["writes"]} == {
         "control_device": "never",
+        "set_heating_target": "never",
         "unlock_door": "always",
     }  # the closed approval list, shown in advance
     wrong = owner.connect_connector("home", service.address, "not-the-token")
@@ -368,7 +369,7 @@ def test_uc_l12_a_connector_payload_changed_after_the_owner_approved_it_is_refus
     contracts.validate("ActionOutcome", exact, "1.1")
     assert exact["status"] == "done" and service.sent == [previewed]
     again = owner.act("home.unlock_door", previewed, approval_id=asked["approval_id"])
-    assert again["status"] == "needs_approval" and service.sent == [previewed]  # single use
+    assert again["status"] == "refused" and service.sent == [previewed]  # consumed exact approval cannot replay
 
 
 def test_energy_report_requires_the_owner_and_an_explicit_connected_read(rig):

@@ -77,7 +77,8 @@ public enum ApprovalDescriber {
               let fingerprint = payloadFingerprint(payload) else { return nil }
         let rows = payload.sorted { $0.key < $1.key }.flatMap { field -> [ApprovalRow] in
             if ["travel.book", "shopping.purchase"].contains(action), ["total_minor", "refund_fee_minor", "cancel_fee_minor"].contains(field.key) {
-                let label = field.key == "total_minor" ? (action == "travel.book" ? "Whole-party total" : "Whole-order total") : "Cancellation fee"
+                let scope = action == "travel.book" ? "Whole-party" : "Whole-order"
+                let label = scope + (field.key == "total_minor" ? " total" : " cancellation fee")
                 if let currency = payload["currency"] as? String, let amount = field.value as? Int64 {
                     return [ApprovalRow(label: label, value: TravelBookingPreview.displayAmount(amount, currency: currency))]
                 }

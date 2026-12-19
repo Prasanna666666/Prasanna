@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -283,12 +284,10 @@ def test_a_restore_drill_proves_a_backup_and_only_then_may_the_restricted_domain
     finally:
         task_world.close()
     (tmp_path / "dom").mkdir()
-    world = DomainWorld(tmp_path / "dom")
+    world = DomainWorld(tmp_path / "dom", require_restore_drill=True)
     try:
         core = world.build()
-        core.config.require_restore_drill = True
         core.start()
-        core.tick()  # the Core re-reads the gate on every round
         assert (
             "finance" not in core.designation.designable() and "health" not in core.designation.designable() and "notes" in core.designation.designable()
         )  # held back until a drill passes
@@ -298,7 +297,10 @@ def test_a_restore_drill_proves_a_backup_and_only_then_may_the_restricted_domain
         assert (
             run_restore_drill(folder, PASS, tmp_path / "scratch1", core.config.data_dir, core.config.clock).ok and not (tmp_path / "scratch1").exists()
         )  # the drill cleans up what it made
-        core.tick()
+        for _ in range(100):
+            if {"finance", "health"} <= set(core.designation.designable()):
+                break
+            time.sleep(0.02)
         assert {"finance", "health"} <= set(core.designation.designable())
         marker = core.config.data_dir / DRILL_FILE
         now = core.config.clock

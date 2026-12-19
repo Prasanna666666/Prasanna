@@ -72,7 +72,10 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
     import shutil
     import subprocess
     import tempfile
+    import time
     from pathlib import Path
+
+    from native_crash_summary import recent_termination
 
     from atlas_core.intelligence import RuntimeFailure
     from atlas_core.sandbox import WorkerReadScope
@@ -98,6 +101,7 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
 
         monkeypatch.setattr(subprocess, "Popen", spawn)
         phase = "startup/load"
+        started = time.time()
         try:
             assert "(deny default)" in engine._command()[2]
             engine.load(str(stage))
@@ -110,7 +114,10 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
             code = str(error) if str(error) in {"worker_gone", "worker_silent", "isolation_unavailable", "load_failed"} else "runtime_refused"
             exit_code = strict_children[-1].returncode if strict_children else None
             startup = _startup_milestone(engine) if phase == "startup/load" and code == "worker_gone" else "not probed"
-            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}).", pytrace=False)
+            reason = "not collected"
+            if os.environ.get("GITHUB_ACTIONS") == "true" and strict_children and exit_code == -6:
+                reason = recent_termination(Path.home() / "Library" / "Logs" / "DiagnosticReports", strict_children[0].pid, started)
+            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}; OS: {reason}).", pytrace=False)
         finally:
             engine.close()
 

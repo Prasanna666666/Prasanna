@@ -267,7 +267,8 @@ final class TravelBookingMoneyDisplayTests: XCTestCase {
 
     func testConnectorAmountDisplaysExactZeroAndThreeDigitCurrencies() {
         let locale = Locale(identifier: "en_US_POSIX")
-        XCTAssertTrue(TravelBookingPreview.displayAmount(25_001, currency: "JPY", locale: locale).contains("25,001"))
+        let yen = TravelBookingPreview.displayAmount(25_001, currency: "JPY", locale: locale)
+        XCTAssertTrue(yen.replacingOccurrences(of: ",", with: "").contains("25001 (JPY)"))
         XCTAssertTrue(TravelBookingPreview.displayAmount(25_001, currency: "KWD", locale: locale).contains("25.001"))
         XCTAssertTrue(TravelBookingPreview.displayAmount(103, currency: "BHD", locale: locale).contains("0.103"))
         XCTAssertTrue(TravelBookingPreview.displayAmount(1, currency: "ZZZ", locale: locale).hasSuffix("ZZZ minor units"))

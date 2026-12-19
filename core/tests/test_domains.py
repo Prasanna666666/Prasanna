@@ -44,8 +44,9 @@ NOTES = [Record("n1", "notes", "2026-10-18T00:00:00+00:00", "Passport reminder",
 
 
 class DomainWorld(World):
-    def __init__(self, tmp, transport=None, live=False) -> None:
+    def __init__(self, tmp, transport=None, live=False, *, require_restore_drill=False) -> None:
         super().__init__(tmp)
+        self.require_restore_drill = require_restore_drill
         self.transport, self.live = transport, live
         self.sources = {
             "finance": InMemoryRecords("finance", FINANCE + summary_records(FINANCE)),
@@ -57,8 +58,9 @@ class DomainWorld(World):
         self.clients.register("client-mac-0001", self.key.public_key(), owner=True)
         self.runtime.scripts.update(
             {
-                "rent": {"mode": "honest", "answer": "The rent in October was 412.30 EUR.", "quote": "412.30", "lang": "en"},
-                "tea-total": {"mode": "honest", "answer": "Tea in October totalled 0.30 EUR.", "quote": "0.30", "lang": "en"},
+                # Keep the fake model's wording as close to the exact record as we require from a real answer.
+                "rent": {"mode": "honest", "answer": "Rent payment: 412.30 EUR.", "quote": "412.30", "lang": "en"},
+                "tea-total": {"mode": "honest", "answer": "Total tea 2026-10: 0.30 EUR.", "quote": "0.30", "lang": "en"},
                 "heart": {"mode": "honest", "answer": "Your resting heart rate was 61 bpm.", "quote": "61", "lang": "en"},
             }
         )
@@ -69,7 +71,7 @@ class DomainWorld(World):
             CoreConfig(
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,
                 os_permissions=self.os, clients=self.clients, manifest=self.manifest, model_record_key=b"k" * 32, runtime=self.runtime, documents=("documents", self.docs),
-                records={name: (source, KEY + name[:3]) for name, source in self.sources.items()}, open_bootstrap=True, clock=self.clock, egress=gateway, live_network=self.live,
+                records={name: (source, KEY + name[:3]) for name, source in self.sources.items()}, open_bootstrap=True, clock=self.clock, egress=gateway, live_network=self.live, require_restore_drill=self.require_restore_drill,
             )
         )  # fmt: skip
         if self.transport is not None:
@@ -150,6 +152,30 @@ def test_a_code_computed_total_is_served_with_the_inputs_it_names_and_verifies(w
     assert "0.30" in view["text"] and view["citations"][0]["quote"] == "0.30"
     summary = next(s for s in summary_records(FINANCE) if s.record_id == "sum-2026-10-tea")
     assert "f2" in summary.fields["note"] and "f3" in summary.fields["note"] and verify_summary(summary, FINANCE)
+
+
+@pytest.mark.parametrize(
+    ("record", "draft", "quote"),
+    [
+        (FINANCE[0], "Rent payment: 412.30 EUR.", "412.30"),
+        (next(item for item in summary_records(FINANCE) if item.record_id == "sum-2026-10-tea"), "Total tea 2026-10: 0.30 EUR.", "0.30"),
+    ],
+)
+def test_current_finance_answer_keeps_the_amount_tied_to_its_exact_subject(record, draft, quote):
+    from conftest import evidence
+
+    from atlas_core.answer import AnswerInput, build_envelope
+    from atlas_core.evidence import StoredSource
+    from atlas_core.records import render
+    from atlas_core.values import LanguageIn
+
+    source = StoredSource("e" * 24, "finance", render(record))
+    ref = evidence(source, 0, len(source.text))
+    prompt = AnswerInput("0" * 32, draft, [{"evidence": ref, "quote": quote}], ["finance"], [], [ref], language=LanguageIn(detected="en", confidence=0.99))
+    verified = build_envelope(prompt, {source.source_id: source})
+    assert verified["answer"] == draft and verified["verification"]["status"] == "verified"
+    forged = build_envelope(replace(prompt, draft=f"Flight payment: {quote} EUR."), {source.source_id: source})
+    assert forged["verification"]["status"] != "verified" and quote not in forged["answer"]
 
 
 def test_no_domain_answers_for_another_domains_grant_and_nothing_crosses_over(world):
@@ -378,7 +404,8 @@ def test_the_review_runs_the_orchestrator_over_code_agents_and_each_area_answers
         world.enable(core, "finance")
         mixed = owner.review()
         by_area = {s["area"]: s for s in mixed["sections"]}
-        assert by_area["finance"]["state"] == "ready" and "412.60" in by_area["finance"]["summary"] and "by code" in by_area["finance"]["summary"]
+        assert by_area["finance"]["state"] == "ready" and "412.60" in by_area["finance"]["summary"]
+        assert mixed["computed_by_code"] is True
         assert by_area["health"]["state"] == "denied" and world.sources["health"].reads == 0  # Finance's grant does not open Health
         assert [t["state"] for t in mixed["tasks"]] == ["completed"] * 5
     finally:
@@ -426,8 +453,9 @@ def test_a_summary_is_withheld_when_its_domain_is_withdrawn_while_the_records_ar
             return records
 
         setattr(core.service._d, attr, withdraw_while_reading)
-        out = summary()
-        assert out["state"] == "denied" and out.get("latest") is None and out.get("measures", []) == [] and out.get("months", []) == []
+        with pytest.raises(atlas_client.ClientError) as withheld:
+            summary()
+        assert withheld.value.code == "source_denied"  # the signed route withholds the entire payload
     finally:
         world.close()
 
@@ -454,8 +482,9 @@ def test_a_summary_is_withheld_when_its_domain_is_withdrawn_during_the_calculati
             return {} if empty else out
 
         monkeypatch.setattr(service_module, calculation, withdraw_while_calculating)
-        out = summary()
-        assert out["state"] == "denied" and out.get("transaction_count", 0) == 0 and out.get("latest") is None and out.get("measures", []) == []
+        with pytest.raises(atlas_client.ClientError) as withheld:
+            summary()
+        assert withheld.value.code == "source_denied"  # no amounts, counts, or partial response
     finally:
         world.close()
 
@@ -626,8 +655,9 @@ def test_the_finance_summary_serves_budget_variance_and_statement_reconciliation
             return found
 
         monkeypatch.setattr(service_module, "statement_checks", withdraw_while_reconciling)
-        withheld = owner.finance_summary()
-        assert withheld["state"] == "denied" and "statements" not in withheld and "budgets" not in withheld
+        with pytest.raises(atlas_client.ClientError) as withheld:
+            owner.finance_summary()
+        assert withheld.value.code == "source_denied"
     finally:
         world.close()
 

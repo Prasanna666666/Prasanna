@@ -52,7 +52,7 @@ final class FinanceTests: XCTestCase {
         XCTAssertFalse(SourceNames.isSensitive("documents"))
         XCTAssertTrue(SourceNames.explanation("finance").hasPrefix("Sensitive."))
         XCTAssertEqual(SourceNames.title("photos"), "Photos")
-        XCTAssertTrue(SourceNames.explanation("photos").contains("never the pictures"))
+        XCTAssertTrue(SourceNames.explanation("photos").contains("only when you request a local preview, search or export"))
         XCTAssertEqual(SourceNames.title("mail"), "Mail")
         XCTAssertEqual(SourceNames.title("something_new"), "Something_new")
     }
@@ -94,7 +94,7 @@ final class FinanceTests: XCTestCase {
                             "statement_id": "legacy-stmt-example", "transaction_count": 1, "transaction_ids": ["one"]]]]
         guard case .loaded(let view) = FinanceOutcome.from(response) else { return XCTFail("expected Finance view") }
         XCTAssertEqual(view.statements.first?.explanation, "Matches the exact archived statement entries.")
-        XCTAssertEqual(view.statements.first?.statedClosing, "EUR 340.00")
+        XCTAssertEqual(view.statements.first?.statedClosing, "€340.00")
     }
 
     func testManualEntryPreservesExactDecimalsAndRejectsGrouping() {

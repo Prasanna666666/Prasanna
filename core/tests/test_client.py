@@ -273,7 +273,8 @@ def test_a_response_without_the_version_echo_is_rejected_by_a_1_1_client(core):
 def test_a_1_0_client_still_works_against_the_same_core(core):
     client = core.client(core.serve(), version="1.0")
     view = client.run_question(*core.q("en-total"))
-    assert "1250.50" in view["text"] and view["coverage_line"] is None and "Generated locally on the Atlas Mac" in view["model_line"]
+    assert "1250.50" in view["text"] and view["coverage_line"] is None
+    assert view["model_line"] == "No model was recorded for this result."  # the exact amount is found without inference
 
 
 def test_revoking_a_source_hides_the_answer_with_an_explanation(core):

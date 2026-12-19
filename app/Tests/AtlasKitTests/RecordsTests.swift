@@ -169,7 +169,7 @@ final class TravelTests: XCTestCase {
         XCTAssertEqual(OwnDomain.travel.createAction, "travel.create")
         XCTAssertTrue(OwnDomain.travel.hasDates && OwnDomain.calendar.hasDates && !OwnDomain.notes.hasDates)
         let row = OwnRecord(id: "travel-1", title: "Lisbon", date: "2026-12-01", version: 1, fields: ["starts": "2026-12-01T09:00:00Z", "booking": "ABC123"])
-        XCTAssertEqual(row.detail(for: .travel), "2026-12-01T09:00:00Z · ABC123")
+        XCTAssertEqual(row.detail(for: .travel), "Planned · 2026-12-01T09:00:00Z · ABC123")
     }
 }
 

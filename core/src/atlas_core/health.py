@@ -44,6 +44,17 @@ def redact(text: str, home: Path | None = None) -> str:
     return _TOKEN.sub("<token>", _NUMBER.sub("<number>", _EMAIL.sub("<email>", text)))
 
 
+def _redact_fields(value: Any, home: Path) -> Any:
+    """Redact free text before JSON encoding; allow-listed numeric counters are not identifiers."""
+    if isinstance(value, str):
+        return redact(value, home)
+    if isinstance(value, dict):
+        return {redact(key, home): _redact_fields(item, home) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_fields(item, home) for item in value]
+    return value
+
+
 def health(core: Any, usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage) -> list[Check]:
     checks = [Check("designation_store", "ok" if core.designation.health() == "ok" else "failed", "" if core.designation.health() == "ok" else "corrupt")]
     for name, index in sorted(core.indexes.items()):
@@ -79,7 +90,7 @@ def diagnostics(core: Any, home: Path, versions: dict[str, str] | None = None, u
             n: {k: i.coverage().get(k) for k in ("total", "searched", "pending", "failed", "complete", "paused")} for n, i in sorted(core.indexes.items())
         },
     }
-    return redact(json.dumps(body, sort_keys=True, indent=1), home)
+    return json.dumps(_redact_fields(body, home), sort_keys=True, indent=1)
 
 
 def reset_permissions(designation: _Designation, request_ids: Callable[[str], str], types: Iterable[str] | None = None) -> list[str]:

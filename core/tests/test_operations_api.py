@@ -621,7 +621,7 @@ def test_receipts_replays_and_undo_survive_a_restart_of_the_core_over_the_signed
         assert [(r["idempotency_key"], r["status"], r["action_id"], r["undo"]) for r in listed] == [
             ("invite-0001", "done", sent["action_id"], "not_reversible"),
             ("note-edit-01", "done", edited["action_id"], "available"),
-            ("note-create-1", "done", made["action_id"], "available"),
+            ("note-create-1", "done", made["action_id"], "unavailable"),  # superseded by the edit, not safe to undo
         ]
         assert "alex@example.invalid" not in json.dumps(listed) and "Renew" not in json.dumps(listed)
         replay = owner.act("notes.create", NOTE, idempotency_key="note-create-1")
