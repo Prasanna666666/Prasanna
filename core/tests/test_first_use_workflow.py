@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 
+import pytest
 from conftest import request
 from test_app import World
 from test_domains import DomainWorld
@@ -294,5 +295,112 @@ def test_unreadable_document_retry_withdrawal_does_not_queue_a_read(tmp_path, mo
         monkeypatch.setattr(index, "retry_unreadable", original)
         assert call("POST", "/v1/index/unreadable/retry", body)["state"] == "queued"
         assert reads == ["transient.txt"]
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize(
+    ("domain", "case", "question", "private_value"),
+    [
+        ("finance", "rent", "What was the rent payment in October", "412.30"),
+        ("health", "heart", "What was my resting heart rate", "61 bpm"),
+    ],
+)
+@pytest.mark.parametrize(
+    "boundary", ["next-sensitive-read", "retrieval-write", "draft-write", "verify-write", "verified-step", "final-write", "final-delivery"]
+)
+def test_signed_sensitive_ask_withdrawal_stops_next_read_or_final_delivery(tmp_path, monkeypatch, caplog, domain, case, question, private_value, boundary):
+    world = DomainWorld(tmp_path)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        world.runtime.current = case
+        scope = ["documents", domain] if boundary == "next-sensitive-read" else [domain]
+        for source in scope:
+            world.os.set(source, "granted")
+        consent = call("POST", "/v1/consent", {"sources": scope}, status=201)
+        grant_id = next(g["grant_id"] for g in consent["grants"] if g["source_type"] == domain)
+        for source in scope:
+            index = core.indexes[source]
+            index.scan()
+            assert index.run(20)["pending"] == 0
+        task = call("POST", "/v1/tasks", request(scope=scope, objective=question), status=201)
+        task_id = task["task_id"]
+        target = f"/v1/tasks/{task_id}"
+
+        def signed_get(route):
+            headers = sign_request(world.key, CLIENT, "GET", route, b"", world.clock(), version="1.1")
+            return core.api.handle(Request("GET", route, headers, b""))
+
+        def withdraw():
+            call("DELETE", f"/v1/consent/{grant_id}")
+
+        if boundary == "next-sensitive-read":
+            reads, model_calls = [], []
+            retriever = core.service._d.retriever
+            search = retriever.search
+            complete = world.runtime.complete
+
+            def search_with_withdrawal(source_type, query):
+                reads.append(source_type)
+                found = list(search(source_type, query))
+                if source_type == "documents":
+                    withdraw()
+                return found
+
+            def count_model(*args, **kwargs):
+                model_calls.append(True)
+                return complete(*args, **kwargs)
+
+            monkeypatch.setattr(retriever, "search", search_with_withdrawal)
+            monkeypatch.setattr(world.runtime, "complete", count_model)
+            assert core.service.run(task_id)["terminal_reason"] == "denied"
+            assert reads == ["documents"] and not model_calls
+        elif boundary != "final-delivery":
+            point = {
+                "retrieval-write": "mid:retrieved",
+                "draft-write": "mid:drafted",
+                "verify-write": "before:verified",
+                "verified-step": "mid:verified",
+                "final-write": "before:final",
+            }[boundary]
+            original = core.service._d.faults.hit
+            withdrawals = []
+
+            def at_write(name):
+                if name == point:
+                    withdraw()
+                    withdrawals.append((name, world.sources[domain].reads))
+                original(name)
+
+            monkeypatch.setattr(core.service._d.faults, "hit", at_write)
+            assert core.service.run(task_id)["terminal_reason"] == "denied"
+            assert withdrawals == [(point, world.sources[domain].reads)]  # no protected adapter read after withdrawal returned
+        else:
+            assert core.service.run(task_id)["state"] == "completed"
+            ready = call("GET", f"{target}/answer")
+            assert private_value in ready["answer"]
+            citation = call("GET", f"{target}/citations/0")
+            assert citation["evidence"]["source_type"] == domain and citation["text"]
+        stream = signed_get(f"{target}/events?after=0")
+        assert stream.status == 200 and stream.stream is not None
+        if boundary == "final-delivery":
+            assert json.loads(next(stream.stream).decode().split("data: ", 1)[1])["type"] != "final"
+            withdraw()
+        events = [json.loads(frame.decode().split("data: ", 1)[1]) for frame in stream.stream]
+        assert events and all(event["type"] != "final" for event in events)
+        assert any(event.get("error", {}).get("code") == "source_denied" for event in events)
+        safe = call("GET", f"{target}/answer")
+        assert not safe["citations"]
+        blocked = signed_get(f"{target}/citations/0")
+        assert blocked.status in (403, 404) and "text" not in json.loads(blocked.body)
+        stored_answer = core.tasks.answer(task_id)
+        _, checkpoint = core.tasks.checkpoint(task_id)
+        journal = core.tasks.events_after(task_id, 0)
+        assert not stored_answer or not stored_answer["citations"]
+        assert not checkpoint.get("draft")
+        assert all(set(item) == {"evidence"} for field in ("citations", "passages") for item in checkpoint.get(field, []))
+        assert all(event["type"] != "final" for event in journal)
+        assert private_value not in repr((safe, events, stored_answer, checkpoint, journal, blocked.body, caplog.text))
     finally:
         world.close()

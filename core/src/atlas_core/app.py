@@ -393,6 +393,7 @@ class Core:
                 owner_client_active=self._active_owner_client,
                 watch_current=self.source_watch.preparation_current,
                 watch_fingerprints=self._watch_fingerprints,
+                commit_with_grants=self.designation.commit_if_grants_current,
                 derived_read_versions={t: index.ocr_review_version for t, index in self.indexes.items() if isinstance(index, DocumentIndex)},
             )
         )

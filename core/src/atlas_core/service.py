@@ -498,6 +498,7 @@ class Deps:
     watch_current: Callable[[str, str, str], bool] | None = None
     watch_fingerprints: Callable[[str], Mapping[str, tuple[str, str | None]] | None] | None = None
     derived_read_versions: Mapping[str, Callable[[], str]] = field(default_factory=dict)
+    commit_with_grants: Callable[[dict[str, str], Callable[[], None]], frozenset[str]] | None = None
 
 
 def _latest_finance_spending(primary: list[Any], spending: Mapping[str, Any], month: str) -> dict[str, Any]:
@@ -785,20 +786,38 @@ class TaskService:
             t: list(g) for t, g in token.grants.items()
         }  # the grant (identity, ceiling) this material was retrieved under: kept with it, never overwritten
         coverage = build_coverage(result.searched_types, {}, d.clock()) if "watched_review" in prior else self._retrieval_coverage(token, result.searched_types)
-        self._to(
-            task_id,
-            "retrieved",
-            step="retrieved",
-            data={
-                "passages": result.passages,
-                "excluded_sensitive": result.excluded_sensitive,
-                "grant_binding": binding,
-                "coverage": coverage,
-                "coverage_types": list(result.searched_types),
-            },
+        self._commit_restricted(
+            binding,
+            set(result.searched_types) | {p["evidence"]["source_type"] for p in result.passages},
+            lambda: self._to(
+                task_id,
+                "retrieved",
+                step="retrieved",
+                data={
+                    "passages": result.passages,
+                    "excluded_sensitive": result.excluded_sensitive,
+                    "grant_binding": binding,
+                    "coverage": coverage,
+                    "coverage_types": list(result.searched_types),
+                },
+            ),
         )
         d.faults.hit("after:retrieved")
         return result.passages
+
+    def _commit_restricted(self, recorded: dict[str, Any], used: set[str], commit: Callable[[], None]) -> None:
+        """A grant that ended before persistence cannot be used to store its derived task result."""
+        gate = self._d.commit_with_grants
+        restricted = used & {MONEY_DOMAIN, HEALTH_DOMAIN}
+        if gate is None or not restricted:
+            commit()
+            return
+        bindings = {source: recorded[source][0] for source in restricted if recorded.get(source)}
+        missing = restricted - bindings.keys()
+        if not missing:
+            missing = set(gate(bindings, commit))
+        if missing:
+            raise PermissionRevoked([{"source_type": source, "reason_code": "grant_revoked"} for source in sorted(missing)])
 
     def _watch_allowed(self, watched: dict[str, Any]) -> bool:
         current = self._d.watch_current
@@ -963,7 +982,11 @@ class TaskService:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
                 payload["model"]["route_reason"] = answer.route_reason
-        self._to(task_id, "drafted", step="drafted", data=payload)
+        self._commit_restricted(
+            {source: list(grant) for source, grant in token.grants.items()},
+            {p["evidence"]["source_type"] for p in ranked},
+            lambda: self._to(task_id, "drafted", step="drafted", data=payload),
+        )
         d.faults.hit("after:drafted")
 
     def _verify(self, task_id: str, record: dict[str, Any], passages: list[dict[str, Any]], denied: list[dict[str, str]]) -> dict[str, Any]:
@@ -971,6 +994,8 @@ class TaskService:
         self._boundary(task_id)
         d.faults.hit("before:verified")
         saved = d.store.checkpoint(task_id)[1]
+        if discarded := saved.get("discarded_draft_sources"):
+            raise PermissionRevoked([{"source_type": source, "reason_code": "grant_revoked"} for source in discarded])
         item = AnswerInput(
             task_id,
             saved["draft"],
@@ -985,15 +1010,19 @@ class TaskService:
         )
         envelope = build_envelope(item, d.sources)
         d.log.emit("answer.verified", "answer", task_id, reason_code=envelope["verification"]["status"])
-        d.store.save_answer(task_id, envelope)
+        bound = saved.get("grant_binding", {})
+        used = {p["evidence"]["source_type"] for p in passages}
+        self._commit_restricted(bound, used, lambda: d.store.save_answer(task_id, envelope))
         d.faults.hit("mid:verified")
         covered = saved.get("coverage_types", sorted({p["evidence"]["source_type"] for p in passages}))
         coverage = saved.get("coverage") or build_coverage(covered, {}, d.clock())  # old checkpoint: no retrieval-time index counts
         conflicts = (
             [] if envelope["verification"]["citation_failures"] else find_conflicts(envelope["citations"], d.sources)
         )  # UC-010: shown, never resolved silently
-        self._to(
-            task_id, "verified", step="verified", data={"coverage": coverage, "coverage_types": sorted(covered), "conflicts": conflicts}
+        self._commit_restricted(
+            bound,
+            used | set(covered),
+            lambda: self._to(task_id, "verified", step="verified", data={"coverage": coverage, "coverage_types": sorted(covered), "conflicts": conflicts}),
         )  # which sources the counts came from, so delivery can tell if one has since been withdrawn
         d.faults.hit("after:verified")
         return envelope
@@ -1010,7 +1039,13 @@ class TaskService:
         if status == "failed":
             self._to(task_id, "failed", reason=FAIL_REASON[status], events=[{"type": "error", "error": user_error("citation_failed", task_id)}])
         else:
-            self._to(task_id, FINAL_STATE[status], reason="completed" if status == "verified" else "partial", events=[{"type": "final", "answer": envelope}])
+            self._commit_restricted(
+                saved.get("grant_binding", {}),
+                {p["evidence"]["source_type"] for p in saved.get("passages", [])} | set(_cited_types(envelope)) | set(saved.get("coverage_types", [])),
+                lambda: self._to(
+                    task_id, FINAL_STATE[status], reason="completed" if status == "verified" else "partial", events=[{"type": "final", "answer": envelope}]
+                ),
+            )
         return d.store.record(task_id)
 
     def _fail(self, task_id: str, reason: str) -> None:

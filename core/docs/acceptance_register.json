@@ -137,8 +137,8 @@
    "scope": "in",
    "milestones": [],
    "aliases": [],
-   "pass_condition": "Stage 2 accepted by the architect at its exact code head for its portable engineering scope, with exact-head CI green; the proof that carries forward to the candidate is the unchanged Stage 2 test suite passing on the candidate's hosted Core jobs.",
-   "required_evidence": "The historical exact-head acceptance verdict and the candidate's hosted Core CI",
+   "pass_condition": "Retain the historical architect acceptance on its exact green Stage 2 revision and all historical tests. Require independently accepted proof for the candidate on both hosted Core jobs. The historical tests remain the default. For the two blanket Finance/Health denials superseded by owner decision G-021, apply the S2-01-evidence-v1 rule in STAGE2_CANDIDATE_EVIDENCE.md: prove that only explicit, valid, domain-specific owner permission enables local access and withdrawal stops further access or delivery. No other original assertion may be waived, the historical verdict is never rewritten, and this rule revision itself earns no credit.",
+   "required_evidence": "The historical exact-head acceptance and archived tests; candidate-head and tested merge identities, both hosted Core results, the assertion-to-evidence mapping and independent acceptance of S2-01-evidence-v1 for that candidate",
    "checkpoint": "None defined: scored 0 or 1",
    "implementation": {
     "state": "full",

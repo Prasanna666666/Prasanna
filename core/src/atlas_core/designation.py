@@ -682,6 +682,21 @@ class DesignationStore:
             commit()
             return True
 
+    def commit_if_grants_current(self, grants: dict[str, str], commit: Callable[[], None]) -> frozenset[str]:
+        """Hold consent steady for a short local write; the callback must not read sources or call consent."""
+        with self._lock:
+            try:
+                self._checked()  # do not run recovery callbacks while waiting to persist task data
+            except (StoreCorrupt, _Ambiguous):
+                return frozenset(grants)
+            now = self._clock()
+            rows = self._conn.execute("SELECT source_type, grant_id, expires_at FROM grants WHERE revoked=0")
+            active = {r["source_type"]: r["grant_id"] for r in rows if r["expires_at"] is None or now < datetime.fromisoformat(r["expires_at"])}
+            missing = frozenset(source for source, grant in grants.items() if active.get(source) != grant)
+            if not missing:
+                commit()
+            return missing
+
     @staticmethod
     def _as_grant(row: Any) -> dict[str, Any]:
         return {

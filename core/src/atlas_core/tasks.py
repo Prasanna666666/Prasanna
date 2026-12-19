@@ -399,11 +399,18 @@ class TaskStore:
                     used = frozenset(p["evidence"]["source_type"] for p in data.get("passages", []))
                     envelope = self._conn.execute("SELECT envelope FROM answers WHERE task_id=?", (row["task_id"],)).fetchone()
                     cited = frozenset(c["evidence"]["source_type"] for c in json.loads(envelope["envelope"])["citations"]) if envelope else frozenset()
-                    if source_type not in used | cited:
+                    restricted = self._rules.is_restricted(source_type)
+                    has_coverage = restricted and source_type in data.get("coverage_types", [])
+                    if source_type not in used | cited and not has_coverage:
                         continue
                     changed += 1
-                    self._conn.execute("UPDATE tasks SET checkpoint_data=? WHERE task_id=?", (json.dumps(scrub(data, source_type)), row["task_id"]))
-                    if envelope is not None and row["state"] in TERMINAL:
+                    cleaned = scrub(data, source_type)
+                    if restricted:
+                        if cleaned.pop("draft", None) is not None:
+                            cleaned["discarded_draft_sources"] = sorted({source_type, *cleaned.get("discarded_draft_sources", [])})
+                        cleaned.pop("coverage", None)
+                    self._conn.execute("UPDATE tasks SET checkpoint_data=? WHERE task_id=?", (json.dumps(cleaned), row["task_id"]))
+                    if envelope is not None and (restricted or row["state"] in TERMINAL):
                         self._conn.execute(
                             "UPDATE answers SET envelope=? WHERE task_id=?", (json.dumps(replacement(row["task_id"], used | cited)), row["task_id"])
                         )
