@@ -50,10 +50,13 @@ def _check_yield(yield_to: Callable[[], bool] | None) -> None:
         raise ExtractionDeferred
 
 
-def _transfer(child: subprocess.Popen[bytes], data: bytes, deadline: float, yield_to: Callable[[], bool] | None = None) -> bytes:
+def _transfer(
+    child: subprocess.Popen[bytes], data: bytes, deadline: float, yield_to: Callable[[], bool] | None = None, *, max_output: int | None = None
+) -> bytes:
     assert child.stdin is not None and child.stdout is not None
     pending = memoryview(data)
     output = bytearray()
+    limit = _MAX_REPLY if max_output is None else max_output
     with selectors.DefaultSelector() as selector:
         for pipe in (child.stdin, child.stdout):
             os.set_blocking(pipe.fileno(), False)
@@ -72,7 +75,7 @@ def _transfer(child: subprocess.Popen[bytes], data: bytes, deadline: float, yiel
                     chunk = os.read(key.fd, _CHUNK)
                     if not chunk:
                         selector.unregister(key.fd)
-                    elif len(output) + len(chunk) > _MAX_REPLY:
+                    elif len(output) + len(chunk) > limit:
                         raise ExtractionError("oversized")
                     else:
                         output.extend(chunk)
@@ -86,6 +89,26 @@ def _transfer(child: subprocess.Popen[bytes], data: bytes, deadline: float, yiel
                         selector.unregister(key.fd)
                         child.stdin.close()
     return bytes(output)
+
+
+def _wait_for_ready(child: subprocess.Popen[bytes], expected: bytes, deadline: float, yield_to: Callable[[], bool] | None) -> None:
+    assert child.stdout is not None
+    ready = b""
+    with selectors.DefaultSelector() as selector:
+        fd = child.stdout.fileno()
+        os.set_blocking(fd, False)
+        selector.register(fd, selectors.EVENT_READ)
+        while len(ready) < len(expected):
+            _check_yield(yield_to)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ExtractionError("timeout")
+            if not selector.select(min(remaining, _YIELD_POLL_SECONDS) if yield_to is not None else remaining):
+                continue
+            chunk = os.read(fd, len(expected) - len(ready))
+            ready += chunk
+            if not chunk or not expected.startswith(ready):
+                raise ExtractionError("unreadable")
 
 
 def _wait_worker(child: subprocess.Popen[bytes], deadline: float, yield_to: Callable[[], bool] | None) -> int:
@@ -106,6 +129,8 @@ def _exchange(
     timeout: float = EXTRACT_SECONDS,
     import_paths: Sequence[str] | None = None,
     yield_to: Callable[[], bool] | None = None,
+    require_ready: bytes | None = None,
+    max_output: int | None = None,
 ) -> bytes:
     _check_yield(yield_to)
     deadline = time.monotonic() + timeout
@@ -118,7 +143,9 @@ def _exchange(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd="/", close_fds=True, start_new_session=True
     ) as child:
         try:
-            output = _transfer(child, data, deadline, yield_to)
+            if require_ready is not None:
+                _wait_for_ready(child, require_ready, deadline, yield_to)
+            output = _transfer(child, data, deadline, yield_to, max_output=max_output)
             if _wait_worker(child, deadline, yield_to) != 0 or not output:
                 raise ExtractionError("unreadable")
         except subprocess.TimeoutExpired:
@@ -284,15 +311,9 @@ def _limit(kind: int, cap: int) -> None:
     resource.setrlimit(kind, (top if soft == resource.RLIM_INFINITY else min(top, soft), top))
 
 
-def main(suffix: str) -> int:
+def _encoded_extraction(suffix: str, data: bytes) -> bytes:
+    """Run the format decoder only after the caller has qualified confinement."""
     try:
-        sandbox.install_network_deny(allow_unix=False)
-        _limit(resource.RLIMIT_CORE, 0)
-        _limit(resource.RLIMIT_FSIZE, 0)  # results use stdout only, and no crash dump is written
-        _limit(resource.RLIMIT_CPU, int(EXTRACT_SECONDS) + 1)
-        if sys.platform.startswith("linux"):
-            _limit(resource.RLIMIT_AS, 768 * 1024 * 1024)
-        data = sys.stdin.buffer.read(MAX_BYTES + 1)
         if suffix not in BINARY_FORMATS or suffix not in EXTRACTORS:
             raise ExtractionError("unsupported_format")
         result = EXTRACTORS[suffix].extract(data)
@@ -312,7 +333,24 @@ def main(suffix: str) -> int:
         payload = {"error": "oversized"}
     except (ValueError, OSError, sandbox.SandboxUnavailable):
         payload = {"error": "unreadable"}
-    sys.stdout.buffer.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def main(suffix: str) -> int:
+    try:
+        sandbox.install_network_deny(allow_unix=False)
+        _limit(resource.RLIMIT_CORE, 0)
+        _limit(resource.RLIMIT_FSIZE, 0)  # results use stdout only, and no crash dump is written
+        _limit(resource.RLIMIT_CPU, int(EXTRACT_SECONDS) + 1)
+        if sys.platform.startswith("linux"):
+            _limit(resource.RLIMIT_AS, 768 * 1024 * 1024)
+        data = sys.stdin.buffer.read(MAX_BYTES + 1)
+        reply = _encoded_extraction(suffix, data)
+    except MemoryError:
+        reply = b'{"error":"oversized"}'
+    except (ValueError, OSError, sandbox.SandboxUnavailable):
+        reply = b'{"error":"unreadable"}'
+    sys.stdout.buffer.write(reply)
     return 0
 
 

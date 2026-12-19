@@ -272,6 +272,14 @@ def main() -> int:
         print("Startup comparison runs only on GitHub-hosted Apple silicon.", file=sys.stderr)
         return 2
     from hosted_apple_boundary import qualify_fixture
+    from hosted_document_reader import probe as replacement_probe
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    try:
+        replacement_status = replacement_probe()
+    finally:
+        sys.path.pop(0)
+    print("Replacement document reader: " + replacement_status, flush=True)
 
     with TemporaryDirectory(prefix="atlas-startup-check-") as directory:
         scope = sandbox.WorkerReadScope(directory)
@@ -290,6 +298,7 @@ def main() -> int:
                 "macos": platform.mac_ver()[0],
                 "python": platform.python_version(),
                 "synthetic_startup_only": True,
+                "replacement_document_reader": replacement_status,
                 "comparisons": comparisons,
                 "single_restriction_controls": controls,
                 "document_public_boot_controls": document_controls,
