@@ -134,13 +134,17 @@ struct Shell: View {
             // Widening the parent must not dismiss the evidence or reset VoiceOver focus.
             let presentsEvidenceSheet = request != nil && (narrowRequest != nil || sheetEvidenceRequest == request)
             NavigationSplitView(columnVisibility: $columns) {
-                List(Sidebar.workspace(model.availability, selection: model.selection), id: \.self, selection: Binding(get: { Optional(model.selection) }, set: { if let value = $0, value != model.selection { model.navigateWorkspace(value) } })) { destination in
-                    Label(destination.title, systemImage: destination.symbol).tag(destination)
+                VStack(spacing: 0) {
+                    List(Sidebar.workspace(model.availability, selection: model.selection), id: \.self, selection: Binding(get: { Optional(model.selection) }, set: { if let value = $0, value != model.selection { model.navigateWorkspace(value) } })) { destination in
+                        Label(destination.title, systemImage: destination.symbol).tag(destination)
+                    }
+                    .accessibilityLabel("Navigation")
+                    .accessibilityIdentifier("atlas-workspace-navigation")
+                    .accessibilityHint("Choose an area. All areas are also available from the Go menu.")
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Workspace sidebar")
                 .navigationSplitViewColumnWidth(min: 180, ideal: Metrics.sidebarWidth, max: 280)
-                .accessibilityLabel("Navigation")
-                .accessibilityIdentifier("atlas-workspace-navigation")
-                .accessibilityHint("Choose an area. All areas are also available from the Go menu.")
             } detail: {
                 HStack(spacing: 0) {
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity)

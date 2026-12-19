@@ -2,7 +2,7 @@
 
 import json
 
-from native_crash_summary import termination_summary
+from native_crash_summary import startup_denial_kinds, termination_summary
 
 
 def test_native_crash_summary_whitelists_termination_for_exact_pid():
@@ -15,6 +15,8 @@ def test_native_crash_summary_whitelists_termination_for_exact_pid():
 
 def test_native_crash_summary_never_prints_untrusted_namespace_or_code():
     for info, label in [
+        ({"namespace": "LIBXPC", "code": 2, "indicator": "SECRET-FIXTURE"}, "LIBXPC/2"),
+        ({"namespace": "SECINIT", "code": True}, "SECINIT"),
         ({"namespace": "SECRET-FIXTURE", "code": 1}, "uncategorized termination"),
         ({"namespace": "SIGNAL", "code": "SECRET-FIXTURE"}, "SIGNAL"),
         ({"namespace": "SIGNAL", "code": True}, "SIGNAL"),
@@ -22,3 +24,16 @@ def test_native_crash_summary_never_prints_untrusted_namespace_or_code():
     ]:
         raw = b"{}\n" + json.dumps({"pid": 3, "termination": info}).encode()
         assert termination_summary(raw, 3) == label
+
+
+def test_sandbox_diagnostic_keeps_only_allowed_kinds_for_the_exact_child():
+    rows = [
+        {"eventMessage": "Sandbox: Python(88) deny(1) mach-lookup SECRET-SERVICE"},
+        {"eventMessage": "Sandbox: Python(88) deny(1) file-read-data /SECRET-PATH"},
+        {"eventMessage": "Sandbox: Python(888) deny(1) sysctl-read SECRET-NAME"},
+        {"eventMessage": "Sandbox: Python(88) deny(1) unknown-kind SECRET"},
+        {"eventMessage": "Sandbox: Python(88) deny(1) mach-lookup SECRET-SERVICE"},
+        {"eventMessage": ["Sandbox: Python(88) deny(1) process-fork"]},
+    ]
+    assert startup_denial_kinds(json.dumps(rows), 88) == ("file-read-data", "mach-lookup")
+    assert startup_denial_kinds("not JSON", 88) == ()

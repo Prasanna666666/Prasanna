@@ -196,7 +196,7 @@ def test_connector_credentials_round_trip_through_the_real_keychain_and_a_missin
 
 
 def test_signed_model_pack_import_uses_the_real_owner_keys_and_survives_core_restart(tmp_path):
-    """Use a signed synthetic manifest. The model is registered, not loaded as real weights."""
+    """Prove native key persistence separately from the real-inference release gate."""
     import tempfile
     from pathlib import Path
 
@@ -205,6 +205,7 @@ def test_signed_model_pack_import_uses_the_real_owner_keys_and_survives_core_res
     from test_macos import signed_manifest
 
     from atlas_core.launcher import CoreProcess
+    from atlas_core.maintenance import install_owner_model_pack
 
     data = tmp_path / "core-data"
     source = tmp_path / "signed-pack"
@@ -249,7 +250,13 @@ def test_signed_model_pack_import_uses_the_real_owner_keys_and_survives_core_res
             assert install() == (1, "install-model-pack: refused bad_signature\n")
             assert not (data / "models").exists()
             signature.write_bytes(good_signature)
-            assert install() == (0, "install-model-pack: ok 1\n")
+            # A correctly signed synthetic byte is still not a working model.
+            # The actual installer must refuse it without publishing a store.
+            assert install() == (1, "install-model-pack: refused offline_inference_unavailable\n")
+            assert not (data / "models").exists()
+            # Exercise only native Keychain registration/persistence at the
+            # internal seam. This is not a qualifying install or inference pass.
+            assert install_owner_model_pack(data, source, key, items=items, quality_gate=False) == 1
             assert install() == (1, "install-model-pack: refused model_store_not_empty\n")
             assert weights.read_bytes() == b"w" and weights.stat().st_mode & 0o200
 

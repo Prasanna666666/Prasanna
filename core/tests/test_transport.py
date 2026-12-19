@@ -24,9 +24,19 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from atlas_core.api import CoreApi
 from atlas_core.identity import ClientRegistry
-from atlas_core.transport import peer_uid, serve_unix
+from atlas_core.transport import MAX_SOCKET_PATH, peer_uid, serve_unix
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="peer credentials are implemented for Linux and macOS only")
+
+
+@pytest.fixture
+def short_socket_folder():
+    # Hosted macOS uses a long per-test temporary directory; tests of abuse
+    # resistance must reach the socket checks, not fail at the path limit.
+    with tempfile.TemporaryDirectory(prefix="atl", dir="/tmp") as temp:
+        folder = Path(temp).resolve()
+        assert len(os.fsencode(folder / "core.sock")) <= MAX_SOCKET_PATH
+        yield folder
 
 
 class UnixConnection(http.client.HTTPConnection):
@@ -245,11 +255,11 @@ def test_a_live_sockets_path_is_never_unlinked_but_a_stale_one_is_replaced(tmp_p
     assert path.read_text() == "leftover"
 
 
-def test_unconfirmed_or_symbolic_socket_path_is_preserved_without_binding(tmp_path, monkeypatch):
+def test_unconfirmed_or_symbolic_socket_path_is_preserved_without_binding(short_socket_folder, monkeypatch):
     from atlas_core import transport
 
-    path = tmp_path / "core.sock"
-    original = tmp_path / "protected-file"
+    path = short_socket_folder / "core.sock"
+    original = short_socket_folder / "protected-file"
     original.write_text("owner file")
     path.symlink_to(original)
     with pytest.raises(OSError, match="symbolic link"):
@@ -280,10 +290,10 @@ def test_unconfirmed_or_symbolic_socket_path_is_preserved_without_binding(tmp_pa
     assert path.read_text() == "unknown socket node"
 
 
-def test_replaced_socket_name_is_not_unlinked_after_the_stale_file_check(tmp_path, monkeypatch):
+def test_replaced_socket_name_is_not_unlinked_after_the_stale_file_check(short_socket_folder, monkeypatch):
     from atlas_core import transport
 
-    path, moved = tmp_path / "core.sock", tmp_path / "old.sock"
+    path, moved = short_socket_folder / "core.sock", short_socket_folder / "old.sock"
     path.write_text("stale test node")
 
     def replace(name):
@@ -428,19 +438,20 @@ def test_an_already_open_signed_stream_closes_when_the_core_begins_to_shut_down(
     assert closed and events == []
 
 
-def test_private_socket_directory_symlink_is_refused_without_changing_target(tmp_path):
-    target = tmp_path / "destination"
+def test_private_socket_directory_symlink_is_refused_without_changing_target(short_socket_folder):
+    target = short_socket_folder / "destination"
     target.mkdir(mode=0o755)
     before = target.stat().st_mode
-    alias = tmp_path / "socket-parent"
+    alias = short_socket_folder / "socket-parent"
     alias.symlink_to(target, target_is_directory=True)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError) as exc:
         serve_unix(alias / "s", None)
+    assert exc.value.errno in {errno.ELOOP, errno.ENOTDIR}
     assert target.stat().st_mode == before
     assert list(target.iterdir()) == []
 
 
-def test_private_socket_closes_bound_server_without_removing_a_replacement(tmp_path, monkeypatch):
+def test_private_socket_closes_bound_server_without_removing_a_replacement(short_socket_folder, monkeypatch):
     from atlas_core import transport
 
     closed = []
@@ -453,7 +464,7 @@ def test_private_socket_closes_bound_server_without_removing_a_replacement(tmp_p
             closed.append(True)
 
     monkeypatch.setattr(transport, "UnixServer", BoundServer)
-    path = tmp_path / "s"
+    path = short_socket_folder / "s"
     with pytest.raises(OSError, match="replaced after binding"):
         serve_unix(path, None)
     assert closed == [True]

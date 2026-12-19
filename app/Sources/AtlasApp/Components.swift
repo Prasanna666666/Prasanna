@@ -16,7 +16,9 @@ struct PageHeader: View {
             Text(title).font(TextStyle.title).foregroundStyle(theme.textPrimary).accessibilityAddTraits(.isHeader)
             if let subtitle {
                 if let subtitleAccessibilityID {
-                    subtitleText(subtitle, theme: theme).accessibilityIdentifier(subtitleAccessibilityID)
+                    subtitleText(subtitle, theme: theme)
+                        .accessibilityLabel(Text(subtitle))
+                        .accessibilityIdentifier(subtitleAccessibilityID)
                 } else {
                     subtitleText(subtitle, theme: theme)
                 }

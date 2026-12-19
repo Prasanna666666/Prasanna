@@ -211,8 +211,7 @@ def _runtime_paths() -> tuple[list[str], list[str], list[str]]:
             packages.append(Path(spec.origin).resolve().parent)
         elif name == "defusedxml":
             raise sandbox.SandboxUnavailable("document_runtime_dependency")
-    library = sysconfig.get_config_var("LIBDIR")
-    shared = [os.path.join(library, n) for k in ("LDLIBRARY", "INSTSONAME") if library and isinstance(n := sysconfig.get_config_var(k), str) and n]
+    shared = _shared_runtime_files()
     stdlibs = {Path(sysconfig.get_path(key)).resolve() for key in ("stdlib", "platstdlib")}
     # A stdlib allow-list is not an allow-list for everything installed under it.
     stdlib_dirs = {str(d / "lib-dynload") for d in stdlibs}
@@ -229,6 +228,32 @@ def _runtime_paths() -> tuple[list[str], list[str], list[str]]:
     files = sorted({*shared, *stdlib_files, str(Path(sys.prefix) / "pyvenv.cfg")})
     imports = sorted({str(p.parent) for p in packages})
     return roots, files, imports
+
+
+def _shared_runtime_files() -> list[str]:
+    # sysconfig may retain the original installation prefix after the app
+    # bundle goes to a new location. Admit only the exact matching image
+    # under the running interpreter's own runtime, never an ambient library.
+    runtimes = {Path(sys.base_prefix).resolve(), Path(sys.prefix).resolve()}
+    directories = {runtime / "lib" for runtime in runtimes}
+    if isinstance(configured := sysconfig.get_config_var("LIBDIR"), str) and Path(configured).is_absolute():
+        base = Path(configured).resolve()
+        if any(base.is_relative_to(runtime) for runtime in runtimes):
+            directories.add(base)
+    names = {
+        name
+        for key in ("LDLIBRARY", "INSTSONAME")
+        if isinstance(name := sysconfig.get_config_var(key), str) and Path(name).name == name and name.startswith("libpython")
+    }
+    if sys.platform == "darwin":
+        names.add(f"libpython{sys.version_info.major}.{sys.version_info.minor}{getattr(sys, 'abiflags', '')}.dylib")
+    found = set()
+    for directory in directories:
+        for name in names:
+            path = (directory / name).resolve()
+            if any(path.is_relative_to(runtime) for runtime in runtimes) and path.is_file():
+                found.add(str(path))
+    return sorted(found)
 
 
 def extract_binary(suffix: str, data: bytes, *, yield_to: Callable[[], bool] | None = None) -> Extracted:

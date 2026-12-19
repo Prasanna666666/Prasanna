@@ -232,19 +232,36 @@ def mac_profile(
     return "".join(parts)
 
 
-def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> str:
+def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], executable: str) -> str:
     """Narrow byte-parser profile; unlike the model worker it needs no user or model data."""
     quote = json.dumps
     roots = sorted({_real(p) for p in read_roots} | {"/System/Library", "/usr/lib"})
-    files = sorted({_real(p) for p in (*read_files, python)} | {"/dev/null"})
+    real_executable = _real(executable)
+    executables = (real_executable,)
+    runtime_files: set[str] = set()
+    if real_executable == _real(sys.executable):
+        # The framework wrapper uses the exact Python.app launcher and
+        # linked framework image. A separate native OCR helper gets neither.
+        executables = _python_executables(executable)
+        base = _real(sys.base_prefix)
+        framework = os.path.join(base, "Python")
+        if (
+            os.path.basename(os.path.dirname(base)) == "Versions"
+            and os.path.basename(os.path.dirname(os.path.dirname(base))) == "Python.framework"
+            and _real(framework) == framework
+            and os.path.isfile(framework)
+        ):
+            runtime_files.add(framework)
+    files = sorted({_real(p) for p in read_files} | set(executables) | runtime_files | {"/dev/null"})
     read = "".join(f"(subpath {quote(p)})" for p in roots) + "".join(f"(literal {quote(p)})" for p in files)
+    exec_only = "".join(f"(literal {quote(p)})" for p in executables)
     return "".join(
         (
             "(version 1)(allow default)",
             "(deny network*)(deny mach-lookup)",
             '(deny file-write*)(allow file-write* (literal "/dev/null"))',
             "(deny file-read-data)(allow file-read-data " + read + ")",
-            "(deny process-exec*)(allow process-exec* (literal " + quote(_real(python)) + "))",
+            "(deny process-exec*)(allow process-exec* " + exec_only + ")",
         )
     )
 

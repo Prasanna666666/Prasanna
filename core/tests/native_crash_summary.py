@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import time
 from pathlib import Path
 
 _MAX_REPORT_BYTES = 1_048_576
-_NAMESPACES = frozenset({"DYLD", "CODESIGNING", "LIBSYSTEM", "SIGNAL", "SANDBOX", "WATCHDOG", "EXEC"})
+_NAMESPACES = frozenset(
+    {"DYLD", "CODESIGNING", "LIBSYSTEM", "SIGNAL", "SANDBOX", "WATCHDOG", "EXEC", "LIBXPC", "SECINIT", "GUARD", "TCC", "OBJC", "FOUNDATION"}
+)
+_DENIAL_KINDS = frozenset({"file-read-data", "file-read-metadata", "file-map-executable", "mach-lookup", "process-exec", "process-fork", "sysctl-read"})
 
 
 def termination_summary(raw: bytes, child_pid: int) -> str | None:
@@ -52,3 +57,39 @@ def recent_termination(root: Path, child_pid: int, started: float) -> str:
         if attempt != 2:
             time.sleep(0.5)
     return "no matching crash report"
+
+
+def startup_denial_kinds(raw: str, child_pid: int) -> tuple[str, ...]:
+    """Return coarse kinds only from messages naming the exact synthetic child."""
+    try:
+        entries = json.loads(raw)
+    except ValueError:
+        return ()
+    if not isinstance(entries, list):
+        return ()
+    pattern = re.compile(rf"\bSandbox: [^\r\n()]{{1,64}}\({child_pid}\) deny\(\d+\) ([a-z-]+)\b")
+    kinds = set()
+    for row in entries:
+        message = row.get("eventMessage") if isinstance(row, dict) else None
+        if isinstance(message, str) and (match := pattern.search(message)) and match[1] in _DENIAL_KINDS:
+            kinds.add(match[1])
+    return tuple(sorted(kinds))
+
+
+def recent_startup_denials(child_pid: int) -> str:
+    """Hosted CI only: no log entry, path, service name, or other PID is returned."""
+    predicate = f'eventMessage CONTAINS "({child_pid}) deny(" AND eventMessage CONTAINS "Sandbox:"'
+    try:
+        result = subprocess.run(
+            ["/usr/bin/log", "show", "--last", "2m", "--style", "json", "--predicate", predicate],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "denial log unavailable"
+    if result.returncode or len(result.stdout) > _MAX_REPORT_BYTES:
+        return "denial log unavailable"
+    return ", ".join(startup_denial_kinds(result.stdout, child_pid)) or "no matching denial kind"

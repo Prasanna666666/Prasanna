@@ -219,13 +219,14 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
         app.buttons["Done"].click()
         let currentAffairs = app.buttons["Current affairs"]
-        XCTAssertTrue(currentAffairs.waitForExistence(timeout: 15))
+        expectation(for: NSPredicate { _, _ in !app.buttons["Done"].exists && currentAffairs.exists && currentAffairs.isHittable }, evaluatedWith: nil)
+        waitForExpectations(timeout: 15)
         XCTAssertFalse(nav.staticTexts["Current affairs"].exists)
         currentAffairs.click()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
         let subtitle = app.staticTexts["atlas-news-desk-subtitle"]
-        XCTAssertTrue(subtitle.waitForExistence(timeout: 15))
-        XCTAssertTrue(subtitle.label.contains("Compare sources you choose"))
+        expectation(for: NSPredicate { _, _ in subtitle.exists && subtitle.label.contains("Compare sources you choose") }, evaluatedWith: nil)
+        waitForExpectations(timeout: 15)
 
     }
 
@@ -277,7 +278,14 @@ final class AccessibilityAuditTests: XCTestCase {
         home.click()
         XCTAssertTrue(app.buttons["Edit my private heating plan…"].waitForExistence(timeout: 15), "The Home and energy sheet opened.")
         let groceries = app.buttons["atlas-household-groceries"]
-        XCTAssertTrue(groceries.waitForExistence(timeout: 30), "The app advertised the local grocery workspace.")
+        let checking = app.descendants(matching: .any)["atlas-household-checking-connection"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !checking.exists && groceries.exists && groceries.isEnabled && groceries.isHittable
+        }, object: nil)
+        guard XCTWaiter.wait(for: [ready], timeout: 30) == .completed else {
+            XCTFail("The local grocery shortcut must remain reachable after the household panel finishes loading.")
+            return
+        }
         groceries.click()
 
         let addRecord = app.buttons["atlas-add-record"]

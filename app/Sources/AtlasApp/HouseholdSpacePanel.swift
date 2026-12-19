@@ -55,6 +55,7 @@ struct HouseholdSpacePanel: View {
                 }
             } else {
                 ProgressView("Checking whether a home connection is available…")
+                    .accessibilityIdentifier("atlas-household-checking-connection")
             }
             Button("Done") { dismiss() }
         }

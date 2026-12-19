@@ -75,7 +75,7 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
     import time
     from pathlib import Path
 
-    from native_crash_summary import recent_termination
+    from native_crash_summary import recent_startup_denials, recent_termination
 
     from atlas_core.intelligence import RuntimeFailure
     from atlas_core.sandbox import WorkerReadScope
@@ -115,10 +115,15 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
             exit_code = strict_children[-1].returncode if strict_children else None
             startup = _startup_milestone(engine) if phase == "startup/load" and code == "worker_gone" else "not probed"
             reason = "not collected"
+            denials = "not collected"
             if os.environ.get("GITHUB_ACTIONS") == "true" and strict_children and exit_code == -6:
                 reason = recent_termination(Path.home() / "Library" / "Logs" / "DiagnosticReports", strict_children[0].pid, started)
+                denials = recent_startup_denials(strict_children[0].pid)
             baseline = _strict_cpu_boot_probe(state) if startup == "interpreter did not start" else "not probed"
-            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}; CPU: {baseline}; OS: {reason}).", pytrace=False)
+            pytest.fail(
+                f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}; CPU: {baseline}; OS: {reason}; denials: {denials}).",
+                pytrace=False,
+            )
         finally:
             engine.close()
 
@@ -181,15 +186,32 @@ def _strict_cpu_boot_probe(state) -> str:
     """
     import subprocess
 
-    from atlas_core.sandbox import WorkerReadScope
+    from atlas_core.sandbox import WorkerReadScope, _python_executables
 
     engine = IsolatedEngine("llama_cpp", strict_cpu_candidate=True, owner_scope=WorkerReadScope(str(state)))
-    command = engine._command()
-    process = engine._spawn([*command[: command.index("-m")], "-c", "print('atlas_cpu_probe_start', flush=True)"])
-    try:
-        stdout, _ = process.communicate(timeout=10)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.communicate()
-        return "CPU probe timed out"
-    return "interpreter started" if b"atlas_cpu_probe_start" in stdout else f"interpreter did not start (exit {process.returncode})"
+    full_command = engine._command()
+    command = full_command[: full_command.index("-m")]
+    python_index = command.index(engine._python)
+
+    def probe(argv: list[str]) -> str:
+        process = engine._spawn([*argv, "-c", "print('atlas_cpu_probe_start', flush=True)"])
+        try:
+            stdout, _ = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            return "timed out"
+        return "started" if b"atlas_cpu_probe_start" in stdout else f"did not start (exit {process.returncode})"
+
+    normal = probe(command)
+    if normal == "started":
+        return normal
+    # This application-bundle executable is already allowed by the same
+    # policy. A sentinel-only comparison distinguishes the outer wrapper
+    # from interpreter startup without granting any new policy permission.
+    launcher = next((p for p in _python_executables(engine._python) if p != os.path.realpath(engine._python)), None)
+    if launcher is None:
+        return normal
+    direct = command.copy()
+    direct[python_index] = launcher
+    return f"{normal}; same-policy framework launcher {probe(direct)}"

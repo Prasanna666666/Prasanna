@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 
 import pytest
@@ -82,6 +84,38 @@ def test_mac_parser_profile_does_not_allow_whole_user_or_virtual_environment_dir
     assert "(deny file-write*)" in profile
 
 
+def test_mac_parser_allows_only_the_exact_framework_launcher_and_linked_image(tmp_path, monkeypatch):
+    from atlas_core import sandbox
+
+    root = tmp_path / "Python.framework" / "Versions" / "3.13"
+    python = root / "bin" / "python3.13"
+    launcher = root / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+    image = root / "Python"
+    sibling = root / "unrelated-tool"
+    for path in (python, launcher, image, sibling):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setattr(sandbox.sys, "prefix", str(root))
+    monkeypatch.setattr(sandbox.sys, "base_prefix", str(root))
+    monkeypatch.setattr(sandbox.sys, "executable", str(python))
+    profile = sandbox.mac_document_profile([], [], str(python))
+    read_only, exec_only = profile.split("(deny process-exec*)", 1)
+    assert str(launcher) in read_only and str(image) in read_only
+    assert str(python) in exec_only and str(launcher) in exec_only
+    assert str(image) not in exec_only and "(subpath " not in exec_only
+    assert str(sibling) not in profile and f'(subpath "{root}")' not in profile
+    assert "(deny network*)(deny mach-lookup)" in profile
+
+    native_helper = sandbox.mac_document_profile([], [], str(sibling))
+    assert str(launcher) not in native_helper and str(image) not in native_helper and str(python) not in native_helper
+    launcher.unlink()
+    launcher.symlink_to(sibling)
+    image.unlink()
+    image.symlink_to(sibling)
+    changed = sandbox.mac_document_profile([], [], str(python))
+    assert str(launcher) not in changed and str(image) not in changed and str(sibling) not in changed
+
+
 def test_runtime_paths_scope_third_party_dependencies_to_their_own_packages():
     roots, files, imports = document_worker._runtime_paths()
     assert any(root.endswith("/atlas_core") for root in roots)
@@ -91,8 +125,30 @@ def test_runtime_paths_scope_third_party_dependencies_to_their_own_packages():
     assert any(path.endswith("/os.py") for path in files)
 
 
+def test_relocated_parser_runtime_admits_the_matching_local_image_only(tmp_path, monkeypatch):
+    runtime = tmp_path / "Relocated Atlas" / "python"
+    original = tmp_path / "build-prefix"
+    name = "libpython3.13.dylib"
+    local = runtime / "lib" / name
+    old = original / "lib" / name
+    for path in (local, old, local.with_name("unrelated.dylib")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setattr(document_worker.sys, "prefix", str(runtime))
+    monkeypatch.setattr(document_worker.sys, "base_prefix", str(runtime))
+    monkeypatch.setattr(document_worker.sys, "platform", "darwin")
+    values = {"LIBDIR": str(old.parent), "LDLIBRARY": name, "INSTSONAME": name}
+    monkeypatch.setattr(document_worker.sysconfig, "get_config_var", values.get)
+    assert document_worker._shared_runtime_files() == [str(local)]
+    local.unlink()
+    local.symlink_to(old)
+    assert document_worker._shared_runtime_files() == []
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="shipping macOS parser profile only")
 def test_mac_parser_rejects_a_readable_synthetic_file_outside_its_runtime(tmp_path):
+    from native_crash_summary import recent_startup_denials
+
     canary = tmp_path / "synthetic-not-a-document.txt"
     canary.write_text("only a test fixture", encoding="utf-8")
     script = """
@@ -110,7 +166,33 @@ else:
     roots, files, imports = document_worker._runtime_paths()
     prefix = document_worker.sandbox.document_launch_prefix(roots, files, sys.executable)
     command = [*prefix, sys.executable, "-P", "-S", "-c", script, str(canary)]
-    assert document_worker._exchange(command, b"", import_paths=imports) == b"refused\n"
+    try:
+        assert document_worker._exchange(command, b"", import_paths=imports) == b"refused\n"
+    except ExtractionError:
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise
+        # Test-only startup probe, same profile and no document argument.
+        sentinel = (
+            "print('interpreter', flush=True); from atlas_core import document_worker; "
+            "print('imports', flush=True); document_worker.sandbox.install_network_deny(allow_unix=False); print('attested', flush=True)"
+        )
+        with subprocess.Popen(
+            [*prefix, sys.executable, "-P", "-S", "-c", sentinel],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PYTHONPATH": os.pathsep.join(imports), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+            cwd="/",
+        ) as process:
+            try:
+                stdout, _ = process.communicate(timeout=8)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                pytest.fail("Document parser startup probe timed out.", pytrace=False)
+            phase = next((name for name in ("attested", "imports", "interpreter") if name.encode() in stdout.splitlines()), "before interpreter")
+            denial = recent_startup_denials(process.pid)
+        pytest.fail(f"Document parser unavailable: startup probe {phase}; exit {process.returncode}; denials: {denial}.", pytrace=False)
 
 
 def test_mixed_pdf_page_can_keep_its_text_only_when_also_marked_for_review():
