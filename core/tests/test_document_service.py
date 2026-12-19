@@ -153,12 +153,15 @@ def test_stream_receiver_does_not_read_input_before_qualification(monkeypatch):
     assert run_service_stdio(NoRead(), out) == 2 and not out.getvalue()
 
 
-@pytest.mark.parametrize("stage", [
-    document_service._StartupStatus.OS_BOUNDARY,
-    document_service._StartupStatus.TEMP_UNAVAILABLE,
-    document_service._StartupStatus.TEMP_WRITE_NOT_DENIED,
-    document_service._StartupStatus.RESOURCE_LIMITS,
-])
+@pytest.mark.parametrize(
+    "stage",
+    [
+        document_service._StartupStatus.OS_BOUNDARY,
+        document_service._StartupStatus.TEMP_UNAVAILABLE,
+        document_service._StartupStatus.TEMP_WRITE_NOT_DENIED,
+        document_service._StartupStatus.RESOURCE_LIMITS,
+    ],
+)
 def test_startup_status_does_not_read_input_or_publish_readiness(monkeypatch, stage):
     class NoRead(io.BytesIO):
         def readline(self, *args):
