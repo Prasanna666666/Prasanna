@@ -7,3 +7,5 @@
 # Silences that one historical line only.
 27ef2f8f8e8628949225d7abc3dd095ee06d8d2c:core/tests/test_contracts_frozen.py:generic-api-key:16
 6c4eb42b8167d93f7b59bc290abd3de96aadc4c9:core/tests/test_updater.py:generic-api-key:28
+# Historical documentation described two revocation tests using a slash. It did not contain a credential.
+63ab6d598fff3c6f28d671b24c4392497b8fc0d2:docs/genesis/USE_CASE_CONFORMANCE.md:generic-api-key:21

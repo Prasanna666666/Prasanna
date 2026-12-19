@@ -132,11 +132,26 @@ private struct WorkspaceSidebarCaption: NSViewRepresentable {
         func labelSplitItem() {
             var ancestor = superview
             while let view = ancestor {
-                if view.superview is NSSplitView {
-                    view.setAccessibilityLabel("Workspace sidebar")
+                if let split = view as? NSSplitView {
+                    // The native accessibility group can differ from the visual split item.
+                    let groups = (split.accessibilityChildren() ?? [])
+                        .compactMap { $0 as? any NSAccessibilityProtocol }
+                        .filter { $0.accessibilityRole() == .group && Self.containsWorkspaceOutline($0, depth: 3) }
+                    guard groups.count == 1, let group = groups.first,
+                          group.accessibilityLabel()?.isEmpty != false else { return }
+                    group.setAccessibilityLabel("Workspace sidebar")
                     return
                 }
                 ancestor = view.superview
+            }
+        }
+
+        private static func containsWorkspaceOutline(_ element: any NSAccessibilityProtocol, depth: Int) -> Bool {
+            if element.accessibilityIdentifier() == "atlas-workspace-navigation" { return true }
+            guard depth > 0 else { return false }
+            return (element.accessibilityChildren() ?? []).contains { child in
+                guard let child = child as? any NSAccessibilityProtocol else { return false }
+                return containsWorkspaceOutline(child, depth: depth - 1)
             }
         }
     }

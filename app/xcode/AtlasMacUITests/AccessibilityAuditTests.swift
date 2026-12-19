@@ -264,6 +264,8 @@ final class AccessibilityAuditTests: XCTestCase {
         let app = XCUIApplication()
         if let python = ProcessInfo.processInfo.environment["ATLAS_CI_PYTHON"] { app.launchEnvironment["ATLAS_CI_PYTHON"] = python }
         app.launchEnvironment["ATLAS_UI_TEST_KEY_WINDOW"] = "1"
+        // A fresh user has this shortcut pinned; make the fixture independent of saved pin state.
+        app.launchArguments += ["-atlas-home-space-pins", "interests,household"]
         app.launch()
         app.activate()
         defer { app.terminate() }
@@ -275,13 +277,12 @@ final class AccessibilityAuditTests: XCTestCase {
         let browse = app.descendants(matching: .any)["Browse or pin Spaces"].firstMatch
         if !browse.waitForExistence(timeout: 12), firstRun.waitForExistence(timeout: 30) { firstRun.click() }
         XCTAssertTrue(browse.waitForExistence(timeout: 30))
-        let home = app.buttons["atlas-browse-space-household"]
-        if !home.exists { browse.click() }
+        let home = app.buttons["atlas-pinned-space-household"]
         let householdReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             home.exists && home.isEnabled && home.isHittable
         }, object: nil)
         guard XCTWaiter.wait(for: [householdReady], timeout: 15) == .completed else {
-            XCTFail("The Home and energy control in Browse Spaces must be reachable.")
+            XCTFail("The pinned Home and energy shortcut must be reachable (exists: \(home.exists), enabled: \(home.exists && home.isEnabled), hittable: \(home.exists && home.isHittable)).")
             return
         }
         home.click()

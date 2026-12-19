@@ -7,6 +7,7 @@ import os
 import platform
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -28,20 +29,36 @@ def startup_result(stdout: bytes, exit_code: int) -> dict[str, int | str]:
     return {"phase": phase, "exit": exit_code}
 
 
-def finish(process: subprocess.Popen[bytes]) -> dict[str, int | str]:
+def startup_stderr_category(stderr: bytes) -> str:
+    sample = stderr[:16384].lower()
+    if b"library not loaded" in sample or b"symbol not found" in sample or b"dyld[" in sample:
+        return "dynamic loader"
+    if b"fatal python error" in sample:
+        return "Python initialization"
+    if b"sandbox-exec:" in sample or b"sandbox_init:" in sample:
+        return "sandbox launcher"
+    return "unclassified stderr" if sample else "no stderr"
+
+
+def finish(process: subprocess.Popen[bytes], started: float) -> dict[str, int | str]:
     try:
-        stdout, _ = process.communicate(timeout=BOOT_TIMEOUT)
+        stdout, stderr = process.communicate(timeout=BOOT_TIMEOUT)
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
         return {"phase": "timed out", "exit": process.returncode}
     report = startup_result(stdout, process.returncode)
     if report["exit"] != 0:
+        if stderr is not None:
+            report["stderr_category"] = startup_stderr_category(stderr)
         sys.path.insert(0, str(ROOT / "tests"))
         try:
-            from native_crash_summary import recent_startup_denials
+            from native_crash_summary import recent_startup_denials, recent_termination
 
             report["public_denial_summary"] = recent_startup_denials(process.pid)
+            if report["phase"] == "before interpreter" and process.returncode < 0:
+                crash_directory = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+                report["termination_category"] = recent_termination(crash_directory, process.pid, started)
         finally:
             sys.path.pop(0)
     return report
@@ -50,21 +67,23 @@ def finish(process: subprocess.Popen[bytes]) -> dict[str, int | str]:
 def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str, ...] = ()) -> dict[str, int | str]:
     roots, files, imports = document_worker._runtime_paths()
     prefix = sandbox.document_launch_prefix([*roots, *public_roots], [*files, *exact_files], sys.executable)
+    started = time.time()
     with subprocess.Popen(  # noqa: S603 - fixed runtime and sentinel
         [*prefix, sys.executable, "-P", "-S", "-c", SENTINEL],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,  # Synthetic child; only a fixed category is reported.
         env={"PYTHONPATH": os.pathsep.join(imports), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
         cwd="/",
     ) as process:
-        return finish(process)
+        return finish(process, started)
 
 
 def model_startup(engine: IsolatedEngine) -> dict[str, int | str]:
     command = engine._command()
+    started = time.time()
     with engine._spawn([*command[: command.index("-m")], "-c", SENTINEL]) as process:
-        return finish(process)
+        return finish(process, started)
 
 
 def paired_policies(baseline: str, document: str, cpu: str) -> dict[str, str]:
@@ -93,8 +112,9 @@ def paired_startup(scope: sandbox.WorkerReadScope) -> dict[str, dict[str, int | 
     for label, profile in paired_policies(command[profile_index], document, cpu).items():
         control = before_module.copy()
         control[profile_index] = profile + sandbox._private_data_rules(scope, ())
+        started = time.time()
         with engine._spawn([*control, "-c", SENTINEL]) as process:
-            reports[label] = finish(process)
+            reports[label] = finish(process, started)
     return reports
 
 
