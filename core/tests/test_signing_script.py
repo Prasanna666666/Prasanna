@@ -92,6 +92,15 @@ def test_the_dry_run_lists_every_step_in_order_and_prints_no_secret():
     assert "--keychain-profile atlas-notary" in done.stdout and "password" not in done.stdout.lower() and "--options runtime" in done.stdout
 
 
+def test_existing_xpc_service_is_refused_before_any_dry_run_signing_step(tmp_path):
+    app = tmp_path / "Atlas test.app"
+    (app / "Contents" / "XPCServices" / "Synthetic private helper.XPC").mkdir(parents=True)
+    done = run(str(app), "--dry-run", DEVELOPER_ID="Developer ID Application: Test (ABCDE12345)", NOTARY_PROFILE="atlas-notary")
+    assert done.returncode == 2 and done.stdout == ""
+    assert "XPC services require a separate reviewed signing profile" in done.stderr
+    assert "Synthetic private helper" not in done.stderr
+
+
 @pytest.mark.parametrize(
     "gatekeeper",
     [
@@ -112,6 +121,7 @@ def test_the_dry_run_lists_every_step_in_order_and_prints_no_secret():
         "reject_source_link",
         "reject_extracted_link",
         "reject_source_ocr",
+        "reject_staged_xpc",
         "reject_extracted_ocr",
         "reject_source_mail",
         "reject_extracted_mail",
@@ -183,6 +193,9 @@ case "${0##*/}" in
   ditto)
     if [ "$#" = 2 ]; then
       cp -pR "$1" "$2"
+      if [ "$ATLAS_TEST_GATEKEEPER" = reject_staged_xpc ]; then
+        mkdir -p "$2/Contents/XPCServices/Synthetic helper.xpc"
+      fi
     elif [ "$1" = -c ]; then
       cp "$4/Contents/ticket" "$5"
     else
@@ -275,6 +288,10 @@ esac
     else:
         assert result.returncode != 0 and output.read_text() == "previous distribution"
         assert "atlas-release:" not in result.stdout
+    if gatekeeper == "reject_staged_xpc":
+        assert "XPC services require a separate reviewed signing profile" in result.stderr
+        assert "Synthetic helper" not in result.stderr
+        assert not (contents / "XPCServices").exists()
     assert ticket.read_text() == "unsigned" and plist.read_bytes() == original_plist
     assert key.read_bytes() == b"x" * 32 and not (key.parent / "OfflinePack").exists()
     assert not list(tmp_path.glob(".atlas-notary.*"))

@@ -55,6 +55,22 @@ fi
 [ -n "${NOTARY_PROFILE:-}" ] || { echo "NOTARY_PROFILE is not set: store notarytool credentials in the keychain first" >&2; exit 2; }
 case "$DEVELOPER_ID" in "Developer ID Application:"*) ;; *) echo "DEVELOPER_ID must be a 'Developer ID Application' identity" >&2; exit 2;; esac
 
+# The current nested-code signing rule is for existing helpers only. An XPC
+# service must first gain its own reviewed entitlement and signature checks.
+check_no_unreviewed_xpc() {
+  local matches
+  if ! matches="$(find "$1/Contents" -iname '*.xpc' -print -quit 2>/dev/null)"; then
+    echo "Could not verify the bundle has no unreviewed XPC service" >&2
+    return 2
+  fi
+  if [ -n "$matches" ]; then
+    echo "XPC services require a separate reviewed signing profile" >&2
+    return 2
+  fi
+}
+
+if [ -d "$app/Contents" ]; then check_no_unreviewed_xpc "$app"; fi
+
 # The development bundle deliberately has no model trust key. Never turn it into a
 # seemingly ready distribution that cannot load the approved first-run model.
 check_model_key() {
@@ -129,6 +145,7 @@ submission="$staging/submission.zip"
 distribution="$staging/distribution.zip"
 entitlements="$(cd "$(dirname "$0")" && pwd)/Atlas.entitlements"  # Calendar, Contacts, Photos and Notes (Apple Events) access under the hardened runtime
 # 1. sign every nested executable first (inside out), then the app, with the hardened runtime and a secure timestamp
+if [ "$dry" = 0 ]; then check_no_unreviewed_xpc "$candidate"; fi
 run find "$candidate/Contents" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \) -exec codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" --entitlements "$entitlements" {} +
 run codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" --entitlements "$entitlements" "$candidate"
 run codesign --verify --deep --strict --verbose=2 "$candidate"

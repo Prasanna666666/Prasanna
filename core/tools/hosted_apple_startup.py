@@ -222,6 +222,8 @@ def main() -> int:
     if sys.platform != "darwin" or platform.machine() != "arm64" or os.environ.get("GITHUB_ACTIONS") != "true":
         print("Startup comparison runs only on GitHub-hosted Apple silicon.", file=sys.stderr)
         return 2
+    from hosted_apple_boundary import qualify_fixture
+
     with TemporaryDirectory(prefix="atlas-startup-check-") as directory:
         scope = sandbox.WorkerReadScope(directory)
         comparisons = {
@@ -244,6 +246,7 @@ def main() -> int:
                 "document_public_boot_controls": document_controls,
                 "native_document_control": native_control,
                 "boundary_fixture_compile_only": fixture_compilation,
+                "boundary_fixture_runtime": qualify_fixture(),
             },
             indent=2,
         )
