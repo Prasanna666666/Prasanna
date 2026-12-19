@@ -17,6 +17,8 @@ def test_native_crash_summary_never_prints_untrusted_namespace_or_code():
     for info, label in [
         ({"namespace": "LIBXPC", "code": 2, "indicator": "SECRET-FIXTURE"}, "LIBXPC/2"),
         ({"namespace": "SECINIT", "code": True}, "SECINIT"),
+        ({"namespace": "SECURITY", "code": 2}, "SECURITY/2"),
+        ({"namespace": "SELF_RESTRICT", "code": "SECRET-FIXTURE"}, "SELF_RESTRICT"),
         ({"namespace": "SECRET-FIXTURE", "code": 1}, "uncategorized termination"),
         ({"namespace": "SIGNAL", "code": "SECRET-FIXTURE"}, "SIGNAL"),
         ({"namespace": "SIGNAL", "code": True}, "SIGNAL"),

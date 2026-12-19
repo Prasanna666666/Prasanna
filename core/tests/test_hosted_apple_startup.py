@@ -76,3 +76,53 @@ def test_early_signal_reports_only_sanitized_synthetic_child_diagnostics(monkeyp
     child.communicate = lambda **_: (b"interpreter\n", b"private text")
     assert script["finish"](child, 123.0)["stderr_category"] == "unclassified stderr"
     assert len(seen) == 1
+
+
+def test_native_startup_control_reuses_document_boundary_without_any_input_path(monkeypatch, tmp_path):
+    script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
+    run = script["native_document_startup"]
+    globals_ = run.__globals__
+    binary = str(tmp_path / "native-startup")
+    observed = []
+
+    def build(argv, *, input, **options):
+        observed.append("compile")
+        assert argv[0] == "/usr/bin/clang" and argv[-2:] == ["-o", binary]
+        assert b"native-main\\n" in input and b"STDOUT_FILENO" in input
+        assert options["check"] is False
+        return SimpleNamespace(returncode=0)
+
+    def profile(roots, files, executable):
+        observed.append("profile")
+        assert (roots, files, executable) == ((), (), binary)
+        return ["sandbox-runner", "-p", "unchanged-rules"]
+
+    class Child:
+        returncode = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def communicate(self, *, timeout):
+            assert timeout > 0
+            return b"native-main\n", b""
+
+    def start(argv, **kwargs):
+        observed.append("launch")
+        assert argv == ["sandbox-runner", "-p", "unchanged-rules", binary]
+        assert kwargs["cwd"] == "/" and set(kwargs["env"]) == {"PYTHONPATH", "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE"}
+        return Child()
+
+    monkeypatch.setattr(globals_["subprocess"], "run", build)
+    monkeypatch.setattr(globals_["subprocess"], "Popen", start)
+    monkeypatch.setattr(globals_["sandbox"], "document_launch_prefix", profile)
+    monkeypatch.setattr(globals_["document_worker"], "_runtime_paths", lambda: (["not granted"], ["not granted"], []))
+    assert run(tmp_path) == {"phase": "native-main", "exit": 0}
+    assert observed == ["compile", "profile", "launch"]
+
+    monkeypatch.setattr(globals_["subprocess"], "run", lambda *_, **__: SimpleNamespace(returncode=1))
+    assert run(tmp_path) == {"phase": "native probe build failed", "exit": 1}
+    assert observed == ["compile", "profile", "launch"]

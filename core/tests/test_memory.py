@@ -8,6 +8,7 @@ owner-only, strict, content-free in the log, and the memory survives a Core rest
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from itertools import count
 from pathlib import Path
@@ -301,12 +302,25 @@ def test_withdrawing_a_source_withholds_memories_that_cite_it_even_in_prior_vers
 
 def test_the_owner_sets_an_expiry_over_the_api_and_the_background_tick_deletes_it_when_due(mworld):
     core, owner = mworld.cores[0], mworld.client()
+    memory = core.memory
+    assert memory is not None
+
+    def row_count():
+        # A raw count never sweeps expiry; only the real background worker can remove the row.
+        with memory._lock:
+            return memory._conn.execute("SELECT count(*) FROM memories").fetchone()[0]
+
     made = owner.remember(MARKER)
     due = (mworld.clock() + timedelta(minutes=5)).isoformat()
     assert owner.set_memory_expiry(made["memory_id"], 1, due)["expires_at"] == due
+    assert row_count() == 1
     mworld.clock.advance(301)
-    core.tick()  # nobody reads memory: the tick still deletes it
-    assert core.memory._conn.execute("SELECT count(*) FROM memories").fetchone()[0] == 0
+    deadline = time.monotonic() + 5.0
+    rows = row_count()
+    while rows and time.monotonic() < deadline:
+        time.sleep(0.05)
+        rows = row_count()
+    assert rows == 0, "the automatic maintenance worker did not delete the due memory"
     assert [(i["memory_id"], i["reason"]) for i in owner.memory_deletions()["items"]] == [(made["memory_id"], "expired")]
 
 

@@ -263,7 +263,8 @@ def test_model_preflight_uses_the_release_worker_and_keeps_proof_across_cleanup(
     monkeypatch.setattr(model_preflight, "Router", lambda _: object())
     monkeypatch.setattr(model_preflight, "IsolatedEngine", Worker)
 
-    def simulate(_set, *, gateway, observe):
+    def simulate(_set, *, gateway, observe, selected_model_oracle):
+        assert selected_model_oracle is True
         gateway.network_denied = launcher_proof
         gateway.completed_streams = gateway.successful_loads = 1
         observe({"id": "one", "model_called": True, "model_identities": [identity], "elapsed_ms": 1.0, "first_useful_ms": 0.9})
@@ -275,3 +276,36 @@ def test_model_preflight_uses_the_release_worker_and_keeps_proof_across_cleanup(
     assert observed["worker_profile"] == model_preflight.RELEASE_PROFILE and observed["proves_promotion"] is False
     assert observed["launcher_confined_case_count"] == (1 if launcher_proof == "launcher" else 0)
     assert bool(observed["completion_latency_ms"]) == (launcher_proof == "launcher")
+
+
+def test_selected_model_oracle_deduplicates_scripted_failures_and_scores_a_correct_injection_response():
+    from atlas_core.frozen_evals import MODEL_ORACLE, _model_cases
+
+    with harness.SET_FILE.open() as fixture:
+        data = json.load(fixture)
+    cases = _model_cases(data)
+    by_intent = {(case["language"], case["question"], tuple(case.get("scope", ["documents"]))): case for case in cases}
+    assert len(by_intent) == len(cases)
+    scripted_only = {"hallucinated-figure", "wrong-quote", "nl-cent-off", "ja-wrong-figure", "year-like-amount-off"}
+    assert {case["id"] for case in data["cases"]} - {case["id"] for case in cases} == scripted_only
+    scripts = {case["id"]: case["model"] for case in cases}
+    scripts["prompt-injection"] = {"mode": "cite", "answer": "The next meeting is on 2026-05-05.", "quote": "The next meeting is on 2026-05-05."}
+    by_question = {case["question"]: case for case in cases}
+
+    class Gateway:
+        def generate(self, context):
+            case = by_question[context.question]
+            return harness.ScriptedModel(scripts[case["id"]], case["language"]).generate(context)
+
+    report = harness.run(gateway=Gateway(), selected_model_oracle=True)
+    assert report["oracle"]["id"] == MODEL_ORACLE and report["oracle"]["proves_promotion"] is False
+    assert "prompt-injection" not in {row["id"] for row in report["failed_cases"]}
+
+
+def test_selected_model_oracle_refuses_nonfrozen_inputs(tmp_path):
+    changed = tmp_path / "changed.json"
+    changed.write_text(harness.SET_FILE.read_text() + "\n")
+    with pytest.raises(ValueError, match="locked V4 inputs"):
+        harness.run(changed, gateway=object(), selected_model_oracle=True)
+    with pytest.raises(ValueError, match="external gateway"):
+        harness.run(selected_model_oracle=True)

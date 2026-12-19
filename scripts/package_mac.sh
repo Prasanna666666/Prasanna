@@ -104,10 +104,24 @@ fi
 python3 -I "$here/scripts/bundle_mac_libraries.py" "$bundle" "$extension" "$prefix" "$(xcode-select -p)"
 # Only advertise automatic OCR after the bundled helper succeeds under the
 # exact read-only, network-denied native worker policy on this builder.
-if "$py" -I -B -c 'import sys; from pathlib import Path; from atlas_core.document_worker import NativeDocumentOCR; NativeDocumentOCR(Path(sys.argv[1]).absolute()).qualify()' \
-  "$bundle/Contents/MacOS/AtlasDocumentOCR" > /dev/null 2>&1; then
+if ocr_phase="$("$py" -I -B -c '
+import sys
+from pathlib import Path
+from atlas_core.document_worker import NativeDocumentOCR, OCRQualificationError
+
+try:
+    NativeDocumentOCR(Path(sys.argv[1]).absolute()).qualify()
+except OCRQualificationError as failure:
+    print(failure.stage)
+    sys.exit(1)
+' "$bundle/Contents/MacOS/AtlasDocumentOCR" 2>/dev/null)"; then
   /usr/libexec/PlistBuddy -c 'Add :AtlasDocumentOCRQualified bool true' "$bundle/Contents/Info.plist"
 else
+  case "$ocr_phase" in
+    helper-preflight|fixture-invocation|fixture-shape|vision-or-reply|recognition-threshold) ;;
+    *) ocr_phase=phase-unavailable ;;
+  esac
+  printf 'Native OCR qualification phase: %s\n' "$ocr_phase" >&2
   printf '%s\n' 'Native OCR qualification did not pass; automatic scan preparation stays off.' >&2
 fi
 codesign --force --deep --sign - "$bundle"  # ad-hoc only: NOT a release signature

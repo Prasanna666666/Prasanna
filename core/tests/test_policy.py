@@ -167,6 +167,40 @@ def test_a_task_authorised_for_one_restricted_domain_never_reaches_the_other(tmp
 
 
 @pytest.mark.criterion(5)
+@pytest.mark.parametrize(
+    ("invalid_grant", "reason"),
+    [
+        ({"purpose": "other_purpose"}, "restricted_domain"),
+        ({"max_sensitivity": "high"}, "restricted_domain"),
+        ({"revoked": True}, "grant_revoked"),
+        ({"expires_at": "2026-11-02T00:00:00+00:00"}, "grant_expired"),
+    ],
+    ids=("wrong-purpose", "lower-ceiling", "revoked", "expired"),
+)
+@pytest.mark.parametrize("scope", [("documents", "finance", "health"), ("finance",), ("health",)])
+def test_invalid_restricted_grants_never_reach_retrieval_model_answers_events_or_logs(tmp_path, caplog, capsys, invalid_grant, reason, scope):
+    # G-021 permits a valid purpose-bound grant; these are all invalid for this task.
+    restricted = ("finance", "health")
+    grants = [grant("documents")]
+    grants.extend({**grant(domain, sensitivity="restricted"), **invalid_grant} for domain in restricted)
+    w = World(tmp_path, grants)
+    try:
+        record = w.run_new(request(list(scope)))
+        answer = w.service.answer(record["task_id"])
+        assert w.retriever.calls == (["documents"] if "documents" in scope else [])
+        assert {item["source_type"]: item["reason_code"] for item in answer["not_searched"]} == {source: reason for source in scope if source in restricted}
+        if "documents" in scope:
+            assert w.model.calls
+            assert {p["evidence"]["source_type"] for context in w.model.calls for p in context.passages} == {"documents"}
+        else:
+            assert w.model.calls == [] and record["terminal_reason"] == "denied"
+        artifacts = repr([w.model.calls, answer, w.store.events_after(record["task_id"], 0)]) + all_output(w, caplog, capsys)
+        assert SENTINEL_FIN not in artifacts and SENTINEL_HEALTH not in artifacts
+    finally:
+        w.store.close()
+
+
+@pytest.mark.criterion(5)
 def test_revoking_a_finance_grant_ends_the_authority_before_anything_more_is_read_or_sent():
     g = grant("finance", sensitivity="restricted")
     engine = PolicyEngine(InMemoryGrants([g]))

@@ -19,7 +19,7 @@ SENTINEL = (
     "print('interpreter', flush=True); from atlas_core import sandbox; "
     "print('imports', flush=True); sandbox.install_network_deny(allow_unix=False); print('attested', flush=True)"
 )
-PHASES = ("attested", "imports", "interpreter")
+PHASES = ("attested", "imports", "interpreter", "native-main")
 BOOT_TIMEOUT = 10
 
 
@@ -64,6 +64,10 @@ def finish(process: subprocess.Popen[bytes], started: float) -> dict[str, int | 
     return report
 
 
+def document_environment(imports: list[str]) -> dict[str, str]:
+    return {"PYTHONPATH": os.pathsep.join(imports), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+
+
 def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str, ...] = ()) -> dict[str, int | str]:
     roots, files, imports = document_worker._runtime_paths()
     prefix = sandbox.document_launch_prefix([*roots, *public_roots], [*files, *exact_files], sys.executable)
@@ -73,10 +77,49 @@ def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,  # Synthetic child; only a fixed category is reported.
-        env={"PYTHONPATH": os.pathsep.join(imports), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+        env=document_environment(imports),
         cwd="/",
     ) as process:
         return finish(process, started)
+
+
+def native_document_startup(directory: Path) -> dict[str, int | str]:
+    """Synthetic boundary control; never a production parser or qualification."""
+    native_binary = directory.resolve() / "native-startup"
+    source = b"""#include <unistd.h>
+int main(void) {
+    const char marker[] = "native-main\\n";
+    _exit(write(STDOUT_FILENO, marker, sizeof marker - 1) == (ssize_t)(sizeof marker - 1) ? 0 : 1);
+}
+"""
+    try:
+        built = subprocess.run(  # noqa: S603 - fixed synthetic program, never owner input
+            ["/usr/bin/clang", "-Wall", "-Wextra", "-Werror", "-x", "c", "-", "-o", str(native_binary)],
+            input=source,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {"phase": "native probe build unavailable", "exit": 2}
+    if built.returncode != 0:
+        return {"phase": "native probe build failed", "exit": built.returncode}
+    try:
+        _, _, imports = document_worker._runtime_paths()
+        prefix = sandbox.document_launch_prefix((), (), str(native_binary))
+        started = time.time()
+        with subprocess.Popen(  # noqa: S603 - newly built fixed sentinel
+            [*prefix, str(native_binary)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=document_environment(imports),
+            cwd="/",
+        ) as process:
+            return finish(process, started)
+    except (OSError, sandbox.SandboxUnavailable):
+        return {"phase": "native probe launch unavailable", "exit": 2}
 
 
 def model_startup(engine: IsolatedEngine) -> dict[str, int | str]:
@@ -152,6 +195,7 @@ def main() -> int:
         }
         controls = paired_startup(scope)
         document_controls = document_public_startup_controls()
+        native_control = native_document_startup(Path(directory))
     print(
         json.dumps(
             {
@@ -161,6 +205,7 @@ def main() -> int:
                 "comparisons": comparisons,
                 "single_restriction_controls": controls,
                 "document_public_boot_controls": document_controls,
+                "native_document_control": native_control,
             },
             indent=2,
         )

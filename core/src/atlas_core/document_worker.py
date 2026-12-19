@@ -377,6 +377,14 @@ def _ocr_lines(reply: bytes, data: bytes, page: int) -> list[dict[str, Any]]:
         raise ExtractionError("unreadable") from None
 
 
+class OCRQualificationError(ExtractionError):
+    """Fixed build-only phase; not source information."""
+
+    def __init__(self, stage: str) -> None:
+        super().__init__("unreadable")
+        self.stage = stage
+
+
 class NativeDocumentOCR:
     """Bounded, cancellable macOS Vision worker for one designated Documents PDF at a time."""
 
@@ -388,16 +396,22 @@ class NativeDocumentOCR:
     def qualify(self) -> None:
         """A release builder must prove the same bounded sandbox can read a fixed raster-only page."""
         if sys.platform != "darwin" or not self._executable.is_file() or not os.access(self._executable, os.X_OK):
-            raise ExtractionError("unreadable")
+            raise OCRQualificationError("helper-preflight")
         executable = str(self._executable)
-        prefix = sandbox.document_launch_prefix([], [], executable)
-        fixture = _exchange([*prefix, executable, "--fixed-qualification-pdf"], b"", timeout=15, import_paths=[])
+        try:
+            prefix = sandbox.document_launch_prefix([], [], executable)
+            fixture = _exchange([*prefix, executable, "--fixed-qualification-pdf"], b"", timeout=15, import_paths=[])
+        except (ExtractionError, OSError, sandbox.SandboxUnavailable):
+            raise OCRQualificationError("fixture-invocation") from None
         if not fixture.startswith(b"%PDF-"):
-            raise ExtractionError("unreadable")
-        lines = self(fixture, 1)
+            raise OCRQualificationError("fixture-shape")
+        try:
+            lines = self(fixture, 1)
+        except (ExtractionError, OSError, sandbox.SandboxUnavailable):
+            raise OCRQualificationError("vision-or-reply") from None
         actual = "".join(char for line in lines for char in line["text"].casefold() if char.isalnum())
         if actual != "atlasocr4729" or min(line["confidence"] for line in lines) < 0.7:  # noqa: PLR2004 - qualified recognition threshold
-            raise ExtractionError("unreadable")
+            raise OCRQualificationError("recognition-threshold")
 
     def __call__(self, data: bytes, page: int, yield_to: Callable[[], bool] | None = None) -> list[dict[str, Any]]:
         if not 1 <= len(data) <= MAX_BYTES or not 1 <= page <= MAX_PAGES:

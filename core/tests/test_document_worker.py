@@ -274,5 +274,41 @@ def test_native_document_ocr_qualification_uses_the_same_sandbox_for_a_fixed_fix
     adapter.qualify()
     assert attempts == ["--fixed-qualification-pdf", "1"]
     expected_text = "WRONG OCR"
-    with pytest.raises(ExtractionError, match=r"^unreadable$"):
+    with pytest.raises(document_worker.OCRQualificationError, match=r"^unreadable$") as caught:
         adapter.qualify()
+    assert caught.value.stage == "recognition-threshold"
+
+
+@pytest.mark.parametrize(
+    ("case", "stage"),
+    [
+        ("missing-helper", "helper-preflight"),
+        ("fixture-failed", "fixture-invocation"),
+        ("bad-pdf", "fixture-shape"),
+        ("bad-vision-reply", "vision-or-reply"),
+    ],
+)
+def test_native_ocr_qualification_reports_only_a_fixed_failure_stage(monkeypatch, tmp_path, case, stage):
+    helper = tmp_path / "AtlasDocumentOCR"
+    if case != "missing-helper":
+        helper.write_text("synthetic executable", encoding="utf-8")
+        helper.chmod(0o700)
+
+    def launch(read_roots, read_files, executable):
+        assert read_roots == [] and read_files == [] and executable == str(helper)
+        return ["fixture-sandbox"]
+
+    def exchange(command, payload, **_):
+        if command[2] == "--fixed-qualification-pdf":
+            assert payload == b""
+            if case == "fixture-failed":
+                raise OSError("private diagnostic detail not retained")
+            return b"not a PDF" if case == "bad-pdf" else b"%PDF-1.7 synthetic"
+        return b"invalid Vision reply"
+
+    monkeypatch.setattr(document_worker.sys, "platform", "darwin")
+    monkeypatch.setattr(document_worker.sandbox, "document_launch_prefix", launch)
+    monkeypatch.setattr(document_worker, "_exchange", exchange)
+    with pytest.raises(document_worker.OCRQualificationError, match=r"^unreadable$") as caught:
+        document_worker.NativeDocumentOCR(helper).qualify()
+    assert caught.value.stage == stage

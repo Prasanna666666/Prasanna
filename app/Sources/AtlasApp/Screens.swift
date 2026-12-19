@@ -31,7 +31,11 @@ struct HomeView: View {
         let updates = ActivityFeed.merged(model.activity).filter { $0.kind == .update || $0.kind == .action }.prefix(5)
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
-                PageHeader(title: Greeting.text(hour: Calendar.current.component(.hour, from: Date())), subtitle: model.scopeLine)
+                PageHeader(
+                    title: Greeting.text(hour: Calendar.current.component(.hour, from: Date())),
+                    subtitle: model.scopeLine,
+                    subtitleAccessibilityID: "atlas-home-source-summary"
+                )
                 Button { model.select(.ask) } label: { Label("Ask Atlas", systemImage: "bubble.left.and.text.bubble.right").frame(maxWidth: .infinity, minHeight: Metrics.minimumHit) }
                     .buttonStyle(.borderedProminent).tint(theme.accent).controlSize(.large)
                     .accessibilityIdentifier("atlas-home-ask")

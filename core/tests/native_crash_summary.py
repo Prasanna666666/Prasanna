@@ -11,7 +11,23 @@ from pathlib import Path
 
 _MAX_REPORT_BYTES = 1_048_576
 _NAMESPACES = frozenset(
-    {"DYLD", "CODESIGNING", "LIBSYSTEM", "SIGNAL", "SANDBOX", "WATCHDOG", "EXEC", "LIBXPC", "SECINIT", "GUARD", "TCC", "OBJC", "FOUNDATION"}
+    {
+        "DYLD",
+        "CODESIGNING",
+        "LIBSYSTEM",
+        "SIGNAL",
+        "SANDBOX",
+        "WATCHDOG",
+        "EXEC",
+        "LIBXPC",
+        "SECINIT",
+        "GUARD",
+        "TCC",
+        "OBJC",
+        "FOUNDATION",
+        "SECURITY",
+        "SELF_RESTRICT",
+    }
 )
 _DENIAL_KINDS = frozenset({"file-read-data", "file-read-metadata", "file-map-executable", "mach-lookup", "process-exec", "process-fork", "sysctl-read"})
 _PUBLIC_BOOT_SYSCTLS = frozenset(
@@ -73,7 +89,7 @@ def recent_termination(root: Path, child_pid: int, started: float) -> str:
     """Only call for an exact, synthetic CI child, not from Atlas itself."""
     for attempt in range(3):
         try:
-            candidates = [p for p in root.glob("*.ips") if p.name.lower().startswith(("python", "sandbox-exec"))]
+            candidates = [p for p in root.glob("*.ips") if p.name.lower().startswith(("python", "sandbox-exec", "native-startup"))]
             for report in sorted(candidates)[-12:]:
                 try:
                     attrs = report.stat()

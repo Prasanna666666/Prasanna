@@ -373,6 +373,11 @@ final class AccessibilityAuditTests: XCTestCase {
         if !isFirstRun && navigation.exists { app.typeKey("1", modifierFlags: .command) }
         let isHome = !isFirstRun && home.waitForExistence(timeout: 30)
         XCTAssertTrue(isFirstRun || isHome, "the app reaches a stable, expected first-run or Home screen")
+        if isHome {
+            let subtitle = app.staticTexts["atlas-home-source-summary"]
+            XCTAssertTrue(subtitle.waitForExistence(timeout: 10), "Home exposes its source summary to the accessibility tree.")
+            XCTAssertTrue([subtitle.label, subtitle.value as? String ?? ""].contains { !$0.isEmpty }, "Home announces the source summary.")
+        }
         if isFirstRun {  // the app reports its effective appearance on the first-run screen: the audit runs only in the one requested
             let effective = app.descendants(matching: .any)["get-started-\(appearance.lowercased())"]
             XCTAssertTrue(effective.waitForExistence(timeout: 10), "the app renders in the requested \(appearance) appearance")

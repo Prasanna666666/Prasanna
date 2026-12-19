@@ -73,7 +73,7 @@ def _evaluate(root: Path, public_key: Path, model_id: str, record_key: bytes) ->
 
     try:
         gateway = Gateway(ModelStore(root, manifest, record_key), Router([selected]), MlxRuntime(worker))
-        report = run(SET_FILE, gateway=gateway, observe=observe)
+        report = run(SET_FILE, gateway=gateway, observe=observe, selected_model_oracle=True)
     finally:
         worker.close()
     identity = (selected.model_id, selected.role, selected.runtime)
