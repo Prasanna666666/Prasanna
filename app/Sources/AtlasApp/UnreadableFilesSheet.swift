@@ -20,7 +20,29 @@ struct UnreadableFilesSheet: View {
         return Set(listing.files.filter { $0.canPreviewPageImage && (sources?.contains($0.sourceType) ?? true) }.map(\.id))
     }
 
+    private var grantIDs: [String] {
+        model.grants.compactMap { $0["grant_id"] as? String }.sorted()
+    }
+
     var body: some View {
+        sheetContents
+            .padding(Space.lg)
+            .frame(minWidth: 420, idealWidth: 530, minHeight: 220, idealHeight: 430)
+            .task(id: selectedSource) {
+                filter = nil
+                await model.loadUnreadableFiles(source: selectedSource)
+            }
+            .sheet(item: $previewFile) { file in scanPreview(file) }
+            .onChange(of: pageableSources) { _, available in
+                if let selectedSource, !available.contains(selectedSource) { self.selectedSource = nil }
+            }
+            .onChange(of: grantIDs) { _, _ in previewFile = nil }
+            .onChange(of: scannableIDs) { _, ids in
+                if let file = previewFile, !ids.contains(file.id) { previewFile = nil }
+            }
+    }
+
+    private var sheetContents: some View {
         VStack(alignment: .leading, spacing: Space.md) {
             HStack {
                 Text("Files and messages Atlas could not read").font(.title2).accessibilityAddTraits(.isHeader)
@@ -48,26 +70,28 @@ struct UnreadableFilesSheet: View {
             }
             Button("Refresh") { Task { await model.loadUnreadableFiles(source: selectedSource) } }
         }
-        .padding(Space.lg)
-        .frame(minWidth: 420, idealWidth: 530, minHeight: 220, idealHeight: 430)
-        .task(id: selectedSource) {
-            filter = nil
-            await model.loadUnreadableFiles(source: selectedSource)
-        }
-        .sheet(item: $previewFile) { file in
-            ScanPagePreview(explanation: file.explanation, reviewPages: file.reviewPages, readIndexed: file.scanVersion == nil ? nil : { page, language in
+    }
+
+    private func scanPreview(_ file: UnreadableFileRow) -> some View {
+        let readIndexed: (@MainActor (Int, String?) async throws -> IngredientPhoto.PagePreview)?
+        let changeReview: (@MainActor (Int, String, Bool) async throws -> Void)?
+        if file.scanVersion != nil {
+            readIndexed = { page, language in
                 try await model.readIndexedPDFPage(file, page: page, language: language)
-            }, changeReview: model.canSearchDocumentOCRDrafts && file.scanVersion != nil ? { page, text, reviewed in
+            }
+        } else {
+            readIndexed = nil
+        }
+        if model.canSearchDocumentOCRDrafts && file.scanVersion != nil {
+            changeReview = { page, text, reviewed in
                 try await model.changeDocumentOCRReview(file, page: page, text: text, reviewed: reviewed)
-            } : nil).atlasForegroundPrivacy(always: true)
+            }
+        } else {
+            changeReview = nil
         }
-        .onChange(of: pageableSources) {
-            if let selectedSource, !pageableSources.contains(selectedSource) { self.selectedSource = nil }
-        }
-        .onChange(of: model.grants.compactMap { $0["grant_id"] as? String }.sorted()) { previewFile = nil }
-        .onChange(of: scannableIDs) {
-            if let file = previewFile, !scannableIDs.contains(file.id) { previewFile = nil }
-        }
+        return ScanPagePreview(explanation: file.explanation, reviewPages: file.reviewPages, readIndexed: readIndexed,
+                               changeReview: changeReview)
+            .atlasForegroundPrivacy(always: true)
     }
 
     @ViewBuilder private func listingRows(_ listing: UnreadableFileList) -> some View {
