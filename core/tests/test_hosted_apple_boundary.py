@@ -66,19 +66,24 @@ def test_service_is_signed_before_host_and_rejects_any_extra_entitlement(monkeyp
 
     def run(*argv):
         commands.append(argv)
-        if argv[1:4] == ("-d", "--entitlements", ":-"):
+        if argv[1:5] == ("--display", "--entitlements", "-", "--xml"):
             return command_result(stdout=plistlib.dumps(policy) if argv[-1] == str(service) else b"")
         return command_result()
 
     monkeypatch.setitem(sign.__globals__, "_run", run)
     monkeypatch.setitem(sign.__globals__, "_verified_hash", lambda xpc: DIGEST if xpc == service else None)
-    assert sign(host, service) == (DIGEST if permitted else None)
+    if permitted:
+        assert sign(host, service) == DIGEST
+    else:
+        with pytest.raises(script["BoundaryFixtureError"], match="fixture effective entitlements mismatched"):
+            sign(host, service)
     assert commands[0][-1] == str(service) and "--entitlements" in commands[0]
     assert commands[1][-1] == str(host) and "--entitlements" not in commands[1]
     assert "--deep" not in commands[0] + commands[1] and "--deep" in commands[2]
 
 
-def test_wrong_code_directory_hash_must_fail_static_identity_check(monkeypatch, tmp_path):
+@pytest.mark.parametrize("negative_exit", [0, 1, 3])
+def test_wrong_code_directory_hash_must_fail_static_identity_check(monkeypatch, tmp_path, negative_exit):
     script = runpy.run_path(str(SCRIPT))
     verified = script["_verified_hash"]
     bundle = tmp_path / "FixtureProbe.xpc"
@@ -88,12 +93,17 @@ def test_wrong_code_directory_hash_must_fail_static_identity_check(monkeypatch, 
         invoked.append(argv)
         if argv[1] == "-d":
             return command_result(stderr=b"CDHash=" + DIGEST.encode() + b"\n")
-        # A misbehaving verifier that accepts both identities must not pass.
-        return command_result()
+        requirement = argv[-2]
+        assert requirement.startswith('=cdhash H"')  # CLI literal, not a path
+        return command_result(returncode=negative_exit if requirement == '=cdhash H"' + "0" * 40 + '"' else 0)
 
     monkeypatch.setitem(verified.__globals__, "_run", run)
-    assert verified(bundle) is None
-    assert invoked[-1][-2] == 'cdhash H"' + "0" * 40 + '"'
+    if negative_exit == 3:
+        assert verified(bundle) == DIGEST
+    else:
+        with pytest.raises(script["BoundaryFixtureError"], match="wrong static service pin was not specifically refused"):
+            verified(bundle)
+    assert invoked[-1][-2] == '=cdhash H"' + "0" * 40 + '"'
 
 
 def test_self_hosted_mac_never_attempts_the_signing_fixture(monkeypatch, tmp_path):
