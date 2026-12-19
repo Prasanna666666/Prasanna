@@ -904,7 +904,7 @@ def test_heating_draft_is_reachable_without_a_bridge_and_never_acts_on_a_device(
     screen = (APP / "Sources/AtlasApp/Screens.swift").read_text().split("struct HomeView", 1)[1].split("struct AskView", 1)[0]
     draft = (APP / "Sources/AtlasApp/HeatingDraftSheet.swift").read_text()
     household = (APP / "Sources/AtlasApp/HouseholdSpacePanel.swift").read_text()
-    assert "HouseholdSpacePanel(model: model)" in screen
+    assert "HouseholdSpacePanel(model: model, onClose: closeHousehold)" in screen
     assert "HeatingDraftSheet(resolve: model.resolveLocalTime(_:zone:))" in household
     assert "intervals.contains(where: { $0.overlaps(interval) })" in draft
     assert "HeatingInterval.wallInput(date: civil, minute: minute)" in draft
@@ -2681,6 +2681,19 @@ def test_household_reports_local_discovery_without_advertising_unverified_grocer
     assert "guard scenePhase == .active, space.isAvailable(in: model.availability)" in h
 
 
+def test_household_stays_in_home_window_with_protected_content_and_explicit_return():
+    home = (APP / "Sources/AtlasApp/Screens.swift").read_text().split("struct HomeView:", 1)[1].split("struct AskView:", 1)[0]
+    household = (APP / "Sources/AtlasApp/HouseholdSpacePanel.swift").read_text()
+    inline = home.split("if showsHousehold {", 1)[1].split("} else {", 1)[0]
+    assert "ScrollView" in inline and "HouseholdSpacePanel(model: model, onClose: closeHousehold)" in inline
+    assert ".atlasForegroundPrivacy(always: true)" in inline and ".sheet(isPresented: $showsHousehold)" not in home
+    assert 'scroll.scrollTo("atlas-home-spaces", anchor: .top)' in home and "readsSpaceHeading = true" in home
+    assert 'Button("Back to Home", action: onClose)' in household and '.accessibilityIdentifier("atlas-household-back")' in household
+    assert ".sheet(item: $tool)" in household and "case .plan:" in household and "case .thermostats:" in household
+    shortcut = household.split("private func recordShortcut", 1)[1]
+    assert shortcut.index("guard Sidebar.destinations") < shortcut.index("onClose()") < shortcut.index("model.select(destination)")
+
+
 def test_grocery_copy_only_runs_on_the_button_and_discloses_a_partial_page():
     screens = (APP / "Sources/AtlasApp/Screens.swift").read_text()
     records = (APP / "Sources/AtlasKit/Records.swift").read_text()
@@ -3442,9 +3455,9 @@ def test_private_secondary_presentations_have_their_own_foreground_guard():
         "PreparationWorkflowSheet(model: model)",
         "CalculatorSheet(calculate: model.calculateDetailed)",
         "BackupInspectionPanel()",
-        "HouseholdSpacePanel(model: model)",
     ):
         assert view + ".atlasForegroundPrivacy(always: true)" in screens
+    assert "HouseholdSpacePanel(model: model, onClose: closeHousehold)\n                        .atlasForegroundPrivacy(always: true)" in screens
     legacy = screens.split(".sheet(isPresented: $showsLegacyInventory)", 1)[1].split("Text(model.indexLine)", 1)[0]
     assert "LegacyInventoryPanel(importProject:" in legacy and "importEvent: model.copyLegacyCalendarEvent).atlasForegroundPrivacy(always: true)" in legacy
     assert ".accessibilityHidden(hidden)" in cover and ".disabled(hidden)" in cover

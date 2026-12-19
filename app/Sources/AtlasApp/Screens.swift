@@ -8,6 +8,8 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject var model: AppModel
     @State private var showsHousehold = false
+    @State private var returnToSpaces = false
+    @AccessibilityFocusState private var readsSpaceHeading: Bool
     @State private var browsingSpaces = false
     @AppStorage("atlas-home-space-pins") private var spacePins = "interests,household"
     @AppStorage("atlas-home-last-space") private var lastSpace = ""
@@ -29,6 +31,68 @@ struct HomeView: View {
         let continuityStamp = scenePhase == .active ? model.homeContinuityStamp : []
         let recent = !continuityStamp.isEmpty && continuity?.stamp == continuityStamp ? continuity?.entries ?? [] : []
         let updates = ActivityFeed.merged(model.activity).filter { $0.kind == .update || $0.kind == .action }.prefix(5)
+        Group {
+            if showsHousehold {
+                ScrollView {
+                    HouseholdSpacePanel(model: model, onClose: closeHousehold)
+                        .atlasForegroundPrivacy(always: true)
+                        .padding(Space.xl)
+                        .readingColumn()
+                }
+            } else {
+                ScrollViewReader { scroll in
+                    dashboard(theme, canShowPrivate: canShowPrivate, signal: signal, attention: attention,
+                              continuityStamp: continuityStamp, recent: recent, updates: Array(updates))
+                        .task {
+                            guard returnToSpaces else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled, !showsHousehold, scenePhase == .active else { return }
+                            returnToSpaces = false
+                            scroll.scrollTo("atlas-home-spaces", anchor: .top)
+                            readsSpaceHeading = true
+                        }
+                }
+            }
+        }
+        .task(id: continuityStamp) {
+            continuity = nil
+            continuityNotice = nil
+            guard !continuityStamp.isEmpty else { return }
+            let entries = await model.homeContinuity()
+            guard !Task.isCancelled, scenePhase == .active, model.homeContinuityStamp == continuityStamp else { return }
+            continuity = (continuityStamp, entries)
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { pendingApprovals = nil; return }
+            var attentionDay: Date?
+            var attentionZone: String?
+            while !Task.isCancelled {
+                let day = Calendar.current.startOfDay(for: Date())
+                let zone = TimeZone.current.identifier
+                if day != attentionDay || zone != attentionZone {
+                    attentionDay = day
+                    attentionZone = zone
+                    await model.loadAttention()
+                }
+                let latest = try? await model.homePendingApprovalCount()
+                guard !Task.isCancelled, scenePhase == .active, model.selection == .home else { return }
+                pendingApprovals = latest
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
+        .onDisappear { model.clearReview() }
+        .onDisappear { pendingApprovals = nil }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { model.clearReview() } }
+    }
+
+    private func closeHousehold() {
+        guard scenePhase == .active else { return }
+        returnToSpaces = true
+        showsHousehold = false
+    }
+
+    private func dashboard(_ theme: Theme, canShowPrivate: Bool, signal: HomeSignal?, attention: [ActivityItem],
+                           continuityStamp: [String], recent: [HistoryEntry], updates: [ActivityItem]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 PageHeader(
@@ -109,49 +173,20 @@ struct HomeView: View {
                 }
                 if !continuityStamp.isEmpty, let continuityNotice { StateNotice(text: continuityNotice) }
                 Button("Past questions", action: model.openPastQuestionsFromHome)
-                spacesCard
+                spacesCard.id("atlas-home-spaces")
                 SpaceWorkPanel(model: model)
                 if model.canNavigateWorkspace { LocalAppHandoff(allowed: canShowPrivate) }
                 reviewCard(theme)
             }
             .padding(Space.xl).readingColumn()
         }
-        .task(id: continuityStamp) {
-            continuity = nil
-            continuityNotice = nil
-            guard !continuityStamp.isEmpty else { return }
-            let entries = await model.homeContinuity()
-            guard !Task.isCancelled, scenePhase == .active, model.homeContinuityStamp == continuityStamp else { return }
-            continuity = (continuityStamp, entries)
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { pendingApprovals = nil; return }
-            var attentionDay: Date?
-            var attentionZone: String?
-            while !Task.isCancelled {
-                let day = Calendar.current.startOfDay(for: Date())
-                let zone = TimeZone.current.identifier
-                if day != attentionDay || zone != attentionZone {
-                    attentionDay = day
-                    attentionZone = zone
-                    await model.loadAttention()
-                }
-                let latest = try? await model.homePendingApprovalCount()
-                guard !Task.isCancelled, scenePhase == .active, model.selection == .home else { return }
-                pendingApprovals = latest
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            }
-        }
-        .onDisappear { model.clearReview() }
-        .onDisappear { pendingApprovals = nil }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { model.clearReview() } }
-        .sheet(isPresented: $showsHousehold) { HouseholdSpacePanel(model: model).atlasForegroundPrivacy(always: true) }
     }
 
     private var spacesCard: some View {
         let pinned = SpacePins.available(spacePins, in: model.availability)
         return VStack(alignment: .leading, spacing: Space.sm) {
             Text("Your Spaces").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($readsSpaceHeading)
             if let recent = ContextSpace.resume(lastSpace, in: model.availability), !pinned.contains(recent) {
                 Button("Continue in " + recent.title) { openSpace(recent) }
                     .disabled(scenePhase != .active)

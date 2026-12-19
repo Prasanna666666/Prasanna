@@ -8,8 +8,9 @@ struct HouseholdSpacePanel: View {
     }
 
     @ObservedObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @AccessibilityFocusState private var readsHeader: Bool
     @State private var tool: Tool?
     @State private var checkedConnections = false
 
@@ -26,8 +27,12 @@ struct HouseholdSpacePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.md) {
+            Button("Back to Home", action: onClose)
+                .accessibilityIdentifier("atlas-household-back")
             PageHeader(title: "Home and energy", subtitle: "Everyday household records, heating plans and measured energy.",
                        subtitleAccessibilityID: "atlas-household-panel-summary")
+                .accessibilityElement(children: .contain)
+                .accessibilityFocused($readsHeader)
             if hasLocalHomeRecords {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     Text("Everyday").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
@@ -61,7 +66,7 @@ struct HouseholdSpacePanel: View {
                 StateNotice(text: "Measured energy and controls need a working home connection. You can still save a local heating plan.")
                 if Sidebar.destinations(model.availability).contains(.lifeArea("Connections")) {
                     Button("Open Connections") {
-                        dismiss()
+                        onClose()
                         model.select(.lifeArea("Connections"))
                     }
                 }
@@ -69,10 +74,11 @@ struct HouseholdSpacePanel: View {
                 ProgressView("Checking whether a home connection is available…")
                     .accessibilityIdentifier("atlas-household-checking-connection")
             }
-            Button("Done") { dismiss() }
         }
-        .padding(Space.xl).frame(minWidth: 480)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onExitCommand(perform: onClose)
         .task {
+            readsHeader = true
             await model.loadConnections()
             if !Task.isCancelled { checkedConnections = true }
         }
@@ -112,7 +118,7 @@ struct HouseholdSpacePanel: View {
         if Sidebar.destinations(model.availability).contains(destination) {
             Button(label) {
                 guard Sidebar.destinations(model.availability).contains(destination) else { return }
-                dismiss()
+                onClose()
                 model.select(destination)
             }
             .accessibilityHint("Opens your saved local records. No connector is needed.")

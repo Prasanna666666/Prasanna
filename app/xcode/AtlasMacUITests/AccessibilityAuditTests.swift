@@ -291,9 +291,11 @@ final class AccessibilityAuditTests: XCTestCase {
         let panel = app.staticTexts["atlas-household-panel-summary"]
         guard panel.waitForExistence(timeout: 15) else {
             let heating = app.buttons["Edit my private heating plan…"].exists
-            XCTFail("The Home and energy sheet header was not found (heating action: \(heating), Home browse: \(browse.exists), first run: \(firstRun.exists)).")
+            XCTFail("The inline Home and energy header was not found (heating action: \(heating), Home browse: \(browse.exists), first run: \(firstRun.exists)).")
             return
         }
+        XCTAssertTrue(app.buttons["atlas-household-back"].exists, "The inline panel has a way back to Home.")
+        XCTAssertFalse(app.sheets.staticTexts["atlas-household-panel-summary"].firstMatch.exists, "Household must stay in the Home window.")
         let groceries = app.buttons["atlas-household-groceries"]
         let checkingRecords = app.descendants(matching: .any)["atlas-household-checking-local-records"].firstMatch
         let retry = app.buttons["Check local records again"]
