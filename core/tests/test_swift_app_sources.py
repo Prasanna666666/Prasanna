@@ -2662,6 +2662,23 @@ def test_household_shortcuts_open_only_available_local_records_without_a_connect
     assert "model.select(destination)" in helper and "canReadHome" not in helper and "model.connect(" not in helper
 
 
+def test_household_reports_local_discovery_without_advertising_unverified_groceries():
+    household = (APP / "Sources/AtlasApp/HouseholdSpacePanel.swift").read_text()
+    assert 'accessibilityIdentifier("atlas-household-checking-local-records")' in household
+    assert 'Button("Check local records again") { Task { await model.loadCapabilities() } }' in household
+    assert "if Sidebar.destinations(model.availability).contains(destination)" in household
+    assert "guard Sidebar.destinations(model.availability).contains(destination)" in household
+    ui = (APP / "xcode/AtlasMacUITests/AccessibilityAuditTests.swift").read_text()
+    flow = ui.split("func testGroceryActionsHaveSeparateRecordSpecificAccessibilityTargets", 1)[1].split("\n    func", 1)[0]
+    assert flow.index('go.menuItems["Groceries"].waitForExistence') < flow.index("home.click()") < flow.index("groceries.click()")
+    assert '"Mark bought: ' in flow
+    assert 'subtitleAccessibilityID: "atlas-household-panel-summary"' in household
+    assert flow.index("home.click()") < flow.index('staticTexts["atlas-household-panel-summary"]') < flow.index("groceries.click()")
+    h = (APP / "Sources/AtlasApp/Screens.swift").read_text().split("private var spacesCard", 1)[1]
+    assert h.split("private func openSpace", 1)[0].count(".disabled(scenePhase != .active)") == 3
+    assert "guard scenePhase == .active, space.isAvailable(in: model.availability)" in h
+
+
 def test_grocery_copy_only_runs_on_the_button_and_discloses_a_partial_page():
     screens = (APP / "Sources/AtlasApp/Screens.swift").read_text()
     records = (APP / "Sources/AtlasKit/Records.swift").read_text()

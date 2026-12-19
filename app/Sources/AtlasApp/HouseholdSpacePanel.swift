@@ -26,7 +26,8 @@ struct HouseholdSpacePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.md) {
-            PageHeader(title: "Home and energy", subtitle: "Everyday household records, heating plans and measured energy.")
+            PageHeader(title: "Home and energy", subtitle: "Everyday household records, heating plans and measured energy.",
+                       subtitleAccessibilityID: "atlas-household-panel-summary")
             if hasLocalHomeRecords {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     Text("Everyday").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
@@ -35,6 +36,17 @@ struct HouseholdSpacePanel: View {
                     recordShortcut(.admin, label: "Letters and paperwork")
                 }
                 Divider()
+            } else {
+                switch model.capabilities {
+                case .idle, .loading:
+                    ProgressView("Checking local household records…")
+                        .accessibilityIdentifier("atlas-household-checking-local-records")
+                case .unavailable, .failed:
+                    StateNotice(text: "Local household records couldn’t be checked. Your heating plan is still available.")
+                    Button("Check local records again") { Task { await model.loadCapabilities() } }
+                default:
+                    EmptyView()
+                }
             }
             Button("Edit my private heating plan…") { tool = .plan }
                 .accessibilityHint("A draft saved on this Mac. Nothing is sent to a thermostat.")

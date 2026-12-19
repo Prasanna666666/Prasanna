@@ -6,6 +6,8 @@ import os
 import platform
 import plistlib
 import re
+import select
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +18,8 @@ _ENTITLEMENTS = {"com.apple.security.app-sandbox": True}
 _SERVICE_NAME = "org.atlas.fixture.parser-boundary"
 _ZERO_HASH = "0" * 40
 _REQUIREMENT_REFUSED = 3  # codesign: valid signature, failed requirement
+_STATUS = rb"(refused|admitted|unavailable|invalid)"
+_REPORT = re.compile(rb"fixture marker; read=" + _STATUS + rb" write=" + _STATUS + rb" tcp=" + _STATUS + rb" udp=" + _STATUS + rb" own-temp-write=" + _STATUS + rb"\n")
 
 
 def _run(*args: str, seconds: int = 20) -> subprocess.CompletedProcess[bytes]:
@@ -47,7 +51,7 @@ def _plist(path: Path, identifier: str, executable: str, bundle_type: str, **ext
     path.write_bytes(plistlib.dumps(data | extras))
 
 
-def _build_and_verify(root: Path) -> tuple[Path, str]:
+def _build_and_verify(root: Path, port: int) -> tuple[Path, str]:
     bundle = root / "FixtureHost.app"
     xpc = bundle / "Contents" / "XPCServices" / "FixtureProbe.xpc"
     host_binary = bundle / "Contents" / "MacOS" / "FixtureHost"
@@ -76,6 +80,7 @@ def _build_and_verify(root: Path) -> tuple[Path, str]:
         "XPC!",
         XPCService={"ServiceType": "Application", "RunLoopType": "NSRunLoop"},
         FixtureSyntheticRoot=str(root),
+        FixtureLoopbackPort=port,
     )
     return host_binary, _sign_and_pin(bundle, xpc)
 
@@ -113,15 +118,40 @@ def _verified_hash(xpc: Path) -> str:
     return digest
 
 
-def _checks(host: Path, digest: str, root: Path) -> dict[str, str | bool]:
-    permitted = _run(str(host), digest, "positive")
+def _checks(host: Path, digest: str, root: Path, port: int, witnesses: tuple[socket.socket, socket.socket]) -> dict[str, str | bool]:
+    permitted = _run(str(host), digest, str(port), "positive")
     write = root / "outside-write"
-    if permitted.returncode or permitted.stdout != b"fixture marker; two external filesystem operations refused\n" or write.exists() or write.is_symlink():
+    parsed = _REPORT.fullmatch(permitted.stdout) if not permitted.returncode else None
+    if parsed is None or parsed.groups()[:2] != (b"refused", b"refused") or write.exists() or write.is_symlink():
         return _result("launch or external denial not established")
-    wrong = _run(str(host), _ZERO_HASH, "wrong-pin")
+    tcp, udp, own = parsed.groups()[2:]
+    no_traffic = not select.select(witnesses, (), (), 0)[0]
+    parity = {
+        "loopback_tcp": tcp.decode("ascii"),
+        "loopback_udp": udp.decode("ascii"),
+        "witnesses_received_no_traffic": no_traffic,
+        "loopback_denial": tcp == udp == b"refused" and no_traffic,
+        "own_temp_write": own.decode("ascii"),
+    }
+    wrong = _run(str(host), _ZERO_HASH, str(port), "wrong-pin")
     if wrong.returncode or wrong.stdout != b"wrong exact service pin refused\n" or write.exists() or write.is_symlink():
-        return _result("wrong service pin not proven refused", filesystem=True)
-    return _result("limited synthetic runtime passed", filesystem=True, wrong_pin=True)
+        return _result("wrong service pin not proven refused", filesystem=True) | parity
+    return _result("limited synthetic runtime passed", filesystem=True, wrong_pin=True) | parity
+
+
+def _verify_loopback_witnesses(tcp: socket.socket, udp: socket.socket, port: int) -> None:
+    endpoint = ("127.0.0.1", port)
+    with socket.create_connection(endpoint, timeout=1) as client:
+        client.sendall(b"A")
+        tcp.settimeout(1)
+        peer, _ = tcp.accept()
+        with peer:
+            peer.settimeout(1)
+            _require(peer.recv(1) == b"A", "TCP loopback witness invalid")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.sendto(b"A", endpoint)
+        udp.settimeout(1)
+        _require(udp.recv(2) == b"A", "UDP loopback witness invalid")
 
 
 def qualify_fixture() -> dict[str, str | bool]:
@@ -150,7 +180,13 @@ def qualify_fixture() -> dict[str, str | bool]:
             write.unlink()
             if read.is_symlink() or write.exists() or write.is_symlink():
                 return _result("invalid disposable witness")
-            return _checks(*_build_and_verify(root), root)
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                tcp.bind(("127.0.0.1", 0))
+                port = int(tcp.getsockname()[1])
+                tcp.listen(2)
+                udp.bind(("127.0.0.1", port))
+                _verify_loopback_witnesses(tcp, udp, port)
+                return _checks(*_build_and_verify(root, port), root, port, (tcp, udp))
     except BoundaryFixtureError as failure:
         return _result(str(failure))
     except (OSError, ValueError, plistlib.InvalidFileException, subprocess.TimeoutExpired):

@@ -154,10 +154,12 @@ struct HomeView: View {
             Text("Your Spaces").font(TextStyle.headline).accessibilityAddTraits(.isHeader)
             if let recent = ContextSpace.resume(lastSpace, in: model.availability), !pinned.contains(recent) {
                 Button("Continue in " + recent.title) { openSpace(recent) }
+                    .disabled(scenePhase != .active)
                     .accessibilityHint(recent.detail)
             }
             ForEach(pinned, id: \.self) { space in
                 Button { openSpace(space) } label: { Label(space.title, systemImage: space.symbol) }
+                    .disabled(scenePhase != .active)
                     .accessibilityHint(space.detail)
                     .accessibilityIdentifier("atlas-pinned-space-" + space.rawValue)
             }
@@ -165,6 +167,7 @@ struct HomeView: View {
                 ForEach(ContextSpace.allCases.filter { $0.isAvailable(in: model.availability) }, id: \.self) { space in
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Button { openSpace(space) } label: { Label(space.title, systemImage: space.symbol) }
+                            .disabled(scenePhase != .active)
                             .accessibilityIdentifier("atlas-browse-space-" + space.rawValue)
                         Text(space.detail).font(TextStyle.caption)
                         if let source = space.askSource, model.scope.contains(source) {

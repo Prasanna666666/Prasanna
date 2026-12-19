@@ -277,6 +277,25 @@ final class AccessibilityAuditTests: XCTestCase {
         let browse = app.descendants(matching: .any)["Browse or pin Spaces"].firstMatch
         if !browse.waitForExistence(timeout: 12), firstRun.waitForExistence(timeout: 30) { firstRun.click() }
         XCTAssertTrue(browse.waitForExistence(timeout: 30))
+        // Home can launch before signed local-area discovery completes. The real Go menu
+        // exposes Groceries only after that discovery, without navigating to it.
+        let go = app.menuBars.menuBarItems["Go"]
+        guard go.waitForExistence(timeout: 30) else {
+            XCTFail("The Go menu did not become available.")
+            return
+        }
+        go.click()
+        let localGroceriesReady = go.menuItems["Groceries"].waitForExistence(timeout: 60)
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        guard localGroceriesReady else {
+            XCTFail("Signed local-area discovery did not expose Groceries in Go.")
+            return
+        }
+        app.activate()
+        guard browse.waitForExistence(timeout: 15) else {
+            XCTFail("Home was not available after dismissing Go.")
+            return
+        }
         let home = app.buttons["atlas-pinned-space-household"]
         let householdReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             home.exists && home.isEnabled && home.isHittable
@@ -286,7 +305,12 @@ final class AccessibilityAuditTests: XCTestCase {
             return
         }
         home.click()
-        XCTAssertTrue(app.buttons["Edit my private heating plan…"].waitForExistence(timeout: 15), "The Home and energy sheet opened.")
+        let panel = app.staticTexts["atlas-household-panel-summary"]
+        guard panel.waitForExistence(timeout: 15) else {
+            let heating = app.buttons["Edit my private heating plan…"].exists
+            XCTFail("The Home and energy sheet header was not found (heating action: \(heating), Home browse: \(browse.exists), first run: \(firstRun.exists)).")
+            return
+        }
         let groceries = app.buttons["atlas-household-groceries"]
         // Local groceries do not depend on the separate live device status request.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
