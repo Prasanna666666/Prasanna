@@ -287,11 +287,13 @@ final class AccessibilityAuditTests: XCTestCase {
             XCTFail("The pinned Home and energy shortcut must be reachable (exists: \(home.exists), enabled: \(home.exists && home.isEnabled), hittable: \(home.exists && home.isHittable)).")
             return
         }
+        // The inline panel is hidden by the foreground privacy cover until the app reports it is active, so make sure it is before the click.
+        app.activate()
         home.click()
         let panel = app.staticTexts["atlas-household-panel-summary"]
         guard panel.waitForExistence(timeout: 15) else {
             let heating = app.buttons["Edit my private heating plan…"].exists
-            XCTFail("The inline Home and energy header was not found (heating action: \(heating), Home browse: \(browse.exists), first run: \(firstRun.exists)).")
+            XCTFail("The inline Home and energy header was not found (heating action: \(heating), Home browse: \(browse.exists), first run: \(firstRun.exists), app state: \(app.state.rawValue)).")
             return
         }
         XCTAssertTrue(app.buttons["atlas-household-back"].exists, "The inline panel has a way back to Home.")
