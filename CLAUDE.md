@@ -31,3 +31,9 @@
 - Four source/test findings have patches and regression coverage but await CI: exact decimal precision, API 1.1 open-object-map boundary, reversible connector prior-state/undo, and complete Keychain test inventory.
 - Additional open findings include ATLAS-CORE-092, ATLAS-CORE-083/084, ATLAS-SEC-016, ATLAS-ACT-019, ATLAS-CONN-025, egress residuals, app cancellation/undo integration, accessibility audit validation and mobile/relay security.
 - Exact-head CI run 45577911258 was queued for source/doc snapshot 35d41c800046ca3042991134f66bece7611191cc; refresh the live PR head and workflow state before resuming. No pass is claimed while queued.
+
+## Standing working rules (owner, 19 Dec 2026)
+- **No waiting, no idle time.** Do not stop to wait for hosted builds or CI. Keep doing work that does not need the result: the next fix, the docs, the tests that can run locally. Check CI on a fixed schedule and act on what it reports.
+- **No stopping while work remains.** End a turn only when the owner's listed work is done or every remaining item is blocked by something only the owner or a Mac can do. Name the blocker and keep working on the rest.
+- **Do not ask questions the owner has to answer.** Decide within delegated authority, record the decision and its reason in the PR, and carry on. A genuinely reserved product decision is recorded as an open item, not asked mid-session.
+- These rules do not override the gates above: one PR, draft and unmerged, no waived acceptance, no Stage acceptance claims, exact-head evidence labelled honestly, and no push while a named exact-head run is pending unless it repairs a verified failure.
