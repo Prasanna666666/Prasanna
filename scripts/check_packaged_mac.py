@@ -168,7 +168,9 @@ def check_runtime(bundle: Path) -> None:
     check = """
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from io import BytesIO, StringIO
@@ -178,7 +180,8 @@ from runpy import run_path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from atlas_core.contracts import type_names
-from atlas_core.document_worker import extract_binary
+from atlas_core import document_worker
+from atlas_core.document_formats import ExtractionError
 from atlas_core.maintenance import run
 import pypdf
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
@@ -208,7 +211,32 @@ graphics = DecodedStreamObject()
 graphics.set_data(b"10 10 30 30 re f")
 scan[NameObject("/Contents")] = graphics
 writer.write(pdf)
-found = extract_binary(".pdf", pdf.getvalue())
+try:
+    found = document_worker.extract_binary(".pdf", pdf.getvalue())
+except ExtractionError:
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise
+    roots, files, imports = document_worker._runtime_paths()
+    prefix = document_worker.sandbox.document_launch_prefix(roots, files, sys.executable)
+    sentinel = (
+        "print('interpreter', flush=True); from atlas_core import document_worker; "
+        "print('imports', flush=True); document_worker.sandbox.install_network_deny(allow_unix=False); print('attested', flush=True)"
+    )
+    try:
+        probe = subprocess.run(
+            [*prefix, sys.executable, "-P", "-S", "-c", sentinel],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PYTHONPATH": os.pathsep.join(imports), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+            cwd="/",
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise AssertionError("Packaged parser startup probe unavailable.") from None
+    phase = next((name for name in ("attested", "imports", "interpreter") if name.encode() in probe.stdout.splitlines()), "before interpreter")
+    raise AssertionError(f"Packaged parser unavailable: startup probe {phase}; exit {probe.returncode}.") from None
 assert len(found.pages) == 2 and found.review_pages == (2,)
 assert found.text[slice(*found.blocks[0])] == "Synthetic Atlas PDF"
 run_path(sys.argv[2])["check_attachment_fixture"](pdf.getvalue())

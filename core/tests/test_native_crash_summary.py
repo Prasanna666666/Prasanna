@@ -30,10 +30,19 @@ def test_sandbox_diagnostic_keeps_only_allowed_kinds_for_the_exact_child():
     rows = [
         {"eventMessage": "Sandbox: Python(88) deny(1) mach-lookup SECRET-SERVICE"},
         {"eventMessage": "Sandbox: Python(88) deny(1) file-read-data /SECRET-PATH"},
+        {"eventMessage": "Sandbox: Python(88) deny(1) file-read-data /System/Library/SECRET-NAME"},
+        {"eventMessage": "Sandbox: Python(88) deny(1) sysctl-read kern.osvariant_status"},
+        {"eventMessage": "Sandbox: Python(88) deny(1) sysctl-read SECRET-NAME"},
         {"eventMessage": "Sandbox: Python(888) deny(1) sysctl-read SECRET-NAME"},
         {"eventMessage": "Sandbox: Python(88) deny(1) unknown-kind SECRET"},
         {"eventMessage": "Sandbox: Python(88) deny(1) mach-lookup SECRET-SERVICE"},
         {"eventMessage": ["Sandbox: Python(88) deny(1) process-fork"]},
     ]
-    assert startup_denial_kinds(json.dumps(rows), 88) == ("file-read-data", "mach-lookup")
+    assert startup_denial_kinds(json.dumps(rows), 88) == (
+        "file-read-data",
+        "file-read-data:system-library",
+        "mach-lookup",
+        "sysctl-read",
+        "sysctl-read:kern.osvariant_status",
+    )
     assert startup_denial_kinds("not JSON", 88) == ()

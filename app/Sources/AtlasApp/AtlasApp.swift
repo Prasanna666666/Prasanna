@@ -20,12 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         case "Light": NSApp.appearance = NSAppearance(named: .aqua)
         default: break
         }
-        guard let path = ProcessInfo.processInfo.environment["ATLAS_UI_TEST_STATE_FILE"] else { return }
+        let statePath = ProcessInfo.processInfo.environment["ATLAS_UI_TEST_STATE_FILE"]
         // UI-test diagnostics only (architect review 6094872675, MAC-08 option iii): the app's own record of whether it is active and which
         // window is key, written to the file the test names, so an accessibility tree that reports the window as Disabled can be explained.
         let names: [Notification.Name] = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didChangeOcclusionStateNotification]
-        for name in names {
-            stateObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Self.recordState(name.rawValue, to: path) } })
+        if let statePath {
+            for name in names {
+                stateObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Self.recordState(name.rawValue, to: statePath) } })
+            }
         }
         if ProcessInfo.processInfo.environment["ATLAS_UI_TEST_KEY_WINDOW"] == "1" {
             // UI-test diagnostics (MAC-08 option a): on the hosted runner the window became main but never key, and macOS reported it occluded.
@@ -36,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     NSApp.activate(ignoringOtherApps: true)
                     window.makeKeyAndOrderFront(nil)
                     window.orderFrontRegardless()
-                    Self.recordState("made-key", to: path)
+                    if let statePath { Self.recordState("made-key", to: statePath) }
                 }
             })
         }

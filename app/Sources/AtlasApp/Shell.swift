@@ -117,6 +117,31 @@ struct LaunchView: View {
     }
 }
 
+/// SwiftUI labels the outline; the containing native split item is a separate
+/// accessibility group on macOS and needs its own name.
+private struct WorkspaceSidebarCaption: NSViewRepresentable {
+    func makeNSView(context: Context) -> Marker { Marker(frame: .zero) }
+    func updateNSView(_ view: Marker, context: Context) { view.labelSplitItem() }
+
+    final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            labelSplitItem()
+        }
+
+        func labelSplitItem() {
+            var ancestor = superview
+            while let view = ancestor {
+                if view.superview is NSSplitView {
+                    view.setAccessibilityLabel("Workspace sidebar")
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+    }
+}
+
 struct Shell: View {
     @ObservedObject var model: AppModel
     @State private var columns = NavigationSplitViewVisibility.automatic
@@ -144,6 +169,7 @@ struct Shell: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Workspace sidebar")
+                .background { WorkspaceSidebarCaption().accessibilityHidden(true) }
                 .navigationSplitViewColumnWidth(min: 180, ideal: Metrics.sidebarWidth, max: 280)
             } detail: {
                 HStack(spacing: 0) {

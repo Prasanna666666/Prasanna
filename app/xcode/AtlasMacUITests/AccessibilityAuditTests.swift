@@ -225,7 +225,10 @@ final class AccessibilityAuditTests: XCTestCase {
         currentAffairs.click()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
         let subtitle = app.staticTexts["atlas-news-desk-subtitle"]
-        expectation(for: NSPredicate { _, _ in subtitle.exists && subtitle.label.contains("Compare sources you choose") }, evaluatedWith: nil)
+        expectation(for: NSPredicate { _, _ in
+            guard subtitle.exists else { return false }
+            return [subtitle.label, subtitle.value as? String ?? ""].contains { $0.contains("Compare sources you choose") }
+        }, evaluatedWith: nil)
         waitForExpectations(timeout: 15)
 
     }

@@ -13,6 +13,35 @@ _NAMESPACES = frozenset(
     {"DYLD", "CODESIGNING", "LIBSYSTEM", "SIGNAL", "SANDBOX", "WATCHDOG", "EXEC", "LIBXPC", "SECINIT", "GUARD", "TCC", "OBJC", "FOUNDATION"}
 )
 _DENIAL_KINDS = frozenset({"file-read-data", "file-read-metadata", "file-map-executable", "mach-lookup", "process-exec", "process-fork", "sysctl-read"})
+_PUBLIC_BOOT_SYSCTLS = frozenset(
+    {
+        "hw.activecpu",
+        "hw.cachelinesize",
+        "hw.cpusubtype",
+        "hw.cputype",
+        "hw.logicalcpu",
+        "hw.machine",
+        "hw.memsize",
+        "hw.model",
+        "hw.ncpu",
+        "hw.pagesize",
+        "hw.physicalcpu",
+        "kern.osproductversion",
+        "kern.osrelease",
+        "kern.osvariant_status",
+        "kern.osversion",
+        "sysctl.proc_translated",
+    }
+)
+_PUBLIC_BOOT_PATHS = (
+    ("/System/Library/", "system-library"),
+    ("/System/Cryptexes/OS/", "system-cryptex"),
+    ("/System/Volumes/Preboot/Cryptexes/OS/", "preboot-cryptex"),
+    ("/usr/lib/", "system-libraries"),
+    ("/private/var/db/dyld/", "system-loader-cache"),
+    ("/Library/Frameworks/Python.framework/", "python-framework"),
+    ("/usr/share/zoneinfo/", "system-timezone"),
+)
 
 
 def termination_summary(raw: bytes, child_pid: int) -> str | None:
@@ -67,12 +96,19 @@ def startup_denial_kinds(raw: str, child_pid: int) -> tuple[str, ...]:
         return ()
     if not isinstance(entries, list):
         return ()
-    pattern = re.compile(rf"\bSandbox: [^\r\n()]{{1,64}}\({child_pid}\) deny\(\d+\) ([a-z-]+)\b")
+    pattern = re.compile(rf"\bSandbox: [^\r\n()]{{1,64}}\({child_pid}\) deny\(\d+\) ([a-z-]+)\b(?: ([^\r\n]+))?")
     kinds = set()
     for row in entries:
         message = row.get("eventMessage") if isinstance(row, dict) else None
-        if isinstance(message, str) and (match := pattern.search(message)) and match[1] in _DENIAL_KINDS:
-            kinds.add(match[1])
+        if not isinstance(message, str) or not (match := pattern.search(message)) or match[1] not in _DENIAL_KINDS:
+            continue
+        kind, detail = match[1], (match[2] or "").strip()
+        if kind == "sysctl-read" and detail in _PUBLIC_BOOT_SYSCTLS:
+            kinds.add(f"{kind}:{detail}")
+        elif kind.startswith("file-") and (category := next((label for prefix, label in _PUBLIC_BOOT_PATHS if detail.startswith(prefix)), None)):
+            kinds.add(f"{kind}:{category}")
+        else:
+            kinds.add(kind)
     return tuple(sorted(kinds))
 
 
