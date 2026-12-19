@@ -4,8 +4,6 @@ public struct BriefingSchedule: Hashable, Sendable {
     public enum Cadence: String, CaseIterable, Sendable {
         case daily, weekdays, weekly
 
-        public static let choices = localChoices + [Area.priorityMail, .connectedWeather, .connectedTravel]
-
         public var label: String {
             switch self {
             case .daily: return "Daily"
@@ -26,6 +24,7 @@ public struct BriefingSchedule: Hashable, Sendable {
         case connectedTravel = "connected_travel_updates"
 
         public static let localChoices: [Area] = [.attention, .deadlines, .travel, .unusualExpenses, .changes, .plannedBills]
+        public static let choices: [Area] = localChoices + [Area.priorityMail, .connectedWeather, .connectedTravel]
 
         public var label: String {
             switch self {

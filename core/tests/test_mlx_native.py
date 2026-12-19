@@ -68,24 +68,55 @@ def test_the_sandboxed_worker_with_the_real_library_still_cannot_reach_the_netwo
     os.environ.get("ATLAS_TEST_STRICT_MLX_CANDIDATE") != "1",
     reason="explicit default-deny MLX qualification on an Apple silicon test host",
 )
-def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back():
+def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(monkeypatch):
     import shutil
+    import subprocess
     import tempfile
     from pathlib import Path
 
+    from atlas_core.intelligence import RuntimeFailure
     from atlas_core.sandbox import WorkerReadScope
 
-    with tempfile.TemporaryDirectory(dir="/private/var/tmp") as local:
+    with tempfile.TemporaryDirectory(dir="/private/var/tmp") as local, tempfile.TemporaryFile() as diagnostic:
         base = Path(local).resolve()
         state = base / "atlas"
         stage = state / "models" / ".load" / "synthetic"
         stage.parent.mkdir(parents=True)
         shutil.copytree(Path(MODEL or "").resolve(strict=True), stage)
         engine = IsolatedEngine("mlx", owner_scope=WorkerReadScope(str(state)), strict_mlx_candidate=True)
+        popen = subprocess.Popen
+
+        def spawn(command, *args, **kwargs):
+            if command[:1] == ["/usr/bin/sandbox-exec"]:
+                kwargs["stderr"] = diagnostic
+            return popen(command, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "Popen", spawn)
+        phase = "startup/load"
         try:
             assert "(deny default)" in engine._command()[2]
             engine.load(str(stage))
             assert engine.network_denied == "launcher"
+            phase = "generation"
             assert "".join(engine.stream("The capital of France is", 12)).strip()
+        except RuntimeFailure as error:
+            diagnostic.seek(0)
+            category = _startup_diagnostic(diagnostic.read(4096))
+            code = str(error) if str(error) in {"worker_gone", "worker_silent", "isolation_unavailable", "load_failed"} else "runtime_refused"
+            pytest.fail(f"Strict MLX {phase} failed ({code}; {category}).", pytrace=False)
         finally:
             engine.close()
+
+
+def _startup_diagnostic(message: bytes) -> str:
+    """Fixed labels only: never print runtime paths, environment or worker output."""
+    data = message.lower()
+    for markers, description in (
+        ((b"failed to initialize sandbox", b"unable to apply sandbox", b"invalid profile"), "sandbox launcher rejected profile"),
+        ((b"library not loaded", b"symbol not found", b"dyld"), "dynamic loader refused runtime"),
+        ((b"modulenotfounderror", b"no module named", b"failed to import site", b"init_fs_encoding"), "Python could not load module"),
+        ((b"permission denied", b"operation not permitted"), "operating system denied a startup operation"),
+    ):
+        if any(marker in data for marker in markers):
+            return description
+    return "no classified startup diagnostic"

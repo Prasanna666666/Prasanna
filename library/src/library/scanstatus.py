@@ -432,12 +432,14 @@ def _counted(state: State, conn, s: dict[str, Any]) -> dict[str, Any]:
     """The parts of the status that count through the whole database (the steps, the files waiting, the files just done). Like every count here they are reused for a few seconds and
     brought up to date in the background: a status question must never wait for the database, however big it is or busy a read keeps it."""
     snapshot = {key: s.get(key) for key in ("phase", "run", "now")} | {"rejected": dict(s.get("rejected") or {})}
+    run = s.get("run")
+    trace_run = run if isinstance(run, str) else ""
 
     def make(c) -> dict[str, Any]:
         return {
             "steps": _steps(c, snapshot),
             "waiting": judging.waiting_files(c, (snapshot.get("now") or ("",))[0]),
-            "recent": trace.finished(c, snapshot.get("run") or ""),
+            "recent": trace.finished(c, trace_run),
         }
 
     return _cached(f"counted:{snapshot['phase']}", make, state, conn, first={"steps": _steps_for_now(snapshot), "waiting": [], "recent": []})

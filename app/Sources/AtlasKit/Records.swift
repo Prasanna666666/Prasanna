@@ -196,7 +196,7 @@ public enum RecordsOutcome {
         }
         let usable = order.filter { !disputed.contains($0) }.compactMap { entries[$0] }
         if !disputed.isEmpty || records.count != rows.count {
-            return .partial(usable, "Some records had conflicting versions or couldn’t be read. Atlas excluded them from the displayed counts without changing the originals.")
+            return .partial(usable, note: "Some records had conflicting versions or couldn’t be read. Atlas excluded them from the displayed counts without changing the originals.")
         }
         return usable.isEmpty ? .empty : .loaded(usable)
     }

@@ -148,7 +148,7 @@ struct QuestionMemoryPreview: View {
                 return named.isEmpty ? .empty : .loaded(named)
             case .partial(let rows, _):
                 let named = rows.filter { $0.topic != nil }
-                return .partial(named, "The lookup was capped, so other saved matches may exist.")
+                return .partial(named, note: "The lookup was capped, so other saved matches may exist.")
             default: return listing
             }
         } catch { return .failed(MemoryOutcome.errorMessage(error)) }

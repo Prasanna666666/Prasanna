@@ -93,7 +93,7 @@ public enum HealthOutcome {
             if measures.isEmpty { return .unavailable(.unknownState) }
             let view = HealthView(measures: measures, basis: dates + "Added up by Atlas on this Mac from your own readings. Units are never converted. This is not medical advice.")
             if let omitted = response["omitted_groups"] as? Int, omitted > 0 {
-                return .partial(view, "Only the first 50 measure-and-unit groups are shown. \(omitted) more aren’t displayed. Try a shorter period.")
+                return .partial(view, note: "Only the first 50 measure-and-unit groups are shown. \(omitted) more aren’t displayed. Try a shorter period.")
             }
             return .loaded(view)
         default: return .unavailable(.unknownState)
