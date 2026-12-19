@@ -1169,3 +1169,37 @@ def test_key_provision_rejects_replaced_target_after_data_verification(world, tm
     assert items.store == OLD
     assert (target / "unrelated.txt").read_text(encoding="utf-8") == "synthetic owner file"
     assert (saved / "tasks.db").is_file()
+
+
+def test_verified_local_restore_rehearsal_unlocks_only_the_designation_choice(tmp_path):
+    """Run the real local gate and a signed read without starting a socket or restoring a grant."""
+    from test_domains import DomainWorld
+    from test_first_use_workflow import _api
+
+    from atlas_core.backup import run_restore_drill
+
+    world = DomainWorld(tmp_path, require_restore_drill=True)
+    try:
+        core = world.build()
+        call = _api(world, core)
+
+        def available():
+            state = call("GET", "/v1/consent")
+            assert state["grants"] == []
+            return {item["source_type"] for item in state["sources"]}
+
+        assert not {"finance", "health"} & available()
+        folder = make_backup(world, tmp_path)
+        refused = run_restore_drill(folder, "incorrect synthetic phrase", tmp_path / "refused", core.config.data_dir, core.config.clock)
+        assert not refused.ok and refused.code == "bad_passphrase"
+        core.tick()
+        assert not {"finance", "health"} & available()
+
+        scratch = tmp_path / "rehearsal"
+        result = run_restore_drill(folder, PASS, scratch, core.config.data_dir, core.config.clock)
+        assert result.ok and not scratch.exists()
+        core.tick()
+        assert {"finance", "health"} <= available()
+        assert world.sources["finance"].reads == world.sources["health"].reads == 0
+    finally:
+        world.close()

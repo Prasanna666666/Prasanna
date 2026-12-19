@@ -35,7 +35,7 @@ struct NewsInterestsView: View {
         VStack(alignment: .trailing, spacing: Space.sm) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
-                    PageHeader(title: desk.title, subtitle: desk.subtitle)
+                    PageHeader(title: desk.title, subtitle: desk.subtitle, subtitleAccessibilityID: "atlas-news-desk-subtitle")
                     if desk == .ai { briefing }
                     else {
                         Text("Choose reporting and original statements on the same topic. The order follows your filters and publisher dates, not a reliability or political score.")

@@ -7,6 +7,7 @@ from test_client import RunScripted
 
 from atlas_core.api import Request
 from atlas_core.app import Core
+from atlas_core.evidence import sha256_text
 from atlas_core.identity import ClientRegistry, sign_request
 from atlas_core.relay import RelayRefused, _declared
 
@@ -21,15 +22,16 @@ def test_fresh_core_answers_the_included_offline_sample_without_owner_sources(tm
         {
             "invoice": {"mode": "honest_all", "lang": "en", "answer": "The Maple Lantern invoice total is 14.27 EUR.", "quotes": ["14.27 EUR"]},
             "unresponsive": {"mode": "honest_all", "lang": "en", "answer": "Maple Lantern", "quotes": ["Maple Lantern"]},
+            "selected": {"mode": "honest_all", "lang": "en", "answer": "The deposit is 50.80 EUR.", "quotes": ["50.80 EUR"]},
         }
     )
     c.runtime.current = "invoice"
     core = Core(c)
     path = "/v1/ask/offline-sample"
 
-    def post(data=b"{}", signer=owner, ident="desktop-owner"):
-        headers = sign_request(signer, ident, "POST", path, data, c.clock(), version="1.1")
-        return core.api.handle(Request("POST", path, headers, data)).for_delivery()
+    def post(data=b"{}", signer=owner, ident="desktop-owner", *, route=path):
+        headers = sign_request(signer, ident, "POST", route, data, c.clock(), version="1.1")
+        return core.api.handle(Request("POST", route, headers, data)).for_delivery()
 
     try:
         assert core.indexes == {} and core.access.grant_id("documents") is None
@@ -47,6 +49,21 @@ def test_fresh_core_answers_the_included_offline_sample_without_owner_sources(tm
             "sample": "The Maple Lantern invoice total is 14.27 EUR.",
             "quotes": ["14.27 EUR"],
         }
+        c.runtime.current = "selected"
+        file_route = "/v1/picked-text/ask"
+        original = "The deposit is 50.80 EUR."
+        data = {"text": original, "original_sha256": sha256_text(original), "question": "What is the deposit?"}
+        refused = post(json.dumps(data).encode(), signer=phone, ident="paired-phone", route=file_route)
+        assert refused.status == 403 and b"50.80" not in refused.body
+        stale = post(json.dumps(data | {"text": "The deposit is 80.50 EUR."}).encode(), route=file_route)
+        assert stale.status == 400 and b"80.50" not in stale.body
+        picked = post(json.dumps(data).encode(), route=file_route)
+        assert picked.status == 200 and json.loads(picked.body) == {
+            "status": "verified_quotes",
+            "original_sha256": data["original_sha256"],
+            "quotes": ["50.80 EUR"],
+        }
+        assert core.access.grant_id("documents") is None
         c.runtime.current = "unresponsive"
         wrong = json.loads(post().body)
         assert wrong["status"] == "not_verified" and wrong["quotes"] == []

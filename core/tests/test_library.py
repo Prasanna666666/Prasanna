@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
 from test_app import World
 from test_client import atlas_client
@@ -45,12 +43,31 @@ def test_a_search_with_no_matches_says_so_and_an_incomplete_index_is_never_prese
     world.enable(core, "documents")
     world.wait_indexed(core)
     assert world.client().library_search("zzzunmatchedwordzzz", ["documents"])["state"] == "no_results"
-    core.tick = lambda: None  # type: ignore[method-assign]  # the worker's next round would clear the pause (run() resumes growth): stop its rounds so the pause is still there when searched
-    time.sleep(0.3)  # a round already in flight finishes first
-    core.indexes["documents"].pause_growth("disk_pressure")  # an index that has not finished
-    core.indexes["documents"]._set_pause("disk_pressure")
-    partial = world.client().library_search("zzzunmatchedwordzzz", ["documents"])
-    assert partial["state"] == "partial_no_results" and partial["coverage"][0]["complete"] is False
+    # Block the real background maintenance round while observing the paused index.
+    with core._maintenance_lock:
+        core.indexes["documents"].pause_growth("disk_pressure")
+        partial = world.client().library_search("zzzunmatchedwordzzz", ["documents"])
+        assert partial["state"] == "partial_no_results" and partial["coverage"][0]["complete"] is False
+
+
+def test_signed_library_search_distinguishes_paused_coverage_before_it_resumes(world):
+    from test_first_use_workflow import _api
+
+    core = world.build()
+    world.enable(core, "documents")
+    index = core.indexes["documents"]
+    index.scan()
+    while index.run(20)["pending"]:
+        pass
+    call = _api(world, core)
+    miss = {"query": "zzzunmatchedwordzzz", "scope": ["documents"]}
+    assert call("POST", "/v1/library/search", miss)["state"] == "no_results"
+    index.pause_growth("disk_pressure")
+    partial = call("POST", "/v1/library/search", miss)
+    assert partial["state"] == "partial_no_results" and partial["results"] == [] and partial["coverage"][0]["complete"] is False
+    index.run(20)
+    recovered = call("POST", "/v1/library/search", miss)
+    assert recovered["state"] == "no_results" and recovered["coverage"][0]["complete"] is True
 
 
 def test_a_malformed_search_is_refused_and_titles_and_excerpts_are_single_clean_lines(world):

@@ -638,3 +638,95 @@ def test_signed_selected_message_can_list_attachments_then_preview_only_chosen_p
     prior = len(seen)
     assert h.json("POST", path + "attachments", exact, version="1.1")[0] == 409 and prior == len(seen)
     assert h.w.retriever.calls == []
+
+
+def test_representative_picked_document_answers_without_indexing_the_other_files(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from conftest import World
+    from test_api import Harness
+
+    from atlas_core.attachment_answer import answer_picked_text
+    from atlas_core.evidence import sha256_text
+    from atlas_core.gate import ModelAnswer
+    from atlas_core.values import LanguageIn
+
+    sources = tmp_path / "synthetic-docs"
+    sources.mkdir()
+    selected = sources / "doc-1399.txt"
+    expected = "The original bill is 50.80 euros."
+    for number in range(1_400):
+        path = sources / f"doc-{number:04d}.txt"
+        path.write_text(expected if path == selected else f"Unselected synthetic record {number}.", encoding="utf-8")
+    opened = []
+    original = Path.open
+
+    def track(path, *args, **kwargs):
+        if path.parent == sources:
+            opened.append(path.name)
+            assert path == selected, "The request must not open another document."
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track)
+    model_queries = []
+
+    class LocalModel:
+        def generate(self, context):
+            context.revalidate()
+            (cited,) = context.passages
+            assert cited["text"] == expected and cited["evidence"]["source_type"] == "documents"
+            model_queries.append(context.question)
+            return ModelAnswer(expected, ({"evidence": cited["evidence"], "quote": expected},), LanguageIn(detected="en", confidence=0.95))
+
+    h = Harness(World(tmp_path, []))
+    model = LocalModel()
+    h.api._picked_text_answer = lambda text, digest, question, current: answer_picked_text(text, digest, question, current, model, h.w.clock)
+    for question in ("What is the bill total?", "What total is stated?"):
+        picked = selected.read_text(encoding="utf-8")
+        payload = {"text": picked, "original_sha256": sha256_text(picked), "question": question}
+        status, answer = h.json("POST", "/v1/picked-text/ask", payload, version="1.1")
+        assert status == 200 and answer["status"] == "verified_quotes" and answer["quotes"] == [expected]
+    assert opened == [selected.name, selected.name]
+    assert model_queries == ["What is the bill total?", "What total is stated?"]
+    assert h.w.retriever.calls == []
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected_status", "expected_code"),
+    [
+        ("bad_query", 400, "invalid_request"),
+        ("expired_link", 409, "conflict"),
+        ("unreachable", 503, "network_unavailable"),
+        ("malformed", 503, "network_unavailable"),
+    ],
+)
+def test_signed_mail_search_names_failure_without_returning_data(tmp_path, fault, expected_status, expected_code):
+    from conftest import World
+    from test_api import CLIENT, Harness
+
+    from atlas_core.provider_mail_connect import DesktopMailPort, ProviderMailConnect
+    from atlas_core.provider_mail_oauth import MailCredentials
+    from atlas_core.provider_mail_search import ProviderMailSearch
+    from atlas_core.provider_mail_session import ProviderMailSession
+
+    calls = []
+
+    def fixture(method, url, headers, body, *, require_public, before_send):
+        assert method == "GET" and body is None and require_public and before_send()
+        calls.append(True)
+        if fault == "expired_link":
+            return 401, b"private provider credential is not valid"
+        if fault == "unreachable":
+            raise OSError("private provider response")
+        return 200, b"private malformed provider response"
+
+    sessions = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
+    sessions.install(CLIENT, MailCredentials("outlook", "Mail.Read", 60, "syntheticReadToken", None), owner_current=lambda: True)
+    h = Harness(World(tmp_path, []))
+    h.api._direct_mail = DesktopMailPort({"outlook": "fixture-app"}, sessions, ProviderMailConnect(sessions))
+    phrase = 'bad"phrase' if fault == "bad_query" else "private mail question"
+    status, actual = h.json("POST", "/v1/provider-mail/outlook/search", {"query": phrase}, version="1.1")
+    assert status == expected_status and actual["code"] == expected_code
+    assert "private" not in repr(actual) and "syntheticReadToken" not in repr(actual) and "ticket" not in actual
+    assert calls == ([] if fault == "bad_query" else [True])
+    assert h.w.retriever.calls == []

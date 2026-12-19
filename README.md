@@ -1,25 +1,38 @@
 # Atlas
 
-One private, offline app for everything personal: **Documents, Mails, Pictures, Travel and Finance** (Health next), with one chat and one Update button. Nothing in it talks to a cloud service while it runs; everything stays on this computer, encrypted.
+Atlas (Project Genesis) is a local-first personal assistant with one place to ask
+questions, find private information, and manage everyday work. Personal-data
+processing and model inference stay local. Optional provider lookups and public
+research have separate permissions; neither sends personal data to a cloud
+model.
 
-```
-./up.sh        # start everything (rebuilds only if the code changed)
-./update.sh    # get the newest version and start it: one command
-./down.sh      # stop (nothing is deleted)
-```
-Then open http://atlas.localhost:8000 and press Read new files.
+The [first-use design](docs/genesis/PRD.md#43a-initial-approved-read-only-workflow)
+does not scan or index your files or inbox on startup. Ask uses sources you
+choose and cites the original material it actually checks. Optional connections
+and indexing are separate choices.
 
-**Start by itself at every login** (once): `./scripts/install-autostart.sh`. It starts Docker, Ollama and Atlas when you log in, and puts an **Atlas** app in `~/Applications` that opens http://atlas.localhost:8000 (drag it to the Dock). Undo with `./scripts/uninstall-autostart.sh`.
+Start with the [product and design documentation](docs/genesis/README.md), the
+[current handover](docs/genesis/HANDOVER.md), or the
+[software verification scope](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md).
+The repository includes development code and tests, not a verified installer.
 
-Needs Docker Desktop and Ollama on the Mac. Without Apple Mail: `ATLAS_NO_MAIL=1 ./up.sh`.
+## Legacy development stack
+
+The root `up.sh`, `update.sh`, `down.sh` and autostart helper belong to the
+older Docker/Ollama stack described in the [legacy web hub](atlas/README.md).
+That stack has different setup and indexing behavior. Do not use it as the
+Genesis first-run or installation procedure.
 
 ## How it is built (for developers)
 | Folder | What it is |
 |---|---|
-| `atlas/` | The front door: one address, one menu, one chat and one Update button over everything below. See `atlas/README.md` |
+| `core/` | Atlas service, permissions, local data, contracts and automated checks. See [Atlas Core](core/README.md). |
+| `app/`, `ios/` | The macOS application and iOS client. Code presence is not platform acceptance. |
+| `atlas/` | Older web hub and its compatibility tests. See [legacy web hub](atlas/README.md). |
 | `library/` | Documents, Mails, Pictures and Travel: the one reader and store for every file, mail and picture. See `library/README.md` |
 | `finance/` | The money part: income, expenses, savings, investments, net worth. See `finance/README.md` |
 | `images/` | Everything that understands a picture, in one place; `library/` runs it. See `images/README.md` |
 | `kit/` | What every part shares: encrypted database, local model client, no-network guard, retrieval |
 
-Decisions and architecture: `docs/decisions.md`, `docs/architecture.md`. Work happens on the `atlas` branch.
+Current decisions and architecture are in [Genesis](docs/genesis/README.md).
+The shared review is [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8).

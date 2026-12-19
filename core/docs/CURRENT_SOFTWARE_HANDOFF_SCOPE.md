@@ -135,9 +135,24 @@ and keeps the unexpected file. The untouched backup remains available for a
 fresh restore into an empty folder. This is portable fault-injection proof,
 not a native Keychain walkthrough.
 
-## Separate Mac release proof
+## Local completion and release sequence
 
-The requested plug-and-play Mac delivery is distinct from the software-only
+1. Reconcile all 217 tracked software requirements against their design,
+   implementation, and exact-candidate tests. A passing test run is evidence
+   for the behavior it exercises, not a feature-completion count. Keep checks
+   that require native evidence separate instead of assuming they passed.
+2. Finish the local candidate before updating the existing draft PR. The
+   required checks must pass on one exact commit; do not combine successes
+   from earlier candidates. Keep the local measurements and hosted results
+   separately identified.
+3. Before handing over an approved release, verify the agreed artifact from
+   that commit in a clean setup, check update/data preservation and rollback,
+   and record the exact revision and remaining limits in the release notes.
+   Do not publish a candidate merely because a subset of its tests passed.
+
+## Separate Mac release proof (out of scope for the current phase)
+
+Any later plug-and-play Mac delivery is distinct from the software-only
 tally. The exact distributed archive needs both a normal offline Gatekeeper
 first launch on a clean developer-owned Mac profile and a correct cited
 offline answer after activation, followed by a successful restart. Signing

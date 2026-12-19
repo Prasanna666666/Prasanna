@@ -1,4 +1,10 @@
-# Atlas
+# Atlas legacy web hub
+
+This directory documents the older Docker/Ollama web hub. Its instructions,
+source scanning and module model are not the first-run behavior of Project
+Genesis. See the [current Atlas documentation](../docs/genesis/README.md) for
+the product definition and the [software handoff](../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md)
+for current verification and delivery boundaries.
 
 One address, one menu, one search box and one chat button for every private app. **Finance** (money) and **Documents** (files, mail and pictures) stay two separate
 sub-systems, each with its own database, container and rules. Atlas is only the front door: it holds no data and never reads yours.

@@ -4122,7 +4122,14 @@ def test_ask_mail_handoff_keeps_question_out_of_provider_search():
     assert "let sent = phrase" in search and "searchDirectMail(selected, phrase: sent)" in search
     assert "localQuestionDraft" not in search
     read = panel.split("private func read(", 1)[1].split("private func ask(", 1)[0]
-    assert read.index("matches?.ticket == ticket") < read.index("if result != nil { question = localQuestionDraft }")
+    assert read.index("matches?.ticket == ticket") < read.index("case .some(.success(let found)):") < read.index("question = localQuestionDraft")
+    assert read.index("matches?.ticket == ticket") < read.index('case .some(.failure(.core(code: "network_unavailable"))):')
+    assert search.index("request == readID") < search.index('case .some(.failure(.core(code: "network_unavailable"))):')
+    assert "privateSnapshotResult" in read and "privateSnapshotResult" in search
+    input_binding = panel.split("private var questionInput:", 1)[1].split("private func reviewedMessageBody", 1)[0]
+    assert "localQuestionDraft = updated" in input_binding and "question = updated" in input_binding
+    assert "text: questionInput" in panel
+    assert "localQuestionDraft" not in panel.split("private func clearPreview()", 1)[1].split("private func clearDomainEvidence", 1)[0]
     clear = panel.split("private func clearSearch()", 1)[1].split("private func search()", 1)[0]
     assert 'localQuestionDraft = ""' in clear and 'question = ""' in clear
     assert 'Button("Choose a file…")' in screen and 'Button("Find a message…")' in screen
@@ -4284,3 +4291,20 @@ def test_emergency_packet_settings_has_local_review_and_no_account_or_transport_
     assert "Text(verbatim: opened)" in panel and ".onDisappear { reset() }" in panel
     for extra_access in ("AppModel", "Transport", "Pasteboard", "URLSession", "Keychain", "ShareLink"):
         assert extra_access not in panel and extra_access not in envelope
+
+
+def test_the_app_and_document_ocr_worker_both_have_their_xcode_build_paths_relocated(tmp_path, monkeypatch):
+    import runpy
+
+    module = runpy.run_path(str(APP.parent / "scripts" / "bundle_mac_libraries.py"))
+    relocate = module["relocate_swift_executables"]
+    bundle = tmp_path / "Atlas.app"
+    executables = bundle / "Contents" / "MacOS"
+    executables.mkdir(parents=True)
+    for name in ("Atlas", "AtlasDocumentOCR"):
+        (executables / name).write_bytes(b"synthetic executable")
+    developer = tmp_path / "Xcode" / "Developer"
+    touched = []
+    monkeypatch.setitem(relocate.__globals__, "relocate_swift_build_paths", lambda path, root: touched.append((path, root)))
+    relocate(bundle, developer)
+    assert touched == [(executables / name, developer) for name in ("Atlas", "AtlasDocumentOCR")]

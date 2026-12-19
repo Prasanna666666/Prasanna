@@ -117,7 +117,8 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
             reason = "not collected"
             if os.environ.get("GITHUB_ACTIONS") == "true" and strict_children and exit_code == -6:
                 reason = recent_termination(Path.home() / "Library" / "Logs" / "DiagnosticReports", strict_children[0].pid, started)
-            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}; OS: {reason}).", pytrace=False)
+            baseline = _strict_cpu_boot_probe(state) if startup == "interpreter did not start" else "not probed"
+            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}; CPU: {baseline}; OS: {reason}).", pytrace=False)
         finally:
             engine.close()
 
@@ -170,3 +171,25 @@ def _startup_milestone(engine: IsolatedEngine) -> str:
         if marker in stdout:
             return phase
     return "interpreter did not start"
+
+
+def _strict_cpu_boot_probe(state) -> str:
+    """Compare interpreter bootstrap under a stricter, CPU-only test profile.
+
+    No model is loaded, no application decision uses it, and there is no
+    fallback to this profile on any Atlas runtime path.
+    """
+    import subprocess
+
+    from atlas_core.sandbox import WorkerReadScope
+
+    engine = IsolatedEngine("llama_cpp", strict_cpu_candidate=True, owner_scope=WorkerReadScope(str(state)))
+    command = engine._command()
+    process = engine._spawn([*command[: command.index("-m")], "-c", "print('atlas_cpu_probe_start', flush=True)"])
+    try:
+        stdout, _ = process.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        return "CPU probe timed out"
+    return "interpreter started" if b"atlas_cpu_probe_start" in stdout else f"interpreter did not start (exit {process.returncode})"

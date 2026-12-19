@@ -69,6 +69,15 @@ def relocate_swift_build_paths(executable: Path, developer_dir: Path) -> None:
         edit(executable, *changes)
 
 
+def relocate_swift_executables(bundle: Path, developer_dir: Path) -> None:
+    """Apply the same relocation to the UI and the separately launched OCR helper."""
+    for name in ("Atlas", "AtlasDocumentOCR"):
+        executable = bundle / "Contents/MacOS" / name
+        if not executable.is_file() or executable.is_symlink():
+            raise ValueError(f"the app bundle is missing the built {name} executable")
+        relocate_swift_build_paths(executable, developer_dir)
+
+
 def embed(extension: Path, lib: Path, library_root: Path) -> None:
     """Copy only the installed libraries the SQLCipher extension links, including their dependencies."""
     sources: dict[Path, Path] = {}
@@ -157,7 +166,7 @@ def main(argv: list[str]) -> int:
             raise ValueError("the app bundle has no minimum macOS version")
         require_sqlcipher_link(extension, library_root / "lib/libsqlcipher.dylib")
         embed(extension, lib, library_root)
-        relocate_swift_build_paths(bundle / "Contents/MacOS/Atlas", developer_dir)
+        relocate_swift_executables(bundle, developer_dir)
         validate(bundle, minimum_macos)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Native dependency check failed: {error}", file=sys.stderr)

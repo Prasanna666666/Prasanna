@@ -33,6 +33,7 @@ _BASE64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
 _PAGE_SIZE = 8
 _MAX_QUERY_BYTES = 160
 _OK = 200
+_UNAUTHORIZED = 401
 _ATTACHMENT_PREVIEW_BYTES = 12_000
 _SCAN_PAGE_LIMIT = 20
 _MIME_PART_PATH = re.compile(r"[0-9]{1,2}(?:\.[0-9]{1,2}){0,7}")
@@ -76,9 +77,12 @@ def _query_path(provider: str, phrase: str) -> str:
 
 
 def _json(raw: bytes) -> dict[str, Any]:
-    value = json.loads(raw)
+    try:
+        value = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise OSError("mail_provider_result_unavailable") from None
     if not isinstance(value, dict):
-        raise ValueError("invalid_mail_provider_result")
+        raise OSError("mail_provider_result_unavailable")
     return value
 
 
@@ -89,8 +93,14 @@ class ProviderMailSearch:
     def _checked_request(self, path: str, token: str, current: Callable[[], bool]) -> bytes:
         if not current() or not _TOKEN.fullmatch(token):
             raise OSError("mail_connection_unavailable")
-        status, content = self._transport("GET", path, {"Authorization": f"Bearer {token}"}, None, require_public=True, before_send=current)
-        if status != _OK or not current():
+        try:
+            status, content = self._transport("GET", path, {"Authorization": f"Bearer {token}"}, None, require_public=True, before_send=current)
+        except OSError:
+            code = "mail_provider_unavailable" if current() else "mail_connection_unavailable"
+            raise OSError(code) from None
+        if status == _UNAUTHORIZED or not current():
+            raise OSError("mail_connection_unavailable")
+        if status != _OK:
             raise OSError("mail_provider_unavailable")
         return content
 
@@ -199,7 +209,10 @@ class ProviderMailSearch:
             body = value.get("raw")
             if value.get("id") != identity or not isinstance(body, str) or not _BASE64URL.fullmatch(body):
                 raise OSError("mail_provider_result_unavailable")
-            raw = base64.b64decode(body + "=" * (-len(body) % 4), altchars=b"-_", validate=True)
+            try:
+                raw = base64.b64decode(body + "=" * (-len(body) % 4), altchars=b"-_", validate=True)
+            except ValueError:
+                raise OSError("mail_provider_result_unavailable") from None
         else:
             raw = self._checked_request(_OUTLOOK + f"/{safe_id}/$value", token, current)
         return raw

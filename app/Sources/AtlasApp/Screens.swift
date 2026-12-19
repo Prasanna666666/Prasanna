@@ -34,6 +34,7 @@ struct HomeView: View {
                 PageHeader(title: Greeting.text(hour: Calendar.current.component(.hour, from: Date())), subtitle: model.scopeLine)
                 Button { model.select(.ask) } label: { Label("Ask Atlas", systemImage: "bubble.left.and.text.bubble.right").frame(maxWidth: .infinity, minHeight: Metrics.minimumHit) }
                     .buttonStyle(.borderedProminent).tint(theme.accent).controlSize(.large)
+                    .accessibilityIdentifier("atlas-home-ask")
                 if let signal {
                     VStack(alignment: .leading, spacing: Space.sm) {
                         Text("Today’s signal").font(TextStyle.headline).accessibilityAddTraits(.isHeader)

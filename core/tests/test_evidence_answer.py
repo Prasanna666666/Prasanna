@@ -431,3 +431,27 @@ def test_a_verified_restricted_amount_can_still_quote_the_exact_primary_source()
     facts = FixtureStore([source])
     result = build_envelope(_item(source.text, refs, requested=("documents", "finance")), facts)
     assert result["answer"] == source.text and result["verification"]["status"] == "verified"
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "correct", "wrong"),
+    [
+        ("fr", "Acompte de Béatrice : 2\u202f026,50 EUR.", "2\u202f026,50", "2\u202f026,99"),
+        ("nl", "Aanbetaling voor Zoë: 2026,50 EUR.", "2026,50", "2026,99"),
+        ("ja", "山田様の予約金は２０２６．５０円です。", "２０２６．５０", "２０２６．９９"),
+        ("hi", "अनन्या राव की अग्रिम राशि ₹४,५२,००० है।", "४,५२,०००", "४,५२,००१"),
+    ],
+)
+def test_private_finance_answer_keeps_verbatim_language_and_withholds_altered_value(language, text, correct, wrong):
+    source = StoredSource("synthetic-localised-amount", "documents", text)
+    store = FixtureStore([source])
+    citations = [{"evidence": evidence(source, 0, len(text)), "quote": text}]
+    language_info = LanguageIn(detected=language, requested=language, confidence=0.99)
+    honest = build_envelope(_item(text, citations, requested=("documents", "finance"), language=language_info), store)
+    assert honest["answer"] == text and honest["citations"][0]["quote"] == text
+    assert honest["verification"]["status"] == "verified"
+    assert honest["language"]["detected"] == language
+    changed = text.replace(correct, wrong)
+    refused = build_envelope(_item(changed, citations, requested=("documents", "finance"), language=language_info), store)
+    assert refused["verification"]["status"] == "partially_verified"
+    assert wrong not in refused["answer"] and refused["citations"][0]["quote"] == text

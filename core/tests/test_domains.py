@@ -61,7 +61,8 @@ class DomainWorld(World):
                 # Keep the fake model's wording as close to the exact record as we require from a real answer.
                 "rent": {"mode": "honest", "answer": "Rent payment: 412.30 EUR.", "quote": "412.30", "lang": "en"},
                 "tea-total": {"mode": "honest", "answer": "Total tea 2026-10: 0.30 EUR.", "quote": "0.30", "lang": "en"},
-                "heart": {"mode": "honest", "answer": "Your resting heart rate was 61 bpm.", "quote": "61", "lang": "en"},
+                "heart": {"mode": "honest", "answer": "Resting heart rate: 61 bpm.", "quote": "61", "lang": "en"},
+                "migrated-rent": {"mode": "honest", "answer": "Rent: 412.30 EUR.", "quote": "412.30", "lang": "en"},
             }
         )
 
@@ -262,7 +263,7 @@ def test_a_migrated_legacy_finance_database_answers_through_the_core_under_the_f
         core = started(world)
         world.enable(core, "finance")
         world.wait(core, "finance")
-        view = world.ask("rent", "What was the rent transaction in October", ["finance"])
+        view = world.ask("migrated-rent", "What was the rent transaction in October", ["finance"])
         assert "412.30" in view["text"] and view["citations"][0]["quote"] == "412.30"
     finally:
         world.close()
@@ -485,6 +486,39 @@ def test_a_summary_is_withheld_when_its_domain_is_withdrawn_during_the_calculati
         with pytest.raises(atlas_client.ClientError) as withheld:
             summary()
         assert withheld.value.code == "source_denied"  # no amounts, counts, or partial response
+    finally:
+        world.close()
+
+
+@pytest.mark.parametrize(("domain", "operation"), [("finance", "by_month"), ("health", "summarise")])
+def test_the_signed_summary_omits_all_values_when_its_grant_is_revoked_locally(tmp_path, monkeypatch, domain, operation):
+    """The actual signed handler, without requiring an operating-system Unix socket."""
+    from test_first_use_workflow import _api
+
+    from atlas_core import service
+
+    world = DomainWorld(tmp_path)
+    if domain == "health":
+        world.sources["health"] = InMemoryRecords("health", [_reading("w1", "2026-10-01", "weight", "70.0", "kg", "measured")])
+    try:
+        core = world.build()
+        world.enable(core, domain)
+        call = _api(world, core)
+        route = f"/v1/{domain}/summary"
+        assert call("GET", route)["state"] == "ready"
+        original = getattr(service, operation)
+        invoked = []
+
+        def revoke_during_calculation(*args, **kwargs):
+            result = original(*args, **kwargs)
+            invoked.append(True)
+            core.designation.withdraw(domain, f"withdraw-{domain}-in-process-summary")
+            return result
+
+        monkeypatch.setattr(service, operation, revoke_during_calculation)
+        denied = call("GET", route, status=403)
+        assert invoked and denied["code"] == "source_denied"
+        assert not ({"latest", "months", "transaction_count", "measures", "budgets", "statements"} & denied.keys())
     finally:
         world.close()
 
@@ -760,3 +794,51 @@ def test_private_summary_wire_rechecks_the_exact_domain_grant(tmp_path, domain):
         assert prepared.body != wire.body
     finally:
         world.close()
+
+
+@pytest.mark.parametrize(
+    ("domain", "scenario", "objective", "amount"),
+    [
+        ("health", "heart", "What was my resting heart rate?", "61"),
+        ("finance", "migrated-rent", "What was the rent transaction in October?", "412.30"),
+    ],
+)
+def test_local_signed_ask_uses_exact_health_or_migrated_finance_record(tmp_path, domain, scenario, objective, amount):
+    import sqlite3
+
+    from conftest import request
+    from test_first_use_workflow import _api
+
+    from atlas_core.migration import migrate
+    from atlas_core.recordstore import RecordStore, StoredRecords
+
+    world = DomainWorld(tmp_path)
+    store = None
+    if domain == "finance":
+        legacy = tmp_path / "finance-legacy.db"
+        with sqlite3.connect(legacy) as db:
+            db.execute("CREATE TABLE transactions (id INTEGER PRIMARY KEY, day TEXT, amount_minor INTEGER, kind TEXT, category TEXT, note TEXT)")
+            db.execute("INSERT INTO transactions VALUES (1, '2026-10-15', 41230, 'expense', 'rent', 'October')")
+        db.close()
+        store = RecordStore(tmp_path / "finance-migrated.db", KEY + "f", frozenset({"finance"}))
+        world.sources["finance"] = StoredRecords(store, "finance")
+        assert migrate(legacy, world.sources["finance"]).ok
+    try:
+        core = world.build()
+        world.enable(core, domain)
+        index = core.indexes[domain]
+        index.scan()
+        while index.run(20)["pending"]:
+            pass
+        world.runtime.current = scenario
+        call = _api(world, core)
+        task = call("POST", "/v1/tasks", request(scope=[domain], objective=objective), status=201)
+        core.service.run(task["task_id"])
+        answer = call("GET", f"/v1/tasks/{task['task_id']}/answer")
+        assert answer["verification"]["status"] == "verified" and amount in answer["answer"]
+        assert {c["evidence"]["source_type"] for c in answer["citations"]} == {domain}
+        assert answer["citations"][0]["quote"] == amount
+    finally:
+        world.close()
+        if store is not None:
+            store.close()

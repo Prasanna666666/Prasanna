@@ -8513,7 +8513,7 @@
     "note": "against the amended software condition: year-like text is removed before tokenization, so a decimal amount whose integer part looks like a year can escape the check"
    },
    "recorded_status": "PARTIAL",
-   "open_gap": "Japanese/unspaced-script retrieval is documented as a gap; target-model multilingual quality unmeasured."
+   "open_gap": "Portable scripted evaluations now verify Japanese/unspaced-script retrieval and original evidence. Selected-model multilingual quality and native language readers remain unmeasured; scripted tests do not establish these."
   },
   {
    "id": "UC-L23",

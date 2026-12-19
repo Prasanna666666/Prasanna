@@ -1509,7 +1509,13 @@ class CoreApi:
         validate(req, body, "1.1")
         try:
             result, valid = port.request(client, provider, operation, body, current)
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError) as error:
+            self._check_current_read(current)
+            reason = str(error)
+            if reason == "invalid_mail_search":
+                raise CoreError("invalid_request") from None
+            if reason in {"mail_provider_unavailable", "mail_provider_result_unavailable"}:
+                raise CoreError("network_unavailable") from None
             raise CoreError("conflict") from None
         schema = {
             "begin": "DirectMailAuthorization",

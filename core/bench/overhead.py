@@ -50,9 +50,27 @@ def measure(runs: int) -> dict:
         registry = ClientRegistry()
         registry.register("client-mac-0001", key.public_key())
         api = CoreApi(world.service, registry, world.log, world.clock)
-        body = json.dumps(request(key="idem-bench-0000")).encode()
         counter = iter(range(10**9))
+        create_counter = iter(range(10**9))
+        replay_body = json.dumps(request(key="idem-bench-replay")).encode()
         sample = {"objective": "q", "source_scope": ["documents"], "budget": {"max_seconds": 10, "max_retries": 1}, "idempotency_key": "idem-key-0001"}
+
+        def signed_task(body: bytes, expected_status: int) -> str:
+            response = api.handle(Request("POST", "/v1/tasks", signed(key, "POST", "/v1/tasks", body, world.clock()), body))
+            if response.status != expected_status:
+                raise RuntimeError(f"task benchmark expected HTTP {expected_status}, got {response.status}")
+            return json.loads(response.body)["task_id"]
+
+        def create_task() -> None:
+            body = json.dumps(request(key=f"idem-bench-new-{next(create_counter):08d}")).encode()
+            signed_task(body, 201)
+
+        original_replay_id = signed_task(replay_body, 201)
+
+        def replay_task() -> None:
+            if signed_task(replay_body, 200) != original_replay_id:
+                raise RuntimeError("idempotent retry did not return the original task")
+
         results = {
             "contract_validate_TaskRequest": timed(lambda: validate("TaskRequest", sample), runs),
             "policy_decide": timed(lambda: world.service._d.policy.decide(["documents"], world.clock()), runs),
@@ -60,7 +78,8 @@ def measure(runs: int) -> dict:
             "api_signed_version_roundtrip": timed(
                 lambda: api.handle(Request("GET", "/v1/version", signed(key, "GET", "/v1/version", b"", world.clock()))), runs
             ),
-            "api_signed_create_task": timed(lambda: api.handle(Request("POST", "/v1/tasks", signed(key, "POST", "/v1/tasks", body, world.clock()), body)), 1),
+            "api_signed_create_task": timed(create_task, runs),
+            "api_signed_replay_task": timed(replay_task, runs),
         }
     return {
         "machine": {
@@ -79,6 +98,8 @@ def main() -> None:
     parser.add_argument("--runs", type=int, default=DEFAULT_RUNS)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be at least one")
     report = measure(args.runs)
     print(json.dumps(report, indent=2) if args.json else report)
 

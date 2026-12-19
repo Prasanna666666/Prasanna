@@ -42,7 +42,9 @@ class ProviderMailSession:
         if not owner or credentials.provider not in {"gmail", "outlook"} or not owner_current():
             raise OSError("mail_connection_unavailable")
         with self._lock:
-            if not owner_current() or self._clock() >= credentials.valid_until:
+            now = self._clock()
+            self._prune(now)
+            if not owner_current() or now >= credentials.valid_until:
                 raise OSError("mail_connection_unavailable")
             old = self._links.get(credentials.provider)
             if old is not None and old.owner != owner:
@@ -58,8 +60,9 @@ class ProviderMailSession:
 
     def connected(self, owner: str, provider: str) -> bool:
         with self._lock:
+            self._prune(self._clock())
             link = self._links.get(provider)
-            return link is not None and link.owner == owner and self._clock() < link.credentials.valid_until
+            return link is not None and link.owner == owner
 
     def disconnect(self, owner: str, provider: str) -> None:
         with self._lock:
@@ -71,12 +74,21 @@ class ProviderMailSession:
     def _forget_results(self, link: _Link) -> None:
         self._selected = {key: item for key, item in self._selected.items() if item.link is not link}
 
+    def _prune(self, now: float) -> None:
+        """Drop expired links and selections permanently. Called while holding the session lock."""
+        self._links = {provider: link for provider, link in self._links.items() if now < link.credentials.valid_until}
+        self._selected = {
+            ticket: item for ticket, item in self._selected.items() if now < item.expires and self._links.get(item.link.credentials.provider) is item.link
+        }
+
     def _link_current(self, link: _Link) -> bool:
         with self._lock:
-            return self._links.get(link.credentials.provider) is link and self._clock() < link.credentials.valid_until
+            self._prune(self._clock())
+            return self._links.get(link.credentials.provider) is link
 
     def search(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
         with self._lock:
+            self._prune(self._clock())
             link = self._links.get(provider)
         if link is None or link.owner != owner:
             raise OSError("mail_connection_unavailable")
@@ -91,8 +103,8 @@ class ProviderMailSession:
         key = secrets.token_hex(16)
         with self._lock:
             now = self._clock()
-            self._selected = {ticket: item for ticket, item in self._selected.items() if now < item.expires}
-            if self._links.get(provider) is not link or now >= credentials.valid_until:
+            self._prune(now)
+            if self._links.get(provider) is not link:
                 raise OSError("mail_search_selection_unavailable")
             if len(self._selected) >= _MAX_SELECTIONS:
                 del self._selected[next(iter(self._selected))]
@@ -100,15 +112,9 @@ class ProviderMailSession:
         return key, len(selection.choices), selection.partial
 
     def _selection_current(self, ticket: str, chosen: _Result) -> bool:
-        provider = chosen.link.credentials.provider
         with self._lock:
-            now = self._clock()
-            return (
-                self._selected.get(ticket) is chosen
-                and now < chosen.expires
-                and self._links.get(provider) is chosen.link
-                and now < chosen.link.credentials.valid_until
-            )
+            self._prune(self._clock())
+            return self._selected.get(ticket) is chosen
 
     def may_deliver(self, owner: str, provider: str, ticket: str) -> bool:
         with self._lock:
@@ -178,6 +184,7 @@ class ProviderMailSession:
         owner_current: Callable[[], bool],
     ) -> tuple[_Result, Callable[[], bool]]:
         with self._lock:
+            self._prune(self._clock())
             chosen = self._selected.get(ticket)
         if (
             chosen is None

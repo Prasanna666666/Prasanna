@@ -191,6 +191,13 @@ private struct DirectMailProviderRow: View {
         }
     }
 
+    private var questionInput: Binding<String> {
+        Binding(get: { question }, set: { updated in
+            question = updated
+            localQuestionDraft = updated
+        })
+    }
+
     private func reviewedMessageBody(_ preview: DirectMailOriginal, ticket: String, position: Int) -> some View {
         VStack(alignment: .leading, spacing: Space.sm) {
             Text("Plain-text body only. Attachments and other message parts aren’t included.")
@@ -198,7 +205,7 @@ private struct DirectMailProviderRow: View {
             Text(verbatim: preview.text).textSelection(.enabled)
             comparisonControls
             HStack {
-                TextField(comparison == nil ? "Ask about this message" : "Ask about the message and file", text: $question)
+                TextField(comparison == nil ? "Ask about this message" : "Ask about the message and file", text: questionInput)
                     .onChange(of: question) { _, _ in evidence = []; comparisonEvidence = []; clearDomainEvidence() }
                 Button(comparison == nil ? "Find evidence" : "Compare locally") {
                     Task {
@@ -460,10 +467,17 @@ private struct DirectMailProviderRow: View {
         matches = nil; clearPreview(); notice = nil
         let sent = phrase, selected = provider, request = UUID()
         readID = request
-        let result = await model.privateSnapshotOperation({ try $0.searchDirectMail(selected, phrase: sent) })
+        let result = await model.privateSnapshotResult({ try $0.searchDirectMail(selected, phrase: sent) })
         guard request == readID, phase == .active, sent == phrase else { return }
-        matches = result
-        if result == nil { notice = "Atlas could not search this mailbox. Check the connection and try again." }
+        switch result {
+        case .some(.success(let found)): matches = found
+        case .some(.failure(.core(code: "network_unavailable"))):
+            notice = "The mail service didn’t respond. Try again in a moment."
+        case .some(.failure(.core(code: "invalid_request"))):
+            notice = "Enter a short search phrase without quotes or control characters."
+        case .some(.failure(_)), .none:
+            notice = "Atlas could not search this mailbox. Check the connection and try again."
+        }
     }
 
     private func read(_ ticket: String, position: Int) async {
@@ -473,12 +487,18 @@ private struct DirectMailProviderRow: View {
         clearPreview(); notice = nil
         let selected = provider, request = UUID()
         readID = request
-        let result = await model.privateSnapshotOperation({ try $0.previewDirectMail(selected, ticket: ticket, position: position) })
+        let result = await model.privateSnapshotResult({ try $0.previewDirectMail(selected, ticket: ticket, position: position) })
         guard request == readID, phase == .active, matches?.ticket == ticket else { return }
-        preview = result
-        self.position = result == nil ? nil : position
-        if result != nil { question = localQuestionDraft }
-        if result == nil { notice = "This result expired or has no readable plain text. Search again to retry." }
+        switch result {
+        case .some(.success(let found)):
+            preview = found
+            self.position = position
+            question = localQuestionDraft
+        case .some(.failure(.core(code: "network_unavailable"))):
+            notice = "The mail service didn’t respond. Try opening the result again."
+        case .some(.failure(_)), .none:
+            notice = "This result expired or has no readable plain text. Search again to retry."
+        }
     }
 
     private func ask(_ ticket: String, position: Int, original: String) async {

@@ -2321,10 +2321,19 @@ final class AppModel: ObservableObject {
     }
 
     func privateSnapshotOperation<T: Sendable>(_ operation: @escaping @Sendable (CoreClient) throws -> T) async -> T? {
+        guard let result = await privateSnapshotResult(operation) else { return nil }
+        return try? result.get()
+    }
+
+    /// Keep a typed refusal only as long as the original owner session is still current.
+    func privateSnapshotResult<T: Sendable>(_ operation: @escaping @Sendable (CoreClient) throws -> T) async -> Result<T, AtlasError>? {
         guard let client, privateSnapshotsAvailable, NSApp.isActive else { return nil }
         let access = generation.token()
         guard connectionIsCurrent(client, access) else { return nil }
-        let result = try? await Task.detached { try operation(client) }.value
+        let result: Result<T, AtlasError>
+        do { result = .success(try await Task.detached { try operation(client) }.value) }
+        catch let error as AtlasError { result = .failure(error) }
+        catch { result = .failure(.local("private_snapshot_unavailable")) }
         return connectionIsCurrent(client, access) && NSApp.isActive ? result : nil
     }
 

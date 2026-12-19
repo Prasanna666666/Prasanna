@@ -64,7 +64,7 @@ def test_provider_access_stops_before_transport_or_delivery_and_never_uses_write
     port = ProviderMailSearch(fixture)
     with pytest.raises(OSError, match="mail_search_scope_unavailable"):
         port.search("outlook", "syntheticReadToken", "Mail.ReadWrite", "connected", "train", current=lambda: active)
-    with pytest.raises(OSError, match="mail_provider_unavailable"):
+    with pytest.raises(OSError, match="mail_connection_unavailable"):
         port.search("outlook", "syntheticReadToken", "Mail.Read", "connected", "train", current=lambda: active)
     with pytest.raises(OSError, match="mail_connection_unavailable"):
         port.search("outlook", "syntheticReadToken", "Mail.Read", "connected", "train", current=lambda: active)
@@ -144,3 +144,82 @@ def test_repeated_searches_evict_oldest_ticket_without_reusing_or_delivering_sta
         assert session.may_deliver("owner", "outlook", ticket)
         item, delivered = session.open("owner", ticket, 1, owner_current=current)
         assert delivered() and item.text.startswith("Departure")
+
+
+def test_representative_on_demand_mail_lookup_does_not_read_an_inbox(tmp_path, monkeypatch):
+    """Treat the mailbox as a large provider-side collection, not an Atlas index."""
+    from atlas_core.provider_mail_oauth import MailCredentials
+    from atlas_core.provider_mail_session import ProviderMailSession
+
+    monkeypatch.chdir(tmp_path)
+    # Synthetic IDs owned by the fake provider, never materialized in Atlas.
+    mailbox = {f"fixture-{message:05d}" for message in range(26_000)}
+    chosen = "fixture-25999"
+    calls = []
+
+    def fixture(method, url, headers, payload, *, require_public, before_send):
+        target = urlsplit(url)
+        assert method == "GET" and target.hostname == "graph.microsoft.com" and payload is None and require_public and before_send()
+        assert headers == {"Authorization": "Bearer syntheticReadToken"}
+        if target.path.endswith("/messages"):
+            query = parse_qs(target.query)
+            assert query["$top"] == ["8"] and query["$select"] == ["id"]
+            keyword = query["$search"][0]
+            calls.append(("search", keyword))
+            if keyword == '"Unavailable"':
+                return 503, b""
+            assert keyword in {'"Cold selection"', '"Warm selection"'}
+            assert chosen in mailbox
+            return 200, json.dumps({"value": [{"id": chosen}], "@odata.nextLink": "outside-provider-page"}).encode()
+        assert target.path.endswith(f"/{chosen}/$value")
+        calls.append(("original", chosen))
+        return 200, _MESSAGE
+
+    provider = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
+    provider.install("owner", MailCredentials("outlook", "Mail.Read", 1800, "syntheticReadToken", None), owner_current=lambda: True)
+    assert calls == []  # connect did not enumerate any of 26,000 messages
+    original = hashlib.sha256(_MESSAGE).hexdigest()
+    for word in ("Cold selection", "Warm selection"):
+        ticket, count, partial = provider.search("owner", "outlook", word, owner_current=lambda: True)
+        assert count == 1 and partial
+        selected, current = provider.open("owner", ticket, 1, owner_current=lambda: True)
+        assert current() and selected.original_sha256 == original and "14:30" in selected.text
+    with pytest.raises(OSError, match="mail_provider_unavailable"):
+        provider.search("owner", "outlook", "Unavailable", owner_current=lambda: True)
+    assert calls == [
+        ("search", '"Cold selection"'),
+        ("original", chosen),
+        ("search", '"Warm selection"'),
+        ("original", chosen),
+        ("search", '"Unavailable"'),
+    ]
+    assert list(tmp_path.iterdir()) == []  # the provider path did not create an index
+
+
+@pytest.mark.parametrize(("link_lifetime", "elapsed", "linked"), [(30.0, 30.0, False), (200.0, 120.0, True)])
+def test_expired_mail_link_and_result_do_not_return_if_the_clock_moves_back(link_lifetime, elapsed, linked):
+    from atlas_core.provider_mail_oauth import MailCredentials
+    from atlas_core.provider_mail_session import ProviderMailSession
+
+    now = [0.0]
+    requests = []
+
+    def fixture(method, url, headers, payload, *, require_public, before_send):
+        assert require_public and before_send()
+        requests.append(url)
+        return 200, b'{"value":[{"id":"fixture-message-1"}]}'
+
+    session = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: now[0])
+    session.install("owner", MailCredentials("outlook", "Mail.Read", link_lifetime, "privateFixtureToken", None), owner_current=lambda: True)
+    ticket, count, _ = session.search("owner", "outlook", "synthetic", owner_current=lambda: True)
+    assert count == 1 and session.may_deliver("owner", "outlook", ticket)
+
+    now[0] = elapsed
+    assert session.connected("owner", "outlook") is linked
+    assert not session.may_deliver("owner", "outlook", ticket)
+    now[0] = 0.0  # an already observed expiry does not revive credentials or result tickets
+    assert session.connected("owner", "outlook") is linked
+    assert not session.may_deliver("owner", "outlook", ticket)
+    with pytest.raises(OSError, match="mail_selection_unavailable"):
+        session.open("owner", ticket, 1, owner_current=lambda: True)
+    assert len(requests) == 1

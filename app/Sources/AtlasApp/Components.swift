@@ -6,6 +6,7 @@ import SwiftUI
 struct PageHeader: View {
     let title: String
     var subtitle: String?
+    var subtitleAccessibilityID: String? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -13,9 +14,19 @@ struct PageHeader: View {
         let theme = Theme(scheme, contrast: contrast)
         VStack(alignment: .leading, spacing: Space.xs) {
             Text(title).font(TextStyle.title).foregroundStyle(theme.textPrimary).accessibilityAddTraits(.isHeader)
-            if let subtitle { Text(subtitle).font(TextStyle.secondary).foregroundStyle(theme.textSecondary) }
+            if let subtitle {
+                if let subtitleAccessibilityID {
+                    subtitleText(subtitle, theme: theme).accessibilityIdentifier(subtitleAccessibilityID)
+                } else {
+                    subtitleText(subtitle, theme: theme)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func subtitleText(_ value: String, theme: Theme) -> some View {
+        Text(value).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
     }
 }
 
@@ -390,12 +401,14 @@ struct ApprovalSheet: View {
 
     private func approvalRows(_ theme: Theme) -> some View {
         VStack(alignment: .leading, spacing: Space.sm) {
-            ForEach(Array(flow.summary.rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(flow.summary.rows.enumerated()), id: \.offset) { index, row in
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: row.label).font(TextStyle.headline).foregroundStyle(theme.textSecondary)
                     Text(verbatim: row.value).font(TextStyle.body).textSelection(.enabled)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel(row.label + ": " + row.value)
+                .accessibilityIdentifier("atlas-approval-detail-\(index)")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -223,7 +223,9 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertFalse(nav.staticTexts["Current affairs"].exists)
         currentAffairs.click()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Compare sources you choose")).firstMatch.exists)
+        let subtitle = app.staticTexts["atlas-news-desk-subtitle"]
+        XCTAssertTrue(subtitle.waitForExistence(timeout: 15))
+        XCTAssertTrue(subtitle.label.contains("Compare sources you choose"))
 
     }
 
@@ -273,8 +275,9 @@ final class AccessibilityAuditTests: XCTestCase {
         if !home.exists { browse.click() }
         XCTAssertTrue(home.waitForExistence(timeout: 15))
         home.click()
-        let groceries = app.buttons["Grocery list"]
-        XCTAssertTrue(groceries.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Edit my private heating plan…"].waitForExistence(timeout: 15), "The Home and energy sheet opened.")
+        let groceries = app.buttons["atlas-household-groceries"]
+        XCTAssertTrue(groceries.waitForExistence(timeout: 30), "The app advertised the local grocery workspace.")
         groceries.click()
 
         let addRecord = app.buttons["atlas-add-record"]
@@ -322,8 +325,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let expired = app.buttons["Review expired synthetic approval"]
         XCTAssertTrue(expired.isHittable)
         expired.click()
-        let exactProvider = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Synthetic Example Rail")).firstMatch
-        XCTAssertTrue(exactProvider.waitForExistence(timeout: 10))
+        let exactProvider = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS[c] %@", "atlas-approval-detail-", "Synthetic Example Rail"
+        )).firstMatch
+        XCTAssertTrue(exactProvider.waitForExistence(timeout: 10), "The exact provider remains accessible after expiry.")
         XCTAssertTrue(app.buttons["Close"].isHittable)
         XCTAssertFalse(approve.exists)
     }
@@ -342,9 +347,13 @@ final class AccessibilityAuditTests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 30), "the app shows a window")
         let welcome = app.staticTexts["Welcome to Atlas"]
-        let homePrompt = app.staticTexts["Ask about your own documents and mail. Atlas answers on this Mac and shows where each answer comes from."]
-        let isFirstRun = welcome.waitForExistence(timeout: 60)
-        let isHome = isFirstRun ? false : homePrompt.waitForExistence(timeout: 30)
+        let navigation = app.descendants(matching: .any)["atlas-workspace-navigation"].firstMatch
+        let home = app.buttons["atlas-home-ask"]
+        expectation(for: NSPredicate { _, _ in welcome.exists || navigation.exists }, evaluatedWith: nil)
+        waitForExpectations(timeout: 60)
+        let isFirstRun = welcome.exists
+        if !isFirstRun && navigation.exists { app.typeKey("1", modifierFlags: .command) }
+        let isHome = !isFirstRun && home.waitForExistence(timeout: 30)
         XCTAssertTrue(isFirstRun || isHome, "the app reaches a stable, expected first-run or Home screen")
         if isFirstRun {  // the app reports its effective appearance on the first-run screen: the audit runs only in the one requested
             let effective = app.descendants(matching: .any)["get-started-\(appearance.lowercased())"]

@@ -123,9 +123,9 @@ extension AccessibilityAuditTests {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
             app.launch()
             XCTAssertTrue(app.navigationBars["Add to Calendar"].waitForExistence(timeout: 10))
-            let local = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", zone)).firstMatch
+            let local = app.descendants(matching: .any)["atlas-record-saved-start"].firstMatch
             for _ in 0..<4 where !local.isHittable { app.swipeUp() }
-            XCTAssertTrue(local.exists, "The review names the frozen date zone even when text is large.")
+            XCTAssertTrue(local.exists && local.label.contains(zone), "The review names the frozen date zone even when text is large.")
             XCTAssertFalse(app.buttons["Add"].isEnabled, "An empty draft cannot be sent.")
             keep(app, "regional-offline-calendar-" + zone.replacingOccurrences(of: "/", with: "-"))
             app.terminate()

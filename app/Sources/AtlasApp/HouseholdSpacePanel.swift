@@ -103,6 +103,7 @@ struct HouseholdSpacePanel: View {
                 model.select(destination)
             }
             .accessibilityHint("Opens your saved local records. No connector is needed.")
+            .accessibilityIdentifier("atlas-household-" + domain.rawValue)
         }
     }
 }

@@ -505,6 +505,8 @@ struct AddView: View {
                     if includesEnd { DatePicker("Ends", selection: $ends) }
                     if let zone, let label = ScheduledTimeLabel.preview(starts, zone: zone) {
                         LabeledContent("Saved start", value: label)
+                            .accessibilityLabel("Saved start: " + label)
+                            .accessibilityIdentifier("atlas-record-saved-start")
                         if includesEnd, let end = ScheduledTimeLabel.preview(ends, zone: zone) {
                             LabeledContent("Saved end", value: end)
                         }

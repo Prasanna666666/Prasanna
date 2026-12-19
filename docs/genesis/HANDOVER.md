@@ -8,9 +8,15 @@
 **Branch head:** refresh from GitHub before resuming; this document deliberately avoids a self-referential HEAD hash  
 **PR state:** open, draft, unmerged. This handover does not accept a stage or authorise release.
 
-## Candidate note (2026-12-18; local only)
+## Candidate note (2026-12-19; local implementation first)
 
 The specification baseline is consolidated in [Decisions §1A](DECISIONS.md#1a-stage-0-baseline-resolved-product-decisions-and-later-gates). This does not certify the local candidate, waive any later owner decision, establish a new PR head, or authorize release. The repo/CI facts dated 2026-11-25 below are historical. The local candidate's exact test receipt and the published PR status must be reported separately. Do not copy a historical branch or run status into a current release report.
+
+Use the [current handoff scope](../../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#local-completion-and-release-sequence)
+for the active sequence: finish local implementation and portable checks, then
+validate PR #8 on one exact commit, then verify the agreed release. Keep native
+Mac testing and packaging outside this local phase. Do not count unrun checks
+as passing or substitute the legacy Docker stack for the current design.
 
 ## Start here
 
@@ -63,7 +69,7 @@ At minimum, the PR's own current delivery statement identifies these outstanding
 
 The existence of iOS source files does not prove secure worldwide access, offline sync or release readiness. The existence of automation modules does not prove broad real-world app coverage or safe end-to-end execution.
 
-## Current next work
+## Historical next work at the 2026-11-25 review
 
 1. **CI validation:** check run `45574340059` for code/test snapshot `5284191f013ff5f9b29a35ff237d19ead7e51ad3`; then require a new completed run for the latest PR head. Fix any failures and keep the exact run/commit in this handover.
 2. **Remaining review threads:** 7 of 127 remain unresolved: three sandbox least-privilege/security residuals (release-blocking) and four code/test patches awaiting CI (exact arithmetic, API 1.1 open-map boundary, connector reversible-action compensation, full Keychain test inventory). Current review snapshot: 120 resolved, 7 unresolved; 6 unresolved anchors are outdated and 1 is current.

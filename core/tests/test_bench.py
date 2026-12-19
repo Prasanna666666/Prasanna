@@ -20,8 +20,24 @@ def test_the_overhead_benchmark_runs_and_reports_percentiles_for_a_named_machine
     report = json.loads(out.stdout)
     assert "NOT the target Mac" in report["machine"]["role"] and "not answer latency" in report["scope"]
     for name, result in report["results"].items():
+        assert result["runs"] == 20, name
         assert result["p50_ms"] >= 0 and result["p95_ms"] >= result["p50_ms"], name
-    assert {"policy_decide", "task_submit_and_run_with_stubs", "api_signed_version_roundtrip", "contract_validate_TaskRequest"} <= set(report["results"])
+    assert {
+        "policy_decide",
+        "task_submit_and_run_with_stubs",
+        "api_signed_version_roundtrip",
+        "contract_validate_TaskRequest",
+        "api_signed_create_task",
+        "api_signed_replay_task",
+    } <= set(report["results"])
+
+
+def test_overhead_benchmark_rejects_an_empty_sample():
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "bench" / "overhead.py"), "--runs", "0", "--json"], capture_output=True, text=True, timeout=30, cwd=ROOT, check=False
+    )
+    assert result.returncode == 2 and "--runs must be at least one" in result.stderr
+    assert not result.stdout
 
 
 @pytest.mark.criterion(12)

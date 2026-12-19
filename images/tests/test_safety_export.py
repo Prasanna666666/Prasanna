@@ -2,9 +2,11 @@ import json
 import os
 import socket
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from images import safety
 from images.config import ENV_INTERNAL
 from images.export import build_plan, create_job, run_export, run_job, sanitize_folder_name
 from images.safety import (
@@ -24,7 +26,19 @@ def test_missing_drive_reported(tmp_path):
 
 def test_internal_disk_rejected_unless_overridden(tmp_path, monkeypatch):
     monkeypatch.delenv(ENV_INTERNAL)
+    # A test runner may put its temp directory on a separate mount. Supply
+    # the device IDs explicitly so this tests the internal-drive policy.
+    devices = {tmp_path: 17, Path("/"): 17, Path.home(): 18}
+    monkeypatch.setattr(
+        safety,
+        "os",
+        SimpleNamespace(
+            access=os.access, W_OK=os.W_OK, environ=os.environ, stat=lambda path: SimpleNamespace(st_dev=devices[Path(path)])
+        ),
+    )
     assert "internal" in drive_problem(tmp_path)
+    monkeypatch.setenv(ENV_INTERNAL, "1")
+    assert drive_problem(tmp_path) is None
 
 
 def test_export_dir_may_sit_in_source_but_not_in_data(ctx):
