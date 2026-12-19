@@ -109,7 +109,8 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
             category = _startup_diagnostic(diagnostic.read(4096))
             code = str(error) if str(error) in {"worker_gone", "worker_silent", "isolation_unavailable", "load_failed"} else "runtime_refused"
             exit_code = strict_children[-1].returncode if strict_children else None
-            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}).", pytrace=False)
+            startup = _startup_milestone(engine) if phase == "startup/load" and code == "worker_gone" else "not probed"
+            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}; probe: {startup}).", pytrace=False)
         finally:
             engine.close()
 
@@ -127,3 +128,38 @@ def _startup_diagnostic(message: bytes) -> str:
         if any(marker in data for marker in markers):
             return description
     return "no classified startup diagnostic"
+
+
+def _startup_milestone(engine: IsolatedEngine) -> str:
+    """Synthetic child under the exact profile, with no model or private content."""
+    import subprocess
+
+    snippet = (
+        "print('atlas_probe_python', flush=True)\n"
+        "from atlas_core import worker\n"
+        "print('atlas_probe_import', flush=True)\n"
+        "worker.sandbox.install_network_deny(allow_unix=False)\n"
+        "print('atlas_probe_denial', flush=True)\n"
+        "channel = worker._Channel()\n"
+        "channel.send({'test_marker': 'atlas_probe_channel'})\n"
+        "worker._engine('mlx', False)\n"
+        "channel.send({'test_marker': 'atlas_probe_engine'})\n"
+    )
+    command = engine._command()
+    process = engine._spawn([*command[: command.index("-m")], "-X", "faulthandler", "-c", snippet])
+    try:
+        stdout, _ = process.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        return "startup probe timed out"
+    for marker, phase in (
+        (b"atlas_probe_engine", "engine initialized"),
+        (b"atlas_probe_channel", "worker channel created"),
+        (b"atlas_probe_denial", "confinement verified"),
+        (b"atlas_probe_import", "worker imports loaded"),
+        (b"atlas_probe_python", "Python started"),
+    ):
+        if marker in stdout:
+            return phase
+    return "interpreter did not start"
