@@ -85,11 +85,16 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
         shutil.copytree(Path(MODEL or "").resolve(strict=True), stage)
         engine = IsolatedEngine("mlx", owner_scope=WorkerReadScope(str(state)), strict_mlx_candidate=True)
         popen = subprocess.Popen
+        strict_children = []
 
         def spawn(command, *args, **kwargs):
-            if command[:1] == ["/usr/bin/sandbox-exec"]:
+            strict = command[:1] == ["/usr/bin/sandbox-exec"]
+            if strict:
                 kwargs["stderr"] = diagnostic
-            return popen(command, *args, **kwargs)
+            process = popen(command, *args, **kwargs)
+            if strict:
+                strict_children.append(process)
+            return process
 
         monkeypatch.setattr(subprocess, "Popen", spawn)
         phase = "startup/load"
@@ -103,7 +108,8 @@ def test_default_deny_mlx_candidate_loads_and_generates_without_falling_back(mon
             diagnostic.seek(0)
             category = _startup_diagnostic(diagnostic.read(4096))
             code = str(error) if str(error) in {"worker_gone", "worker_silent", "isolation_unavailable", "load_failed"} else "runtime_refused"
-            pytest.fail(f"Strict MLX {phase} failed ({code}; {category}).", pytrace=False)
+            exit_code = strict_children[-1].returncode if strict_children else None
+            pytest.fail(f"Strict MLX {phase} failed ({code}; exit {exit_code}; {category}).", pytrace=False)
         finally:
             engine.close()
 
@@ -116,6 +122,7 @@ def _startup_diagnostic(message: bytes) -> str:
         ((b"library not loaded", b"symbol not found", b"dyld"), "dynamic loader refused runtime"),
         ((b"modulenotfounderror", b"no module named", b"failed to import site", b"init_fs_encoding"), "Python could not load module"),
         ((b"permission denied", b"operation not permitted"), "operating system denied a startup operation"),
+        ((b"sandbox-exec:",), "sandbox launcher reported startup failure"),
     ):
         if any(marker in data for marker in markers):
             return description

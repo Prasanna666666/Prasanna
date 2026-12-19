@@ -324,8 +324,8 @@ def compare_findings(refs: list[dict[str, Any]], source: Callable[[dict[str, Any
         snapshots[ref["source_id"]] = found
         passages.append({"evidence": ref, "excerpt": excerpt})
     amounts = find_conflicts(passages, _Snapshots(snapshots), specialist_mode=True)
-    conflicts = [*amounts, *_date_claims(passages)]
-    result = []
+    conflicts: list[dict[str, Any]] = [*amounts, *_date_claims(passages)]
+    result: list[dict[str, Any]] = []
     for conflict in conflicts[:_CONFLICT_DISPLAY_LIMIT]:
         entries = []
         for figure in conflict["figures"]:

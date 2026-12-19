@@ -108,7 +108,7 @@ class SourceWatchers:
         self._binding = current_binding
         self._prepare_sources, self._prepare_review = prepare_sources, prepare_review
         self._types = sorted(source_types)
-        self._state = {
+        self._state: dict[str, dict[str, Any]] = {
             t: (_fresh() | {"paused": True, "cadence_minutes": 60, "daily_budget": 24, "last_poll_unavailable": False})
             if t.startswith(EXTERNAL_PREFIX)
             else _fresh()

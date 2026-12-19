@@ -9,8 +9,8 @@ struct HomeDevicesSheet: View {
     let readSchedule: () async throws -> HomeScheduleStatus
     let armSchedule: (HeatingPlan, HomeDeviceReport.Device) async throws -> HomeScheduleStatus
     let stopSchedule: (String) async throws -> HomeScheduleStatus
-    @Environment(.dismiss) private var dismiss
-    @Environment(.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var generation = UUID()
     @State private var busy = false
     @State private var report: HomeDeviceReport?

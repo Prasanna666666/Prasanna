@@ -515,6 +515,23 @@ struct AddView: View {
                 case .contacts:
                     TextField("Phone (optional)", text: $draft.phone)
                     TextField("Email (optional)", text: $draft.email)
+                case .inventory:
+                    TextField("Category (optional)", text: $draft.category)
+                    TextField("Where it is (optional)", text: $draft.location)
+                    TextField("Note (optional)", text: $draft.text)
+                case .admin:
+                    TextField("Issuer (optional)", text: $draft.issuer)
+                    TextField("Reference (optional)", text: $draft.reference)
+                    TextField("Due date (YYYY-MM-DD, optional)", text: $draft.dueOn)
+                case .projects:
+                    TextField("Deliverable (optional)", text: $draft.deliverable)
+                    TextField("Due date (YYYY-MM-DD, optional)", text: $draft.dueOn)
+                case .commitments:
+                    TextField("Person’s name", text: $draft.person)
+                    TextField("Due date (YYYY-MM-DD, optional)", text: $draft.dueOn)
+                case .groceries:
+                    TextField("Quantity (optional)", text: $draft.groceryQuantity)
+                    TextField("Note (optional)", text: $draft.text)
                 }
                 if let problem = current.problem() { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
