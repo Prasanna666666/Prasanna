@@ -237,7 +237,7 @@ def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], e
     quote = json.dumps
     roots = sorted({_real(p) for p in read_roots} | {"/System/Library", "/usr/lib"})
     real_executable = _real(executable)
-    executables = (real_executable,)
+    executables: tuple[str, ...] = (real_executable,)
     runtime_files: set[str] = set()
     if real_executable == _real(sys.executable):
         # The framework wrapper uses the exact Python.app launcher and
