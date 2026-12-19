@@ -25,6 +25,28 @@ def test_detailed_loader_denial_keeps_only_exact_public_target_or_fixed_absence(
     assert exact_loader_denials("not JSON", 42) == ()
 
 
+def test_loader_path_field_is_recognized_only_as_one_complete_known_path():
+    def examine(target):
+        return exact_loader_denials(
+            json.dumps(
+                [
+                    {
+                        "subsystem": "com.apple.sandbox.reporting",
+                        "category": "violation",
+                        "eventMessage": f"Sandbox: native-startup(42) deny(1) file-read-data {target}",
+                    }
+                ]
+            ),
+            42,
+        )
+
+    assert examine('path="/usr/lib/dyld"') == ("dyld image",)
+    assert examine('path="<private>"') == ("target redacted",)
+    assert examine('path="/usr/lib/dyld') == ("unknown target",)
+    assert examine('path="/usr/lib/dyld" another-token') == ("unknown target",)
+    assert examine('path="/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e"') == ("preboot cryptex shared cache",)
+
+
 def test_native_crash_summary_whitelists_termination_for_exact_pid():
     mock = {"pid": 88, "termination": {"namespace": "DYLD", "code": 1, "indicator": "SECRET-FIXTURE"}, "threads": ["SECRET-FIXTURE"]}
     data = b'{"name":"SECRET-FIXTURE"}\n' + json.dumps(mock).encode()

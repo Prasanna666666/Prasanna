@@ -4021,6 +4021,21 @@ def test_picked_document_uses_the_bounded_byte_only_parser_and_labels_partial_te
     assert "response.more_text != false" in sheet and "Some parts weren’t included" in sheet
 
 
+def test_picked_binary_failure_offers_only_explicit_text_without_claiming_unread_original():
+    sheet = (APP / "Sources/AtlasApp/ContextExcerptSheet.swift").read_text()
+    read = sheet.split("private func openTextFile", 1)[1].split("private func revealOriginal", 1)[0]
+    assert 'plainSuffixes: Set<String> = ["txt", "md", "log", "csv", "tsv"]' in sheet
+    assert "allowedContentTypes: textExportOnly ? Self.plainFileTypes : Self.fileTypes" in sheet
+    assert 'Button("Choose a plain-text export…") { textExportOnly = true; choosesFile = true }' in sheet
+    assert read.index("allowedPlainSuffixes.contains(suffix)") < read.index("SelectedFileSnapshot.readVersioned")
+    assert read.index("SelectedFileSnapshot.readVersioned") < read.index("return .binaryNeedsExcerpt")
+    fail = read.split("case .binaryNeedsExcerpt:", 1)[1].split("case .unavailable:", 1)[0]
+    assert "offersTextExport = true" in fail and "return" in fail
+    assert "draft =" not in fail and "original =" not in fail and "NSWorkspace" not in read
+    assert "Atlas won’t index it or claim the pasted text is the original" in fail
+    assert read.index("guard unchanged else") < read.index("original = selection.original")
+
+
 def test_provider_comparison_requires_two_explicit_previews_and_withholds_changed_local_originals():
     panel = (APP / "Sources/AtlasApp/DirectMailPanel.swift").read_text()
     core = (APP / "Sources/AtlasKit/CoreClient.swift").read_text()
@@ -4292,7 +4307,8 @@ def test_reader_pickers_offer_markdown_and_log_explicitly_without_adding_a_folde
     excerpt = (APP / "Sources/AtlasApp/ContextExcerptSheet.swift").read_text()
     mail = (APP / "Sources/AtlasApp/DirectMailPanel.swift").read_text()
     lookup = (APP / "Sources/AtlasApp/SpotlightFileLookup.swift").read_text()
-    assert '["md", "log", "eml", "docx"' in excerpt
+    assert '["md", "log"].compactMap { UTType(filenameExtension: $0) }' in excerpt
+    assert "fileTypes: [UTType] = plainFileTypes + [.pdf]" in excerpt and '["eml", "docx"' in excerpt
     assert '["md", "log", "docx"' in mail
     assert '["txt", "md", "log", "csv", "tsv"]' in lookup and "query.searchScopes = [root]" in lookup
 

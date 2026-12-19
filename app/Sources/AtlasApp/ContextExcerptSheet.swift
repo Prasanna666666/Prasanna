@@ -29,8 +29,15 @@ struct ContextExcerptSheet: View {
         let original: Original
     }
 
-    private static let fileTypes: [UTType] = [.plainText, .commaSeparatedText, .tabSeparatedText, .pdf]
-        + ["md", "log", "eml", "docx", "odt", "ods", "odp", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
+    private enum FileRead: Sendable {
+        case text(SelectedText), unavailable, binaryNeedsExcerpt
+    }
+
+    private static let plainSuffixes: Set<String> = ["txt", "md", "log", "csv", "tsv"]
+    private static let plainFileTypes: [UTType] = [.plainText, .commaSeparatedText, .tabSeparatedText]
+        + ["md", "log"].compactMap { UTType(filenameExtension: $0) }
+    private static let fileTypes: [UTType] = plainFileTypes + [.pdf]
+        + ["eml", "docx", "odt", "ods", "odp", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
 
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -46,6 +53,8 @@ struct ContextExcerptSheet: View {
     @State private var literalRows: [ContextExcerpt.Highlight] = []
     @State private var highlights: [ContextExcerpt.Highlight] = []
     @State private var choosesFile = false
+    @State private var textExportOnly = false
+    @State private var offersTextExport = false
     @State private var choosesFolder = false
     @State private var previewsScannedPage = false
     @State private var folder: URL?
@@ -190,8 +199,8 @@ struct ContextExcerptSheet: View {
         }
         .padding(Space.xl)
         .frame(minWidth: 470, idealWidth: 575)
-        .fileImporter(isPresented: $choosesFile, allowedContentTypes: Self.fileTypes) { selection in
-            if case .success(let file) = selection { openTextFile(file) }
+        .fileImporter(isPresented: $choosesFile, allowedContentTypes: textExportOnly ? Self.plainFileTypes : Self.fileTypes) { selection in
+            if case .success(let file) = selection { openTextFile(file, plainTextOnly: textExportOnly) }
         }
         .fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder]) { selection in
             clearLookup()
@@ -255,7 +264,8 @@ struct ContextExcerptSheet: View {
     private var filePickerControls: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
             AdaptiveControlRow {
-                Button("Choose one document or exported email…") { choosesFile = true }.disabled(running != nil || scenePhase != .active)
+                Button("Choose one document or exported email…") { textExportOnly = false; choosesFile = true }
+                    .disabled(running != nil || scenePhase != .active)
                 Button("Choose a folder for Spotlight…") { choosesFolder = true }.disabled(running != nil || scenePhase != .active)
             }
             Button("Preview one PDF page or image…") { previewsScannedPage = true }
@@ -282,6 +292,11 @@ struct ContextExcerptSheet: View {
             }
             if running != nil { ProgressView("Opening or finding your selection…") }
             if let notice { Text(notice).font(.caption) }
+            if offersTextExport && draft.isEmpty {
+                Button("Choose a plain-text export…") { textExportOnly = true; choosesFile = true }
+                    .accessibilityIdentifier("atlas-picked-document-text-fallback")
+                    .disabled(running != nil || scenePhase != .active)
+            }
         }
     }
 
@@ -307,46 +322,60 @@ struct ContextExcerptSheet: View {
         }
     }
 
-    private func openTextFile(_ file: URL, in selectedFolder: URL? = nil) {
+    private func openTextFile(_ file: URL, in selectedFolder: URL? = nil, plainTextOnly: Bool = false) {
         guard scenePhase == .active, running == nil,
               selectedFolder == nil || (folder == selectedFolder && matches.contains(file)) else { return }
         guard draft.isEmpty else { notice = "Clear the current text before opening a different file."; return }
         let current = UUID(), identity = selectedFolder == nil ? nil : folderIdentity
         let selectedName = selectedFolder == nil ? file.lastPathComponent : visibleFileName(file)
+        let allowedPlainSuffixes = Self.plainSuffixes
         action = current
         running = Task { @MainActor in
             defer { if action == current { running = nil } }
-            let selection: SelectedText? = await Task.detached {
+            let result = await Task.detached { () -> FileRead in
                 let scoped = selectedFolder?.startAccessingSecurityScopedResource() ?? false
                 defer { if scoped { selectedFolder?.stopAccessingSecurityScopedResource() } }
                 guard selectedFolder.map({ identity?.matches($0) == true }) ?? true,
-                      let url = await SpotlightFileLookup.checkedFile(file, under: selectedFolder) else { return nil as SelectedText? }
+                      let url = await SpotlightFileLookup.checkedFile(file, under: selectedFolder) else { return FileRead.unavailable }
                 let suffix = url.pathExtension.lowercased()
+                guard !plainTextOnly || allowedPlainSuffixes.contains(suffix) else { return .unavailable }
                 let structured = AttachmentPreviewWorker.documentExtensions.contains(suffix)
                 let budget = suffix == "eml" ? AttachmentPreviewWorker.maxInput
                     : (structured ? AttachmentPreviewWorker.maxDocumentInput : ContextExcerpt.byteLimit)
-                guard let snapshot = try? SelectedFileSnapshot.readVersioned(url, maxBytes: budget) else { return nil }
+                guard let snapshot = try? SelectedFileSnapshot.readVersioned(url, maxBytes: budget) else { return .unavailable }
                 let bytes = snapshot.data
                 let original = Original(url: url, folder: selectedFolder, root: identity, version: snapshot.version,
                                         fingerprint: AttachmentPreviewWorker.digest(bytes), budget: budget)
                 if suffix == "eml", selectedFolder == nil {
                     guard let body = try? AttachmentPreviewWorker.plainMessage(bytes),
-                          let text = ContextExcerpt.acceptSelection([body]) else { return nil }
-                    return SelectedText(text: text, partial: true, original: original)
+                          let text = ContextExcerpt.acceptSelection([body]) else { return .unavailable }
+                    return .text(SelectedText(text: text, partial: true, original: original))
                 }
                 if structured {
                     guard let response = try? AttachmentPreviewWorker.document(bytes, fileExtension: suffix), let body = response.text,
-                          let text = ContextExcerpt.acceptSelection([body]) else { return nil }
-                    return SelectedText(text: text, partial: response.more_text != false, original: original)
+                          let text = ContextExcerpt.acceptSelection([body]) else { return .binaryNeedsExcerpt }
+                    return .text(SelectedText(text: text, partial: response.more_text != false, original: original))
                 }
-                guard let body = String(data: bytes, encoding: .utf8), let text = ContextExcerpt.acceptSelection([body]) else { return nil }
-                return SelectedText(text: text, partial: false, original: original)
+                guard let body = String(data: bytes, encoding: .utf8), let text = ContextExcerpt.acceptSelection([body]) else { return .unavailable }
+                return .text(SelectedText(text: text, partial: false, original: original))
             }.value
             guard action == current, !Task.isCancelled, scenePhase == .active, draft.isEmpty else { return }
-            guard let selection else { notice = "Atlas couldn’t read this selection. If you moved the folder, choose it again."; return }
+            let selection: SelectedText
+            switch result {
+            case .text(let picked): selection = picked
+            case .binaryNeedsExcerpt:
+                offersTextExport = true
+                notice = "Atlas couldn’t safely read text from this file. Copy the passage from the original and paste it here, or choose a UTF-8 text export of up to 12 KB. Atlas won’t index it or claim the pasted text is the original."
+                return
+            case .unavailable:
+                notice = plainTextOnly ? "Choose a readable UTF-8 text export (TXT, MD, LOG, CSV or TSV) of up to 12 KB." :
+                    "Atlas couldn’t read this selection. If you moved the folder, choose it again."
+                return
+            }
             let unchanged = await isOriginalCurrent(selection.original)
             guard action == current, !Task.isCancelled, scenePhase == .active, draft.isEmpty else { return }
             guard unchanged else { discardChangedOriginal(); return }
+            offersTextExport = false
             exactReadText = selection.text
             original = selection.original
             fileLabel = selectedName
@@ -505,6 +534,7 @@ struct ContextExcerptSheet: View {
         running = nil
         matches = []
         notice = nil
+        offersTextExport = false
     }
 
     private func clear() {

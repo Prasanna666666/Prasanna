@@ -83,6 +83,8 @@ _EXACT_LOADER_FILES = {
     "/usr/lib/system/libsystem_sandbox.dylib": "sandbox runtime image",
     "/System/Library/dyld/dyld_shared_cache_arm64e": "system shared cache",
     "/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e": "cryptex shared cache",
+    "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e": "preboot cryptex shared cache",
+    "/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e": "preboot cryptex shared cache",
     "/private/var/db/dyld/dyld_shared_cache_arm64e": "loader cache file",
 }
 
@@ -228,6 +230,15 @@ def recent_startup_denials(child_pid: int) -> str:
     return ", ".join(startup_denial_kinds(result.stdout, child_pid, (sys.prefix, sys.base_prefix))) or "no matching denial kind"
 
 
+def _fixed_loader_target(detail: str) -> str:
+    bare = detail.strip()
+    if field := re.fullmatch(r'path[ \t]*=[ \t]*(?:"([^"\r\n]*)"|([^ \t"\r\n]+))', bare):
+        bare = field[1] if field[1] is not None else field[2]
+    elif quoted := re.fullmatch(r'"([^"\r\n]*)"', bare):
+        bare = quoted[1]
+    return _EXACT_LOADER_FILES.get(bare, "target redacted" if bare == "<private>" else "unknown target" if bare else "target absent")
+
+
 def exact_loader_denials(raw: str, child_pid: int) -> tuple[str, ...]:
     """Apple's diagnostic reporter format, only for the inert native-startup fixture."""
     if child_pid <= 0 or len(raw) > _MAX_REPORT_BYTES:
@@ -255,8 +266,7 @@ def exact_loader_denials(raw: str, child_pid: int) -> tuple[str, ...]:
         else:
             match = header.search(message)
         if match:
-            target = (match[1] or "").strip().removeprefix('"').removesuffix('"')
-            targets.add(_EXACT_LOADER_FILES.get(target, "target redacted" if target == "<private>" else "unknown target" if target else "target absent"))
+            targets.add(_fixed_loader_target(match[1] or ""))
     return tuple(sorted(targets))
 
 

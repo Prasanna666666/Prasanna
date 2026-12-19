@@ -350,8 +350,15 @@ def test_the_owner_sets_a_backup_destination_and_schedule_backs_up_and_verifies_
         configured = owner.set_backup(destination=str(dest), daily_hour=0, keep=3)
         validate("BackupStatus", configured, "1.1")
         assert configured["destination_state"] == "ready" and configured["keep"] == 3
-        core.tick()  # the Core's background tick makes the day's backup (the hour has come)
-        assert owner.backup_status()["last_outcome"] == "backed_up" and len(list(dest.glob("atlas-backup-*"))) == 1
+        # A manual tick is a no-op while the background maintenance lock is held.
+        # Observe the real scheduled run. Stop immediately on any explicit failure.
+        deadline = time.monotonic() + 10
+        observed = owner.backup_status()
+        while observed["last_outcome"] is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+            observed = owner.backup_status()
+        assert observed["last_outcome"] == "backed_up"
+        assert len(list(dest.glob("atlas-backup-*"))) == 1
         world.clock.advance(1)
         made = owner.backup_now()
         validate("BackupStatus", made, "1.1")
