@@ -145,9 +145,7 @@ METAL_CANDIDATE_RULES = (
     '(global-name "com.apple.MTLCompilerService"))'
     '(allow iokit-open (iokit-connection "IOGPU")(iokit-connection "IOAccelerator")'
     '(iokit-user-client-class "AGXDeviceUserClient"))'
-    '(allow sysctl-read (sysctl-name "hw.model")(sysctl-name "hw.machine")'
-    '(sysctl-name "hw.cachelinesize")'
-    '(sysctl-name "kern.osproductversion"))'
+    '(allow sysctl-read (sysctl-name "hw.model")(sysctl-name "hw.cachelinesize"))'
 )
 
 
@@ -193,7 +191,9 @@ def _mac_strict_profile(
             '(allow file-write-data (literal "/dev/null"))',
             "(allow process-exec* " + executables + ")",
             '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
-            '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease"))',
+            '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
+            # Hosted startup isolated these read-only OS/architecture identifiers.
+            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status"))',
             '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd"))',
             gpu_rules,
             _private_data_rules(owner_scope, read_roots),

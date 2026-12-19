@@ -47,9 +47,9 @@ def finish(process: subprocess.Popen[bytes]) -> dict[str, int | str]:
     return report
 
 
-def document_startup() -> dict[str, int | str]:
+def document_startup(exact_files: tuple[str, ...] = (), public_roots: tuple[str, ...] = ()) -> dict[str, int | str]:
     roots, files, imports = document_worker._runtime_paths()
-    prefix = sandbox.document_launch_prefix(roots, files, sys.executable)
+    prefix = sandbox.document_launch_prefix([*roots, *public_roots], [*files, *exact_files], sys.executable)
     with subprocess.Popen(  # noqa: S603 - fixed runtime and sentinel
         [*prefix, sys.executable, "-P", "-S", "-c", SENTINEL],
         stdin=subprocess.DEVNULL,
@@ -98,6 +98,27 @@ def paired_startup(scope: sandbox.WorkerReadScope) -> dict[str, dict[str, int | 
     return reports
 
 
+def document_public_startup_controls() -> dict[str, dict[str, int | str]]:
+    """Public CI bootstrap controls only; no document, model, or production fallback."""
+    libraries = (
+        "/private/var/db/dyld",
+        "/System/Cryptexes/OS",
+        "/System/Volumes/Preboot/Cryptexes/OS",
+        "/Library/Apple/System/Library",
+    )
+    entropy = ("/dev/random", "/dev/urandom")
+    locale_roots = ("/usr/share/zoneinfo.default", "/private/var/db/timezone")
+    runtime = tuple(sorted({os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix)}))
+    if "/" in runtime:
+        raise RuntimeError("unbounded synthetic runtime control refused")
+    return {
+        "plus_public_loader_roots": document_startup(public_roots=libraries),
+        "plus_public_entropy_and_timezone": document_startup(exact_files=entropy, public_roots=locale_roots),
+        "plus_active_python_runtime": document_startup(public_roots=runtime),
+        "combined_public_boot_inputs": document_startup(exact_files=entropy, public_roots=(*libraries, *locale_roots, *runtime)),
+    }
+
+
 def main() -> int:
     if sys.platform != "darwin" or platform.machine() != "arm64" or os.environ.get("GITHUB_ACTIONS") != "true":
         print("Startup comparison runs only on GitHub-hosted Apple silicon.", file=sys.stderr)
@@ -110,6 +131,7 @@ def main() -> int:
             "strict_apple_model_policy": model_startup(IsolatedEngine("mlx", strict_mlx_candidate=True, owner_scope=scope)),
         }
         controls = paired_startup(scope)
+        document_controls = document_public_startup_controls()
     print(
         json.dumps(
             {
@@ -118,6 +140,7 @@ def main() -> int:
                 "synthetic_startup_only": True,
                 "comparisons": comparisons,
                 "single_restriction_controls": controls,
+                "document_public_boot_controls": document_controls,
             },
             indent=2,
         )

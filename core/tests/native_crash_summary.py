@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -40,7 +41,13 @@ _PUBLIC_BOOT_PATHS = (
     ("/usr/lib/", "system-libraries"),
     ("/private/var/db/dyld/", "system-loader-cache"),
     ("/Library/Frameworks/Python.framework/", "python-framework"),
+    ("/Library/Apple/System/Library/", "system-apple-library"),
     ("/usr/share/zoneinfo/", "system-timezone"),
+    ("/private/var/db/timezone/", "system-timezone-data"),
+    ("/private/var/folders/", "temporary-system-area"),
+    ("/private/etc/", "system-configuration"),
+    ("/etc/", "system-configuration"),
+    ("/dev/", "system-device"),
 )
 
 
@@ -88,7 +95,7 @@ def recent_termination(root: Path, child_pid: int, started: float) -> str:
     return "no matching crash report"
 
 
-def startup_denial_kinds(raw: str, child_pid: int) -> tuple[str, ...]:
+def startup_denial_kinds(raw: str, child_pid: int, runtime_roots: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Return coarse kinds only from messages naming the exact synthetic child."""
     try:
         entries = json.loads(raw)
@@ -103,12 +110,25 @@ def startup_denial_kinds(raw: str, child_pid: int) -> tuple[str, ...]:
         if not isinstance(message, str) or not (match := pattern.search(message)) or match[1] not in _DENIAL_KINDS:
             continue
         kind, detail = match[1], (match[2] or "").strip()
-        if kind == "sysctl-read" and detail in _PUBLIC_BOOT_SYSCTLS:
-            kinds.add(f"{kind}:{detail}")
-        elif kind.startswith("file-") and (category := next((label for prefix, label in _PUBLIC_BOOT_PATHS if detail.startswith(prefix)), None)):
-            kinds.add(f"{kind}:{category}")
-        else:
-            kinds.add(kind)
+        if kind == "sysctl-read":
+            keys = sorted(set(re.findall(r"(?<![\w.])[\w.]+(?![\w.])", detail)) & _PUBLIC_BOOT_SYSCTLS)
+            if keys:
+                kinds.update(f"{kind}:{key}" for key in keys)
+            else:
+                kinds.add(kind)
+            continue
+        if kind.startswith("file-"):
+            path = re.search(r'(?:^|[\s="])(/[^"\r\n]+)', detail)
+            if path:
+                scope = (
+                    *_PUBLIC_BOOT_PATHS,
+                    *((root.rstrip("/") + "/", "active-python-runtime") for root in runtime_roots if root.startswith("/") and root != "/"),
+                )
+                category = next((label for prefix, label in scope if path[1].startswith(prefix)), None)
+                if category:
+                    kinds.add(f"{kind}:{category}")
+                    continue
+        kinds.add(kind)
     return tuple(sorted(kinds))
 
 
@@ -117,7 +137,7 @@ def recent_startup_denials(child_pid: int) -> str:
     predicate = f'eventMessage CONTAINS "({child_pid}) deny(" AND eventMessage CONTAINS "Sandbox:"'
     try:
         result = subprocess.run(
-            ["/usr/bin/log", "show", "--last", "2m", "--style", "json", "--predicate", predicate],
+            ["/usr/bin/log", "show", "--last", "2m", "--style", "json", "--info", "--predicate", predicate],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -128,4 +148,4 @@ def recent_startup_denials(child_pid: int) -> str:
         return "denial log unavailable"
     if result.returncode or len(result.stdout) > _MAX_REPORT_BYTES:
         return "denial log unavailable"
-    return ", ".join(startup_denial_kinds(result.stdout, child_pid)) or "no matching denial kind"
+    return ", ".join(startup_denial_kinds(result.stdout, child_pid, (sys.prefix, sys.base_prefix))) or "no matching denial kind"

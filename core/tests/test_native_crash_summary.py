@@ -46,3 +46,20 @@ def test_sandbox_diagnostic_keeps_only_allowed_kinds_for_the_exact_child():
         "sysctl-read:kern.osvariant_status",
     )
     assert startup_denial_kinds("not JSON", 88) == ()
+
+
+def test_sandbox_diagnostic_classifies_runtime_and_public_reads_without_disclosing_the_log():
+    rows = [
+        {"eventMessage": 'Sandbox: Python(42) deny(1) file-read-data path="/relocated-test-runtime/lib/PRIVATE"'},
+        {"eventMessage": 'Sandbox: Python(42) deny(1) file-read-data path="/private/etc/PRIVATE"'},
+        {"eventMessage": 'Sandbox: Python(42) deny(1) sysctl-read name="kern.osvariant_status" PRIVATE'},
+        {"eventMessage": 'Sandbox: Python(42) deny(1) sysctl-read name="kern.osvariant_status.PRIVATE"'},
+        {"eventMessage": 'Sandbox: Python(42) deny(1) file-read-data path="/owner-private/do-not-log"'},
+    ]
+    assert startup_denial_kinds(json.dumps(rows), 42, ("/relocated-test-runtime", "/")) == (
+        "file-read-data",
+        "file-read-data:active-python-runtime",
+        "file-read-data:system-configuration",
+        "sysctl-read",
+        "sysctl-read:kern.osvariant_status",
+    )

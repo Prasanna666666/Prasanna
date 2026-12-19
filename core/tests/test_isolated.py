@@ -632,6 +632,17 @@ def test_cpu_candidate_cannot_be_a_silent_fallback_for_the_builtin_gpu_worker():
     assert not IsolatedEngine("llama_cpp")._strict_cpu_candidate
 
 
+def test_strict_worker_profiles_allow_only_the_named_public_boot_system_reads(tmp_path):
+    scope = sandbox.WorkerReadScope(str(tmp_path))
+    for build in (sandbox.mac_cpu_candidate_profile, sandbox.mac_mlx_candidate_profile):
+        candidate = build((), module_roots=(), owner_scope=scope, python=sys.executable)
+        assert candidate.startswith("(version 1)(deny default)(deny network*)")
+        for name in ("hw.machine", "kern.osproductversion", "kern.osvariant_status"):
+            assert f'(sysctl-name "{name}")' in candidate
+        assert "(allow sysctl-read)" not in candidate
+        assert "kern.proc" not in candidate
+
+
 @pytest.mark.skipif(
     sys.platform != "darwin" or os.environ.get("ATLAS_TEST_STRICT_CPU_CANDIDATE") != "1",
     reason="explicit CPU candidate qualification run on a macOS test host",
