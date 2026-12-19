@@ -60,6 +60,8 @@ final class AccessibilityAuditTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.staticTexts["Pair with your Mac"].waitForExistence(timeout: 10))
+        // Let the first screen finish laying out (the Pair button) before the audit measures it; the audit times out on a screen still settling.
+        XCTAssertTrue(app.buttons["Pair"].waitForExistence(timeout: 10) && app.buttons["Pair"].isHittable, "the main action is laid out before the audit")
         keep(app, "pairing-screen")
         try audit(app)
     }
