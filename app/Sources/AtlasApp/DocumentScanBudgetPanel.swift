@@ -51,7 +51,7 @@ struct DocumentScanBudgetPanel: View {
         } catch {
             guard !Task.isCancelled, model.documentScanGrantID == grantID else { return }
             budget = nil
-            error = "Atlas couldn’t confirm the Documents scan limit."
+            self.error = "Atlas couldn’t confirm the Documents scan limit."
         }
     }
 }

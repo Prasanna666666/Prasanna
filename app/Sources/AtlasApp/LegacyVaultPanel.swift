@@ -211,8 +211,8 @@ struct LegacyVaultPanel: View {
         }
     }
 
-    private func tableBrowser(_ inventory: LegacyInventory) -> some View {
-        let options = inventory.knownTables.keys.filter { LegacyVaultPage.tables(for: inventory.kind).contains($0) }.sorted()
+    private func tableBrowser(_ coverage: LegacyInventory) -> some View {
+        let options = coverage.knownTables.keys.filter { LegacyVaultPage.tables(for: coverage.kind).contains($0) }.sorted()
         return VStack(alignment: .leading, spacing: Space.sm) {
             if !options.isEmpty {
                 Picker("Legacy metadata table", selection: $table) {

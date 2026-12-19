@@ -47,8 +47,10 @@ struct HomeDevicesSheet: View {
                         target = HomeEnergyReport.decimalTenths(suggested.tenths)
                         copiedPlan = suggested
                     }.disabled(busy)
-                    Text("Plan interval: " + HeatingInterval.label(suggested.starts) + " to " + HeatingInterval.label(suggested.ends)
-                         + " (" + suggested.zone + "). This only fills in the target; it does not apply or automate the plan.").font(.caption)
+                    let start = HeatingInterval.label(suggested.starts)
+                    let end = HeatingInterval.label(suggested.ends)
+                    Text("Plan interval: \(start) to \(end) (\(suggested.zone)). This only fills in the target; it does not apply or automate the plan.")
+                        .font(.caption)
                 }
                 Button("Review change") { confirming = true }.disabled(nextTarget == nil || busy)
                 Text("Target for " + choice.id + " only. A changed or stale device reading will stop the request.").font(.caption)

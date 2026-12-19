@@ -739,7 +739,8 @@ enum Launcher {
     }
 
     private static var directMailArguments: [String] {
-        [("AtlasGmailDesktopClientID", "--gmail-desktop-client"), ("AtlasOutlookDesktopClientID", "--outlook-desktop-client")].flatMap { key, flag in
+        [("AtlasGmailDesktopClientID", "--gmail-desktop-client"), ("AtlasOutlookDesktopClientID", "--outlook-desktop-client")].flatMap { entry -> [String] in
+            let (key, flag) = entry
             guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String, !value.isEmpty else { return [] }
             return [flag, value]
         }

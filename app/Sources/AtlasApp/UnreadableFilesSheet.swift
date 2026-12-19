@@ -36,57 +36,9 @@ struct UnreadableFilesSheet: View {
             }
             switch model.unreadableFiles {
             case .loaded(let listing):
-                let selected = listing.files.filter { sources?.contains($0.sourceType) ?? true }
-                if selected.isEmpty {
-                    Text("No unreadable items are listed for these sources. Check indexing status for coverage.")
-                } else {
-                    Picker("Reason", selection: $filter) {
-                        Text("All reasons").tag(UnreadableCategory?.none)
-                        ForEach(UnreadableCategory.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-                    }
-                    let visible = selected.filter { filter == nil || $0.category == filter }
-                    if visible.isEmpty { Text("No matches on this page.") }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: Space.md) {
-                            ForEach(visible) { file in
-                                VStack(alignment: .leading, spacing: Space.xs) {
-                                    Text(file.explanation)
-                                    if file.identifiable {
-                                        Button("Identify file") { Task { await model.identifyUnreadableFile(file) } }
-                                            .accessibilityLabel("Identify file. \(file.explanation)")
-                                    }
-                                    if file.canPreviewPageImage {
-                                        Button("Preview text from a PDF or image…") { previewFile = file }
-                                    }
-                                    if file.retryable {
-                                        Button("Retry indexing") {
-                                            retrying = true
-                                            Task {
-                                                retryMessage = await model.retryUnreadableFile(file)
-                                                retrying = false
-                                            }
-                                        }.disabled(retrying)
-                                    }
-                                    if let location = model.unreadableLocation, location.id == file.id {
-                                        Text(location.text).textSelection(.enabled)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+                listingRows(listing)
                 if let page = listing.page, page.total > 0 {
-                    Text("Showing \(page.offset + 1)–\(page.offset + listing.files.count) of \(page.total) unreadable items.")
-                        .font(.caption).accessibilityAddTraits(.isHeader)
-                    HStack {
-                        if let previous = page.previous {
-                            Button("Previous unreadable items") { Task { await model.loadUnreadableFiles(source: page.source, cursor: previous) } }
-                        }
-                        if let next = page.next {
-                            Button("Next unreadable items") { Task { await model.loadUnreadableFiles(source: page.source, cursor: next) } }
-                        }
-                    }
+                    pageControls(page, count: listing.files.count)
                 } else if listing.truncated {
                     Text("Showing recent items only. Pick Documents or Mail to browse the rest.")
                 }
@@ -117,4 +69,65 @@ struct UnreadableFilesSheet: View {
             if let file = previewFile, !scannableIDs.contains(file.id) { previewFile = nil }
         }
     }
+
+    @ViewBuilder private func listingRows(_ listing: UnreadableFileList) -> some View {
+        let selected = listing.files.filter { sources?.contains($0.sourceType) ?? true }
+        if selected.isEmpty {
+            Text("No unreadable items are listed for these sources. Check indexing status for coverage.")
+        } else {
+            Picker("Reason", selection: $filter) {
+                Text("All reasons").tag(UnreadableCategory?.none)
+                ForEach(UnreadableCategory.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+            }
+            let visible = selected.filter { filter == nil || $0.category == filter }
+            if visible.isEmpty { Text("No matches on this page.") }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Space.md) {
+                    ForEach(visible) { file in fileRow(file) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func fileRow(_ file: UnreadableFileRow) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(file.explanation)
+            if file.identifiable {
+                Button("Identify file") { Task { await model.identifyUnreadableFile(file) } }
+                    .accessibilityLabel("Identify file. \(file.explanation)")
+            }
+            if file.canPreviewPageImage {
+                Button("Preview text from a PDF or image…") { previewFile = file }
+            }
+            if file.retryable {
+                Button("Retry indexing") {
+                    retrying = true
+                    Task {
+                        retryMessage = await model.retryUnreadableFile(file)
+                        retrying = false
+                    }
+                }.disabled(retrying)
+            }
+            if let location = model.unreadableLocation, location.id == file.id {
+                Text(verbatim: location.text).textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder private func pageControls(_ page: UnreadableFileList.Page, count: Int) -> some View {
+        let start = page.offset + 1
+        let end = page.offset + count
+        Text("Showing \(start)–\(end) of \(page.total) unreadable items.")
+            .font(.caption).accessibilityAddTraits(.isHeader)
+        HStack {
+            if let previous = page.previous {
+                Button("Previous unreadable items") { Task { await model.loadUnreadableFiles(source: page.source, cursor: previous) } }
+            }
+            if let next = page.next {
+                Button("Next unreadable items") { Task { await model.loadUnreadableFiles(source: page.source, cursor: next) } }
+            }
+        }
+    }
+
 }
