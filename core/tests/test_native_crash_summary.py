@@ -65,3 +65,35 @@ def test_sandbox_diagnostic_classifies_runtime_and_public_reads_without_disclosi
         "sysctl-read",
         "sysctl-read:kern.osvariant_status",
     )
+
+
+def test_public_faulting_module_uses_only_exact_child_and_fixed_system_labels():
+    report = {
+        "pid": 42,
+        "faultingThread": 1,
+        "threads": [
+            {"frames": [{"imageIndex": 3}]},
+            {"frames": [{"imageIndex": 0}, {"imageIndex": False}, {"imageIndex": 1000}, {"imageIndex": 1}, {"imageIndex": 2}]},
+        ],
+        "usedImages": [
+            {"name": "libsystem_kernel.dylib", "source": "S", "path": "/not-printed"},
+            {"name": "libsystem_secinit.dylib", "path": "/usr/lib/system/libsystem_secinit.dylib", "symbol": "private-symbol"},
+            {"name": "dyld", "path": "/private/untrusted-looking-system-image"},
+            {"name": "libsystem_sandbox.dylib", "source": "S"},
+        ],
+    }
+
+    def raw(value):
+        return b"{}\n" + json.dumps(value).encode()
+
+    assert termination_summary(raw(report), 41, include_module=True) is None
+    assert termination_summary(raw(report), 42) == "termination category unavailable"
+    assert termination_summary(raw(report), 42, include_module=True) == "termination category unavailable; security initializer"
+    for fault in (True, -1, 5):
+        assert termination_summary(raw(report | {"faultingThread": fault}), 42, include_module=True) == (
+            "termination category unavailable; public crash module unavailable"
+        )
+    frames = [{"imageIndex": 2}, {"imageIndex": True}]
+    assert termination_summary(raw(report | {"faultingThread": 0, "threads": [{"frames": frames}]}), 42, include_module=True) == (
+        "termination category unavailable; no recognized public crash module"
+    )

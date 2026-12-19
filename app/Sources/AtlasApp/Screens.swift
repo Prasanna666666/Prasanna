@@ -34,7 +34,8 @@ struct HomeView: View {
                 PageHeader(
                     title: Greeting.text(hour: Calendar.current.component(.hour, from: Date())),
                     subtitle: model.scopeLine,
-                    subtitleAccessibilityID: "atlas-home-source-summary"
+                    subtitleAccessibilityID: "atlas-home-source-summary",
+                    emphasizesSubtitle: true
                 )
                 Button { model.select(.ask) } label: { Label("Ask Atlas", systemImage: "bubble.left.and.text.bubble.right").frame(maxWidth: .infinity, minHeight: Metrics.minimumHit) }
                     .buttonStyle(.borderedProminent).tint(theme.accent).controlSize(.large)

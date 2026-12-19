@@ -54,7 +54,8 @@ def test_early_signal_reports_only_sanitized_synthetic_child_diagnostics(monkeyp
     script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
     seen = []
 
-    def result(root, pid, started):
+    def result(root, pid, started, *, include_module):
+        assert include_module is True
         seen.append((root, pid, started))
         return "DYLD/5"
 
@@ -126,3 +127,25 @@ def test_native_startup_control_reuses_document_boundary_without_any_input_path(
     monkeypatch.setattr(globals_["subprocess"], "run", lambda *_, **__: SimpleNamespace(returncode=1))
     assert run(tmp_path) == {"phase": "native probe build failed", "exit": 1}
     assert observed == ["compile", "profile", "launch"]
+
+
+def test_boundary_fixture_is_compile_only_and_has_only_the_app_sandbox_entitlement(monkeypatch, tmp_path):
+    script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
+    compile_ = script["compile_boundary_fixture"]
+    expected = ROOT / "tools" / "fixtures" / "parser_boundary" / "BoundaryProbe.swift"
+    commands = []
+
+    def build(argv, *, check, **kwargs):
+        assert check is False
+        assert argv[:3] == ["/usr/bin/xcrun", "swiftc", "-parse-as-library"]
+        assert argv[-3] == str(expected)
+        assert kwargs["stdout"] == kwargs["stderr"] == compile_.__globals__["subprocess"].DEVNULL
+        assert "static func main() {}" in expected.read_text(encoding="utf-8")
+        commands.append(argv)
+        return SimpleNamespace(returncode=0 if len(commands) == 1 else 1)
+
+    monkeypatch.setattr(compile_.__globals__["subprocess"], "run", build)
+    assert compile_(tmp_path) == {"host": "compiled only", "service": "compile failed"}
+    assert [Path(command[-1]).name for command in commands] == ["FixtureHost", "FixtureService"]
+    assert commands[1][5:7] == ["-D", "FIXTURE_SERVICE"]
+    assert all(str(tmp_path) in command[-1] for command in commands)

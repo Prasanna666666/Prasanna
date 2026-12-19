@@ -67,14 +67,64 @@ _PUBLIC_BOOT_PATHS = (
 )
 
 
-def termination_summary(raw: bytes, child_pid: int) -> str | None:
+_PUBLIC_CRASH_MODULES = (
+    ("libsystem_secinit.dylib", "/usr/lib/system/libsystem_secinit.dylib", "security initializer"),
+    ("libsystem_sandbox.dylib", "/usr/lib/system/libsystem_sandbox.dylib", "sandbox runtime"),
+    ("dyld", "/usr/lib/dyld", "dynamic loader"),
+    ("libdyld.dylib", "/usr/lib/system/libdyld.dylib", "dynamic loader"),
+    ("libsystem_kernel.dylib", "/usr/lib/system/libsystem_kernel.dylib", "system runtime"),
+)
+
+
+def _matched_document(raw: bytes, child_pid: int) -> dict[str, object] | None:
+    if len(raw) > _MAX_REPORT_BYTES:
+        return None
     try:
         # macOS IPS starts with a one-line metadata object, then the payload.
         document = json.loads(raw.split(b"\n", 1)[1])
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, RecursionError):
         return None
     if not isinstance(document, dict) or type(document.get("pid")) is not int or document["pid"] != child_pid:
         return None
+    return document
+
+
+def _public_faulting_module(document: dict[str, object]) -> str:
+    threads, images, fault = document.get("threads"), document.get("usedImages"), document.get("faultingThread")
+    if not isinstance(threads, list) or not isinstance(images, list) or type(fault) is not int:
+        return "public crash module unavailable"
+    if not (0 <= fault < len(threads) <= 128 and len(images) <= 4096):
+        return "public crash module unavailable"
+    thread = threads[fault]
+    frames = thread.get("frames") if isinstance(thread, dict) else None
+    if not isinstance(frames, list) or len(frames) > 2048:
+        return "public crash module unavailable"
+    present = set()
+    for frame in frames[:24]:
+        index = frame.get("imageIndex") if isinstance(frame, dict) else None
+        if type(index) is not int or not 0 <= index < len(images):
+            continue
+        image = images[index]
+        if not isinstance(image, dict):
+            continue
+        # Compare known paths in memory; do not emit image names, paths, or frames.
+        for name, path, label in _PUBLIC_CRASH_MODULES:
+            if image.get("name") == name and (image.get("source") in ("S", "C") or image.get("path") == path):
+                present.add(label)
+    return next((label for _, _, label in _PUBLIC_CRASH_MODULES if label in present), "no recognized public crash module")
+
+
+def termination_summary(raw: bytes, child_pid: int, *, include_module: bool = False) -> str | None:
+    document = _matched_document(raw, child_pid)
+    if document is None:
+        return None
+    summary = _termination_category(document)
+    if include_module:
+        return f"{summary}; {_public_faulting_module(document)}"
+    return summary
+
+
+def _termination_category(document: dict[str, object]) -> str:
     termination = document.get("termination")
     if not isinstance(termination, dict):
         return "termination category unavailable"
@@ -85,7 +135,7 @@ def termination_summary(raw: bytes, child_pid: int) -> str | None:
     return f"{namespace}/{code}" if type(code) is int and -(2**31) <= code <= 2**32 - 1 else namespace
 
 
-def recent_termination(root: Path, child_pid: int, started: float) -> str:
+def recent_termination(root: Path, child_pid: int, started: float, *, include_module: bool = False) -> str:
     """Only call for an exact, synthetic CI child, not from Atlas itself."""
     for attempt in range(3):
         try:
@@ -99,7 +149,7 @@ def recent_termination(root: Path, child_pid: int, started: float) -> str:
                         raw = stream.read(_MAX_REPORT_BYTES + 1)
                     if len(raw) > _MAX_REPORT_BYTES:
                         continue
-                    summary = termination_summary(raw, child_pid)
+                    summary = termination_summary(raw, child_pid, include_module=include_module)
                     if summary is not None:
                         return summary
                 except OSError:

@@ -288,12 +288,12 @@ final class AccessibilityAuditTests: XCTestCase {
         home.click()
         XCTAssertTrue(app.buttons["Edit my private heating plan…"].waitForExistence(timeout: 15), "The Home and energy sheet opened.")
         let groceries = app.buttons["atlas-household-groceries"]
-        let checking = app.descendants(matching: .any)["atlas-household-checking-connection"].firstMatch
+        // Local groceries do not depend on the separate live device status request.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !checking.exists && groceries.exists && groceries.isEnabled && groceries.isHittable
+            groceries.exists && groceries.isEnabled && groceries.isHittable
         }, object: nil)
         guard XCTWaiter.wait(for: [ready], timeout: 30) == .completed else {
-            XCTFail("The local grocery shortcut must remain reachable after the household panel finishes loading.")
+            XCTFail("The local grocery shortcut must be reachable (exists: \(groceries.exists), enabled: \(groceries.exists && groceries.isEnabled), hittable: \(groceries.exists && groceries.isHittable)).")
             return
         }
         groceries.click()

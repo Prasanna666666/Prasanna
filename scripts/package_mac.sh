@@ -122,6 +122,28 @@ else
     *) ocr_phase=phase-unavailable ;;
   esac
   printf 'Native OCR qualification phase: %s\n' "$ocr_phase" >&2
+  if [[ "$ocr_phase" == fixture-invocation ]]; then
+    ocr_helper="$bundle/Contents/MacOS/AtlasDocumentOCR"
+    if /usr/bin/codesign --verify --strict "$ocr_helper" >/dev/null 2>&1; then
+      printf '%s\n' 'Native OCR signature: verified' >&2
+      if "$py" -I -B -c '
+import sys
+from atlas_core.document_worker import _exchange
+from atlas_core.sandbox import document_launch_prefix
+
+executable = sys.argv[1]
+prefix = document_launch_prefix([], [], executable)
+reply = _exchange([*prefix, executable, "--qualification-ready"], b"", timeout=15, import_paths=[])
+sys.exit(0 if reply == b"atlas-native-ocr-ready\n" else 1)
+' "$ocr_helper" >/dev/null 2>&1; then
+        printf '%s\n' 'Native OCR startup marker: reached' >&2
+      else
+        printf '%s\n' 'Native OCR startup marker: unavailable' >&2
+      fi
+    else
+      printf '%s\n' 'Native OCR signature: not verified' >&2
+    fi
+  fi
   printf '%s\n' 'Native OCR qualification did not pass; automatic scan preparation stays off.' >&2
 fi
 codesign --force --deep --sign - "$bundle"  # ad-hoc only: NOT a release signature

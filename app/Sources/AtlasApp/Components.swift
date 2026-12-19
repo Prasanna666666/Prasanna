@@ -7,6 +7,7 @@ struct PageHeader: View {
     let title: String
     var subtitle: String?
     var subtitleAccessibilityID: String? = nil
+    var emphasizesSubtitle = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -28,7 +29,9 @@ struct PageHeader: View {
     }
 
     private func subtitleText(_ value: String, theme: Theme) -> some View {
-        Text(value).font(TextStyle.secondary).foregroundStyle(theme.textSecondary)
+        Text(value)
+            .font(emphasizesSubtitle ? .title3.weight(.medium) : TextStyle.secondary)
+            .foregroundStyle(emphasizesSubtitle ? theme.textPrimary : theme.textSecondary)
     }
 }
 

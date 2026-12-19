@@ -77,7 +77,9 @@ private func fixedQualificationPDF() throws -> Data {
 
 do {
     let output: Data
-    if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--fixed-qualification-pdf" {
+    if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--qualification-ready" {
+        output = Data("atlas-native-ocr-ready\n".utf8)
+    } else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--fixed-qualification-pdf" {
         output = try fixedQualificationPDF()
     } else {
         output = try JSONEncoder().encode(readOnePage())

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import plistlib
 import subprocess
 import sys
 import time
@@ -58,7 +59,7 @@ def finish(process: subprocess.Popen[bytes], started: float) -> dict[str, int | 
             report["public_denial_summary"] = recent_startup_denials(process.pid)
             if report["phase"] == "before interpreter" and process.returncode < 0:
                 crash_directory = Path.home() / "Library" / "Logs" / "DiagnosticReports"
-                report["termination_category"] = recent_termination(crash_directory, process.pid, started)
+                report["termination_category"] = recent_termination(crash_directory, process.pid, started, include_module=True)
         finally:
             sys.path.pop(0)
     return report
@@ -120,6 +121,41 @@ int main(void) {
             return finish(process, started)
     except (OSError, sandbox.SandboxUnavailable):
         return {"phase": "native probe launch unavailable", "exit": 2}
+
+
+def compile_boundary_fixture(directory: Path) -> dict[str, str]:
+    """Synthetic targets only. Never sign, run, or install them here."""
+    fixture = ROOT / "tools" / "fixtures" / "parser_boundary"
+    results = {"host": "not compiled", "service": "not compiled"}
+    try:
+        if plistlib.loads((fixture / "FixtureService.entitlements").read_bytes()) != {"com.apple.security.app-sandbox": True}:
+            return dict.fromkeys(results, "unexpected entitlement declaration")
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return dict.fromkeys(results, "entitlement declaration unavailable")
+    for key, name, flags in (("host", "FixtureHost", []), ("service", "FixtureService", ["-D", "FIXTURE_SERVICE"])):
+        try:
+            built = subprocess.run(  # noqa: S603 - fixed compiler arguments and synthetic source
+                [
+                    "/usr/bin/xcrun",
+                    "swiftc",
+                    "-parse-as-library",
+                    "-target",
+                    "arm64-apple-macosx15.0",
+                    *flags,
+                    str(fixture / "BoundaryProbe.swift"),
+                    "-o",
+                    str(directory / name),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=45,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            results[key] = "compiler unavailable"
+        else:
+            results[key] = "compiled only" if built.returncode == 0 else "compile failed"
+    return results
 
 
 def model_startup(engine: IsolatedEngine) -> dict[str, int | str]:
@@ -196,6 +232,7 @@ def main() -> int:
         controls = paired_startup(scope)
         document_controls = document_public_startup_controls()
         native_control = native_document_startup(Path(directory))
+        fixture_compilation = compile_boundary_fixture(Path(directory))
     print(
         json.dumps(
             {
@@ -206,6 +243,7 @@ def main() -> int:
                 "single_restriction_controls": controls,
                 "document_public_boot_controls": document_controls,
                 "native_document_control": native_control,
+                "boundary_fixture_compile_only": fixture_compilation,
             },
             indent=2,
         )
