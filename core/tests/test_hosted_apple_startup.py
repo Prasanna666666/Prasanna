@@ -189,3 +189,37 @@ def test_boundary_fixture_is_compile_only_and_has_only_the_app_sandbox_entitleme
     assert [Path(command[-1]).name for command in commands] == ["FixtureHost", "FixtureService"]
     assert commands[1][5:7] == ["-D", "FIXTURE_SERVICE"]
     assert all(str(tmp_path) in command[-1] for command in commands)
+
+
+def test_sterile_model_probe_preserves_policy_and_trusted_imports(monkeypatch, tmp_path):
+    script = runpy.run_path(str(ROOT / "tools" / "hosted_apple_startup.py"))
+    probe = script["model_startup_without_ambient_paths"]
+    env = probe.__globals__
+    trusted = str(tmp_path / "trusted")
+    monkeypatch.setenv("HOME", str(tmp_path / "private-home"))
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "private-temp"))
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "untrusted-imports"))
+    policy = "(version 1)(deny default)(deny network*)"
+    original = ["/usr/bin/sandbox-exec", "-p", policy, "trusted-python", "-P", "-B", "-m", "atlas_core.worker", "--engine", "mlx"]
+
+    class Child:
+        returncode = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def communicate(self, *, timeout):
+            assert timeout > 0
+            return b"interpreter\nimports\nattested\n", b""
+
+    def start(argv, **kwargs):
+        assert argv == [*original[:6], "-c", script["SENTINEL"]]
+        assert kwargs["env"] == {"PATH": "/usr/bin:/bin", "LANG": "C", "PYTHONPATH": trusted, "PYTHONNOUSERSITE": "1"}
+        assert kwargs["stdin"] == env["subprocess"].DEVNULL and kwargs["cwd"] == "/"
+        return Child()
+
+    monkeypatch.setattr(env["subprocess"], "Popen", start)
+    assert probe(SimpleNamespace(_command=lambda: original, _module_roots=lambda: (trusted,))) == {"phase": "attested", "exit": 0}

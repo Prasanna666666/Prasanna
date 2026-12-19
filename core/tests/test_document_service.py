@@ -153,6 +153,59 @@ def test_stream_receiver_does_not_read_input_before_qualification(monkeypatch):
     assert run_service_stdio(NoRead(), out) == 2 and not out.getvalue()
 
 
+@pytest.mark.parametrize("stage", [
+    document_service._StartupStatus.OS_BOUNDARY,
+    document_service._StartupStatus.TEMP_UNAVAILABLE,
+    document_service._StartupStatus.TEMP_WRITE_NOT_DENIED,
+    document_service._StartupStatus.RESOURCE_LIMITS,
+])
+def test_startup_status_does_not_read_input_or_publish_readiness(monkeypatch, stage):
+    class NoRead(io.BytesIO):
+        def readline(self, *args):
+            raise AssertionError("startup failure must never read a document")
+
+    def fail():
+        raise document_service._WorkerNotReady(stage)
+
+    monkeypatch.setattr(document_service, "_qualify_mac_worker", fail)
+    out = io.BytesIO()
+    assert run_service_stdio(NoRead(), out, announce_ready=True) == stage
+    assert out.getvalue() == b""
+
+
+def test_container_temp_is_checked_even_if_the_worker_temp_is_denied(tmp_path, monkeypatch):
+    worker_temp = tmp_path / "worker"
+    service_temp = tmp_path / "service"
+    worker_temp.mkdir()
+    service_temp.mkdir()
+    attempts = []
+
+    def try_write(path):
+        attempts.append(path)
+        if path == str(worker_temp):
+            raise PermissionError
+
+    monkeypatch.setattr(document_service.confinement, "_try_write", try_write)
+    with pytest.raises(document_service._WorkerNotReady) as failure:
+        document_service._verify_temp_writes_denied(worker_temp, str(service_temp))
+    assert failure.value.status == document_service._StartupStatus.TEMP_WRITE_NOT_DENIED
+    assert attempts == [str(worker_temp), str(service_temp)]
+
+
+@pytest.mark.parametrize("service_temp", ["", "/", "relative", "/no/such/atlas/candidate/temp"])
+def test_invalid_service_temp_cannot_qualify(tmp_path, service_temp):
+    with pytest.raises(document_service._WorkerNotReady) as failure:
+        document_service._verify_temp_writes_denied(tmp_path, service_temp)
+    assert failure.value.status == document_service._StartupStatus.TEMP_UNAVAILABLE
+
+
+def test_empty_stream_reports_readiness_only_after_qualification(monkeypatch):
+    monkeypatch.setattr(document_service, "_qualify_mac_worker", lambda: None)
+    out = io.BytesIO()
+    assert run_service_stdio(io.BytesIO(), out, announce_ready=True) == document_service._StartupStatus.READY_WITHOUT_INPUT
+    assert out.getvalue() == document_service._SERVICE_READY
+
+
 def test_qualified_byte_frame_returns_the_real_document_and_identity(monkeypatch):
     monkeypatch.setattr(document_service, "_qualify_mac_worker", lambda: None)
     data = docx(["The synthetic total is 46 euros."])

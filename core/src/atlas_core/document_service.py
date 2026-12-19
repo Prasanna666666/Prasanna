@@ -15,6 +15,7 @@ import secrets
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import IntEnum
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
@@ -92,21 +93,68 @@ _FRAME_REPLY_HEADER = 98
 _SERVICE_READY = b"atlas-document-service-ready-v1\n"
 
 
+class _StartupStatus(IntEnum):
+    OS_BOUNDARY = 41
+    TEMP_UNAVAILABLE = 42
+    TEMP_WRITE_NOT_DENIED = 43
+    RESOURCE_LIMITS = 44
+    READY_WITHOUT_INPUT = 45
+
+
+class _WorkerNotReady(ExtractionError):
+    def __init__(self, status: _StartupStatus) -> None:
+        super().__init__("unreadable")
+        self.status = status
+
+
+def _verify_temp_writes_denied(worker_temp: Path, service_temp: str | None) -> None:
+    checks: dict[str, Callable[[], object]] = {
+        "worker_temp_write": lambda: confinement._try_write(str(worker_temp)),
+    }
+    # The signed Swift service sets this second path itself. It is not a request
+    # input, and is absent for the deliberately standalone synthetic worker.
+    if service_temp is not None:
+        try:
+            candidate = Path(service_temp)
+            if not candidate.is_absolute() or candidate == Path("/"):
+                raise _WorkerNotReady(_StartupStatus.TEMP_UNAVAILABLE)
+            canonical = candidate.resolve(strict=True)
+            if canonical == Path("/") or not canonical.is_dir():
+                raise _WorkerNotReady(_StartupStatus.TEMP_UNAVAILABLE)
+        except (OSError, RuntimeError, ValueError):
+            raise _WorkerNotReady(_StartupStatus.TEMP_UNAVAILABLE) from None
+        if canonical != worker_temp:
+            checks["service_temp_write"] = lambda: confinement._try_write(str(canonical))
+    try:
+        confinement.verify(checks)
+    except confinement.ConfinementFailed:
+        raise _WorkerNotReady(_StartupStatus.TEMP_WRITE_NOT_DENIED) from None
+
+
 def _qualify_mac_worker() -> None:
-    if sys.platform != "darwin" or sandbox.verify_launcher_sandbox() != "launcher":
-        raise ExtractionError("unreadable")
-    # Test the service's OS-assigned temp directory too: denying /private/tmp
-    # alone does not establish that the service cannot write to its own temp.
-    raw_temp = os.environ.get("TMPDIR")
-    if not raw_temp:
-        raise ExtractionError("unreadable")
-    temp = Path(raw_temp).resolve(strict=True)
-    if temp.name != "T" or not temp.is_dir() or not temp.is_relative_to("/private/var/folders"):
-        raise ExtractionError("unreadable")
-    confinement.verify({"service_temp_write": lambda: confinement._try_write(str(temp))})
-    _limit(resource.RLIMIT_CORE, 0)
-    _limit(resource.RLIMIT_FSIZE, 0)
-    _limit(resource.RLIMIT_CPU, int(EXTRACT_SECONDS) + 1)
+    try:
+        if sys.platform != "darwin" or sandbox.verify_launcher_sandbox() != "launcher":
+            raise _WorkerNotReady(_StartupStatus.OS_BOUNDARY)
+    except sandbox.SandboxUnavailable:
+        raise _WorkerNotReady(_StartupStatus.OS_BOUNDARY) from None
+    # The native bootstrap supplies its own OS-assigned directory, not the parent's
+    # environment. A writable service temp directory still fails closed.
+    try:
+        raw_temp = os.environ.get("TMPDIR")
+        if not raw_temp:
+            raise _WorkerNotReady(_StartupStatus.TEMP_UNAVAILABLE)
+        temp = Path(raw_temp).resolve(strict=True)
+        if temp.name != "T" or not temp.is_dir() or not temp.is_relative_to("/private/var/folders"):
+            raise _WorkerNotReady(_StartupStatus.TEMP_UNAVAILABLE)
+    except (OSError, RuntimeError, ValueError):
+        raise _WorkerNotReady(_StartupStatus.TEMP_UNAVAILABLE) from None
+    _verify_temp_writes_denied(temp, os.environ.get("ATLAS_READER_SERVICE_TEMP"))
+    try:
+        _limit(resource.RLIMIT_CORE, 0)
+        _limit(resource.RLIMIT_FSIZE, 0)
+        _limit(resource.RLIMIT_CPU, int(EXTRACT_SECONDS) + 1)
+    except (OSError, ValueError):
+        raise _WorkerNotReady(_StartupStatus.RESOURCE_LIMITS) from None
 
 
 def _validate_request(request: ServiceRequest) -> None:
@@ -149,6 +197,19 @@ def decode_service_frame(frame: bytes) -> ServiceReply:
     return ServiceReply(match[1].decode("ascii"), match[2].decode("ascii"), frame[_FRAME_REPLY_HEADER:])
 
 
+def _read_service_request(source: BinaryIO, raw_header: bytes) -> ServiceReply:
+    header = _FRAME_REQUEST.fullmatch(raw_header)
+    if header is None:
+        raise ExtractionError("unreadable")
+    suffix, size = header[2].decode("ascii"), int(header[3])
+    if suffix not in BINARY_FORMATS or not 1 <= size <= MAX_BYTES:
+        raise ExtractionError("unreadable")
+    data = source.read(size)
+    if len(data) != size or source.read(1):
+        raise ExtractionError("unreadable")
+    return _serve_qualified(ServiceRequest(header[1].decode("ascii"), suffix, data))
+
+
 def run_service_stdio(source: BinaryIO, sink: BinaryIO, *, announce_ready: bool = False) -> int:
     """Accept exactly one bounded frame on private pipes of a qualified helper."""
     try:
@@ -156,18 +217,14 @@ def run_service_stdio(source: BinaryIO, sink: BinaryIO, *, announce_ready: bool 
         if announce_ready:
             sink.write(_SERVICE_READY)
             sink.flush()
-        header = _FRAME_REQUEST.fullmatch(source.readline(_FRAME_REQUEST_MAX + 1))
-        if header is None:
-            return 2
-        suffix, size = header[2].decode("ascii"), int(header[3])
-        if suffix not in BINARY_FORMATS or not 1 <= size <= MAX_BYTES:
-            return 2
-        data = source.read(size)
-        if len(data) != size or source.read(1):
-            return 2
-        reply = _serve_qualified(ServiceRequest(header[1].decode("ascii"), suffix, data))
+        raw_header = source.readline(_FRAME_REQUEST_MAX + 1)
+        if announce_ready and raw_header == b"":
+            return _StartupStatus.READY_WITHOUT_INPUT
+        reply = _read_service_request(source, raw_header)
         sink.write(f"{reply.request_id} {reply.original_sha256}\n".encode("ascii") + reply.payload)
         return 0
+    except _WorkerNotReady as failure:
+        return failure.status if announce_ready else 2
     except (OSError, ValueError, MemoryError, ExtractionError, confinement.ConfinementFailed, sandbox.SandboxUnavailable):
         return 2
 

@@ -9,11 +9,7 @@ permissions:
 jobs:
   startup:
     if: github.repository == 'Prasanna666666/Prasanna' && github.event.pull_request.number == 8
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [macos-15, macos-26]
-    runs-on: ${{ matrix.image }}
+    runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

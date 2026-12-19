@@ -75,7 +75,11 @@ private final class ReaderSession: NSObject, AtlasDocumentReaderProtocol, @unche
             let process = Process()
             process.executableURL = self.configuration.worker
             process.arguments = []
-            process.environment = ["TMPDIR": FileManager.default.temporaryDirectory.path]
+            // Keep the installed service's container temp separate from the
+            // worker's confstr TMPDIR; confinement must deny writes to both.
+            let serviceTemp = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+            guard serviceTemp.hasPrefix("/"), serviceTemp != "/" else { reply(false); return }
+            process.environment = ["ATLAS_READER_SERVICE_TEMP": serviceTemp]
             process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
             process.standardInput = input
             process.standardOutput = output

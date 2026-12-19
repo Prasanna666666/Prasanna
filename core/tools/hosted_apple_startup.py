@@ -181,6 +181,30 @@ def model_startup(engine: IsolatedEngine, *, collect_system_logs: bool = True) -
         return finish(process, started, collect_system_logs=collect_system_logs)
 
 
+def model_startup_without_ambient_paths(engine: IsolatedEngine) -> dict[str, int | str]:
+    """Synthetic comparison: identical policy and interpreter, no HOME or TMPDIR."""
+    command = engine._command()
+    argv = [*command[: command.index("-m")], "-c", SENTINEL]
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C",
+        "PYTHONPATH": os.pathsep.join(engine._module_roots()),
+        "PYTHONNOUSERSITE": "1",
+    }
+    started = time.time()
+    with subprocess.Popen(  # noqa: S603 - identical candidate and fixed synthetic sentinel
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        env=env,
+        close_fds=True,
+        cwd="/",
+    ) as process:
+        return finish(process, started)
+
+
 def paired_policies(baseline: str, document: str, cpu: str) -> dict[str, str]:
     """Keep the established compatibility policy and add one restriction at a time."""
     read_start = document.index("(deny file-read-data)")
@@ -283,10 +307,16 @@ def main() -> int:
 
     with TemporaryDirectory(prefix="atlas-startup-check-") as directory:
         scope = sandbox.WorkerReadScope(directory)
+        cpu = IsolatedEngine("llama_cpp", strict_cpu_candidate=True, owner_scope=scope)
+        mlx = IsolatedEngine("mlx", strict_mlx_candidate=True, owner_scope=scope)
         comparisons = {
             "packaged_document_policy": document_startup(),
-            "strict_cpu_policy": model_startup(IsolatedEngine("llama_cpp", strict_cpu_candidate=True, owner_scope=scope)),
-            "strict_apple_model_policy": model_startup(IsolatedEngine("mlx", strict_mlx_candidate=True, owner_scope=scope)),
+            "strict_cpu_policy": model_startup(cpu),
+            "strict_apple_model_policy": model_startup(mlx),
+        }
+        no_ambient_paths = {
+            "strict_cpu_policy": model_startup_without_ambient_paths(cpu),
+            "strict_apple_model_policy": model_startup_without_ambient_paths(mlx),
         }
         controls = paired_startup(scope)
         document_controls = document_public_startup_controls()
@@ -300,6 +330,7 @@ def main() -> int:
                 "synthetic_startup_only": True,
                 "replacement_document_reader": replacement_status,
                 "comparisons": comparisons,
+                "same_policy_without_ambient_paths": no_ambient_paths,
                 "single_restriction_controls": controls,
                 "document_public_boot_controls": document_controls,
                 "native_document_control": native_control,
