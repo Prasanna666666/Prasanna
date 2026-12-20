@@ -142,7 +142,7 @@ def merged_state(root: Path, sites: Iterable[str], key: bytes) -> dict[str, Any]
     return {"cookies": cookies, "origins": origins} if (cookies or origins) else None
 
 
-def sign_in_interactively(  # noqa: PLR0913, PLR0917  (each is a separate owner-facing choice)
+def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing choice)
     root: Path,
     site: str,
     login_url: str,

@@ -233,7 +233,7 @@ class WorkerBrowser:
                 "session_state": session_state,
             }
         )
-        self._proc = subprocess.Popen(
+        self._proc = subprocess.Popen(  # noqa: S603  (fixed worker program; no shell)
             [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
