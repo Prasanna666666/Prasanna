@@ -29,12 +29,12 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Product and experience | 42 | 13 | 0 | 21 | 4 | 4 |
 | Quality and reliability | 35 | 7 | 1 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
-| Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
+| Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **104** | **1** | **82** | **18** | **6** |
+| **All** | **211** | **105** | **1** | **81** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **104** of 205.
+In scope (excluding Dropped): **205**. Built: **105** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -154,7 +154,7 @@ In scope (excluding Dropped): **205**. Built: **104** of 205.
 | UC-010 | Search and memory | When two sources disagree, show the conflict, recency and authority, and do not silently pick a value. | Use cases (use-case register) | Not built |  |  |
 | UC-L23 | Search and memory | Identity or version differences between duplicate records are detected, double counting is avoided and originals are kept. | Use cases (use-case register) | Not built |  |  |
 | UC-L26 | Search and memory | Every answer states its scope and coverage when the answer is incomplete or partial. | Use cases (use-case register) | Built | `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Context truncation and partial work are disclosed in the answer and never silent (test_evidence_answer.py, test_context_truncation_and_partial_work_are_disclosed_never_silent). |
-| UC-005 | Search and memory | Compare current state with prior evidence on 'what changed?' and report material changes. | Use cases (use-case register) | Not built |`core/tests/test_changes.py` code: `core/src/atlas_core/changes.py`|  |
+| UC-005 | Search and memory | Compare current state with prior evidence on 'what changed?' and report material changes. | Use cases (use-case register) | Built |`core/tests/test_changes.py` code: `core/src/atlas_core/changes.py`| Compares the current state with the owner's last seen baseline and lists added, edited and removed records and sources with IDs and times; unpermitted sources are not checked and never read as removed; the signed API moves the baseline for the owner only (test_changes.py, 16 passed). |
 | UC-006 | Search and memory | Correct a remembered fact, keep its provenance and change history, and apply the correction to later answers. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | A correction keeps the prior value and provenance as a version, is what a later answer uses (context preview), and a stale correction is refused (test_memory_lifecycle.py). |
 | UC-007 | Search and memory | On 'why do you believe this?', show source, timestamp, version, location and a reasoning summary. | Use cases (use-case register) | Built | `core/tests/test_memory.py`, `core/tests/test_why_atlas_believes.py` code: `core/src/atlas_core/explain.py`, `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | The why view for source-backed answers gives location, version, timestamp and a reasoning summary, checked for each source type (test_why_atlas_believes.py). Memory facts show their provenance (test_memory.py). |
 | UC-028 | Search and memory | Retain useful facts and decisions with provenance, confidence, correction, expiry and deletion controls. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | Facts carry provenance and confidence; correction keeps history; an expiry removes the fact from answers and from the store; deletion removes the fact and its versions (test_memory.py, test_memory_lifecycle.py). |
