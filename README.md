@@ -20,10 +20,9 @@ for the distinction between local evidence and a downloadable Mac app.
 
 ## Legacy development stack
 
-The root `up.sh`, `update.sh`, `down.sh` and autostart helper belong to the
-older Docker/Ollama stack described in the [legacy web hub](atlas/README.md).
-That stack has different setup and indexing behavior. Do not use it as the
-Genesis first-run or installation procedure.
+The Docker/Ollama stack (`atlas/`, `library/`, `finance/`) is legacy. The Mac app and
+its root `up.sh`, `update.sh` and `down.sh` helpers were removed on 20 Dec 2026. Do not use
+the legacy stack as the Genesis first-run or installation procedure.
 
 ## How it is built (for developers)
 | Folder | What it is |

@@ -15,11 +15,15 @@ OUT = ROOT / "docs" / "CODE_MAP.md"
 
 
 def modules() -> list[Path]:
-    return sorted(p for p in (CORE / "src" / "atlas_core").glob("*.py") if p.name != "__init__.py")
+    return sorted(
+        p for p in (CORE / "src" / "atlas_core").glob("*.py") if p.name != "__init__.py"
+    )
 
 
 def consumers(stem: str, files: list[Path]) -> list[str]:
-    pattern = re.compile(rf"atlas_core\.{re.escape(stem)}\b|from atlas_core import [^\n]*\b{re.escape(stem)}\b|from \.{re.escape(stem)}\b|import {re.escape(stem)}\b")
+    pattern = re.compile(
+        rf"atlas_core\.{re.escape(stem)}\b|from atlas_core import [^\n]*\b{re.escape(stem)}\b|from \.{re.escape(stem)}\b|import {re.escape(stem)}\b"
+    )
     found = []
     for f in files:
         text = f.read_text(errors="replace")
@@ -49,9 +53,16 @@ def build() -> str:
     for name, n, t, o in rows:
         lines.append(f"| `{name}` | {n} | {t} | {o} |")
     unused = [name for name, _, t, o in rows if t == 0 and o == 0]
-    lines += ["", f"Modules: {len(rows)}. Total lines: {sum(r[1] for r in rows)}. Modules with no test or tool import: {len(unused)}."]
+    lines += [
+        "",
+        f"Modules: {len(rows)}. Total lines: {sum(r[1] for r in rows)}. Modules with no test or tool import: {len(unused)}.",
+    ]
     if unused:
-        lines += ["", "No direct test or tool import (reach them through other modules, or review for removal):", ""]
+        lines += [
+            "",
+            "No direct test or tool import (reach them through other modules, or review for removal):",
+            "",
+        ]
         lines += [f"- `{u}`" for u in unused]
     return "\n".join(lines) + "\n"
 
