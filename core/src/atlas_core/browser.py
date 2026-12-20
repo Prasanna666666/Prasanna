@@ -128,13 +128,13 @@ def _validate_workflow(  # noqa: PLR0911 - one return per refusal
             checked.append((kind, step[1], ""))
         elif (
             kind == "expect"
-            and len(step) == 2
+            and len(step) == _EXPECT_STEP_LENGTH
             and isinstance(step[1], str)
             and step[1]
             and len(step[1]) <= MAX_FIELD_CHARS
             and checked
             and checked[-1][0] in ("press", "sign_in")
-        ):  # noqa: PLR2004
+        ):
             checked.append(("expect", step[1], ""))  # the owner's expected outcome of the act just before it
         else:
             return [], WorkflowResult("failed", "unknown_step")
@@ -239,6 +239,7 @@ class BrowserSession:
 SIGN_IN_DEFAULTS = {"username": "username", "password": "password", "submit": "submit"}
 SIGN_IN_FIELDS = ("username", "password")
 MAX_FIELD_CHARS = 500
+_EXPECT_STEP_LENGTH = 2  # an expect step is ("expect", phrase)
 
 
 def register_browser_actions(gateway: ActionGateway, session: BrowserSession) -> None:
