@@ -462,6 +462,11 @@
               }
             }
           }
+        },
+        "more_groups": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "UC-010: conflict groups left out of conflicts[] after the contract limit of 20 groups. Present only with conflicts; never silent."
         }
       },
       "allOf": [

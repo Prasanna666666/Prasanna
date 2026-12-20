@@ -209,7 +209,12 @@ def _different_specialists(values: dict[str, set[Decimal]]) -> bool:
     )
 
 
-def find_conflicts(citations: Sequence[dict[str, Any]], store: SourceStore, *, specialist_mode: bool = False) -> list[dict[str, Any]]:  # noqa: PLR0912
+def find_conflicts(citations: Sequence[dict[str, Any]], store: SourceStore, *, specialist_mode: bool = False) -> list[dict[str, Any]]:
+    """The conflict groups shown (at most the contract limit). See find_conflict_groups for how many were left out."""
+    return find_conflict_groups(citations, store, specialist_mode=specialist_mode)[0]
+
+
+def find_conflict_groups(citations: Sequence[dict[str, Any]], store: SourceStore, *, specialist_mode: bool = False) -> tuple[list[dict[str, Any]], int]:  # noqa: PLR0912
     """UC-010: cited passages from DIFFERENT sources that state different figures for the same thing (same subject words, same unit). Each
     conflict lists every differing figure once, with the citation that states it, its source and, when known, that source's date, so the
     answer shows all of them and prefers none. If multiple citations report an identical value, prefer displaying the newest known version of that value's evidence. Citations that do not resolve are ignored here."""
@@ -252,7 +257,7 @@ def find_conflicts(citations: Sequence[dict[str, Any]], store: SourceStore, *, s
         if len(figures) > _MAX_CONFLICT_VALUES:
             group["more_figures"] = len(figures) - _MAX_CONFLICT_VALUES
         conflicts.append(group)
-    return conflicts[:_MAX_CONFLICT_GROUPS]
+    return conflicts[:_MAX_CONFLICT_GROUPS], max(0, len(conflicts) - _MAX_CONFLICT_GROUPS)  # the second value is the number of groups left out, never silent
 
 
 def _language(info: LanguageIn, rules: Rules) -> tuple[dict[str, Any], list[str]]:

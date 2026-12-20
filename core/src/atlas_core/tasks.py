@@ -383,6 +383,7 @@ class TaskStore:
         if never_published(to, reason):
             self._conn.execute("DELETE FROM answers WHERE task_id=?", (task_id,))
             merged.pop("conflicts", None)
+            merged.pop("conflicts_omitted", None)
         attempt = row["attempt"] + (1 if to == "queued" and row["state"] in INTERRUPTED else 0)
         self._conn.execute(
             "UPDATE tasks SET state=?, updated_at=?, attempt=?, checkpoint_step=?, checkpoint_data=?, terminal_reason=?,"

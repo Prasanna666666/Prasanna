@@ -109,6 +109,18 @@ class CiteAll(StubModel):
         return ModelAnswer(text, tuple({"evidence": p["evidence"]} for p in context.passages), self.language)
 
 
+def test_conflict_groups_over_the_limit_are_counted_not_silently_dropped():
+    from atlas_core.answer import find_conflict_groups
+
+    words = [f"Part{chr(65 + n)}" for n in range(21)]  # 21 different things, each stated two different ways
+    sources = []
+    for n, word in enumerate(words):
+        sources.append(StoredSource(f"a{n:02d}", "documents", f"{word} total price is {100 + n}.00 EUR."))
+        sources.append(StoredSource(f"b{n:02d}", "documents", f"{word} total price is {500 + n}.00 EUR."))
+    groups, omitted = find_conflict_groups(cite(*sources), FixtureStore(sources))
+    assert len(groups) == 20 and omitted == 1
+
+
 def test_the_api_1_1_answer_shows_the_conflict_and_says_the_sources_disagree(tmp_path):
     w = World(tmp_path, [grant("documents")], model=CiteAll())
     w.sources.sources = {s.source_id: s for s in (QUOTE_A, QUOTE_B)}
@@ -122,6 +134,18 @@ def test_the_api_1_1_answer_shows_the_conflict_and_says_the_sources_disagree(tmp
     v10 = w.service.answer(task)
     assert "conflicts" not in v10 and "sources_disagree" not in v10["limitations"]  # the frozen 1.0 envelope is unchanged
     validate("AnswerEnvelope", v10)
+
+
+def test_the_api_1_1_answer_counts_conflict_groups_left_out(tmp_path, monkeypatch):
+    import atlas_core.service as service_module
+
+    w = World(tmp_path, [grant("documents")], model=CiteAll())
+    w.sources.sources = {s.source_id: s for s in (QUOTE_A, QUOTE_B)}
+    monkeypatch.setattr(service_module, "find_conflict_groups", lambda *a, **k: (find_conflicts(*a, **k), 3))
+    task = w.run_new(request())["task_id"]
+    v11 = w.service.answer_v11(task)
+    validate("AnswerEnvelope", v11, "1.1")
+    assert v11["more_groups"] == 3 and "more_groups" not in w.service.answer(task)
 
 
 def test_agreeing_sources_give_no_conflict_and_no_limitation(tmp_path):

@@ -17,7 +17,16 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import ask_workforce, task_outcome
-from .answer import NO_EVIDENCE_TEXT, AnswerInput, build_envelope, denied_envelope, find_conflicts, recheck_saved_answer, stopped_envelope, withheld_envelope
+from .answer import (
+    NO_EVIDENCE_TEXT,
+    AnswerInput,
+    build_envelope,
+    denied_envelope,
+    find_conflict_groups,
+    recheck_saved_answer,
+    stopped_envelope,
+    withheld_envelope,
+)
 from .attachment_answer import _check_reviewed_text
 from .coverage import Provider as CoverageProvider
 from .coverage import build_coverage, required_limitations
@@ -1022,13 +1031,18 @@ class TaskService:
         d.faults.hit("mid:verified")
         covered = saved.get("coverage_types", sorted({p["evidence"]["source_type"] for p in passages}))
         coverage = saved.get("coverage") or build_coverage(covered, {}, d.clock())  # old checkpoint: no retrieval-time index counts
-        conflicts = (
-            [] if envelope["verification"]["citation_failures"] else find_conflicts(envelope["citations"], d.sources)
-        )  # UC-010: shown, never resolved silently
+        conflicts, conflicts_omitted = (
+            ([], 0) if envelope["verification"]["citation_failures"] else find_conflict_groups(envelope["citations"], d.sources)
+        )  # UC-010: shown, never resolved silently; groups over the contract limit are counted
         self._commit_restricted(
             bound,
             used | set(covered),
-            lambda: self._to(task_id, "verified", step="verified", data={"coverage": coverage, "coverage_types": sorted(covered), "conflicts": conflicts}),
+            lambda: self._to(
+                task_id,
+                "verified",
+                step="verified",
+                data={"coverage": coverage, "coverage_types": sorted(covered), "conflicts": conflicts, "conflicts_omitted": conflicts_omitted},
+            ),
         )  # which sources the counts came from, so delivery can tell if one has since been withdrawn
         d.faults.hit("after:verified")
         return envelope
@@ -2054,6 +2068,8 @@ class TaskService:
         conflicts = saved.get("conflicts", []) if own else []
         disagree = ["sources_disagree"] if conflicts else []
         out = {**envelope, "coverage": coverage, "limitations": list(dict.fromkeys([*envelope["limitations"], *required_limitations(coverage), *disagree]))}
+        if conflicts and saved.get("conflicts_omitted"):
+            out["more_groups"] = int(saved["conflicts_omitted"])  # API 1.1: conflict groups left out of conflicts[] (never silent)
         if conflicts:
             out["conflicts"] = conflicts  # API 1.1: cited sources that state different figures for the same thing, each with its source and date
         if own and "model" in saved:
