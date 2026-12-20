@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 20 | 9 | 15 | 1 | 0 |
+| Actions, connectors and agents | 45 | 21 | 8 | 15 | 1 | 0 |
 | Finance and health | 11 | 4 | 5 | 2 | 0 | 0 |
 | Life domains | 8 | 0 | 6 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
@@ -31,10 +31,10 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 7 | 1 | 3 | 0 | 0 |
-| Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **68** | **52** | **82** | **3** | **6** |
+| Travel | 2 | 1 | 1 | 0 | 0 | 0 |
+| **All** | **211** | **70** | **50** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **68** of 205.
+In scope (excluding Dropped): **205**. Built: **70** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -108,7 +108,7 @@ In scope (excluding Dropped): **205**. Built: **68** of 205.
 | UC-030 | Actions, connectors and agents | Plan and complete multi-step tasks across authorised apps; only the Action Gateway executes and approval follows the closed list. | Use cases (use-case register) | Partly built | `core/tests/test_actions.py`; `core/tests/test_web_task.py`, `core/tests/test_recordstore.py` code: `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/web_task.py`,, `core/src/atlas_core/operations.py`|  |
 | UC-L12 | Actions, connectors and agents | An approval is invalidated when the recipient, payload, amount, destination or action changes after preview. | Use cases (use-case register) | Built | `core/tests/test_mail_compose.py`, `core/tests/test_actions.py`, `core/tests/test_action_sweep.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/actions.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py` | Recipient, date, event, payload and action changes are refused; a spend with an amount and a destination is refused if either changes, and the approved payload completes once (`test_actions.py`, `test_action_sweep.py`). |
 | UC-L13 | Actions, connectors and agents | An external side effect has an exact preview, an approval receipt, an idempotency key and an outcome receipt. | Use cases (use-case register) | Built | `core/tests/test_mail_compose.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/web_task.py` | `mail.send` is tested end to end: exact preview, approval receipt on disk, idempotency key, outcome receipt in the receipt store, and a restart cannot send twice (`test_a_send_leaves_an_approval_receipt_and_an_outcome_receipt_on_disk_and_a_restart_never_sends_twice`). Browser acts use the same gateway path. |
-| UC-L29 | Actions, connectors and agents | A purchase, booking or payment shows the vendor, item or service, price, terms, date and cancellation conditions before approval. | Use cases (use-case register) | Partly built | `core/tests/test_purchase_quote.py`; `core/tests/test_booking_quote.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/booking_quote.py`, `core/src/atlas_core/purchase_quote.py`, `core/src/atlas_core/web_task.py` | Purchase and booking quotes and approved web acts are built; the full terms preview is not verified. |
+| UC-L29 | Actions, connectors and agents | A purchase, booking or payment shows the vendor, item or service, price, terms, date and cancellation conditions before approval. | Use cases (use-case register) | Built | `core/tests/test_purchase_terms.py`; `core/tests/test_purchase_quote.py`; `core/tests/test_booking_quote.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/booking_quote.py`, `core/src/atlas_core/purchase_quote.py`, `core/src/atlas_core/web_task.py` | The purchase preview shows vendor, item, quantity, price with fees, return terms, delivery date, destination and cancellation; a quote with unknown cancellation terms is unavailable and not offered (test_purchase_terms.py). The booking quote shows provider, itinerary (which carries the dates), price, travellers and refund terms, and is re-checked at approval (test_booking_quote.py). |
 | PRD-4-18 | Actions, connectors and agents | Discover and fetch rather than duplicate indexes: prefer provider-native search or narrow read APIs for mail, calendar, tasks, cloud files, work systems, finance and home devices. | PRD §4.9 | Partly built | `core/tests/test_mail_search.py` code: `core/src/atlas_core/mail_search.py` | Mail search uses an encrypted local index of attachment text (owner decision D-1), which departs from this rule for attachments. |
 | PRD-4-19 | Actions, connectors and agents | Provider connections use desktop OAuth with PKCE, read-only scopes by default, secrets in the Keychain, lookups bound to the exact authorised connection, and results rejected after revocation. | PRD §4.9 | Blocked |  | Needs the owner's Google OAuth client ID for Gmail (MAIL-09). |
 | PRD-4-20 | Actions, connectors and agents | The model is local and replaceable; the approved signed MLX pack is the release baseline; no hosted model is selected automatically. | PRD §4.9 | Not built |`core/tests/test_frozen_upgrade.py`, `core/tests/test_gguf_runtime.py`, `core/tests/test_mlx_runtime.py`, `core/tests/test_model_pack.py`, `core/tests/test_model_pack_offline.py` code: `core/src/atlas_core/frozen_upgrade.py`, `core/src/atlas_core/gguf_runtime.py`, `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/model_pack.py`|  |
@@ -308,5 +308,5 @@ In scope (excluding Dropped): **205**. Built: **68** of 205.
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | TRV-01 | Travel | Compare trips and journey costs, not only ticket prices. | Owner inventory (20 Dec 2026); PRD §3.8 | Partly built | `core/tests/test_trip_compare.py`, `core/tests/test_trip_compare_module.py`, `core/tests/test_legacy_packing_import.py` code: `core/src/atlas_core/trip_compare.py`,, `core/src/atlas_core/packing.py`|  |
-| TRV-02 | Travel | Prepare a booking quote with its exact selection before any booking or payment. | Owner inventory (20 Dec 2026); UC-L29 | Partly built | `core/tests/test_booking_quote.py`, `core/tests/test_booking_workflow_module.py` code: `core/src/atlas_core/booking_quote.py`,, `core/src/atlas_core/booking_workflow.py`| No booking is placed without exact approval (CON-06). |
+| TRV-02 | Travel | Prepare a booking quote with its exact selection before any booking or payment. | Owner inventory (20 Dec 2026); UC-L29 | Built | `core/tests/test_booking_quote.py`, `core/tests/test_booking_workflow_module.py`, `core/tests/test_purchase_terms.py` code: `core/src/atlas_core/booking_quote.py`, `core/src/atlas_core/booking_workflow.py` | The booking quote is exact and signed, refuses unknown fees and expired quotes, and is re-checked at the booking approval; nothing is booked without that approval (test_booking_quote.py, test_booking_workflow_module.py). |
 
