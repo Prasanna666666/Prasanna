@@ -130,3 +130,29 @@ def test_a_line_matches_only_when_every_word_is_on_it_independent_of_the_index(f
     ]
     assert ("invoice.txt", 1) not in [(h.file, h.line) for h in search(folder, "boiler service").hits]
     assert [(h.file, h.line) for h in search(folder, "total euro").hits] == reference
+
+
+def test_document_search_matches_whole_words_and_supports_complex_queries(tmp_path):
+    from atlas_search import search
+
+    (tmp_path / "a.txt").write_text("the rent is due\nthe current account\nboiler service and gas bill\nelectric invoice\n", encoding="utf-8")
+    assert [h.excerpt for h in search(tmp_path, "rent").hits] == ["the rent is due"]  # "current" is not "rent"
+    assert [h.excerpt for h in search(tmp_path, "boiler OR electric").hits] == [
+        "boiler service and gas bill",
+        "electric invoice",
+    ]
+    assert [h.excerpt for h in search(tmp_path, "(gas OR invoice) -electric").hits] == ["boiler service and gas bill"]
+    assert [h.excerpt for h in search(tmp_path, '"gas bill"').hits] == ["boiler service and gas bill"]
+    assert [h.excerpt for h in search(tmp_path, "cur*").hits] == ["the current account"]
+
+
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [("boiler OR", "needs something after it"), ('"unclosed', "not closed"), ("(gas", "not closed"), ("   ", "Type a word")],
+)
+def test_a_malformed_document_search_is_refused_with_the_reason(tmp_path, query, reason):
+    from atlas_search import search
+
+    (tmp_path / "a.txt").write_text("gas\n", encoding="utf-8")
+    result = search(tmp_path, query)
+    assert result.state == "refused" and reason in result.reason and result.hits == []

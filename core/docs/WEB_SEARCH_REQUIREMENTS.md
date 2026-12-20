@@ -10,10 +10,10 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 
 ## Search behaviour
 - R5. Case-insensitive; Unicode-aware (casefold), so accents and non-Latin text match their own words.
-- R6. A query matches a line when every query word appears in that line (order free).
+- R6. A query matches a line when its words match whole words on that line (order free). Changed 20 Dec 2026 from substring matching: "rent" no longer matches "current". Complex queries use the same language as photo search (`core/tools/atlas_query.py`): AND by default, uppercase OR, parentheses, `-exclude`, `"exact phrase"`, prefix `word*`.
 - R7. Each result gives: file name, line number, and the full matching line as the excerpt.
 - R8. Results are ordered by file name, then line number. Same input gives the same output.
-- R9. An empty or whitespace-only query returns nothing and says so.
+- R9. An empty or whitespace-only query is refused with a reason on the page. A malformed query (unclosed quote or bracket, dangling OR, empty group) is refused with the reason, never silently matched.
 - R10. Queries longer than 300 characters are refused.
 
 ## Accuracy
@@ -82,3 +82,11 @@ Open (not built, and why):
 - **People recognition**: needs a face model and an explicit consent decision from the owner (who may be recognised, where the data is kept, how it is removed). Not built without that decision. Recorded as an open owner decision.
 - **Mac speed and accuracy**: not measured on the owner's Mac. The numbers in this file are from this Linux machine.
 - **Hosted CI**: the new modules have local tests only (105 passing in the photo, query, search and web modules, 1 explicit public-internet test skipped by design).
+
+## Document search: complex queries, speed and robustness (20 Dec 2026, Linux)
+
+- Accuracy: whole-word matching (R6), so common short words no longer match inside longer words.
+- Complex queries: AND, OR, groups, exclusions, exact phrases and prefixes; malformed queries are refused with the reason.
+- Speed, measured here on 5,000 synthetic text files (200,000 lines, direct search, no index): one word 0.73 s; two words 0.80 s; OR 0.85 s; a complex query with groups, exclusion, phrase and prefix 1.03 s. These are direct reads on every search (R19). They are not measured on PDF or Word files at this scale.
+- Robustness: the page shows at most 200 matching lines and always states the total. Before this change a common word returned 112,815 lines to one page.
+- Not changed: no index and no saved text (R19). Saved text for PDF and Word files would need an owner decision, because it stores data between searches.

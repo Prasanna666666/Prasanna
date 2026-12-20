@@ -540,3 +540,21 @@ def test_wikipedia_workflow_signed_single_fixed_query_cancellation_and_no_query_
         assert core.action_gateway.verify_audit()
     finally:
         world.close()
+
+
+def test_a_search_with_many_matches_shows_a_bounded_page_and_states_the_total(tmp_path):
+    from atlas_search import search as folder_search
+    from atlas_web import MAX_SHOWN_HITS, render_results
+
+    (tmp_path / "many.txt").write_text("\n".join(f"gas line {i}" for i in range(MAX_SHOWN_HITS + 50)), encoding="utf-8")
+    body = render_results("gas", folder_search(tmp_path, "gas"))
+    assert body.count("<li><strong>") == MAX_SHOWN_HITS
+    assert f"Showing the first {MAX_SHOWN_HITS} of {MAX_SHOWN_HITS + 50} matching lines" in body
+
+
+def test_a_refused_search_page_shows_the_reason(tmp_path):
+    from atlas_search import search as folder_search
+    from atlas_web import render_results
+
+    body = render_results("boiler OR", folder_search(tmp_path, "boiler OR"))
+    assert "Search not run" in body and "needs something after it" in body

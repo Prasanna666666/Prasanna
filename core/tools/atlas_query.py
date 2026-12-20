@@ -188,10 +188,19 @@ def _evaluate(node, folded: str, tokens: set[str]) -> bool:
     return any(_evaluate(item, folded, tokens) for item in node.items)
 
 
+def compile_query(query: str):
+    """Parse once and return a function that tests one line of text. Raises QueryError if malformed."""
+    if not query.strip():
+        return lambda text: True
+    tree = parse(query)
+
+    def test(text: str) -> bool:
+        folded = text.casefold()
+        return _evaluate(tree, folded, set(_WORD.findall(folded)))
+
+    return test
+
+
 def matches(query: str, text: str) -> bool:
     """True when `text` satisfies the query. An empty query matches everything. Raises QueryError if malformed."""
-    if not query.strip():
-        return True
-    tree = parse(query)
-    folded = text.casefold()
-    return _evaluate(tree, folded, set(_WORD.findall(folded)))
+    return compile_query(query)(text)

@@ -45,6 +45,7 @@ from atlas_search import search as folder_search  # noqa: E402
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
 MAX_UPLOAD = 20 * 1024 * 1024
+MAX_SHOWN_HITS = 200  # the page shows at most this many matching lines; the total is always stated
 ALLOWED = {".txt", ".md", ".pdf", ".docx"}
 COOKIE = "atlas_token"
 
@@ -79,11 +80,11 @@ class Site:
 
 def render_results(query: str, result) -> str:
     if result.state == "refused":
-        return f"<h2>Results for “{html.escape(query)}”</h2><p>Enter a shorter search (up to 300 characters).</p>"
-    items = (
-        "".join(f"<li><strong>{html.escape(h.file)}</strong>, {h.where} {h.line}<br>{html.escape(h.excerpt)}</li>" for h in result.hits)
-        or "<li>No matches.</li>"
-    )
+        return f"<h2>Results for “{html.escape(query)}”</h2><p role='alert'><strong>Search not run:</strong> {html.escape(result.reason)}</p>"
+    shown = result.hits[:MAX_SHOWN_HITS]
+    items = "".join(f"<li><strong>{html.escape(h.file)}</strong>, {h.where} {h.line}<br>{html.escape(h.excerpt)}</li>" for h in shown) or "<li>No matches.</li>"
+    if len(result.hits) > MAX_SHOWN_HITS:
+        items += f"<li><em>Showing the first {MAX_SHOWN_HITS} of {len(result.hits)} matching lines. Add words or use quotes to narrow the search.</em></li>"
     notes = ""
     if result.unreadable:
         notes += "<p><small>Could not read as text: " + html.escape(", ".join(result.unreadable)) + "</small></p>"

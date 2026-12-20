@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from atlas_query import QueryError, compile_query
+
 ALLOWED = (".txt", ".md", ".pdf", ".docx")
 MAX_WORD_XML_BYTES = 50 * 1024 * 1024  # uncompressed size limit for the document text (guards against zip bombs)
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -25,6 +27,7 @@ class Hit:
 class Result:
     state: str  # "results" | "no_results" | "partial" | "refused"
     hits: list[Hit] = field(default_factory=list)
+    reason: str = ""  # why a search was refused (shown to the owner)
     unreadable: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
 
@@ -99,9 +102,15 @@ def _text_units(path: Path) -> list[tuple[int, str, str]] | None:
 
 
 def search(folder: Path, query: str) -> Result:
-    words = query.casefold().split()
-    if not words or len(query) > MAX_QUERY_CHARS:
-        return Result("refused")
+    """Lines matching the query (atlas_query syntax: words, OR, groups, -exclude, "phrases", prefix*). Whole words."""
+    if not query.strip():
+        return Result("refused", reason="Type a word to search for.")
+    if len(query) > MAX_QUERY_CHARS:
+        return Result("refused", reason=f"The search is longer than {MAX_QUERY_CHARS} characters. Shorten it.")
+    try:
+        test = compile_query(query)
+    except QueryError as error:
+        return Result("refused", reason=str(error))
     result = Result("no_results")
     for path in _files(folder):
         rel = path.relative_to(folder).as_posix()
@@ -113,7 +122,7 @@ def search(folder: Path, query: str) -> Result:
             result.unreadable.append(rel)
             continue
         for number, line, kind in units:
-            if all(word in line.casefold() for word in words):
+            if test(line):
                 result.hits.append(Hit(rel, number, line, kind))
     if result.hits:
         result.state = "results"
