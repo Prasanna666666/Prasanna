@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 21 | 8 | 15 | 1 | 0 |
+| Actions, connectors and agents | 45 | 22 | 7 | 15 | 1 | 0 |
 | Finance and health | 11 | 7 | 2 | 2 | 0 | 0 |
 | Life domains | 8 | 4 | 2 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 7 | 1 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **81** | **39** | **82** | **3** | **6** |
+| **All** | **211** | **82** | **38** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **81** of 205.
+In scope (excluding Dropped): **205**. Built: **82** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -118,7 +118,7 @@ In scope (excluding Dropped): **205**. Built: **81** of 205.
 | UC-011 | Actions, connectors and agents | When a source is unavailable or revoked, stop using it at once, clear dependent cache and context, and explain the limit. | Use cases (use-case register) | Partly built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connector_transport.py`, `core/src/atlas_core/macos.py` | A revoked or failed connector stops acting at once (test_connectors.py: disconnect, failed check, failed relink). Clearing dependent caches and context is specified only for the Mac sources (macos.py), which are dropped (MAC-DROP-02); connectors hold no cache. Blocker (owner decision): re-scope this row to the connectors, or close it as Dropped with the Mac sources. |
 | UC-033 | Actions, connectors and agents | Continue a durable task on iOS without duplicate actions or exposing data to an untrusted device. | Use cases (use-case register) | Not built |  | Future client (PRD-3-03). |
 | UC-037 | Actions, connectors and agents | Run a location trigger only when the owner has enabled it, with the permission and battery implications disclosed. | Use cases (use-case register) | Not built |  |  |
-| UC-038 | Actions, connectors and agents | Watch a connected source at a visible cadence and budget, deduplicate changes, and stop at once on disconnect. | Use cases (use-case register) | Partly built | `core/tests/test_browser_watchers.py`, `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/browser.py`, `core/src/atlas_core/watchers.py` |  |
+| UC-038 | Actions, connectors and agents | Watch a connected source at a visible cadence and budget, deduplicate changes, and stop at once on disconnect. | Use cases (use-case register) | Built | `core/tests/test_connector_watch.py`; `core/tests/test_watch_preparation.py`; `core/tests/test_finance_watcher.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/browser.py`, `core/src/atlas_core/watchers.py` | A watch runs at its visible cadence and within its daily budget; a change is reported once; pausing, revoking or disconnecting a source stops reads at once, and a late reply after disconnect is discarded (test_connector_watch.py, test_watch_preparation.py, test_briefing_watchers.py, test_finance_watcher.py; 83 passed). |
 | UC-043 | Actions, connectors and agents | Detect a changed account or connector identity and do not silently bind a different account. | Use cases (use-case register) | Not built |  |  |
 | UC-L02 | Actions, connectors and agents | The first Ask needs no source scan or connector; source scope is explained in plain language. | Use cases (use-case register) | Not built |  |  |
 | UC-L19 | Actions, connectors and agents | Revoked permission is enforced at the next read or model boundary and dependent caches and tasks are invalidated. | Use cases (use-case register) | Partly built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connector_transport.py`, `core/src/atlas_core/macos.py` | Revocation is enforced at the next check or act (test_connectors.py, test_actions.py revoked-connector tests). The invalidation of dependent caches and tasks is specified only for the Mac sources (macos.py), which are dropped (MAC-DROP-02). Blocker (owner decision): as UC-011. |
