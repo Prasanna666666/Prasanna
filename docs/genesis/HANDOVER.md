@@ -305,6 +305,7 @@ Owner directed finalisation of development throughput improvements. Follow [DELI
 ## Current state (20 Dec 2026)
 - **Count of record (decided 20 Dec 2026 by the owner's delegation; recorded here):** the acceptance register (`core/docs/acceptance_register.json`) is the one total: 232 criteria, 218 in scope. Measured: implementation 43/218 (19.7%); review 35/218 (16.1%, historical Codex verdicts only). R21–R34 in `core/docs/WEB_SEARCH_REQUIREMENTS.md` are built and tested on synthetic data and are not scored in the register; they are listed separately until the owner decides whether to add them. Stages 3 and 4–8 are not accepted.
 - Mail, sign-in, browser and desktop work since the earlier restart point is recorded in `core/docs/WEB_SEARCH_REQUIREMENTS.md` (R21–R34), with tests and status there.
+- Plain feature status, with test counts: `core/docs/FEATURE_STATUS.md` (the owner's headline; the acceptance register is no longer the headline).
 - Live status (counts, test totals, PR and hosted CI): `core/docs/STATUS.md`, `core/docs/PROGRESS_TRACKER.md`, `core/docs/PR_AND_CI_STATUS.md`.
 - Acceptance register (`core/docs/acceptance_register.json`) and its scores are unchanged: scores stay pinned to revision `3717bed` until the baseline is agreed.
 - The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged.
