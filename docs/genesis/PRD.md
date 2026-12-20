@@ -183,4 +183,4 @@ These clarifications supersede conflicting earlier baseline wording:
 These are target requirements, not claims that implementation, connector access or target-Mac verification is complete.
 
 ## Addendum (20 Dec 2026)
-Requirements added after this document's last revision are listed in `core/docs/WEB_SEARCH_REQUIREMENTS.md`, R21–R34 (mail search and attachments, drafts and approved send, mail and desktop connectors, browser sign-in and site rules, public-site check, web tasks). This addendum does not change any earlier requirement.
+Requirements added after this document's last revision are listed in `docs/REQUIREMENTS.md` (the one requirements source), rows MAIL, DSK, BRW, CON, WEB and SRC; formerly R21–R34 (mail search and attachments, drafts and approved send, mail and desktop connectors, browser sign-in and site rules, public-site check, web tasks). This addendum does not change any earlier requirement.

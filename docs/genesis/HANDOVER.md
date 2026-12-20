@@ -29,10 +29,7 @@ The owner’s Mac is not used. Deferred release evidence is still tracked separa
 3. [UI/UX specification](UI_UX_SPECIFICATION.md) — canonical everyday experience and interaction design.
 4. [Target architecture](TARGET_ARCHITECTURE.md) — system boundaries and sole delivery roadmap (§11).
 5. [Use-case register](USE_CASE_REGISTER.md) — scenarios and integration capability expectations.
-6. [PRD conformance](PRD_CONFORMANCE.md) — requirement-by-requirement implementation status.
-7. [Use-case conformance](USE_CASE_CONFORMANCE.md) — UC-001–055 and UC-L01–L30 evidence/gap matrix.
-8. [Implementation conformance audit](IMPLEMENTATION_CONFORMANCE.md) — exact evidence boundary and remaining code-to-document trace.
-9. [Review coverage reconciliation](REVIEW_COVERAGE_RECONCILIATION.md) — PR review-thread and path coverage ledger.
+6. Requirement status: [`docs/REQUIREMENTS.md`](../REQUIREMENTS.md), the one source of truth.
 10. [Delivery protocol](DELIVERY_PROTOCOL.md) — roles, change control and acceptance rules.
 
 ## Product baseline
@@ -303,10 +300,7 @@ Owner directed finalisation of development throughput improvements. Follow [DELI
 - Continue on this draft PR: finish developer-side confinement and remaining independent review. The approved signed production model and real-Mac installation, permissions, Mail, accessibility, performance and recovery checks remain release gates. Use the [owner checklist](../../core/docs/OWNER_ACCEPTANCE_CHECKLIST.md); do not conflate an archive upload with product acceptance.
 
 ## Current state (20 Dec 2026)
-- **Count of record (decided 20 Dec 2026 by the owner's delegation; recorded here):** the acceptance register (`core/docs/acceptance_register.json`) is the one total: 232 criteria, 218 in scope. Measured: implementation 43/218 (19.7%); review 35/218 (16.1%, historical Codex verdicts only). R21–R34 in `core/docs/WEB_SEARCH_REQUIREMENTS.md` are built and tested on synthetic data and are not scored in the register; they are listed separately until the owner decides whether to add them. Stages 3 and 4–8 are not accepted.
-- Mail, sign-in, browser and desktop work since the earlier restart point is recorded in `core/docs/WEB_SEARCH_REQUIREMENTS.md` (R21–R34), with tests and status there.
-- Plain feature status, with test counts: `core/docs/FEATURE_STATUS.md` (the owner's headline; the acceptance register is no longer the headline).
-- Live status (counts, test totals, PR and hosted CI): `core/docs/STATUS.md`, `core/docs/PROGRESS_TRACKER.md`, `core/docs/PR_AND_CI_STATUS.md`.
-- Acceptance register (`core/docs/acceptance_register.json`) and its scores are unchanged: scores stay pinned to revision `3717bed` until the baseline is agreed.
+- **One requirements source (owner direction, 20 Dec 2026):** `docs/REQUIREMENTS.md` is the only requirements document. Counts are generated from it by `scripts/requirements_status.py`. The acceptance register, tracker, conformance matrices and status files were deleted as redundant.
+- Live PR and hosted CI status: `core/docs/PR_AND_CI_STATUS.md`.
 - The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged.
 - Open: R21–R34 are built and tested here on synthetic data; they are not yet scored in the acceptance register.

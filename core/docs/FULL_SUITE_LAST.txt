@@ -1,1 +1,0 @@
-Full core suite on tree f78cd036 (run 9 min 30 s, started before the device-guard fix in 0bb1ca9a): 4122 passed, 1 failed (tests/test_devices.py internet-binding guard, since fixed in 0bb1ca9a; test_devices.py now passes 11/11), 20 skipped. EXIT 1.

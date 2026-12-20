@@ -17,7 +17,7 @@ Stays draft and unmerged (CLAUDE.md).
 
 **Hosted checks on `f78cd036`** (PR head at 20 Dec 2026, read after the push): `web` passed; the other 18 checks were still running or queued when read, including `core (3.11)`, `core (3.13)`, `kit`, `library`, `check`, `security`, `images`, `atlas`, `core-failure-paths`, `startup`, `app`, `ios`, `mac-ui`, `macos` and `macos-mlx`. Mac jobs are not gates (CLAUDE.md, 20 Dec). Results will be recorded here when they finish. No pass is claimed beyond `web`.
 
-**Local full core suite:** run on tree `f78cd036`: 4,122 passed, 1 failed (the device guard, since fixed in `0bb1ca9a`), 20 skipped, recorded in `core/docs/FULL_SUITE_LAST.txt`. It is not exact-head evidence for `19877426`.
+**Local full core suite:** run on tree `f78cd036`: 4,122 passed, 1 failed (the device guard, since fixed in `0bb1ca9a`), 20 skipped. It is not exact-head evidence for `19877426`.
 
 **Failures on `f78cd036`:** `core (3.11)` failed on 12 mypy errors in new mail, browser, site-session and loopback bridge code (fixed in `19877426`, where mypy passes on 158 files). `security` also failed; its cause is not yet identified from the logs, so it is open.
 
