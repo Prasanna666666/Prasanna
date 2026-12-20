@@ -58,7 +58,7 @@ def page(cases: dict[str, str], result: dict | None) -> bytes:
         "a{color:#0b5cad}</style></head><body><h1>Atlas demo</h1>"
         "<p><em>Synthetic data and a scripted model. Not the product: the model is a stand-in, and only these questions have answers.</em></p>"
         f"<h2>Questions</h2><ul>{items}</ul>{shown}</body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def make_handler(world, cases):
