@@ -30,11 +30,11 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 2 | 8 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
-| Security and privacy | 11 | 6 | 2 | 3 | 0 | 0 |
+| Security and privacy | 11 | 7 | 1 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **66** | **54** | **82** | **3** | **6** |
+| **All** | **211** | **67** | **53** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **66** of 205.
+In scope (excluding Dropped): **205**. Built: **67** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -191,7 +191,7 @@ In scope (excluding Dropped): **205**. Built: **66** of 205.
 | UC-045 | Security and privacy | The owner writes and reviews an encrypted emergency packet for a trusted person, who reads only that snapshot; Atlas never sends it or grants live access. | Use cases (use-case register) | Partly built | `core/tests/test_emergency_packet.py` code: `core/src/atlas_core/emergency_packet.py` | The encrypted packet is built and tested here; the owner-facing flow and the recipient reader are not tested here. |
 | UC-L06 | Security and privacy | A corrupt or malicious file is parsed in a sandbox under resource limits and reported as needs-attention. | Use cases (use-case register) | Built | `core/tests/test_document_worker.py`; `core/tests/test_documents.py` code: `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/sandbox.py` | The parser runs in a separate process: a stalled one is cut off, its output is capped, sockets are refused, and a page marked unreadable yields no text (test_document_worker.py). Unreadable files are reported explicitly (test_documents.py). |
 | UC-L16 | Security and privacy | On device loss, device access is revoked, local data is protected and stale remote sessions are prevented. | Use cases (use-case register) | Not built |`core/tests/test_device_backup.py`, `core/tests/test_sync.py` code: `core/src/atlas_core/device_backup.py`, `core/src/atlas_core/sync.py`|  |
-| UC-L27 | Security and privacy | Model access follows the owner's local policy; logs, caches and external disclosure are minimised. | Use cases (use-case register) | Partly built | `core/tests/test_redaction.py`, `core/tests/test_mail_selected_review.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/service.py`,, `core/src/atlas_core/attachment_answer.py`|  |
+| UC-L27 | Security and privacy | Model access follows the owner's local policy; logs, caches and external disclosure are minimised. | Use cases (use-case register) | Built | `core/tests/test_intelligence.py`; `core/tests/test_redaction.py`; `core/tests/test_mail_selected_review.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/attachment_answer.py` | The gate is the only door to the model, and the gateway opens no network connection; policy is checked after load and before fallback; each routing event is content-free with a closed reason (test_intelligence.py); no content reaches logs (test_redaction.py). |
 | UC-L28 | Security and privacy | A web page is untrusted data; it cannot widen permissions, approve actions or cause sending. | Use cases (use-case register) | Built | `core/tests/test_actions.py`; `core/tests/test_browser_watchers.py`; `core/tests/test_browser_live_actions.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/web_task.py`, `core/src/atlas_core/browser.py`, `core/src/atlas_core/actions.py` | Page text is untrusted: its suggested actions are proposed as untrusted content and refused; a page that sends by itself is refused; every act needs the owner approval (test_browser_watchers, test_browser_live_actions, test_actions). |
 
 ### Product and experience
