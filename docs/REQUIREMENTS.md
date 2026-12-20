@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 9 | 2 | 3 | 0 | 0 |
-| Product and experience | 42 | 7 | 10 | 21 | 0 | 4 |
+| Product and experience | 42 | 8 | 9 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **91** | **29** | **82** | **3** | **6** |
+| **All** | **211** | **92** | **28** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **91** of 205.
+In scope (excluding Dropped): **205**. Built: **92** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -203,7 +203,7 @@ In scope (excluding Dropped): **205**. Built: **91** of 205.
 | PRD-P03 | Product and experience | Facts are grounded in source data or deterministic tools; uncertainty and missing evidence are explicit. | PRD §2.3 | Built | `core/tests/test_finance_calc.py`; `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Answers are checked against their cited evidence for figures, dates and claims, and uncertainty or missing evidence is stated as such (test_evidence_answer.py); exact finance arithmetic is checked by code (test_finance_calc.py). |
 | PRD-P04 | Product and experience | Chat, voice, dashboard, notifications, approvals and history share context and identity. | PRD §2.4 | Not built |  |  |
 | PRD-P05 | Product and experience | Useful context can be retained, reviewed, corrected, expired and deleted under owner control. | PRD §2.5 | Not built |  | See UC-028 and UC-051. |
-| PRD-P06 | Product and experience | Atlas may monitor and prepare work proactively, but consequential actions require the configured approval policy. | PRD §2.6 | Partly built | `core/tests/test_actions.py`, `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/watchers.py` | Approval gating exists (CON-04); proactive monitoring does not. |
+| PRD-P06 | Product and experience | Atlas may monitor and prepare work proactively, but consequential actions require the configured approval policy. | PRD §2.6 | Built | `core/tests/test_watch_preparation.py`; `core/tests/test_connector_watch.py`; `core/tests/test_actions.py`; `core/tests/test_action_sweep.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py`, `core/src/atlas_core/actions.py` | Watchers monitor the owner's permitted sources and prepare the exact changed records, at most once a day (test_watch_preparation.py); pausing or revoking stops reads (test_connector_watch.py). Every consequential action still needs the owner approval of its exact payload, and the sweep confirms the closed list (test_actions.py, test_action_sweep.py). |
 | PRD-P07 | Product and experience | Domain capabilities are internal modules of one application, testable and coordinated through stable contracts. | PRD §2.7 | Built | `core/tests/test_architecture.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/api.py` | The domain modules are internal to one application (the local website and its core API), coordinated through the typed contracts, and tested as modules (test_architecture.py, test_domains.py). The Mac app is dropped, so the website is the single application. |
 | PRD-P08 | Product and experience | No single model family, runtime or vendor defines the product. | PRD §2.8 | Not built |  |  |
 | PRD-P09 | Product and experience | Important facts, recommendations and actions are traceable to evidence and execution records. | PRD §2.9 | Partly built | `core/tests/test_traceability.py`; `core/tests/test_evidence_answer.py`; `core/tests/test_mail_compose.py` code: `core/src/atlas_core/evidence.py`, `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/memory.py`, `core/src/atlas_core/actions.py` | Facts trace to their source and location, cited answers to their evidence, and actions to their audit entry and receipt (test_traceability.py, test_evidence_answer.py). Blocker (owner decision): recommendations are not a built feature, so nothing defines what to trace for them. The owner must define that feature. |
