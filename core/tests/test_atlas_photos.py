@@ -161,3 +161,16 @@ def test_the_saved_cache_is_reused_and_pruned_when_a_photo_is_deleted(tmp_path, 
     ap.fast_content_search(tmp_path, "red")
     assert len(ap.load_cache(tmp_path)) == 2  # the deleted photo's saved data is gone
     assert not any(p.name.startswith(".") for p in tmp_path.glob("c*"))
+
+
+def test_complex_text_queries_phrases_exclusions_and_whole_words():
+    from atlas_photos import matches
+
+    assert matches("boiler service", "Boiler service 14 March")  # every word, any order
+    assert not matches('"boiler service"', "boiler 14 service")  # the quoted phrase must appear as written
+    assert matches('"boiler service"', "Boiler service 14 March")
+    assert not matches("boiler -gas", "boiler gas")  # an excluded word rules the line out
+    assert matches("boiler -gas", "boiler oil")
+    assert matches('"exact phrase" -x', "exact phrase here")  # -x excludes the word x, not the letters inside "exact"
+    assert matches("beach holiday", "beach_holiday.jpg")  # file names split at punctuation
+    assert not matches("serv", "service")  # whole words: a fragment is not a match

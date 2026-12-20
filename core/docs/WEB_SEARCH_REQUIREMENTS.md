@@ -52,3 +52,7 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 - Measured (this machine): 200 photos, first search 3.7 s (builds the cache); later searches 0.10 s. Text-in-picture OCR, first build about 0.4 s per photo.
 - Deleted photos are removed from the cache at the next search.
 - Results of CLIP search are ranked guesses, not exact matches.
+
+## Photos measured again (20 Dec 2026, this machine, small 224-px photos)
+- Content search, CLIP: 1,000 photos cold 5.3 s, cached 0.29 s. 5,000 photos cold 5.9 s, cached 1.16 s. Cached and fresh results identical (checked).
+- Query syntax (name and text searches): words must all appear as whole words; "quoted text" must appear as written; -word excludes a whole word. Content search takes one phrase.

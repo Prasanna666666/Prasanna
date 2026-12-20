@@ -81,7 +81,6 @@ def _taken(path: Path) -> tuple[str, str, str]:
 
 def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "", text: str = "") -> PhotoResult:
     """Photos whose name contains every word of `query`, dated between `since` and `until` (ISO dates, inclusive), of file type `kind`."""
-    words = query.casefold().split()
     if len(query) > MAX_QUERY_CHARS:
         return PhotoResult("refused", [], [], [])
     result = PhotoResult("no_results", [], [], [])
@@ -95,7 +94,7 @@ def search(folder: Path, query: str = "", since: str = "", until: str = "", kind
         except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
             result.unreadable.append(rel)
             continue
-        if words and not all(w in rel.casefold() for w in words):
+        if query and not matches(query, rel):
             continue
         if (since and taken[:10] < since) or (until and taken[:10] > until) or (kind and file_kind != kind.casefold()):
             continue
@@ -252,7 +251,35 @@ def fast_text_search(folder: Path, text: str, **filters) -> list[Photo]:
     """Photos whose written text contains every word of `text`, using saved OCR results (each photo is read once)."""
     photos = search(folder, **filters).photos
     cache = load_cache(folder)
-    words = text.casefold().split()
-    matches = [p for p in photos if any(all(w in line.casefold() for w in words) for line in _ocr_for(folder, p, cache))]
+    hits = [p for p in photos if any(matches(text, line) for line in _ocr_for(folder, p, cache))]
     save_cache(folder, cache, {p.digest for p in search(folder).photos})
-    return matches
+    return hits
+
+
+def _parse(query: str) -> tuple[list[str], list[str]]:
+    """(required, excluded). Quoted text is an exact phrase; a bare word must appear; a word prefixed by - must not appear."""
+    import shlex
+
+    required: list[str] = []
+    excluded: list[str] = []
+    for token in shlex.split(query.casefold()) if query.count('"') % 2 == 0 else query.casefold().replace('"', "").split():
+        if token.startswith("-") and len(token) > 1:
+            excluded.append(token[1:])
+        else:
+            required.append(token)
+    return required, excluded
+
+
+def _has(term: str, folded: str, tokens: set[str]) -> bool:
+    """A quoted phrase must appear as text; a single word must appear as a whole word (not inside another word)."""
+    return term in folded if " " in term else term in tokens
+
+
+def matches(query: str, text: str) -> bool:
+    """True when `text` satisfies the query: every required word or phrase is present and no excluded one is."""
+    import re
+
+    required, excluded = _parse(query)
+    folded = text.casefold()
+    tokens = set(re.findall(r"[^\W_]+", folded))
+    return all(_has(t, folded, tokens) for t in required) and not any(_has(t, folded, tokens) for t in excluded)
