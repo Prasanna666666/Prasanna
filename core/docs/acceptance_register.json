@@ -5325,6 +5325,36 @@
             "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_malformed_search_shows_the_reason",
             "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_a_full_scan_saves_a_record_per_photo_and_a_second_scan_reuses_them",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_a_stop_keeps_the_chunks_already_finished",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_a_label_is_added_removed_and_follows_a_renamed_file",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_the_library_page_shows_status_counts_and_proposals",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_labels_show_in_search_and_can_be_filtered",
+            "proves": "checkpoint"
           }
         ]
       },
@@ -7028,6 +7058,36 @@
             "kind": "test",
             "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_malformed_search_shows_the_reason",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_a_full_scan_saves_a_record_per_photo_and_a_second_scan_reuses_them",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_a_stop_keeps_the_chunks_already_finished",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_a_label_is_added_removed_and_follows_a_renamed_file",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_the_library_page_shows_status_counts_and_proposals",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "ref": "core/tests/test_atlas_index.py::test_labels_show_in_search_and_can_be_filtered",
             "proves": "checkpoint"
           }
         ]
