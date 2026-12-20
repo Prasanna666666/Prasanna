@@ -60,7 +60,7 @@ def design_sections() -> int:
 
 
 def test_functions() -> int:
-    return sum(len(re.findall(r"^def test_", p.read_text(encoding="utf-8"), re.M)) for p in (CORE / "tests").glob("*.py"))
+    return sum(len(re.findall(r"^def test_", p.read_text(encoding="utf-8"), re.MULTILINE)) for p in (CORE / "tests").glob("*.py"))
 
 
 def website_results() -> tuple[int, int, int]:
