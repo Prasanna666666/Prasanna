@@ -144,3 +144,12 @@ def test_sort_and_filter(mailbox):
     assert [h["id"] for h in ms.run(mailbox, "example", filters=ms.Filters(since="2026-04-01", until="2026-04-30"))["hits"]] == ["m2"]
     with pytest.raises(ms.MailSearchError):
         ms.run(mailbox, "example", sort="size")
+
+
+def test_an_attachment_cut_at_the_line_cap_is_reported_as_first_lines_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(ms, "MAX_LINES_PER_ATTACHMENT", 3)
+    body = "\n".join(f"line {n}" for n in range(1, 6)) + "\nneedle beyond the cap"
+    box = [message("big", "alice@example.invalid", "2026-06-01T09:00:00Z", "Long", "short body", [("long.txt", "text/plain", body.encode())])]
+    out = ms.run(box, "needle", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert out["hits"] == []  # the cut part is not searched
+    assert {"message": "big", "attachment": "long.txt", "reason": "first_lines_only"} in out["not_searched"]

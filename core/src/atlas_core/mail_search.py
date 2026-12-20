@@ -295,8 +295,10 @@ def run(
         if raw is not None and index is not None:
             version = hashlib.sha256(raw).hexdigest()
             for entry in index.ensure(str(message["id"]), version, raw):
+                if entry["status"] != "searched" or entry["reason"]:
+                    # A part that was not searched, or only its first lines, is reported with its reason, never silently.
+                    not_searched.append({"message": str(message["id"]), "attachment": entry["name"], "reason": entry["reason"] or "not_searched"})
                 if entry["status"] != "searched":
-                    not_searched.append({"message": str(message["id"]), "attachment": entry["name"], "reason": entry["reason"]})
                     continue
                 for line in entry["lines"]:
                     if _matches(parsed, line):
