@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 8 | 3 | 3 | 0 | 0 |
-| Product and experience | 42 | 1 | 16 | 21 | 0 | 4 |
-| Quality and reliability | 35 | 1 | 7 | 25 | 0 | 2 |
+| Product and experience | 42 | 2 | 15 | 21 | 0 | 4 |
+| Quality and reliability | 35 | 3 | 5 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 2 | 8 | 0 | 1 | 0 |
 | Search and memory | 16 | 9 | 2 | 5 | 0 | 0 |
 | Security and privacy | 11 | 6 | 2 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **55** | **65** | **82** | **3** | **6** |
+| **All** | **211** | **58** | **62** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **55** of 205.
+In scope (excluding Dropped): **205**. Built: **58** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -200,7 +200,7 @@ In scope (excluding Dropped): **205**. Built: **55** of 205.
 |---|---|---|---|---|---|---|
 | PRD-P01 | Product and experience | Atlas is local-first: personal data and AI inference stay on the owner's devices; no cloud inference and no silent cloud fallback. | PRD §2.1 | Partly built | `core/tests/test_web.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/egress.py`, `core/src/atlas_core/web.py`, `core/tools/atlas_search.py`, `core/tools/atlas_web.py` | The website has no cloud inference path. The local model runtime is not yet the approved MLX pack. |
 | PRD-P02 | Product and experience | Ordinary interactions feel immediate; expensive work is asynchronous and does not freeze the conversation. | PRD §2.2 | Not built |  | No measured latency yet (see PRD-Q01). |
-| PRD-P03 | Product and experience | Facts are grounded in source data or deterministic tools; uncertainty and missing evidence are explicit. | PRD §2.3 | Partly built | `core/tests/test_finance_calc.py`, `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Exact finance arithmetic is code-checked (FIN-01). Model answers are not yet grounded by a general mechanism. |
+| PRD-P03 | Product and experience | Facts are grounded in source data or deterministic tools; uncertainty and missing evidence are explicit. | PRD §2.3 | Built | `core/tests/test_finance_calc.py`; `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Answers are checked against their cited evidence for figures, dates and claims, and uncertainty or missing evidence is stated as such (test_evidence_answer.py); exact finance arithmetic is checked by code (test_finance_calc.py). |
 | PRD-P04 | Product and experience | Chat, voice, dashboard, notifications, approvals and history share context and identity. | PRD §2.4 | Not built |  |  |
 | PRD-P05 | Product and experience | Useful context can be retained, reviewed, corrected, expired and deleted under owner control. | PRD §2.5 | Not built |  | See UC-028 and UC-051. |
 | PRD-P06 | Product and experience | Atlas may monitor and prepare work proactively, but consequential actions require the configured approval policy. | PRD §2.6 | Partly built | `core/tests/test_actions.py`, `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/watchers.py` | Approval gating exists (CON-04); proactive monitoring does not. |
@@ -247,7 +247,7 @@ In scope (excluding Dropped): **205**. Built: **55** of 205.
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | PRD-Q01 | Quality and reliability | Simple questions reach a first useful output in under 2 seconds and a typical answer in under 5 seconds, measured on the target machine. | PRD §6 | Not built |  | Target only; not measured on the target machine. |
-| PRD-Q02 | Quality and reliability | No fabricated facts, figures, source references or action outcomes; high-impact answers need deterministic validation or direct evidence. | PRD §6 | Partly built | `core/tests/test_finance_calc.py`, `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` |  |
+| PRD-Q02 | Quality and reliability | No fabricated facts, figures, source references or action outcomes; high-impact answers need deterministic validation or direct evidence. | PRD §6 | Built | `core/tests/test_evidence_answer.py`; `core/tests/test_finance_calc.py`; `core/tests/test_browser_outcome.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | A figure, date or citation that the cited text does not hold is not emitted as verified; a failed citation becomes a plain refusal; an uncited answer is never verified; a browser act whose outcome is not on its page is reported as not verified (test_evidence_answer.py, test_browser_outcome.py). |
 | PRD-Q03 | Quality and reliability | No cloud inference, no silent egress of personal data, explicit connector permissions and data minimisation. | PRD §6 | Partly built | `core/tests/test_egress.py`, `core/tests/test_designation.py`, `core/tests/test_space_work.py` code: `core/src/atlas_core/egress.py`,, `core/src/atlas_core/designation.py`, `core/src/atlas_core/workspace.py`| The public web gates are off by default (WEB-01). |
 | PRD-Q04 | Quality and reliability | Restart-safe jobs, durable state, idempotent retries, explicit partial and failure states, and recoverable migrations. | PRD §6 | Not built |  |  |
 | PRD-Q05 | Quality and reliability | No up-front indexing of the owner's files or mail; connector lookups and background work do not starve interactive use. | PRD §6 | Partly built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` | Documents are searched on demand (DOC-03). Background work limits are not built. |
@@ -258,7 +258,7 @@ In scope (excluding Dropped): **205**. Built: **55** of 205.
 | PRD-Q10 | Quality and reliability | Exact numbers, calculations, dates, units and logic are produced or checked by deterministic code; the model is never the sole validator. | PRD §6.1 | Built | `core/tests/test_finance_calc.py`, `core/tests/test_exact.py` code: `core/src/atlas_core/finance_calc.py`,, `core/src/atlas_core/exact.py`| Built for finance (FIN-01). |
 | PRD-Q11 | Quality and reliability | Atlas never edits or deploys its own source code autonomously. | PRD §6.1 | Not built |  | Pinned by UC-L30; no self-modification code path exists. |
 | PRD-Q12 | Quality and reliability | Screens show plain-language outcomes; stack traces and internal dumps stay in redacted developer logs. | PRD §6.1 | Not built |  |  |
-| PRD-Q13 | Quality and reliability | Preserve source data and report partial processing honestly; never silently discard, truncate or mark content complete. | PRD §6.1 | Partly built | `core/tests/test_atlas_search.py`, `core/tests/test_api_v11.py` code: `core/src/atlas_core/coverage.py`, `core/tools/atlas_search.py` | Unreadable and oversized files are reported (SRC-04). |
+| PRD-Q13 | Quality and reliability | Preserve source data and report partial processing honestly; never silently discard, truncate or mark content complete. | PRD §6.1 | Built | `core/tests/test_coverage.py`; `core/tests/test_atlas_search.py`; `core/tests/test_api_v11.py` code: `core/src/atlas_core/coverage.py`, `core/tools/atlas_search.py` | A source with failed, unsupported, limited or unscanned items is partial or indexing, never complete; the total is not guessed when it is limited; the worst source sets the overall state; failures are listed with their reason and count (test_coverage.py). Unreadable and oversized files are reported (SRC-04). |
 | PRD-Q14 | Quality and reliability | Design for about 26,000 email items and 1,400 documents; benchmark on-demand lookups cold and warm, with no up-front scan. | PRD §6.1 | Not built |  | Only measured on synthetic data here (SRC-06). |
 | PRD-Q15 | Quality and reliability | Voice latency and quality are measured on the target hardware before voice becomes a foundation gate. | PRD §6.1 | Not built |  |  |
 | UC-034 | Quality and reliability | VoiceOver, keyboard-only, dictation, large text, contrast and reduced-motion paths stay usable. | Use cases (use-case register) | Not built |  |  |
