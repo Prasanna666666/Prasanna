@@ -240,7 +240,7 @@ def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], e
     no file writes (except /dev/null), no process execution except its own interpreter, no Mach lookups, and cannot read any private place (the owner's home, volumes, temporary folders, keychains,
     logs) or any of the Core's data except what it was given; it receives the document only on its standard input."""
     quote = json.dumps
-    runtime = {_real(p) for p in read_roots}
+    runtime = {_real(p) for p in read_roots} | {"/System/Library", "/usr/lib"}  # the dynamic loader and system libraries the interpreter needs
     real_executable = _real(executable)
     executables: tuple[str, ...] = (real_executable,)
     runtime_files: set[str] = set()
