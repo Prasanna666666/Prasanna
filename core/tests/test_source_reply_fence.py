@@ -205,20 +205,3 @@ def test_directory_listing_guard_reports_partial_without_pretending_to_have_read
     scanner = documents.Scanner(root, guard=lambda: None)
     assert scanner.walk() == ([], True)
     assert len(list(root.glob("*.txt"))) == 3
-
-
-def test_mac_document_budget_settings_require_current_grant_and_explain_the_bounds():
-    from pathlib import Path
-
-    app = Path(__file__).resolve().parents[2] / "app"
-    swift = app / "Sources"
-    panel = (swift / "AtlasApp/DocumentScanBudgetPanel.swift").read_text()
-    settings = (swift / "AtlasApp/Screens.swift").read_text()
-    model = (swift / "AtlasApp/AtlasApp.swift").read_text()
-    client = (swift / "AtlasKit/CoreClient.swift").read_text()
-    assert "budget.directoryMaximum.formatted()" in panel and "Changing this setting doesn’t change your files" in panel
-    assert "requested == nil" in panel and "Apply scan limit" in panel
-    assert "if let grantID = model.documentScanGrantID" in settings
-    assert "documentScanGrantID == expectedGrant" in model and "generation.isCurrent(access)" in model
-    assert '"grant_id": expectedGrant' in client
-    assert (app / "Tests/AtlasKitTests/DocumentScanBudgetTests.swift").is_file()

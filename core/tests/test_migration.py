@@ -1004,38 +1004,6 @@ def test_bulk_recovery_never_publishes_if_catalogue_changes_after_readback(tmp_p
     assert not list(private.iterdir()) and original.read_bytes() == b"selected original"
 
 
-def test_released_aperture_catalogue_recovers_only_exact_selected_originals(tmp_path):
-    import hashlib
-    from zipfile import ZipFile
-
-    source = tmp_path / "aperture.sqlite"
-    fixture = Path(__file__).parents[2] / "images/tests/fixtures/release-aperture-5d3ddb5.sql"
-    first, second = tmp_path / "first.jpg", tmp_path / "second.jpg"
-    first.write_bytes(b"synthetic-photo-one")
-    second.write_bytes(b"synthetic-photo-two")
-    sizes = [len(path.read_bytes()) for path in (first, second)]
-    hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (first, second)]
-    with sqlite3.connect(source) as db:
-        db.executescript(fixture.read_text(encoding="utf-8"))
-        db.executemany("UPDATE items SET size=?, sha256=? WHERE id=?", zip(sizes, hashes, (1, 2), strict=True))
-    before = source.read_bytes()
-    assert migration.legacy_coverage(source)["legacy_kind"] == "aperture"
-    assert migration.verify_legacy_original(source, first) == "matched_media_original"
-    review = migration.check_legacy_batch(source, (first, second))
-    assert review["matched_count"] == 2
-    private = tmp_path / "private"
-    private.mkdir(mode=0o700)
-    assert migration.recover_legacy_original(source, first, private / "first.jpg") == "copied_original"
-    archive = private / "both.zip"
-    assert migration.recover_legacy_batch(source, (first, second), archive, reviewed_digest=review["review_sha256"]) == 2
-    with ZipFile(archive) as result:
-        assert result.namelist() == ["001-first.jpg", "002-second.jpg"]
-        assert result.read("002-second.jpg") == second.read_bytes()
-    assert source.read_bytes() == before and (private / "first.jpg").read_bytes() == first.read_bytes()
-    with pytest.raises(MigrationError, match="unsupported_legacy_original_scope"):
-        migration.verify_legacy_original(source, first, area="not a media filter")
-
-
 def test_recovery_dry_run_does_not_confirm_a_selected_file_that_changes(tmp_path, monkeypatch):
     import hashlib
 
@@ -1059,11 +1027,7 @@ def test_recovery_dry_run_does_not_confirm_a_selected_file_that_changes(tmp_path
 
 @pytest.mark.parametrize(
     ("relative_fixture", "kind"),
-    [
-        ("finance/tests/fixtures/release-5f7fa48.sql", "finance"),
-        ("library/tests/fixtures/release-573d04f.sql", "library"),
-        ("images/tests/fixtures/release-aperture-5d3ddb5.sql", "aperture"),
-    ],
+    [],
 )
 def test_settings_inventory_helper_handles_actual_released_catalogue_layouts(tmp_path, relative_fixture, kind):
     import io

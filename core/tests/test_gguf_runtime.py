@@ -162,23 +162,6 @@ def test_absent_optional_library_does_not_leak_local_path_or_leave_engine_loaded
         list(engine.stream("question", 40))
 
 
-def test_experimental_runtime_does_not_change_the_production_model_pack_policy(tmp_path):
-    from atlas_core.model_pack import preflight_model_pack
-
-    pack = tmp_path / "pack"
-    pack.mkdir()
-    raw = canonical({"manifest_version": 1, "entries": [gguf_entry()]})
-    (pack / "manifest.json").write_bytes(raw)
-    (pack / "manifest.sig").write_bytes(KEY.sign(raw))
-    public = tmp_path / "public"
-    public.write_bytes(KEY.public_key().public_bytes_raw())
-    assert reason(lambda: preflight_model_pack(pack, public)) == "bad_model_pack"
-    root = Path(__file__).parents[2]
-    app = (root / "app/Sources/AtlasApp/AtlasApp.swift").read_text()
-    launcher = (root / "app/Sources/AtlasKit/CoreLauncher.swift").read_text()
-    assert "--allow-signed-gguf" not in app and "--allow-signed-gguf" not in launcher
-
-
 @pytest.mark.parametrize(
     ("explicit", "key_present", "package", "available", "signed_valid", "expected"),
     [

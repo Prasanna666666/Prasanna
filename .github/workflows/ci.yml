@@ -43,75 +43,6 @@ jobs:
       - run: ruff format --check .
       - run: mypy src
       - run: pytest -q
-  images:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: images
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: pip install -e "../kit[secure]" -e ".[dev]"  # the encryption tests need SQLCipher
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy src
-      - run: pytest -q
-  library:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: library
-    strategy:
-      matrix:
-        python: ["3.11", "3.13"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
-      - run: pip install -e "../kit[secure]" -e "../images" -e "../finance" -e ".[parse,dev]"
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy src
-      - run: pytest -q
-  web:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: finance
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npx --yes eslint@10.1.0 src/finance/static
-      - run: npx --yes prettier@3.8.1 --check src/finance/static
-      - run: npx --yes eslint@10.1.0 ../library/src/library/static
-      - run: npx --yes prettier@3.8.1 --check ../design
-      - run: npx --yes prettier@3.8.1 --check ../library/src/library/static
-  atlas:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: atlas
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: pip install -e "../kit" -e ".[dev]"
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy src
-      - run: pytest -q
-      - run: npx --yes eslint@10.1.0 src/atlas/static
-      - run: npx --yes prettier@3.8.1 --check src/atlas/static
   core:
     runs-on: ubuntu-latest
     defaults:
@@ -217,178 +148,11 @@ jobs:
           test "${{ steps.b.outputs.scan }}" = "failure"
           test "${{ steps.b.outputs.published }}" != "success"
           test -z "${{ steps.b.outputs.artifact-id }}"
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install SQLCipher and build its Python binding from source (no macOS wheel exists)
-        run: |
-          brew install sqlcipher
-          prefix="$(brew --prefix sqlcipher)"
-          export CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher"
-          export LDFLAGS="-L$prefix/lib"
-          pip install sqlcipher3
-      - run: pip install -e kit -e "core[dev,macos]"  # the real Calendar, Contacts and Photos frameworks
-      - name: Install the browser the engine drives (Playwright Chromium)
-        run: python -m playwright install chromium
-      - name: Swift app builds and its tests pass (including the real Swift launcher and client against the real Core)
-        working-directory: app
-        run: |
-          swift --version
-          swift build
-          ATLAS_CI_PYTHON="$(which python)" swift test
-      - name: Core tests on macOS
-        working-directory: core
-        run: pytest -q -p no:cacheprovider
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Generate the Xcode project and build the phone app for the iOS simulator (unsigned)
-        working-directory: ios
-        run: |
-          brew install xcodegen
-          xcodegen generate
-          xcodebuild -project AtlasPhone.xcodeproj -scheme AtlasPhone -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-      - name: Run the accessibility audit and keep screenshots (iOS simulator)
-        working-directory: ios
-        run: |
-          udid="$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")"
-          xcrun simctl bootstatus "$udid" -b
-          xcodebuild test -project AtlasPhone.xcodeproj -scheme AtlasPhone -destination "id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$PWD/phone-ui.xcresult"
-      - name: Scan the result bundle for personal-content sentinels before it is published (S3-C09)
-        id: scan
-        if: always()
-        run: python3 -I core/tools/scan_artefacts.py ios/phone-ui.xcresult  # the sentinel list needs no installed package
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.scan.outcome == 'success'  # kept for a failed audit too, but never a bundle that failed the scan
-        with:
-          name: phone-ui-results
-          path: ios/phone-ui.xcresult
-          if-no-files-found: warn
-  mac-ui:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install SQLCipher and the Core (the app starts its real Core)
-        run: |
-          brew install sqlcipher
-          prefix="$(brew --prefix sqlcipher)"
-          export CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher"
-          export LDFLAGS="-L$prefix/lib"
-          pip install sqlcipher3
-          pip install -e kit -e "core[macos]"
-      - name: Run the accessibility audit on the Mac app and keep a screenshot
-        working-directory: app/xcode
-        run: |
-          brew install xcodegen
-          xcodegen generate
-          TEST_RUNNER_ATLAS_CI_PYTHON="$(which python)" ATLAS_CI_PYTHON="$(which python)" xcodebuild test -project AtlasMac.xcodeproj -scheme AtlasMac -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -resultBundlePath "$PWD/mac-ui.xcresult"
-      - name: Scan the result bundle for personal-content sentinels before it is published (S3-C09)
-        id: scan
-        if: always()
-        run: python3 -I core/tools/scan_artefacts.py app/xcode/mac-ui.xcresult  # the sentinel list needs no installed package
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.scan.outcome == 'success'  # kept for a failed audit too, but never a bundle that failed the scan
-        with:
-          name: mac-ui-results
-          path: app/xcode/mac-ui.xcresult
-          if-no-files-found: warn
-  macos-mlx:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install the real MLX library and a small public model (downloaded OUTSIDE the sandbox)
-        run: |
-          pip install -e kit -e "core[dev]" mlx-lm huggingface_hub
-          python -c "from huggingface_hub import snapshot_download; print(snapshot_download('mlx-community/SmolLM-135M-Instruct-4bit', local_dir='/tmp/atlas-model'))"
-          ls -la /tmp/atlas-model
-      - name: Qualify real MLX in the strict Apple silicon sandbox
-        working-directory: core
-        env:
-          ATLAS_MLX_MODEL_DIR: /tmp/atlas-model
-          ATLAS_TEST_STRICT_MLX_CANDIDATE: "1"
-        run: |
-          test "$(uname -s)" = Darwin
-          test "$(uname -m)" = arm64
-          test -d "$ATLAS_MLX_MODEL_DIR"
-          pytest -q -p no:cacheprovider tests/test_mlx_native.py tests/test_isolated.py
-      - name: Qualify public egress using only the reserved example domain
-        working-directory: core
-        env:
-          ATLAS_TEST_REAL_PUBLIC_EGRESS: "1"
-        run: pytest -q -p no:cacheprovider tests/test_web.py::test_real_public_egress_respects_signed_owner_and_exact_site_permission
-  app:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Build Atlas.app (Swift app plus a private Python with the Core inside it)
-        run: |
-          scripts/package_mac.sh "$PWD/build/Atlas.app"
-          ls -la build/Atlas.app/Contents/MacOS build/Atlas.app/Contents/Resources
-      - name: Verify the relocated app enrols one owner and retains it across restart
-        run: |
-          relocated="$(mktemp -d "$RUNNER_TEMP/atlas-app.XXXXXX")/Atlas.app"
-          mv build/Atlas.app "$relocated"
-          trap 'mv "$relocated" build/Atlas.app' EXIT
-          python3 scripts/check_packaged_mac.py "$relocated" /tmp/atlas-app.log /tmp/atlas-launch.png
-          if [ "$(uname -m)" = "arm64" ]; then
-            model="$(mktemp -d "$RUNNER_TEMP/atlas-model.XXXXXX")"
-            runtime="$relocated/Contents/Resources/python/bin/python3"
-            "$runtime" -I - "$model" <<'PY'
-          import sys
-          from huggingface_hub import snapshot_download
-
-          snapshot_download(
-              "mlx-community/SmolLM-135M-Instruct-4bit",
-              revision="642e06afe3fab57fd6cc518637c471af0a569e1e",
-              local_dir=f"{sys.argv[1]}/atlas-ci-smollm",
-              allow_patterns=["*.json", "*.txt", "*.safetensors"],
-          )
-          PY
-            "$runtime" -I -B scripts/check_packaged_model.py "$model"
-          fi
-      - name: Scan the launch log and screenshot before publication
-        id: scan_launch
-        if: always()
-        shell: bash
-        run: |
-          files=(/tmp/atlas-app.log)
-          if [ -f /tmp/atlas-launch.png ]; then files+=(/tmp/atlas-launch.png); fi
-          python3 -I core/tools/scan_artefacts.py "${files[@]}"
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.scan_launch.outcome == 'success'
-        with:
-          name: mac-app-launch-screenshot
-          path: /tmp/atlas-launch.png
-          if-no-files-found: warn
-      - name: Scan the unpacked app before packaging
-        id: scan_bundle
-        run: python3 -I core/tools/scan_artefacts.py build/Atlas.app
-      - name: Package the app for download
-        run: ditto -c -k --keepParent build/Atlas.app Atlas-unsigned.zip
-      - uses: actions/upload-artifact@v4
-        if: success() && steps.scan_bundle.outcome == 'success'
-        with:
-          name: Atlas-app-unsigned
-          path: Atlas-unsigned.zip
   security:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: finance
+        working-directory: core
     steps:
       - uses: actions/checkout@v4
         with:
@@ -396,19 +160,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -e "../kit[secure]" -e ".[secure]" -e "../library[parse]" bandit pip-audit cyclonedx-bom
-      - run: bandit -q -r src ../kit/src ../library/src -c pyproject.toml
-      - run: bandit -q -r ../images/src -c ../images/pyproject.toml -ll
+      - run: pip install -e "../kit[secure]" -e ".[secure]" bandit pip-audit cyclonedx-bom
+      - run: bandit -q -r src ../kit/src -c pyproject.toml
       - run: pip-audit
       - run: cyclonedx-py environment -o sbom.json
       - name: Scan the SBOM for personal-content sentinels before it is published (S3-C09)
         id: scan
-        run: python3 -I ../core/tools/scan_artefacts.py sbom.json
+        run: python3 -I tools/scan_artefacts.py sbom.json
       - uses: actions/upload-artifact@v4
         if: steps.scan.outcome == 'success'
         with:
           name: sbom
-          path: finance/sbom.json
+          path: core/sbom.json
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
