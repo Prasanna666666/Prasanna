@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .browser_engine import allowed
+from .url_policy import allowed
 
 SITE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\Z")
 MAX_SITE = 253

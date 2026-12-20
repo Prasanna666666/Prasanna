@@ -113,7 +113,7 @@ def test_the_whole_flow_on_a_synthetic_site(tmp_path: Path, site) -> None:  # no
     assert PASSWORD.encode() not in (root / "127.0.0.1.json").read_bytes()
     assert profile.port is not None
 
-    browser = PlaywrightBrowser([profile.host], ["http"], CHROMIUM, True, None, str(root), KEY)
+    browser = PlaywrightBrowser([profile.host], ["http"], CHROMIUM, True, None, session_state=site_sessions.merged_state(root, [profile.host], KEY))
     try:
         allowed = f"{site}/account"
         assert profile.permits(allowed)
@@ -123,7 +123,7 @@ def test_the_whole_flow_on_a_synthetic_site(tmp_path: Path, site) -> None:  # no
         browser.close()
 
     assert site_sessions.sign_out(root, profile.host)
-    browser = PlaywrightBrowser([profile.host], ["http"], CHROMIUM, True, None, str(root), KEY)
+    browser = PlaywrightBrowser([profile.host], ["http"], CHROMIUM, True, None, session_state=site_sessions.merged_state(root, [profile.host], KEY))
     try:
         assert "Signed out" in browser.open(f"{site}/account")[1]
     finally:

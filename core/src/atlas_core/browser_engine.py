@@ -22,7 +22,6 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterable
-from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
@@ -86,9 +85,7 @@ def pinned_fetch(url: str, ip: str, method: str, headers: dict[str, str], body: 
         connection.close()
 
 
-def allowed(url: str, hosts: frozenset[str], schemes: frozenset[str]) -> bool:
-    parts = urlsplit(url)
-    return parts.scheme in schemes and (parts.hostname or "") in hosts
+from .url_policy import allowed  # noqa: E402  (re-exported: the one URL check)
 
 
 class PlaywrightBrowser:
@@ -101,8 +98,7 @@ class PlaywrightBrowser:
         executable: str | None = None,
         no_sandbox: bool = False,
         pins: dict[str, str] | None = None,
-        session_root: str | None = None,
-        session_key: bytes | None = None,
+        session_state: dict[str, Any] | None = None,
     ) -> None:
         from playwright.sync_api import sync_playwright
 
@@ -115,13 +111,8 @@ class PlaywrightBrowser:
         args = ["--no-sandbox"] if no_sandbox else []
         self.pins = dict(pins or {})  # host -> the public address the Core checked: connections go to that address and nowhere else
         self._browser = self._pw.chromium.launch(headless=True, executable_path=executable, args=args)
-        state = None
-        if session_root:  # the owner's sign-in passes for the allowed sites (see site_sessions); none when the owner is not signed in
-            from . import site_sessions
-
-            state = site_sessions.merged_state(Path(session_root), self.hosts, session_key if session_key is not None else site_sessions.default_key())
         self._context = self._browser.new_context(
-            accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=state
+            accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=session_state
         )
         self._context.route("**/*", self._gate)
         self._fresh_page()
@@ -229,9 +220,19 @@ class WorkerBrowser:
         no_sandbox: bool = False,
         executable: str | None = None,
         pins: dict[str, str] | None = None,
+        session_state: dict[str, Any] | None = None,
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
-        config = json.dumps({"hosts": sorted(hosts), "schemes": sorted(schemes), "no_sandbox": no_sandbox, "executable": executable, "pins": pins or {}})
+        config = json.dumps(
+            {
+                "hosts": sorted(hosts),
+                "schemes": sorted(schemes),
+                "no_sandbox": no_sandbox,
+                "executable": executable,
+                "pins": pins or {},
+                "session_state": session_state,
+            }
+        )
         self._proc = subprocess.Popen(
             [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
             stdin=subprocess.PIPE,

@@ -113,6 +113,15 @@ LAYER = {
     "recordstore": 4,
     "trip_compare": 4,
     "actions": 1,
+    "local_files_bridge": 1,  # owner-chosen folder names and metadata only; loopback with a token
+    "url_policy": 1,  # the one scheme and host check, shared by the browser and sign-in code
+    "desktop_bridge": 1,  # open app names and window titles only; loopback with a token; no actions
+    "mail_search": 1,  # search, sort, filter and encrypted attachment text over granted messages; no network
+    "mail_bridge": 2,  # the mail connector bridge over mail_search; loopback with a token; no actions
+    "mail_compose": 2,  # encrypted drafts and approval-gated send (through actions only)
+    "web_task": 2,  # reads first, then every act waits for one approval (through actions only)
+    "site_sessions": 5,  # owner-typed sign-in passes, encrypted with a Keychain key; uses the browser engine
+    "site_profiles": 5,  # which hosts, ports and paths the browser may visit; public-address check through egress
     "record_actions": 5,
     "native_calendar_block": 4,  # narrow reversible local-calendar action
     "bulk": 5,  # UC-035: bulk changes over the Action Gateway and the edits store

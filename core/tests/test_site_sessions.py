@@ -129,7 +129,7 @@ def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path
     saved_bytes = (root / f"{host}.json").read_bytes()
     assert PASSWORD.encode() not in saved_bytes  # the app keeps the pass, never the password
 
-    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, str(root), KEY)
+    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, session_state=site_sessions.merged_state(root, [host], KEY))
     try:
         browser.open(f"{site}/account")
         assert "Signed in as owner" in browser.open(f"{site}/account")[1]
@@ -137,7 +137,7 @@ def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path
         browser.close()
 
     assert site_sessions.sign_out(root, host) is True
-    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, str(root), KEY)
+    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, session_state=site_sessions.merged_state(root, [host], KEY))
     try:
         assert "Signed out" in browser.open(f"{site}/account")[1]
     finally:
@@ -145,7 +145,7 @@ def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path
 
 
 def test_without_a_saved_pass_the_engine_starts_signed_out(tmp_path: Path, site: str) -> None:
-    browser = PlaywrightBrowser(["127.0.0.1"], ["http"], CHROMIUM, True, None, str(tmp_path / "none"), KEY)
+    browser = PlaywrightBrowser(["127.0.0.1"], ["http"], CHROMIUM, True, None, session_state=None)
     try:
         assert "Signed out" in browser.open(f"{site}/account")[1]
     finally:
