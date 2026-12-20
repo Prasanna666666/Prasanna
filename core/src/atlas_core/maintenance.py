@@ -39,6 +39,7 @@ from, and a restore puts keys back into, the real items. Output is one short lin
 from __future__ import annotations
 
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -46,12 +47,13 @@ import sys
 import warnings
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TextIO
 
 from . import access_history_backup, device_backup, keyrestore
-from .backup import MIN_PASSPHRASE, BackupError, create_backup, restore_backup, run_restore_drill, verify_backup
+from .backup import MIN_PASSPHRASE, BackupError, create_backup, restore_backup, run_restore_drill, sha256_file, verify_backup
 from .frozen_upgrade import verify_frozen_upgrade
 from .gate import ModelUnavailable
 from .intelligence import RuntimeFailure
@@ -477,6 +479,33 @@ def _recover_legacy_batch(args: list[str], legacy_key: str, *, folder: bool = Fa
     return EXIT_OK, f"{command}: verified {output} created with {count} originals; no source access changed\n"
 
 
+def _snapshot_before_migration(destination: Path) -> None:
+    """Copy an existing finance store to a verified pre-migration snapshot beside it (UC-L18); refuse the import if that fails."""
+    if not destination.exists():
+        return
+    if destination.is_symlink() or not destination.is_file():
+        raise MigrationError("backup_destination_invalid")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    snapshot = destination.with_name(f"finance-records.pre-migration-{stamp}.db")
+    try:
+        digest = hashlib.sha256()
+        fd = os.open(snapshot, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as target, destination.open("rb") as source:
+            for chunk in iter(lambda: source.read(1 << 20), b""):
+                digest.update(chunk)
+                target.write(chunk)
+            target.flush()
+            os.fsync(target.fileno())
+        if sha256_file(snapshot) != digest.hexdigest() or sha256_file(destination) != digest.hexdigest():
+            raise MigrationError("backup_verify_failed")
+    except OSError:
+        snapshot.unlink(missing_ok=True)
+        raise MigrationError("backup_failed") from None
+    except MigrationError:
+        snapshot.unlink(missing_ok=True)
+        raise
+
+
 def _import_finance(paths: list[Path], legacy_key: str, open_sink: SinkOpener) -> Result:
     if len(paths) not in (BACKUP_TARGET_ARGS, FINANCE_REVIEW_ARGS):
         return EXIT_USAGE, "usage: import-finance <legacy-db> <data-dir> [reviewed-database-sha256]\n"
@@ -485,6 +514,7 @@ def _import_finance(paths: list[Path], legacy_key: str, open_sink: SinkOpener) -
     if destination.exists() and paths[0].is_file() and paths[0].samefile(destination):
         raise MigrationError("source_is_destination")
     before, plan = prepare_legacy_finance(paths[0], legacy_key or None, reviewed_digest=expected)
+    _snapshot_before_migration(destination)
     sink, close = open_sink(paths[1])
     try:
         result = commit_legacy_finance(paths[0], sink, before, plan)

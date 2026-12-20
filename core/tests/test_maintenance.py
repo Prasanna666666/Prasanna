@@ -796,3 +796,44 @@ def test_required_key_provision_checks_the_already_held_reservation(tmp_path):
         os.close(other_reservation)
         os.close(restored_reservation)
     assert items.store == _after(target)
+
+
+def test_a_finance_import_snapshots_the_existing_store_before_it_commits(tmp_path):
+    # UC-L18: the destination store is copied to a verified pre-migration snapshot before the commit writes to it.
+    import hashlib
+    import sqlite3
+
+    from atlas_core.recordstore import RecordStore, StoredRecords
+
+    legacy = tmp_path / "finance.db"
+    conn = sqlite3.connect(str(legacy))
+    conn.executescript("CREATE TABLE transactions (id INTEGER PRIMARY KEY, day TEXT, amount_minor INTEGER, kind TEXT, category TEXT, note TEXT);")
+    conn.execute("INSERT INTO transactions VALUES (1, '2026-10-15', 41230, 'expense', 'rent', 'October')")
+    conn.commit()
+    conn.close()
+    before = legacy.read_bytes()
+    core = tmp_path / "core"
+    core.mkdir()
+    existing = core / "finance-records.db"
+    seeded = RecordStore(existing, KEY + "f", frozenset({"finance"}))
+    seeded.close()
+    existing_bytes = existing.read_bytes()
+
+    def open_sink(data_dir):
+        store = RecordStore(data_dir / "finance-records.db", KEY + "f", frozenset({"finance"}))
+        return StoredRecords(store, "finance"), store.close
+
+    out = io.StringIO()
+    code = run(
+        ["import-finance", str(legacy), str(core), hashlib.sha256(before).hexdigest()],
+        stdin=io.StringIO("\n"),
+        out=out,
+        read_key=ITEM_KEYS.__getitem__,
+        write_keys=lambda b: None,
+        open_sink=open_sink,
+    )
+    snapshots = sorted(core.glob("finance-records.pre-migration-*.db"))
+    assert code == 0 and len(snapshots) == 1
+    assert snapshots[0].read_bytes() == existing_bytes
+    assert snapshots[0].stat().st_mode & 0o777 == 0o600
+    assert legacy.read_bytes() == before
