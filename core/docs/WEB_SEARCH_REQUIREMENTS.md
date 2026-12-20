@@ -34,3 +34,9 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 
 ## Speed
 - R20. Search time grows with the total size of the text files. Measured (this machine, Linux, two-word query, 60-line files): 100 files / 0.3 MB: 5 ms; 1,000 files / 2.8 MB: 47 ms; 5,000 files / 14 MB: 238 ms. Not measured: other machines, PDF and Word.
+
+## Photos (measured 20 Dec 2026, this machine, Linux)
+- Name, date and type search: 5,000 photos in 0.41 s.
+- Words written inside pictures (RapidOCR, nothing stored): 50 photos in 20.7 s, about 0.41 s per photo. A 1,000-photo library would take about 7 minutes per text search. Options if that is too slow: store the OCR text (an index), or require a name or date filter before text search.
+- Phone width (390 px, headless Chromium): no sideways scrolling on the Photos page.
+- Not built: recognising what a picture shows (needs a model download, blocked here).
