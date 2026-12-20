@@ -9,7 +9,7 @@ from conftest import KEY
 
 from atlas_core import mail_compose as mc
 from atlas_core import web_task
-from atlas_core.actions import CATEGORY, ActionGateway
+from atlas_core.actions import CATEGORY, ActionGateway, ActionSpec
 from atlas_core.browser import BrowserSession, register_browser_actions
 from atlas_core.connectors import ConnectorHub, MemorySecrets
 from atlas_core.native_calendar_block import NativeCalendarBlocks
@@ -51,3 +51,20 @@ def test_every_registered_action_prompts_exactly_when_its_effect_is_in_the_close
             assert by_name[name].category is None, name
     finally:
         store.close()
+
+
+def test_a_spend_approval_binds_the_amount_and_the_destination_and_a_change_after_preview_is_refused(tmp_path):
+    """UC-L12: a spend (category 2) with an amount and a destination. Changing either after the owner saw it invalidates that approval."""
+    sent: list[dict] = []
+    gateway = ActionGateway()
+    gateway.register(ActionSpec("shop.buy", frozenset({"spend"}), lambda p: sent.append(dict(p)) or {"ordered": True}, connector="shop"))
+    shown = {"item": "book", "amount_minor": 1250, "currency": "GBP", "destination": "shop-a"}
+    first = gateway.propose("shop.buy", shown, origin="owner_request", idempotency_key="buy-1")
+    assert first.status == "needs_approval" and first.category == 2 and first.exact_payload == shown
+    assert gateway.grant(first.approval_id, by_owner=True)
+    for changed in ({**shown, "amount_minor": 9999}, {**shown, "destination": "shop-b"}):
+        refused = gateway.propose("shop.buy", changed, origin="owner_request", idempotency_key="buy-1", approval_id=first.approval_id)
+        assert refused.status != "done", changed  # a changed amount or destination is never bought on this approval
+    assert sent == []
+    done = gateway.propose("shop.buy", shown, origin="owner_request", idempotency_key="buy-1", approval_id=first.approval_id)
+    assert done.status == "done" and sent == [shown]  # the approved payload, exactly, buys once

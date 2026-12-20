@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 14 | 15 | 15 | 1 | 0 |
+| Actions, connectors and agents | 45 | 15 | 14 | 15 | 1 | 0 |
 | Finance and health | 11 | 4 | 5 | 2 | 0 | 0 |
 | Life domains | 8 | 0 | 6 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 5 | 6 | 5 | 0 | 0 |
 | Security and privacy | 11 | 4 | 4 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **46** | **74** | **82** | **3** | **6** |
+| **All** | **211** | **47** | **73** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **46** of 205.
+In scope (excluding Dropped): **205**. Built: **47** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -106,7 +106,7 @@ In scope (excluding Dropped): **205**. Built: **46** of 205.
 | PRD-4-17 | Actions, connectors and agents | Automation workers are isolated and least-privileged. | PRD §4.8 | Not built |  | See SEC-04: confinement is not proven. |
 | UC-004 | Actions, connectors and agents | Given a broad goal, clarify only essential ambiguity, plan, delegate and execute permitted work. | Use cases (use-case register) | Partly built | `core/tests/test_goal_workflow.py`, `core/tests/test_domains.py` code: `core/src/atlas_core/evidence.py`, `core/src/atlas_core/goal_workflow.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/relay.py`,, `core/src/atlas_core/review.py`| A goal workflow exists; it does not yet plan, delegate and execute across domains. |
 | UC-030 | Actions, connectors and agents | Plan and complete multi-step tasks across authorised apps; only the Action Gateway executes and approval follows the closed list. | Use cases (use-case register) | Partly built | `core/tests/test_actions.py`; `core/tests/test_web_task.py`, `core/tests/test_recordstore.py` code: `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/web_task.py`,, `core/src/atlas_core/operations.py`|  |
-| UC-L12 | Actions, connectors and agents | An approval is invalidated when the recipient, payload, amount, destination or action changes after preview. | Use cases (use-case register) | Partly built | `core/tests/test_mail_compose.py`, `core/tests/test_actions.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/actions.py` | The approval binds the action name and the whole payload (tests: a changed recipient, date, event or action is refused and the original still completes). No spend-category action with an amount or destination is exercised yet. |
+| UC-L12 | Actions, connectors and agents | An approval is invalidated when the recipient, payload, amount, destination or action changes after preview. | Use cases (use-case register) | Built | `core/tests/test_mail_compose.py`, `core/tests/test_actions.py`, `core/tests/test_action_sweep.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/actions.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py` | Recipient, date, event, payload and action changes are refused; a spend with an amount and a destination is refused if either changes, and the approved payload completes once (`test_actions.py`, `test_action_sweep.py`). |
 | UC-L13 | Actions, connectors and agents | An external side effect has an exact preview, an approval receipt, an idempotency key and an outcome receipt. | Use cases (use-case register) | Built | `core/tests/test_mail_compose.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/web_task.py` | `mail.send` is tested end to end: exact preview, approval receipt on disk, idempotency key, outcome receipt in the receipt store, and a restart cannot send twice (`test_a_send_leaves_an_approval_receipt_and_an_outcome_receipt_on_disk_and_a_restart_never_sends_twice`). Browser acts use the same gateway path. |
 | UC-L29 | Actions, connectors and agents | A purchase, booking or payment shows the vendor, item or service, price, terms, date and cancellation conditions before approval. | Use cases (use-case register) | Partly built | `core/tests/test_purchase_quote.py`; `core/tests/test_booking_quote.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/booking_quote.py`, `core/src/atlas_core/purchase_quote.py`, `core/src/atlas_core/web_task.py` | Purchase and booking quotes and approved web acts are built; the full terms preview is not verified. |
 | PRD-4-18 | Actions, connectors and agents | Discover and fetch rather than duplicate indexes: prefer provider-native search or narrow read APIs for mail, calendar, tasks, cloud files, work systems, finance and home devices. | PRD §4.9 | Partly built | `core/tests/test_mail_search.py` code: `core/src/atlas_core/mail_search.py` | Mail search uses an encrypted local index of attachment text (owner decision D-1), which departs from this rule for attachments. |
