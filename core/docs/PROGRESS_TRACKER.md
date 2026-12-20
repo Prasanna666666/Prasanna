@@ -43,8 +43,8 @@ Supporting inventory (git-tracked): 602 source files, 121,375 lines, 6938 functi
 Open owner decisions (recorded separately, not criteria): DEC-PUBLIC-SEARCH.
 
 Flags (2, scored 0 and kept in the denominator):
-- PRD-4-08: evidence is for 3d66805, not the scored revision 3717bed
-- UC-026: evidence is for 3d66805, not the scored revision 3717bed
+- PRD-4-08: evidence is for 383ac09, not the scored revision 3717bed
+- UC-026: evidence is for 383ac09, not the scored revision 3717bed
 <!-- measure:end -->
 
 ## Register v0.4: withdrawn
