@@ -2,7 +2,7 @@
 
 Source: the GitHub API, read on 20 Dec 2026. Each row is for the commit named; a later commit has its own checks.
 
-**Pull request #8** (`genesis-stage2-foundation`, draft, open, not merged): 907 changed files, 238 review comments, latest head `2206ca7c`.
+**Pull request #8** (`genesis-stage2-foundation`, draft, open, not merged): 907 changed files, 238 review comments, head `2206ca7c` at the 2026-11 read. The live head is whatever `gh api repos/Prasanna666666/Prasanna/pulls/8` returns; it was `43f026f3` when the 20 Dec 2026 audit read it.
 Stays draft and unmerged (CLAUDE.md).
 
 **Hosted checks on `356383b5`** (the commit before the last lint and bridge fixes): 18 checks. Results at the time of reading:
