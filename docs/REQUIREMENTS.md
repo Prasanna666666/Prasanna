@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 29 | 0 | 14 | 2 | 0 |
+| Actions, connectors and agents | 45 | 30 | 0 | 13 | 2 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 10 | 0 | 2 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **129** | **1** | **57** | **18** | **6** |
+| **All** | **211** | **130** | **1** | **56** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **129** of 205.
+In scope (excluding Dropped): **205**. Built: **130** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -123,7 +123,7 @@ In scope (excluding Dropped): **205**. Built: **129** of 205.
 | UC-L02 | Actions, connectors and agents | The first Ask needs no source scan or connector; source scope is explained in plain language. | Use cases (use-case register) | Not built |  |  |
 | UC-L19 | Actions, connectors and agents | Revoked permission is enforced at the next read or model boundary and dependent caches and tasks are invalidated. | Use cases (use-case register) | Built | `core/tests/test_connectors.py`; `core/tests/test_actions.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/connector_transport.py` | Revocation is enforced at the next check or act (test_connectors.py, test_actions.py). Connectors keep no cache; dependent watchers stop before their next read and a new grant starts fresh (test_briefing_watchers.py). The Mac-only cache rule is part of the dropped Mac app (MAC-DROP-02). |
 | UC-L10 | Actions, connectors and agents | When agents disagree the coordinator checks evidence and exposes the conflict; incompatible claims are not averaged. | Use cases (use-case register) | Not built |  |  |
-| UC-L11 | Actions, connectors and agents | After an agent timeout or crash, durable task state is recovered and the task is retried idempotently or reported as partial or failed. | Use cases (use-case register) | Not built |`core/tests/test_orchestrator.py`, `core/tests/test_tasks.py` code: `core/src/atlas_core/orchestrator.py`, `core/src/atlas_core/tasks.py`|  |
+| UC-L11 | Actions, connectors and agents | After an agent timeout or crash, durable task state is recovered and the task is retried idempotently or reported as partial or failed. | Use cases (use-case register) | Built |`core/tests/test_orchestrator.py`, `core/tests/test_tasks.py` code: `core/src/atlas_core/orchestrator.py`, `core/src/atlas_core/tasks.py`| A crash at any lifecycle boundary recovers to one completed task; a task with no retries left after a crash ends as needs-attention; a repeated idempotency key never creates a second task (test_orchestrator.py, test_tasks.py: 61 passed). |
 
 ### Finance and health
 
