@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable
 from typing import Any
+from urllib.parse import urlsplit
 
-from .actions import ActionGateway, ActionSpec
+from .actions import ActionGateway, ActionNotPerformed, ActionSpec
 
 ACTS = {
     "buy": "spend",
@@ -97,3 +98,28 @@ def approve(gateway: ActionGateway, bundle: dict[str, Any]) -> dict[str, Any]:
             return {"done": done, "stopped_at": item["action"], "code": outcome.status}
         done.append(item["action"])
     return {"done": done, "stopped_at": None, "code": "all_done"}
+
+
+def browser_executor(browser: Any, allowed_hosts: frozenset[str], schemes: frozenset[str] = frozenset({"https"})) -> Callable[[str, dict[str, Any]], dict[str, Any]]:
+    """The real executor for web acts (CON-06): an approved act opens its own page, types its approved fields and presses its
+    approved control, then reports the page it reached. An act whose page is off the allowed hosts, or whose control is missing, raises
+    and the run stops there. Acts run only after the owner's approval of the exact payload (the gateway checks that)."""
+
+    def run(action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        url, selector, fields = payload.get("url"), payload.get("selector"), payload.get("fields", {})
+        if not isinstance(url, str) or not isinstance(selector, str) or not selector or not isinstance(fields, dict):
+            raise ActionNotPerformed("bad_act_payload")
+        host = urlsplit(url).hostname or ""
+        if host not in allowed_hosts or urlsplit(url).scheme not in schemes:
+            raise ActionNotPerformed("destination_not_allowed")
+        final, _text = browser.open(url)
+        if (urlsplit(final).hostname or "") != host:
+            raise ActionNotPerformed("redirected_off_allow_list")
+        for name, value in fields.items():
+            if not isinstance(name, str) or not isinstance(value, str):
+                raise ActionNotPerformed("bad_field")
+            browser.fill(name, value)
+        final, text = browser.press(selector)
+        return {"done": True, "action": action, "host": urlsplit(final).hostname or "", "text": text[:200]}
+
+    return run

@@ -225,3 +225,18 @@ def test_a_site_login_is_stored_in_the_secret_store_and_used_only_by_the_approve
     assert server.posts == [("/login", {"username": "owner@example.invalid", "password": "correct-horse-battery"})]
     with pytest.raises(ValueError):
         store_site_login(secrets, "Bad Name", "u", "p")
+
+
+def test_an_approved_web_buy_is_run_by_the_real_browser_executor_and_sent_once(world):
+    from atlas_core import web_task as wt
+
+    server, browser, _session, _gateway = world
+    gateway = ActionGateway()
+    wt.register(gateway, wt.browser_executor(browser, frozenset({"127.0.0.1"}), frozenset({"http"})))
+    _, acts = wt.split(
+        [{"kind": "act", "action": "buy", "payload": {"url": f"{server.base}/form", "selector": "#order", "fields": {"#email": "owner@example.invalid"}}}],
+        is_public=lambda u: True,
+    )
+    result = wt.approve(gateway, wt.prepare(gateway, acts, "live-1"))
+    assert result == {"done": ["buy"], "stopped_at": None, "code": "all_done"}
+    assert server.posts == [("/order", {"email": "owner@example.invalid"})]  # the approved field reached the page, once
