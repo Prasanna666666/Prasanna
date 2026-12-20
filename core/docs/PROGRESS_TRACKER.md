@@ -38,13 +38,13 @@ Record structure validated by the calculator: 216 of 218 scored criteria carry n
 
 First Mac milestone view (criteria tagged first-mac): implementation 14/19 (73.7%), review 17/19 (89.5%).
 
-Supporting inventory (git-tracked): 602 source files, 121,626 lines, 6959 functions; 437 test files, 4129 test functions. Whole-product line and function review coverage: **unmeasured** (reviewed ranges are recorded per batch from 17 batch record(s); no defensible whole-product numerator yet).
+Supporting inventory (git-tracked): 603 source files, 121,798 lines, 6969 functions; 439 test files, 4135 test functions. Whole-product line and function review coverage: **unmeasured** (reviewed ranges are recorded per batch from 17 batch record(s); no defensible whole-product numerator yet).
 
 Open owner decisions (recorded separately, not criteria): DEC-PUBLIC-SEARCH.
 
 Flags (2, scored 0 and kept in the denominator):
-- PRD-4-08: evidence is for 383ac09, not the scored revision 3717bed
-- UC-026: evidence is for 383ac09, not the scored revision 3717bed
+- PRD-4-08: evidence is for 0936463, not the scored revision 3717bed
+- UC-026: evidence is for 0936463, not the scored revision 3717bed
 <!-- measure:end -->
 
 ## Register v0.4: withdrawn

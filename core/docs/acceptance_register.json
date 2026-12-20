@@ -5244,50 +5244,86 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_all_photos_are_listed_newest_first_with_kind_and_date_source",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_name_search_is_case_insensitive_and_needs_every_word",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_date_and_kind_filters",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_a_damaged_image_is_reported_not_listed",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_hidden_files_are_ignored_and_long_queries_refused",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_a_photo_is_never_read_back_as_text_and_nothing_is_stored",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_albums_group_by_folder_and_duplicates_by_bytes",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_thumbnails_are_small_jpegs_and_only_for_photos_inside_the_folder",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_query.py::test_matches",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_query.py::test_malformed_queries_say_what_to_fix",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_query.py::test_a_long_complex_query_within_the_limit_is_accepted",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_photos_page.py::test_a_long_complex_name_search_is_not_cut_off_and_runs",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_photos_page.py::test_a_grouped_and_excluding_name_search_filters",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_photos_page.py::test_a_malformed_search_shows_the_reason",
             "proves": "checkpoint"
           }
         ]
@@ -6912,50 +6948,86 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_all_photos_are_listed_newest_first_with_kind_and_date_source",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_name_search_is_case_insensitive_and_needs_every_word",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_date_and_kind_filters",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_a_damaged_image_is_reported_not_listed",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_hidden_files_are_ignored_and_long_queries_refused",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_a_photo_is_never_read_back_as_text_and_nothing_is_stored",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_albums_group_by_folder_and_duplicates_by_bytes",
             "proves": "checkpoint"
           },
           {
             "kind": "test",
-            "revision": "383ac09833e5d003fa453f04e1f02a9600e06bd0",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
             "ref": "core/tests/test_atlas_photos.py::test_thumbnails_are_small_jpegs_and_only_for_photos_inside_the_folder",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_query.py::test_matches",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_query.py::test_malformed_queries_say_what_to_fix",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_query.py::test_a_long_complex_query_within_the_limit_is_accepted",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_photos_page.py::test_a_long_complex_name_search_is_not_cut_off_and_runs",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_photos_page.py::test_a_grouped_and_excluding_name_search_filters",
+            "proves": "checkpoint"
+          },
+          {
+            "kind": "test",
+            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "ref": "core/tests/test_atlas_photos_page.py::test_a_malformed_search_shows_the_reason",
             "proves": "checkpoint"
           }
         ]
