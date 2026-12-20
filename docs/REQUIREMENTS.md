@@ -27,14 +27,14 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 1 | 0 | 2 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 18 | 0 | 16 | 4 | 4 |
-| Quality and reliability | 35 | 12 | 1 | 20 | 0 | 2 |
+| Quality and reliability | 35 | 14 | 1 | 18 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 14 | 0 | 2 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **121** | **1** | **65** | **18** | **6** |
+| **All** | **211** | **123** | **1** | **63** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **121** of 205.
+In scope (excluding Dropped): **205**. Built: **123** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -256,7 +256,7 @@ In scope (excluding Dropped): **205**. Built: **121** of 205.
 | PRD-Q08 | Quality and reliability | Typed contracts, modular boundaries, automated tests, CI and traceable decisions. | PRD §6 | Partly built | `core/tests/test_architecture.py`, `core/tests/test_release_smoke.py`, `core/tests/test_evals.py` code: `core/src/atlas_core/__init__.py`, `core/src/atlas_core/frozen_evals.py`, `core/src/atlas_core/release_egress.py`, `core/src/atlas_core/release_smoke.py`, `core/src/atlas_core/errors.py`| Blocker (outside repo): a hosted CI run for the current head. The local gates pass; the hosted check-runs for the head had not reported when last checked (PR_AND_CI_STATUS.md). |
 | PRD-Q09 | Quality and reliability | No arbitrary word, source, file or retention caps that silently exclude owner data; any needed limit is explicit, visible, justified and reported as needs-attention, never silent. | PRD §6.1 | Built | `core/tests/test_conflicts.py`; `core/tests/test_domain_answer.py`; `core/tests/test_reviewed_domain_ask.py`; `core/tests/test_news_file.py`; `core/tests/test_relay.py`; `core/tests/test_migration.py`; `core/tests/test_mlx_runtime.py`; `core/tests/test_notifications_capabilities.py`; `core/tests/test_watch_preparation.py`; `core/tests/test_cricket_batting.py`; `core/tests/test_web.py`; `core/tests/test_retrieval_cap.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_contracts_v11.py` code: `core/src/atlas_core/answer.py`, `core/src/atlas_core/domain_answer.py`, `core/src/atlas_core/reviewed_domain_ask.py`, `core/src/atlas_core/relay.py`, `core/src/atlas_core/migration.py`, `core/src/atlas_core/legacy_statement_links.py`, `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/watchers.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/news_file.py`, `core/src/atlas_core/cricket_batting.py`, `core/src/atlas_core/web.py`, `core/src/atlas_core/briefing.py` | Every cap in the inventory is disclosed, refused, or a recorded decision (docs/genesis/PRD_Q09_CAP_INVENTORY.md; DECISIONS.md 20 Dec 2026). Each slicing site found by grep, each cap read at its use, and each guard body scanned for silent skips is closed. Counts: conflicts (more_groups), domain answers (context_truncated), reviewed answers (left_out), news file (omitted), relay (502/504), statement links (unlinked_statements), watcher drafts (review_left_out), watcher notifications (unread kept), cricket lists (match_ids_left_out), web hosts (left_out), model reply cap (output_too_long). Test run: 517 passed, 1 skipped across these files. The 1 skip is an existing skip. |
 | PRD-Q10 | Quality and reliability | Exact numbers, calculations, dates, units and logic are produced or checked by deterministic code; the model is never the sole validator. | PRD §6.1 | Built | `core/tests/test_finance_calc.py`, `core/tests/test_exact.py` code: `core/src/atlas_core/finance_calc.py`,, `core/src/atlas_core/exact.py`| Built for finance (FIN-01). |
-| PRD-Q11 | Quality and reliability | Atlas never edits or deploys its own source code autonomously. | PRD §6.1 | Not built |  | Pinned by UC-L30; no self-modification code path exists. |
+| PRD-Q11 | Quality and reliability | Atlas never edits or deploys its own source code autonomously. | PRD §6.1 | Built | `core/tests/test_self_modification_pin.py` code: `core/src/atlas_core/updater.py` | Atlas does not edit or deploy its own source: the static pin finds no source-control, install or signing command in the Core or its tools (test_self_modification_pin.py, 2 passed). |
 | PRD-Q12 | Quality and reliability | Screens show plain-language outcomes; stack traces and internal dumps stay in redacted developer logs. | PRD §6.1 | Not built |  |  |
 | PRD-Q13 | Quality and reliability | Preserve source data and report partial processing honestly; never silently discard, truncate or mark content complete. | PRD §6.1 | Built | `core/tests/test_coverage.py`; `core/tests/test_atlas_search.py`; `core/tests/test_api_v11.py` code: `core/src/atlas_core/coverage.py`, `core/tools/atlas_search.py` | A source with failed, unsupported, limited or unscanned items is partial or indexing, never complete; the total is not guessed when it is limited; the worst source sets the overall state; failures are listed with their reason and count (test_coverage.py). Unreadable and oversized files are reported (SRC-04). |
 | PRD-Q14 | Quality and reliability | Design for about 26,000 email items and 1,400 documents; benchmark on-demand lookups cold and warm, with no up-front scan. | PRD §6.1 | Not built |  | Only measured on synthetic data here (SRC-06). |
@@ -280,7 +280,7 @@ In scope (excluding Dropped): **205**. Built: **121** of 205.
 | UC-L18 | Quality and reliability | A data migration has an inventory, hashes and counts, a dry run, a backup and reconciliation, and explicit approval before any destructive retirement. | Use cases (use-case register) | Not built |  |  |
 | UC-041 | Quality and reliability | Detect a revoked or reset macOS permission, pause affected reads, and guide the owner once. | Use cases (use-case register) | Dropped |  | Mac app dropped (owner direction, 20 Dec 2026). |
 | UC-046 | Quality and reliability | Keep Atlas available after a headless Mac reboot only with an owner sign-in; no auto-login or FileVault change. | Use cases (use-case register) | Dropped |  | Mac app dropped (owner direction, 20 Dec 2026). |
-| UC-L30 | Quality and reliability | The owner's task authority is separate from Atlas's own source; Atlas never updates or deploys its own application without a separate authorised release. | Use cases (use-case register) | Not built |  |  |
+| UC-L30 | Quality and reliability | The owner's task authority is separate from Atlas's own source; Atlas never updates or deploys its own application without a separate authorised release. | Use cases (use-case register) | Built | `core/tests/test_self_modification_pin.py` code: `core/src/atlas_core/updater.py` | The only update path is the signed release module; no Core or tool module names a source-control, install, signing or notarisation command (static pin, test_self_modification_pin.py, 2 passed). |
 
 ### Life domains
 
