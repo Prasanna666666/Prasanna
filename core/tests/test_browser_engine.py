@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import http.server
-import json
 import os
-import shutil
 import threading
 from pathlib import Path
 
@@ -140,10 +138,6 @@ def test_the_worker_receives_none_of_the_cores_environment_and_a_stuck_call_cann
     finally:
         browser.close()
         site.close()
-
-
-def test_the_workers_answers_are_codes_never_page_content():
-    assert json.dumps({"ok": False, "code": "worker_error"}) and shutil is not None
 
 
 @needs_engine

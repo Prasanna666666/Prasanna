@@ -1,4 +1,4 @@
-"""WP3.5: the minimal experience, exercised end to end through the real signed contract over the real Unix socket with the reference client. The SwiftUI app itself is Mac-pending."""
+"""WP3.5: the minimal experience, exercised end to end through the real signed contract over the real Unix socket with the reference client."""
 
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ def test_a_question_is_answered_with_progress_citations_model_identity_and_cover
         and steps[-1] == CATALOGUE["task_states"]["completed"]
     )
     assert "1250.50" in view["text"] and view["citations"][0]["quote"] == "1250.50" and view["citations"][0]["label"].startswith("Document")
-    assert "primary-1" in view["model_line"] and "main model" in view["model_line"] and "Generated locally on the Atlas Mac" in view["model_line"]
+    assert "primary-1" in view["model_line"] and "main model" in view["model_line"] and "Generated locally by" in view["model_line"]
     assert view["coverage_line"] and "Searched" in view["coverage_line"] and CATALOGUE["limitations"]["language_unmeasured"] in view["notices"]
 
 

@@ -121,7 +121,7 @@
   "multimodal_fallback": "image and audio backup model",
   "deep": "deep research model"
  },
- "model_line": "Generated locally on the Atlas Mac by {model_id} ({role}).",
+ "model_line": "Generated locally by {model_id} ({role}).",
  "model_line_unknown": "No model was recorded for this result.",
  "coverage_line": "Searched {searched} of {total}.",
  "coverage_line_unknown_total": "Searched {searched}.",
