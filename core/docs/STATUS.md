@@ -5,7 +5,7 @@ Regenerate with `python3 scripts/status_counts.py` before each commit. Commit hi
 
 | Count | Number | Note |
 |---|---:|---|
-| Requirements (register criteria) | 232 | 218 in scope |
+| Requirements (register criteria) | 232 | 217 in scope |
 | Designs (UI spec sections) | 14 | `docs/genesis/UI_UX_SPECIFICATION.md` |
 | Tests (test functions, whole core) | 2779 | counted, not run |
 | Tests run: website modules | 113 | 112 pass, 0 fail, 1 skip (run now) |

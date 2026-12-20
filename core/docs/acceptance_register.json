@@ -12,7 +12,8 @@
     "in": "scored",
     "out-device": "physical-device-only: visible, excluded from both scores",
     "aggregate": "composed of other criteria: scored through them only",
-    "boundary": "a scope guard that is already true: not a deliverable"
+    "boundary": "a scope guard that is already true: not a deliverable",
+    "dropped": "Mac app dropped (owner, 20 Dec 2026): the only product is the local website. Visible, excluded from both scores."
   },
   "changes_from_previous": [
     "v0.1 -> v0.2: MAC-01 is an alias of S3-C14 (traceability). MAC-02, MAC-03, MAC-05 and S3-C02 are aggregates (S3-C02 = MAC-11, MAC-12, MAC-13, MAC-15 and the new S3-C02-TASK). PRD ALIGNED rows are scope boundaries.",
@@ -30,7 +31,8 @@
     "Scored revision moved to e23b04b and its PR CI run 46086267907. Verdicts at e23b04b (review 6094872675) mirrored: MAC-17 fail (ownership across data folders; add-only checkpoint kept), MAC-08 fail (investigate the Disabled window state first), MAC-06 fail.",
     "Scored revision moved to a3c7f7d and its PR CI run 46095345457. Verdicts at a3c7f7d (review 6095269004) mirrored: MAC-17 fail (serialize recovery with live restore, enforce ownership at startup, preserve data on an unconfirmed commit point; account-wide design accepted), MAC-08 fail (make the window key first), MAC-06 fail.",
     "Scored revision moved to 0949851 and its PR CI run 46105400530. Verdicts at 0949851 (review 6095905696) mirrored: MAC-17 fail (key layer fixed; the startup store-open window and restore copy/activation need one ordering), MAC-08 fail (choose (i): system-background comparison and a probe in the same foreground state), MAC-06 fail.",
-    "Scored revision moved to d528055 and its PR CI run 46113892127. Verdicts at d528055 (review 6096381812) mirrored: MAC-17 fail (failure cleanup can unlink a held lock pathname), MAC-08 fail (proceed with the Dark bisect and a second hosted configuration for Light), MAC-06 fail."
+    "Scored revision moved to d528055 and its PR CI run 46113892127. Verdicts at d528055 (review 6096381812) mirrored: MAC-17 fail (failure cleanup can unlink a held lock pathname), MAC-08 fail (proceed with the Dark bisect and a second hosted configuration for Light), MAC-06 fail.",
+    "20 Dec 2026 (owner direction: Mac app dropped): MAC-08 (hosted Mac UI accessibility audit) moved to scope \"dropped\", excluded from both scores. The other MAC rows are unchanged; MAC-06 still names all hosted jobs and will be re-read against the gates when its evidence is next refreshed."
   ],
   "decisions": [
     {
@@ -9319,7 +9321,7 @@
         "sign_off": "Owner"
       },
       "mandatory": true,
-      "scope": "in",
+      "scope": "dropped",
       "milestones": [
         "first-mac"
       ],

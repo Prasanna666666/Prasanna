@@ -36,7 +36,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 KINDS = {"test", "ci", "commit", "doc", "carry_forward"}
 REVIEWERS = {"Codex", "architect"}
 SCORED = "in"
-SCOPES = {"in", "out-device", "aggregate", "boundary"}
+SCOPES = {"in", "out-device", "aggregate", "boundary", "dropped"}
 CI_JOB = re.compile(r"/actions/runs/\d+/job/\d+$")
 
 
