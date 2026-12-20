@@ -27,14 +27,14 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 13 | 0 | 21 | 4 | 4 |
-| Quality and reliability | 35 | 8 | 1 | 24 | 0 | 2 |
+| Quality and reliability | 35 | 9 | 1 | 23 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **106** | **1** | **80** | **18** | **6** |
+| **All** | **211** | **107** | **1** | **79** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **106** of 205.
+In scope (excluding Dropped): **205**. Built: **107** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -275,7 +275,7 @@ In scope (excluding Dropped): **205**. Built: **106** of 205.
 | UC-L24 | Quality and reliability | Under resource pressure interactive work is prioritised, background jobs are throttled and incomplete work is reported. | Use cases (use-case register) | Not built |  |  |
 | UC-040 | Quality and reliability | Restore Atlas on replacement hardware from a verified backup, re-enrol the device, restore keys safely and reconcile counts and hashes. | Use cases (use-case register) | Not built |  |  |
 | UC-044 | Quality and reliability | Show source, index and cache usage; keep originals; tier derived data; pause or rebuild caches without silent loss. | Use cases (use-case register) | Not built |`core/tests/test_folder_lock.py`, `core/tests/test_legacy_set.py`, `core/tests/test_storage.py`, `core/tests/test_storage_api.py`, `core/tests/test_state_file_module.py` code: `core/src/atlas_core/folder_lock.py`, `core/src/atlas_core/legacy_set.py`, `core/src/atlas_core/state_file.py`, `core/src/atlas_core/storage.py`|  |
-| UC-L15 | Quality and reliability | A backup is treated as valid only after its integrity, key availability and restore are verified. | Use cases (use-case register) | Not built |`core/tests/test_backup.py`, `core/tests/test_backup_schedule.py`, `core/tests/test_legacy_vault.py`, `core/tests/test_maintenance.py` code: `core/src/atlas_core/access_history_backup.py`, `core/src/atlas_core/backup.py`, `core/src/atlas_core/backup_schedule.py`, `core/src/atlas_core/keyrestore.py`, `core/src/atlas_core/legacy_vault.py`, `core/src/atlas_core/maintenance.py`|  |
+| UC-L15 | Quality and reliability | A backup is treated as valid only after its integrity, key availability and restore are verified. | Use cases (use-case register) | Built |`core/tests/test_backup.py`, `core/tests/test_backup_schedule.py`, `core/tests/test_legacy_vault.py`, `core/tests/test_maintenance.py` code: `core/src/atlas_core/access_history_backup.py`, `core/src/atlas_core/backup.py`, `core/src/atlas_core/backup_schedule.py`, `core/src/atlas_core/keyrestore.py`, `core/src/atlas_core/legacy_vault.py`, `core/src/atlas_core/maintenance.py`| A backup is verified for integrity (tampered, truncated or missing files are refused), key recovery needs the recovery passphrase, and a restore drill must pass before it counts; a hash-only check never reports a recoverable backup (test_backup.py, test_backup_schedule.py, test_legacy_vault.py, test_maintenance.py: 173 passed). |
 | UC-L17 | Quality and reliability | An update is signed, checked for compatibility, backed up where needed, and has a tested rollback. | Use cases (use-case register) | Not built |`core/tests/test_updater.py` code: `core/src/atlas_core/host.py`, `core/src/atlas_core/updater.py`|  |
 | UC-L18 | Quality and reliability | A data migration has an inventory, hashes and counts, a dry run, a backup and reconciliation, and explicit approval before any destructive retirement. | Use cases (use-case register) | Not built |  |  |
 | UC-041 | Quality and reliability | Detect a revoked or reset macOS permission, pause affected reads, and guide the owner once. | Use cases (use-case register) | Dropped |  | Mac app dropped (owner direction, 20 Dec 2026). |
