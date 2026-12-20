@@ -114,3 +114,22 @@ def test_text_written_inside_a_picture_is_found_and_nothing_else_is(tmp_path):
     result = search(tmp_path, text="boiler service")
     assert names(result) == ["receipt.png"]
     assert search(tmp_path, text="dentist").photos == []
+
+
+def test_content_search_ranks_a_red_picture_above_a_blue_one_for_red(tmp_path):
+    pytest.importorskip("fastembed")
+    from atlas_photos import content_search
+
+    try:
+        from atlas_photos import _clip_image, _clip_text
+
+        _clip_image()
+        _clip_text()
+    except Exception as error:
+        pytest.skip(f"CLIP model not downloaded in this environment ({type(error).__name__})")
+
+    Image.new("RGB", (224, 224), (230, 20, 20)).save(tmp_path / "red_square.png")
+    Image.new("RGB", (224, 224), (20, 40, 230)).save(tmp_path / "blue_square.png")
+    ranked = content_search(tmp_path, "a red picture")
+    assert next(name for name, _ in ranked) == "red_square.png"
+    assert all(isinstance(score, float) for _, score in ranked)

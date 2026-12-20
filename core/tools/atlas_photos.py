@@ -146,3 +146,33 @@ def thumbnail(folder: Path, relative: str) -> bytes:
     buffer = io.BytesIO()
     picture.save(buffer, "JPEG", quality=80)
     return buffer.getvalue()
+
+
+@functools.lru_cache(maxsize=1)
+def _clip_image():
+    from fastembed import ImageEmbedding
+
+    return ImageEmbedding(model_name="Qdrant/clip-ViT-B-32-vision")
+
+
+@functools.lru_cache(maxsize=1)
+def _clip_text():
+    from fastembed import TextEmbedding
+
+    return TextEmbedding(model_name="Qdrant/clip-ViT-B-32-text")
+
+
+def content_search(folder: Path, query: str, limit: int = 20, **filters) -> list[tuple[str, float]]:
+    """Photos ranked by how closely a CLIP vision model matches their picture to the words (cosine similarity, highest first).
+    These are ranked guesses, not exact matches. Each photo is read again on every search; nothing is stored."""
+    import numpy as np
+
+    photos = search(folder, **filters).photos
+    if not photos or not query.strip():
+        return []
+    text_vector = np.asarray(next(iter(_clip_text().embed([query]))), dtype=float)
+    images = [str(folder / p.file) for p in photos]
+    picture_vectors = np.asarray(list(_clip_image().embed(images)), dtype=float)
+    scores = picture_vectors @ text_vector / (np.linalg.norm(picture_vectors, axis=1) * np.linalg.norm(text_vector) + 1e-12)
+    ranked = sorted(zip((p.file for p in photos), scores.tolist(), strict=True), key=lambda pair: pair[1], reverse=True)
+    return [(name, round(score, 3)) for name, score in ranked[:limit]]
