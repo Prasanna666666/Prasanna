@@ -351,3 +351,11 @@ def matches(query: str, text: str) -> bool:
     folded = text.casefold()
     tokens = set(re.findall(r"[^\W_]+", folded))
     return all(_has(t, folded, tokens) for t in required) and not any(_has(t, folded, tokens) for t in excluded)
+
+
+def events(photos: list[Photo]) -> dict[str, list[Photo]]:
+    """Photos grouped into events: same calendar day and same place (place "" = no place). Newest first."""
+    grouped: dict[str, list[Photo]] = {}
+    for photo in photos:
+        grouped.setdefault(f"{photo.taken[:10]} · {photo.place or 'no place'}", []).append(photo)
+    return dict(sorted(grouped.items(), reverse=True))

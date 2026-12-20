@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from atlas_photos import albums as photo_albums  # noqa: E402
 from atlas_photos import duplicates as photo_duplicates  # noqa: E402
+from atlas_photos import events as photo_events  # noqa: E402
 from atlas_photos import fast_content_search, fast_text_search  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
@@ -111,6 +112,13 @@ def render_photos(site, query: dict) -> bytes:
         ranked = dict(fast_content_search(site.docs, first("what"), limit=20, save=site.save_topics, **filters))
         result.photos = sorted((p for p in result.photos if p.file in ranked), key=lambda p: ranked[p.file], reverse=True)
     sections = []
+    for event, photos in photo_events(result.photos).items():
+        cards = "".join(
+            f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"
+            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.source)} date</small></figcaption></figure>"
+            for p in photos
+        )
+        sections.append(f"<h2>Event: {html.escape(event)}</h2><div class='grid'>{cards}</div>")
     for album, photos in photo_albums(result.photos).items():
         cards = "".join(
             f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"

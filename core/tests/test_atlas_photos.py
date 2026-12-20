@@ -188,3 +188,16 @@ def test_place_comes_from_the_gps_tag_offline_and_can_be_searched(tmp_path):
     assert places["canal.jpg"].startswith("Amsterdam") and places["no_gps.jpg"] == ""
     assert [p.file for p in search(tmp_path, place_query="amsterdam").photos] == ["canal.jpg"]
     assert search(tmp_path, place_query="paris").photos == []
+
+
+def test_events_group_by_day_and_place(tmp_path):
+    from atlas_photos import Photo, events
+
+    photos = [
+        Photo("a.jpg", "2025-07-14T10:00:00+00:00", "exif", "jpeg", 1, "", "Amsterdam, NL", "x"),
+        Photo("b.jpg", "2025-07-14T15:00:00+00:00", "exif", "jpeg", 1, "", "Amsterdam, NL", "y"),
+        Photo("c.jpg", "2025-07-15T09:00:00+00:00", "file", "png", 1, "", "", "z"),
+    ]
+    grouped = events(photos)
+    assert list(grouped) == ["2025-07-15 · no place", "2025-07-14 · Amsterdam, NL"]
+    assert [p.file for p in grouped["2025-07-14 · Amsterdam, NL"]] == ["a.jpg", "b.jpg"]
