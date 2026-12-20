@@ -374,3 +374,18 @@ def test_trip_file_evidence_never_cuts_a_date_or_offset_mid_line():
     refs, partial = reviewed_line_refs(document, 400)
     assert partial and len(refs) == 1
     assert resolve_stored(refs[0], document) == later
+
+
+def test_a_goal_too_vague_to_plan_asks_one_essential_question_and_reads_no_source(tmp_path):
+    world = OpsWorld(tmp_path)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        world.enable(core, "documents")
+        for vague in ("help", "it", "a b c 1 2"):
+            asked = call("POST", PATH, {"goal": vague, "source_scope": ["documents"]})
+            assert asked == {"category": "general", "status": "needs_clarification", "clarification": "outcome_needed", "steps": [], "sources": []}
+        planned = call("POST", PATH, {"goal": "Plan the invoice project", "source_scope": ["documents"]})
+        assert planned["status"] != "needs_clarification" and planned["sources"]
+    finally:
+        world.close()

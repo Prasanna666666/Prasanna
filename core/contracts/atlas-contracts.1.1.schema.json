@@ -7288,7 +7288,8 @@
             "partially_completed",
             "failed",
             "cancelled",
-            "expired"
+            "expired",
+            "needs_clarification"
           ]
         },
         "steps": {
@@ -7462,6 +7463,12 @@
               }
             }
           }
+        },
+        "clarification": {
+          "enum": [
+            "outcome_needed"
+          ],
+          "description": "UC-004: the one essential question when the goal is too vague to plan; the owner's client shows its catalogue text. Present only with status needs_clarification."
         }
       },
       "required": [

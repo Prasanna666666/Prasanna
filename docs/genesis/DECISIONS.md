@@ -253,3 +253,7 @@ Decided by the routine implementation owner within delegated authority, for trac
 ## UC-030 planner path (20 Dec 2026)
 - Decision: the plan's proposer is the signed owner client. The Core validates a proposed plan against the registered actions (`action_plan.check_plan`), shows the effects per step (`/v1/actions/plan/preview`), and runs exactly the previewed steps (`/v1/actions/plan/run`, plan id = digest of the steps) through `run_workflow`, which gates each step and stops at approval. Reason: the Core does not generate plans from the gated model (a model context is built only from owner sources); the proposer is outside the Core by design, so a changed step is refused rather than run.
 - UC-004 stays Partly built: turning a goal into those steps and asking for clarification before planning are not built.
+
+## UC-004 closed (20 Dec 2026)
+- Clarification threshold: a goal with fewer than two words of two or more letters asks one closed question (outcome_needed) and reads no source. Reason: the smallest rule that stops planning on an empty goal; existing goal tests (e.g. "Plan a project") still plan.
+- Execution of planned steps is the UC-030 path; the proposer remains the signed owner client.
