@@ -76,3 +76,22 @@ sign-in pass, not the password, and stays signed in until the owner signs out.
 Not verified: the Keychain step on the owner's Mac (the code path runs only where `security` exists; here the test uses a
 test key); the visible window (no display in the test container, so tests use headless Chromium); how long a real site's
 pass lasts; any real site's sign-in page.
+
+## Site profiles (added 20 Dec 2026)
+
+Each website Atlas may use has one profile (`atlas_core/site_profiles.py`), as data:
+- `name`: a short lowercase name. `host`: the one host Atlas may visit. `port` (optional): for a non-standard port.
+- `login_url`: the sign-in page, on that host. `login_fields`: the CSS selectors for the username box, password box and submit button.
+- `allowed_paths`: path prefixes Atlas may visit after sign-in (a prefix ends at a `/` boundary). `schemes`: `https` by default.
+
+Atlas visits only what `permits(url)` allows: the scheme, the exact host and port, and an allowed path. The sign-in page is
+not an allowed page unless the profile names it. A profile is refused with a code if anything is missing or inconsistent,
+and duplicate names are refused. Plain `http` is accepted only for `127.0.0.1` or `localhost` (tests).
+
+The owner signs in once in the visible window (`site_sessions.sign_in_interactively`), the pass is kept encrypted, and the
+engine opens allowed pages with it. Sign-out deletes the pass.
+
+Tests (`tests/test_site_profiles.py`, 5): completeness and host checks, allowed and refused URLs, port checks, duplicate names,
+and the full flow on a synthetic site: sign in once, allowed page open, sign-in page refused, sign-out ends the pass.
+
+Not verified: any real site's sign-in page and selectors; a real site's sign-in lifetime; the Mac mini's visible window and Keychain.
