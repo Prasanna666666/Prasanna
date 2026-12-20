@@ -91,15 +91,7 @@ def problems(found: list[dict]) -> list[str]:
     return out
 
 
-SHARED = {  # shared infrastructure imported by many rows' tests for fixtures; linked once in the document, not per row
-    "contracts",
-    "actions",
-    "errors",
-    "identity",
-    "connectors",
-    "api",
-    "records",
-}
+SHARED: set[str] = set()  # no exemptions: every core module links to at least one requirement row (CLAUDE.md, absolute traceability)
 DROPPED_PLATFORM = {  # reads the owner's Mac sources through macOS APIs; the Mac app is dropped (20 Dec 2026), so an import is not product evidence
     "macos_sources",
 }

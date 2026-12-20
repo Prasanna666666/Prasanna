@@ -73,10 +73,7 @@ def build() -> str:
         t = consumers(stem, tests)
         o = consumers(stem, tools)
         ids = req.get(f"core/src/atlas_core/{m.name}", [])
-        if stem in SHARED_STEMS and not ids:
-            label = "shared infrastructure (not linked per row)"
-        else:
-            label = ", ".join(ids) if ids else "—"
+        label = ", ".join(ids) if ids else "—"
         rows.append((m.name, n, len(t), len(o), label))
     for name, n, t, o, ids in rows:
         lines.append(f"| `{name}` | {n} | {t} | {o} | {ids} |")
@@ -97,6 +94,10 @@ def build() -> str:
 
 def main(argv: list[str]) -> int:
     text = build()
+    unlinked = [m.name for m in modules() if not requirements_by_path().get(f"core/src/atlas_core/{m.name}")]
+    if unlinked:  # absolute traceability: a module without a requirement row is a defect
+        print("UNLINKED modules (no requirement row):", ", ".join(unlinked))
+        return 1
     if "--check" in argv:
         return 0 if OUT.exists() and OUT.read_text() == text else 1
     OUT.write_text(text)
