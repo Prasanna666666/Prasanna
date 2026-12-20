@@ -1,0 +1,201 @@
+"""Atlas, local website. Search your own documents with exact excerpts and page locators. No AI model is used: results are the passages that match.
+
+Serves on 127.0.0.1 only. Sign-in is a random token printed at start; open the printed link once and the browser keeps it in a cookie.
+Your documents stay in a folder on this machine (default ./atlas-docs); the search index lives in a temporary folder and is rebuilt at each start.
+Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [--samples]
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import re
+import secrets
+import shutil
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
+HOST, PORT = "127.0.0.1", 8765
+MAX_UPLOAD = 20 * 1024 * 1024
+ALLOWED = {".txt", ".md", ".pdf", ".docx"}
+COOKIE = "atlas_token"
+
+
+def safe_name(raw: str) -> str | None:
+    name = re.sub(r"[^A-Za-z0-9._ -]", "_", Path(raw).name).strip(" .")
+    return name if name and Path(name).suffix.lower() in ALLOWED else None
+
+
+class Site:
+    """The Core plus the folder of the owner's documents. One lock: the Core is used one request at a time."""
+
+    def __init__(self, docs: Path, samples: bool) -> None:
+        from test_app import World
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.docs, self.lock = docs, threading.Lock()
+        self.world = World(Path(self.tmp.name))
+        if not samples:
+            for sample in self.world.docs.iterdir():
+                sample.unlink()
+        for existing in docs.iterdir():
+            if existing.is_file() and safe_name(existing.name):
+                shutil.copyfile(existing, self.world.docs / existing.name)
+        self.core = self.world.build()
+        self.core.start()
+        self.world.enable(self.core, "documents")
+        self.reindex()
+        self.token = secrets.token_urlsafe(16)
+
+    def reindex(self) -> None:
+        index = self.core.indexes["documents"]
+        index.scan()
+        for _ in range(200):
+            if not index.run(10)["pending"]:
+                break
+
+    def add(self, name: str, data: bytes) -> None:
+        with self.lock:
+            (self.docs / name).write_bytes(data)
+            (self.world.docs / name).write_bytes(data)
+            self.reindex()
+
+    def files(self) -> list[str]:
+        return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
+
+    def search(self, query: str) -> dict:
+        with self.lock:
+            return self.world.client().library_search(query, ["documents"])
+
+    def close(self) -> None:
+        self.world.close()
+        self.tmp.cleanup()
+
+
+def render_results(query: str, result: dict) -> str:
+    rows = result.get("results", [])
+    items = (
+        "".join(
+            f"<li><strong>{html.escape(str(r.get('title', '')))}</strong>"
+            f" <small>({html.escape(str(r.get('locator_kind', '')))})</small><br>{html.escape(str(r.get('excerpt', '')))}</li>"
+            for r in rows
+        )
+        or "<li>No matches.</li>"
+    )
+    note = (
+        ""
+        if result.get("state") == "results"
+        else f"<p><small>Search is {html.escape(str(result.get('state', '')))}: some files may not be fully readable yet.</small></p>"
+    )
+    return f"<h2>Results for “{html.escape(query)}”</h2>{note}<ul>{items}</ul>"
+
+
+def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
+    files = "".join(f"<li>{html.escape(n)}</li>" for n in site.files()) or "<li>No documents yet. Add one below.</li>"
+    shown = render_results(query, result) if result is not None else ""
+    banner = f"<p><mark>{html.escape(notice)}</mark></p>" if notice else ""
+    page = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Atlas</title><style>body{font-family:system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.5}"
+        "input[type=search]{width:75%;padding:.5rem}button{padding:.5rem 1rem}li{margin:.6rem 0}</style></head><body><h1>Atlas</h1>"
+        "<p><em>Searches your own documents on this computer. It shows the passages that match, with where they are. No AI model is used.</em></p>"
+        f"{banner}<form method='get' action='/'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
+        " <button type='submit'>Search</button></form>"
+        f"{shown}<h2>Your documents</h2><ul>{files}</ul>"
+        "<h2>Add a document</h2><p><small>Text, Markdown, PDF or Word, up to 20 MB.</small></p>"
+        "<input type='file' id='f' accept='.txt,.md,.pdf,.docx' aria-label='Choose a document'> <button id='u'>Add</button> <span id='s' role='status'></span>"
+        "<script>document.getElementById('u').onclick=async()=>{const f=document.getElementById('f').files[0],s=document.getElementById('s');"
+        "if(!f){s.textContent='Choose a file first.';return}s.textContent='Adding...';"
+        "const r=await fetch('/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});"
+        "if(r.ok){location.href='/?added='+encodeURIComponent(f.name)}else{s.textContent='Could not add it: '+(await r.text())}};</script>"
+        "</body></html>"
+    )
+    return page.encode()
+
+
+class Handler(BaseHTTPRequestHandler):
+    site: Site
+
+    def log_message(self, *args):  # nothing about documents or searches is logged
+        return
+
+    def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _cookie_ok(self) -> bool:
+        jar = self.headers.get("Cookie", "")
+        return any(part.strip() == f"{COOKIE}={self.site.token}" for part in jar.split(";"))
+
+    def _host_ok(self) -> bool:
+        return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
+
+    def do_GET(self) -> None:
+        if not self._host_ok():
+            return self._send(403, b"Forbidden", "text/plain")
+        parts = urlsplit(self.path)
+        query = parse_qs(parts.query)
+        if query.get("token", [""])[0] == self.site.token:
+            return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
+        if not self._cookie_ok():
+            return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
+        if parts.path != "/":
+            return self._send(404, b"Not found", "text/plain")
+        text = query.get("q", [""])[0].strip()[:300]
+        added = query.get("added", [""])[0]
+        notice = f"Added {safe_name(added) or 'your document'}." if added else ""
+        self._send(200, render(self.site, text, self.site.search(text) if text else None, notice))
+
+    def do_POST(self) -> None:
+        if not self._host_ok() or not self._cookie_ok():
+            return self._send(403, b"Forbidden", "text/plain")
+        parts = urlsplit(self.path)
+        if parts.path != "/upload":
+            return self._send(404, b"Not found", "text/plain")
+        name = safe_name(parse_qs(parts.query).get("name", [""])[0])
+        if name is None:
+            return self._send(400, b"That file type is not supported.", "text/plain")
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length <= 0 or length > MAX_UPLOAD:
+            return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
+        self.site.add(name, self.rfile.read(length))
+        self._send(200, b"ok", "text/plain")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
+    parser.add_argument("--samples", action="store_true", help="also load the synthetic sample documents")
+    options = parser.parse_args()
+    docs = Path(options.docs).resolve()
+    docs.mkdir(parents=True, exist_ok=True)
+    site = Site(docs, options.samples)
+    Handler.site = site
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        site.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

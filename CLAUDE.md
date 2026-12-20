@@ -39,3 +39,5 @@
 - These rules do not override the gates above: one PR, draft and unmerged, no waived acceptance, no Stage acceptance claims, exact-head evidence labelled honestly, and no push while a named exact-head run is pending unless it repairs a verified failure.
 - **Owner direction (20 Dec 2026): the Mac app plan is dropped.** No Mac app, Mac build, signing, notarisation or Mac UI work. The product delivered is a local hosted website (synthetic demo first, `core/tools/demo_web.py`), served on 127.0.0.1 only.
 - **Never wait on background runs.** Do not wait for, poll, or monitor long test runs or hosted CI. Start them, keep working on something else, and report their results when they arrive. If nothing else is available, report what is blocked and continue with the next item.
+
+- **Wakeups are for implementation, not CI checks (owner, 20 Dec 2026).** Scheduled wakeups continue implementation work; do not use them to poll CI. Check CI only when a result is needed for a decision, and report it once.
