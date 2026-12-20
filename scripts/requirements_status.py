@@ -22,6 +22,8 @@ ROW = re.compile(
 )
 START, END = "<!-- counts:start -->", "<!-- counts:end -->"
 EVIDENCE = re.compile(r"`(core/tests/[\w./-]+\.py)`")
+CODE = re.compile(r"`(core/(?:src/atlas_core|tools)/[\w]+\.py)`")
+IMPORT = re.compile(r"^\s*(?:from|import)\s+atlas_core\.(\w+)", re.M)
 
 
 def rows(text: str) -> list[dict]:
@@ -35,6 +37,7 @@ def rows(text: str) -> list[dict]:
                 "status": status.strip(),
                 "source": source.strip(),
                 "evidence": EVIDENCE.findall(evidence),
+                "code": CODE.findall(evidence),
                 "notes": notes,
             }
         )
@@ -82,10 +85,84 @@ def problems(found: list[dict]) -> list[str]:
         for path in r["evidence"]:
             if not (ROOT / path).exists():
                 out.append(f"{r['id']}: evidence file missing: {path}")
+        for path in r["code"]:
+            if not (ROOT / path).exists():
+                out.append(f"{r['id']}: code file missing: {path}")
     return out
 
 
+SHARED = {  # shared infrastructure imported by many rows' tests for fixtures; linked once in the document, not per row
+    "contracts",
+    "actions",
+    "errors",
+    "identity",
+    "connectors",
+    "api",
+    "records",
+}
+EXPLICIT = {
+    "TRV-01": ["core/src/atlas_core/trip_compare.py"]
+}  # reached through the API route, not imported
+
+
+def code_for(test: str, include_shared: bool = False) -> set[str]:
+    """Modules a test file imports from atlas_core (not SHARED unless include_shared) or from core/tools."""
+    src = (ROOT / test).read_text()
+    out: set[str] = set()
+    skip = set() if include_shared else SHARED
+    for stmt in re.findall(
+        r"^\s*from\s+atlas_core\s+import\s+\(?([^)\n]+(?:\n[^)\n]+)*?)\)?\s*$",
+        src,
+        re.M,
+    ):
+        for name in re.split(r"[,\s]+", stmt.replace("\\\n", " ")):
+            if (
+                name.isidentifier()
+                and name not in skip
+                and (ROOT / "core/src/atlas_core" / f"{name}.py").exists()
+            ):
+                out.add(f"core/src/atlas_core/{name}.py")
+    for name in re.findall(r"^\s*(?:from|import)\s+atlas_core\.(\w+)", src, re.M):
+        if name not in skip and (ROOT / "core/src/atlas_core" / f"{name}.py").exists():
+            out.add(f"core/src/atlas_core/{name}.py")
+    for name in re.findall(r"^\s*(?:from|import)\s+(\w+)\b", src, re.M):
+        if (ROOT / "core/tools" / f"{name}.py").exists():
+            out.add(f"core/tools/{name}.py")
+    return out
+
+
+def link(text: str) -> str:
+    """Rewrite each row's Evidence cell so its code links are exactly what its tests import (idempotent)."""
+    lines = text.split("\n")
+    found = {r["id"]: r for r in rows(text.split("## Appendix A")[0])}
+    for i, line in enumerate(lines):
+        m = re.match(r"^\|\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)\s*\|", line)
+        if not m or m.group(1) not in found or not found[m.group(1)]["evidence"]:
+            continue
+        r = found[m.group(1)]
+        code = set(EXPLICIT.get(r["id"], []))
+        for t in r["evidence"]:
+            code |= code_for(t)
+        if (
+            not code
+        ):  # nothing but shared plumbing: the shared module is the only real link
+            for t in r["evidence"]:
+                code |= code_for(t, include_shared=True)
+        cells = line.split("|")
+        base = re.sub(r"\s*;?\s*code:.*$", "", cells[6]).strip()
+        cells[6] = (
+            " "
+            + base
+            + (" code: " + ", ".join(f"`{c}`" for c in sorted(code)) if code else "")
+            + " "
+        )
+        lines[i] = "|".join(cells)
+    return "\n".join(lines)
+
+
 def main(argv: list[str]) -> int:
+    if "--link" in argv:
+        DOC.write_text(link(DOC.read_text()))
     text = DOC.read_text()
     found = rows(text.split("## Appendix A")[0])  # Appendix A is listed, not counted
     bad = problems(found)
