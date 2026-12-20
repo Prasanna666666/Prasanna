@@ -200,18 +200,31 @@ def thumbnail(folder: Path, relative: str) -> bytes:
     return buffer.getvalue()
 
 
+def _providers() -> list[str]:
+    """On a Mac, use Apple's accelerators (Core ML: Neural Engine and GPU) when the ONNX runtime offers them; otherwise the CPU.
+    Results must be the same either way: checked on the same photos before this is trusted on a Mac."""
+    import sys
+
+    import onnxruntime
+
+    available = onnxruntime.get_available_providers()
+    if sys.platform == "darwin" and "CoreMLExecutionProvider" in available:
+        return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
 @functools.lru_cache(maxsize=1)
 def _clip_image():
     from fastembed import ImageEmbedding
 
-    return ImageEmbedding(model_name="Qdrant/clip-ViT-B-32-vision")
+    return ImageEmbedding(model_name="Qdrant/clip-ViT-B-32-vision", providers=_providers())
 
 
 @functools.lru_cache(maxsize=1)
 def _clip_text():
     from fastembed import TextEmbedding
 
-    return TextEmbedding(model_name="Qdrant/clip-ViT-B-32-text")
+    return TextEmbedding(model_name="Qdrant/clip-ViT-B-32-text", providers=_providers())
 
 
 def content_search(folder: Path, query: str, limit: int = 20, **filters) -> list[tuple[str, float]]:

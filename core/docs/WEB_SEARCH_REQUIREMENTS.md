@@ -56,3 +56,7 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 ## Photos measured again (20 Dec 2026, this machine, small 224-px photos)
 - Content search, CLIP: 1,000 photos cold 5.3 s, cached 0.29 s. 5,000 photos cold 5.9 s, cached 1.16 s. Cached and fresh results identical (checked).
 - Query syntax (name and text searches): words must all appear as whole words; "quoted text" must appear as written; -word excludes a whole word. Content search takes one phrase.
+
+## Mac acceleration (website)
+- On macOS the CLIP models use Core ML (Apple Neural Engine and GPU) through ONNX Runtime when available; otherwise the CPU. Selection: `_providers()` in `tools/atlas_photos.py`.
+- Not yet verified on a Mac: speed gain and result equality. Required before relying on it: cached and fresh results equal on the same photos, and the measured speed on the owner's Mac.
