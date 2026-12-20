@@ -19,6 +19,16 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atlas_index import (  # noqa: E402
+    LabelError,
+    ScanJob,
+    build_records,
+    change_label,
+    load_labels,
+    propose_albums,
+    start_scan,
+    summarize,
+)
 from atlas_photos import (  # noqa: E402
     PhotoResult,
     fast_content_search,
@@ -29,7 +39,7 @@ from atlas_photos import duplicates as photo_duplicates  # noqa: E402
 from atlas_photos import events as photo_events  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
-from atlas_query import MAX_QUERY_CHARS, QueryError  # noqa: E402
+from atlas_query import MAX_QUERY_CHARS, QueryError, matches  # noqa: E402
 from atlas_search import search as folder_search  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
@@ -50,6 +60,7 @@ class Site:
     def __init__(self, docs: Path, save_topics: bool = True) -> None:
         self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
         self.token = secrets.token_urlsafe(16)
+        self.scan = ScanJob()
 
     def add(self, name: str, data: bytes) -> None:
         with self.lock:
@@ -104,6 +115,103 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
     return page.encode()
 
 
+MAX_FORM_BYTES = 4096
+PROPOSAL_PREVIEW = 8
+
+
+def label_text(photo, labels: dict) -> str:
+    own = labels.get(photo.digest, [])
+    return f"<br>label: {html.escape(', '.join(own))}" if own else ""
+
+
+def _all_photos(site) -> list:
+    with site.lock:
+        return photo_search(site.docs).photos
+
+
+def read_form(handler) -> dict:
+    length = int(handler.headers.get("Content-Length", "0") or 0)
+    if length <= 0 or length > MAX_FORM_BYTES:
+        raise ValueError("The form is empty or too large.")
+    return {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode("utf-8", "replace")).items()}
+
+
+def render_index(site, notice: str = "") -> bytes:
+    """Library page: scan status and controls, saved-data counts, proposed albums, owner labels."""
+    job = site.scan.snapshot()
+    running = job["status"] == "running"
+    refresh = "<meta http-equiv='refresh' content='3'>" if running else ""
+    status_html = (
+        f"<p><strong>Scan: {html.escape(job['status'])}</strong>"
+        f" · {job['done']} of {job['total']} photos checked · {job['computed']} worked on · {job['reused']} already saved"
+        f" · unreadable {job['unreadable']} · too large {job['skipped']}</p>"
+    )
+    if job["started"]:
+        finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
+        status_html += f"<p><small>Started {html.escape(job['started'])}{finished}</small></p>"
+    if job["error"]:
+        status_html += f"<p role='alert'>The scan stopped with an error: {html.escape(job['error'])}</p>"
+    controls = (
+        "<form method='post' action='/photos/stop'><button type='submit'>Stop scan</button></form>"
+        if running
+        else "<form method='post' action='/photos/scan'><button type='submit'>Scan all photos</button></form>"
+    )
+    photos = _all_photos(site)
+    records = build_records(site.docs, photos)
+    counts = summarize(records, photos, job["unreadable"], job["skipped"])
+    proposals = propose_albums(photos, records)
+    if not records:
+        counts_html = "<p>No photos in the folder yet.</p>"
+    else:
+        shown = [
+            ("Photos", counts["photos"]),
+            ("With words in the picture", counts["with_text"]),
+            ("With a place from GPS", counts["with_place"]),
+            ("Events (same day and place)", counts["events"]),
+            ("Labelled", counts["labelled"]),
+            ("Duplicates (same bytes)", counts["duplicates"]),
+            ("Low detail (soft or plain)", counts["soft"]),
+            ("Unreadable", counts["unreadable"]),
+        ]
+        rows = "".join(f"<tr><th scope='row'>{html.escape(k)}</th><td>{v}</td></tr>" for k, v in shown)
+        years = ", ".join(f"{y}: {n}" for y, n in counts["years"].items())
+        kinds = ", ".join(f"{k}: {n}" for k, n in counts["kinds"].items())
+        places = ", ".join(f"{k}: {n}" for k, n in counts["places"].items()) or "none"
+        counts_html = (
+            f"<table><tbody>{rows}</tbody></table>"
+            f"<p><small>Years: {html.escape(years)}<br>Types: {html.escape(kinds)}<br>Places: {html.escape(places)}</small></p>"
+        )
+        if not any(r.width for r in records):
+            counts_html += "<p><small>Run a scan to save what the pictures contain, their sizes and sharpness.</small></p>"
+    proposal_html = (
+        "".join(
+            f"<li><strong>{html.escape(p['title'])}</strong> ({len(p['files'])}) · {html.escape(p['reason'])}<br>"
+            f"<small>{html.escape(', '.join(f.rsplit('/', 1)[-1] for f in p['files'][:PROPOSAL_PREVIEW]))}{' …' if len(p['files']) > PROPOSAL_PREVIEW else ''}</small></li>"
+            for p in proposals
+        )
+        or "<li>No proposals yet.</li>"
+    )
+    notice_html = f"<p role='status'>{html.escape(notice)}</p>" if notice else ""
+    page = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"{refresh}<title>Atlas photo library</title><style>body{{font-family:system-ui,sans-serif;max-width:52rem;margin:1rem auto;padding:0 1rem;line-height:1.4}}"
+        "table{border-collapse:collapse}th,td{text-align:left;padding:.2rem .8rem .2rem 0}form{margin:.4rem 0}input,button{font-size:1rem;padding:.4rem}</style></head><body>"
+        "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a></p>"
+        f"{notice_html}{status_html}{controls}"
+        f"<h2>Saved data</h2>{counts_html}"
+        "<h2>Proposed albums</h2><p><small>Proposals only. Nothing is moved, copied or saved as an album.</small></p>"
+        f"<ul>{proposal_html}</ul>"
+        "<h2>Owner labels</h2>"
+        "<form method='post' action='/photos/label'>"
+        "<label>File name <input name='file' required placeholder='holiday/beach.jpg'></label> "
+        "<label>Label <input name='label' maxlength='40' required placeholder='holiday'></label> "
+        "<button name='action' value='add' type='submit'>Add label</button> "
+        "<button name='action' value='remove' type='submit'>Remove label</button></form>"
+        "</body></html>"
+    )
+    return page.encode()
+
+
 def render_photos(site, query: dict) -> bytes:
     def first(key: str) -> str:
         return query.get(key, [""])[0].strip()[:MAX_QUERY_CHARS]
@@ -121,19 +229,26 @@ def render_photos(site, query: dict) -> bytes:
     except QueryError as error:
         result = PhotoResult("no_results", [], [], [])
         notes = f"<p role='alert'><strong>Search not run:</strong> {html.escape(str(error))}</p>"
+    labels = load_labels(site.docs)
+    if first("label"):
+        result.photos = [p for p in result.photos if matches(first("label"), " ".join(labels.get(p.digest, [])))]
     sections = []
     for event, photos in photo_events(result.photos).items():
         cards = "".join(
             f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"
-            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.source)} date</small></figcaption></figure>"
+            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.source)} date{label_text(p, labels)}</small></figcaption></figure>"
             for p in photos
         )
         sections.append(f"<h2>Event: {html.escape(event)}</h2><div class='grid'>{cards}</div>")
-    for album, photos in photo_albums(result.photos).items():
+    in_events = {p.file for group in photo_events(result.photos).values() for p in group}
+    for album, album_photos in photo_albums(result.photos).items():
+        shown_here = [p for p in album_photos if p.file not in in_events]
+        if not shown_here:
+            continue
         cards = "".join(
             f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"
-            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.taken[:10])} · {html.escape(p.kind)}{' · ' + html.escape(p.place) if p.place else ''}</small></figcaption></figure>"
-            for p in photos
+            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.taken[:10])} · {html.escape(p.kind)}{' · ' + html.escape(p.place) if p.place else ''}{label_text(p, labels)}</small></figcaption></figure>"
+            for p in shown_here
         )
         sections.append(f"<h2>{html.escape(album or 'Top folder')}</h2><div class='grid'>{cards}</div>")
     body = "".join(sections) or "<p>No photos match.</p>"
@@ -150,10 +265,11 @@ def render_photos(site, query: dict) -> bytes:
         "form{display:flex;flex-wrap:wrap;gap:.4rem}input,select,button{font-size:1rem;padding:.4rem}"
         ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.6rem}figure{margin:0}figcaption{font-size:.85rem;word-break:break-all}"
         "img{width:100%;height:auto;object-fit:cover}</style></head><body>"
-        '<h1>Photos</h1><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
+        '<h1>Photos</h1><p><a href="/photos/index">Library, scan and albums</a></p><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name, e.g. beach OR holiday -2019'>"
         f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"
         f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture, e.g. boiler service OR invoice'>"
+        f"<input name='label' value='{html.escape(first('label'))}' aria-label='Owner label' placeholder='Label, e.g. holiday OR family'>"
         f"<input name='what' value='{html.escape(first('what'))}' aria-label='What the picture shows' placeholder='What it shows (ranked guess)'>"
         f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'>"
         f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'>"
@@ -205,8 +321,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
-        if parts.path == "/photos":
-            return self._send(200, render_photos(self.site, query))
+        if parts.path in ("/photos", "/photos/index"):
+            page = render_index(self.site, query.get("notice", [""])[0][:200]) if parts.path == "/photos/index" else render_photos(self.site, query)
+            return self._send(200, page)
         if parts.path == "/thumb":
             status, body, kind = thumb_response(self.site, query)
             return self._send(status, body, kind)
@@ -221,6 +338,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
+        if parts.path in ("/photos/scan", "/photos/stop", "/photos/label"):
+            return self.photos_post(parts.path)
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         name = safe_name(parse_qs(parts.query).get("name", [""])[0])
@@ -231,6 +350,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
         self.site.add(name, self.rfile.read(length))
         self._send(200, b"ok", "text/plain")
+
+    def photos_post(self, path: str) -> None:
+        def back(notice: str) -> None:
+            self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
+
+        if path == "/photos/scan":
+            started = start_scan(self.site.docs, self.site.scan, use_clip=self.site.save_topics)
+            return back("Scan started. It saves as it goes and can be stopped." if started else "A scan is already running.")
+        if path == "/photos/stop":
+            self.site.scan.stop_requested.set()
+            return back("Stopping after the current chunk. Finished work is kept.")
+        try:
+            form = read_form(self)
+            change_label(self.site.docs, form.get("file", ""), form.get("label", ""), add=form.get("action") == "add")
+        except (LabelError, ValueError) as error:
+            return back(str(error))
+        back("Label saved." if form.get("action") == "add" else "Label removed.")
 
 
 def main() -> int:

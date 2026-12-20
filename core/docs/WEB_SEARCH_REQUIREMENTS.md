@@ -64,3 +64,21 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 ## Owner decision (20 Dec 2026): indexing on by default
 - The photo index (`.atlas-cache`, keyed by file fingerprint) is ON by default for speed. `--no-index` turns it off.
 - This overrides the earlier opt-in default in the UI spec's "Keep encrypted topics" rule; the UI spec must be updated by its owner to match.
+
+## Photo library, index and query language (built 20 Dec 2026, Linux; not owner-Mac verified)
+
+Built (code and tests in this repository; no hosted CI run for these commits yet):
+- **Query language** (`core/tools/atlas_query.py`): AND by default, uppercase `OR`, parentheses, `-exclude`, `"exact phrase"`, prefix `word*`. A malformed search is refused with the reason ("Search not run: ..."), never silently matched. Up to 300 characters (the page previously cut searches at 20).
+- **Per-photo record** (`core/tools/atlas_index.py`): saved in `<photos>/.atlas-cache/photos.json` by SHA-256: visual vector (CLIP), words in the picture (OCR), width, height, detail score, and the EXIF or file date and place (from the existing photo code). Labels are saved separately in `labels.json` by SHA-256, so they follow a renamed file.
+- **Full scan** (`/photos/index`): runs in the background in chunks of 32, saves after each chunk, shows done, computed, reused, unreadable and too-large counts, and can be stopped. A stop keeps every finished chunk. A second scan reuses everything already saved. Only one scan runs at a time.
+- **Owner labels**: added and removed on the library page by file name. Labels are searchable with the same query language ("Owner label" box on the search page) and shown under each photo.
+- **Library summaries**: counts computed from the saved records (photos, words in pictures, place from GPS, events, labelled, duplicates, low detail, unreadable), years, types and top places.
+- **Proposed albums**: events (three or more photos on the same day in the same place), places (three or more in one city), and labels (two or more). Proposals only: nothing is moved, copied or saved as an album.
+- **Duplicates** (same bytes) are shown once. A photo in an event is shown once on the search page.
+
+Detail score (heuristic, not a quality judgement): Laplacian edge energy divided by the same energy after a light blur. Calibrated only on synthetic images: detailed grid about 10, sharp rectangle about 1.5, blurred about 1.0. A flat wall or sky also scores near 1, so the flag is named "low detail (soft or plain)" and does not hide or delete anything.
+
+Open (not built, and why):
+- **People recognition**: needs a face model and an explicit consent decision from the owner (who may be recognised, where the data is kept, how it is removed). Not built without that decision. Recorded as an open owner decision.
+- **Mac speed and accuracy**: not measured on the owner's Mac. The numbers in this file are from this Linux machine.
+- **Hosted CI**: the new modules have local tests only (105 passing in the photo, query, search and web modules, 1 explicit public-internet test skipped by design).
