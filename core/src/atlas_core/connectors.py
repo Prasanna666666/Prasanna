@@ -117,6 +117,7 @@ class RestProfileAdapter:
 
     def __init__(self, transport: Transport = urllib_transport) -> None:
         self._transport = transport
+        self._pinged: tuple[str, str, str | None] | None = None  # the last ping's address, token and account (UC-043)
 
     def _call(self, method: str, path: str, credentials: Mapping[str, str], body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         address = credentials.get("address", "")
