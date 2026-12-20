@@ -108,3 +108,18 @@ resolve only to public addresses; private, loopback and link-local addresses are
 its `is_public` check. It is **not enabled**: public web access sits behind the two off-by-default gates in `CoreConfig`
 (`egress`, `live_network`), and the real internet has not been exercised. Turning them on is the owner's decision. Page content
 stays untrusted, and every change still needs approval. Tests: `tests/test_site_profiles.py` (7).
+
+## Web tasks: read first, then one approval for every act (added 20 Dec 2026)
+`atlas_core/web_task.py`:
+- **Read steps** run on their own, only on public https addresses (`public_secure_site`).
+- **Act steps** are named: buy, book, apply, submit, send, upload, cancel, delete. Each has its effect in the approval gateway
+  (buy = spend; the others = external send; delete = irreversible local).
+- `prepare` shows every act with its exact payload. Nothing runs. `approve` runs them in order, each once, and stops at the
+  first that does not finish. A repeat of the same approvals does not repeat the acts.
+- Any unknown or unsafe step refuses the whole task before anything runs. Page text cannot add or change an act.
+
+Tests: `tests/test_web_task.py` (10), with a fake executor and synthetic sites.
+
+**Not enabled:** the public-web switches. `egress` and `live_network` are set only when a search service address is
+configured (`host.py`). That address is the owner's to provide. Not verified: the real internet, real sites, and any real purchase,
+booking or application.
