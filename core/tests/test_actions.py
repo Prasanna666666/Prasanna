@@ -1206,3 +1206,24 @@ def test_automatic_workflow_compensation_cannot_act_after_owner_is_revoked(monke
     report = run_workflow(gateway, [("first.local", {}), ("second.local", {})], key="fixture-owner-loss-in-rollback", owner_active=lambda: active)
     assert report.status == "failed_partial" and report.stuck == ["first.local"]
     assert committed == [True] and not reversed_calls
+
+
+def test_any_change_after_preview_invalidates_the_approval_not_only_the_recipient(rig):
+    """UC-L12: the approval binds the action name and the whole payload; a changed date, event or action cannot use it."""
+    gateway, _, outbox, purged = rig
+    payload = {"to": "alex@example.invalid", "event": "e1", "when": "2026-10-20T09:00:00+00:00"}
+    first = own(gateway, "calendar.send_invitation", payload, "u0")
+    assert first.status == "needs_approval"
+    assert gateway.grant(first.approval_id, by_owner=True) is True
+    for index, (name, changed) in enumerate(
+        [
+            ("calendar.send_invitation", {**payload, "when": "2026-10-21T09:00:00+00:00"}),
+            ("calendar.send_invitation", {**payload, "event": "e2"}),
+            ("notes.erase", {"id": "n1"}),
+        ]
+    ):
+        result = gateway.propose(name, changed, origin="owner_request", idempotency_key=f"u{index + 1}", approval_id=first.approval_id)
+        assert result.status != "done", (name, changed)
+    assert outbox.sent == [] and purged == []
+    sent = gateway.propose("calendar.send_invitation", payload, origin="owner_request", idempotency_key="u9", approval_id=first.approval_id)
+    assert sent.status == "done" and outbox.sent == [payload]
