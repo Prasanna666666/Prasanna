@@ -181,3 +181,6 @@ These clarifications supersede conflicting earlier baseline wording:
 - **Coverage:** USE_CASE_REGISTER.md is the extensible cross-domain scenario and lifecycle acceptance inventory.
 
 These are target requirements, not claims that implementation, connector access or target-Mac verification is complete.
+
+## Addendum (20 Dec 2026, pending architect review)
+Requirements added after this document's last revision are listed in `core/docs/WEB_SEARCH_REQUIREMENTS.md`, R21–R34 (mail search and attachments, drafts and approved send, mail and desktop connectors, browser sign-in and site rules, public-site check, web tasks). This addendum does not change any earlier requirement.
