@@ -27,14 +27,14 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
-| Quality and reliability | 35 | 19 | 0 | 14 | 0 | 2 |
+| Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **134** | **1** | **52** | **18** | **6** |
+| **All** | **211** | **135** | **1** | **51** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **134** of 205.
+In scope (excluding Dropped): **205**. Built: **135** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -264,7 +264,7 @@ In scope (excluding Dropped): **205**. Built: **134** of 205.
 | UC-034 | Quality and reliability | VoiceOver, keyboard-only, dictation, large text, contrast and reduced-motion paths stay usable. | Use cases (use-case register) | Not built |  |  |
 | UC-L22 | Quality and reliability | The original language, names and units are kept, and retrieval and answer quality are measured per language. | Use cases (use-case register) | Not built |  |  |
 | UC-008 | Quality and reliability | Continue a prior task by restoring durable state and resuming without duplicate side effects. | Use cases (use-case register) | Not built |  |  |
-| UC-009 | Quality and reliability | Interrupt or cancel work at a safe boundary and report completed and remaining work. | Use cases (use-case register) | Not built |  |  |
+| UC-009 | Quality and reliability | Interrupt or cancel work at a safe boundary and report completed and remaining work. | Use cases (use-case register) | Built |`core/tests/test_orchestrator.py` code: `core/src/atlas_core/orchestrator.py`| Cancel is honoured while an executor runs and before a dependent starts: `test_cancellation_and_the_deadline_stop_the_work_and_say_so`, `test_a_blocked_executor_cannot_hold_the_run_past_its_deadline_or_the_owners_cancel`. The report gives each task's state (completed, cancelled, skipped). Runs: test_orchestrator.py 32 passed; `pytest tests -k cancel` 53 passed. |
 | UC-012 | Quality and reliability | A long background task shows acknowledgement, progress, a supportable ETA, cancellation and a final result. | Use cases (use-case register) | Not built |  |  |
 | UC-015 | Quality and reliability | A requested change can be undone through an undo journal or compensating action where technically possible. | Use cases (use-case register) | Not built |  |  |
 | UC-016 | Quality and reliability | Distinguish failed, partial, blocked, unavailable and completed, and state the next concrete step. | Use cases (use-case register) | Built | `core/tests/test_task_outcome.py`; `core/tests/test_tasks_web.py`; `core/tests/test_contracts_v11.py`; `core/tests/test_client.py` code: `core/src/atlas_core/task_outcome.py`, `core/tools/atlas_tasks_web.py`, `core/tools/atlas_web.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/api.py`, `core/contracts/atlas-contracts.1.1.schema.json` | Built within scope: a finished task shows its outcome (completed, partial, blocked, unavailable, failed) and the owner-facing sentence for its next step at /tasks on the local website, when the task store is connected with --tasks FILE (test_tasks_web.py, over real HTTP on 127.0.0.1, synthetic tasks). Under contract 1.1 the TaskRecord carries outcome and a closed next_step code. Not shown: the objective; unfinished tasks. |
