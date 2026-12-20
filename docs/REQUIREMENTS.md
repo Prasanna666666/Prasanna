@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 25 | 4 | 15 | 1 | 0 |
+| Actions, connectors and agents | 45 | 26 | 3 | 15 | 1 | 0 |
 | Finance and health | 11 | 8 | 1 | 2 | 0 | 0 |
 | Life domains | 8 | 4 | 2 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **89** | **31** | **82** | **3** | **6** |
+| **All** | **211** | **90** | **30** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **89** of 205.
+In scope (excluding Dropped): **205**. Built: **90** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -102,7 +102,7 @@ In scope (excluding Dropped): **205**. Built: **89** of 205.
 | PRD-4-13 | Actions, connectors and agents | Automation levels: observe, prepare, execute reversible work with audit and undo, consequential execution only with approval, and bounded, cancellable proactive delegation that reports partial or failed work. | PRD §4.6 | Not built |  |  |
 | PRD-4-14 | Actions, connectors and agents | Every agent task has an owner, objective, permitted sources and tools, budget, deadline, expected output and termination condition; agents cannot widen their own permissions. | PRD §4.7 | Not built |  | No agent workforce is built. |
 | PRD-4-15 | Actions, connectors and agents | Atlas Core is the supervisor and policy authority; specialist agents are internal workers, not separate applications. | PRD §4.5 | Not built |  |  |
-| PRD-4-16 | Actions, connectors and agents | Browser and application automation runs through the typed Action Runtime, is cancellable, auditable, verified against its expected outcome and explicit about partial failure. | PRD §4.8 | Partly built | `core/tests/test_browser_outcome.py`; `core/tests/test_web_task.py`; `core/tests/test_browser_live_actions.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/web_task.py` | Browser automation is done: approved acts, a cancel stops before the act, the act is audited, an `expect` step verifies the page the act returned, and a miss is reported as `outcome_not_verified` with the act in `outcomes` (`test_browser_outcome.py`). Remaining blocker (owner decision): which applications other than the browser are in scope for automation; none is defined in REQUIREMENTS. |
+| PRD-4-16 | Actions, connectors and agents | Browser and application automation runs through the typed Action Runtime, is cancellable, auditable, verified against its expected outcome and explicit about partial failure. | PRD §4.8 | Built | `core/tests/test_browser_outcome.py`; `core/tests/test_web_task.py`; `core/tests/test_web_task_executor.py`; `core/tests/test_browser_live_actions.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/web_task.py` | Browser automation runs through the Action Runtime: approved acts only, a cancel stops before the next act, each act is audited, an expect step verifies the page the act returned, and a miss is reported as outcome_not_verified with the act still listed (test_browser_outcome.py). The browser is the application automation this product has; the Mac app automation is dropped (MAC-DROP). |
 | PRD-4-17 | Actions, connectors and agents | Automation workers are isolated and least-privileged. | PRD §4.8 | Not built |  | See SEC-04: confinement is not proven. |
 | UC-004 | Actions, connectors and agents | Given a broad goal, clarify only essential ambiguity, plan, delegate and execute permitted work. | Use cases (use-case register) | Partly built | `core/tests/test_goal_workflow.py`, `core/tests/test_domains.py` code: `core/src/atlas_core/evidence.py`, `core/src/atlas_core/goal_workflow.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/relay.py`,, `core/src/atlas_core/review.py`| A goal workflow exists; it does not yet plan, delegate and execute across domains. |
 | UC-030 | Actions, connectors and agents | Plan and complete multi-step tasks across authorised apps; only the Action Gateway executes and approval follows the closed list. | Use cases (use-case register) | Partly built | `core/tests/test_actions.py`; `core/tests/test_web_task.py`, `core/tests/test_recordstore.py` code: `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/web_task.py`,, `core/src/atlas_core/operations.py`|  |
