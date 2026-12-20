@@ -96,3 +96,25 @@ def test_the_mac_sender_passes_the_message_as_arguments_not_script_text(monkeypa
     args = calls[0]
     assert tricky not in args[2]  # the script text never contains the message
     assert tricky in args and "dana@example.invalid" in args
+
+
+def test_a_saved_draft_is_proposed_shown_exactly_and_sent_only_on_the_owners_approval(tmp_path):
+    g, sent = gateway()
+    store = mc.DraftStore(tmp_path / "drafts", KEY)
+    store.save("d9", MSG)
+    proposal = mc.propose_send(g, store, "d9")
+    assert proposal["exact_message"] == MSG
+    assert sent == []  # shown to the owner first
+    assert mc.approve_send(g, proposal) == {"sent": True}
+    assert sent == [(["dana@example.invalid"], "Meeting", "Tuesday at 10?")]
+    with pytest.raises(mc.ComposeError):
+        mc.approve_send(g, proposal)  # a repeat of the same approval does not send again
+    assert len(sent) == 1
+
+
+def test_a_missing_draft_is_refused_and_nothing_is_proposed(tmp_path):
+    g, sent = gateway()
+    with pytest.raises(mc.ComposeError) as refused:
+        mc.propose_send(g, mc.DraftStore(tmp_path / "drafts", KEY), "nope")
+    assert refused.value.code == "no_such_draft"
+    assert sent == []

@@ -41,5 +41,8 @@ answered the question; if you want drafts in Apple Mail's own drafts folder inst
   `external_send`): each send needs your approval for that exact recipient, subject and body, works once, and a changed message
   is refused. The bridge stays read-only (every POST is 404) and the catalogue entry stays read-only until a send path is
   wired to the approval screen. Not verified on your Mac: the send itself (`osascript` with Mail).
+- **Propose and approve (built, tested with a fake sender):** `propose_send` takes a saved draft and returns the approval with the
+  exact message to show the owner; nothing is sent. `approve_send` is the owner's approval: it grants that one approval and sends
+  once. A repeat does not send again. A missing draft is refused.
 - **Scanned PDFs and images:** not searched (no OCR for attachments).
 - **PDF:** searched only when `pypdf` is installed.

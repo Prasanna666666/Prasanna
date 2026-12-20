@@ -147,3 +147,35 @@ def register_send(gateway: ActionGateway, sender: Sender = mac_send) -> None:
         return sender(checked["to"], checked["subject"], checked["body"])
 
     gateway.register(ActionSpec(ACTION, frozenset({"external_send"}), handler))
+
+
+def propose_send(gateway: ActionGateway, store: DraftStore, draft_id: str) -> dict[str, Any]:
+    """Ask to send a saved draft. Nothing is sent. Returns the approval to show the owner, with the exact message in it."""
+    draft = store.load(draft_id)
+    if draft is None:
+        raise ComposeError("no_such_draft")
+    message = check_message(draft["to"], draft["subject"], draft["body"])
+    outcome = gateway.propose(ACTION, message, origin="owner_request", idempotency_key=f"send-{draft_id}")
+    if outcome.status != "needs_approval":
+        raise ComposeError(outcome.status)
+    return {
+        "approval_id": outcome.approval_id,
+        "exact_message": message,
+        "idempotency_key": f"send-{draft_id}",
+    }
+
+
+def approve_send(gateway: ActionGateway, proposal: dict[str, Any]) -> dict[str, Any]:
+    """The owner's approval of the proposal shown to them. Sends once; a repeat replays the first result, never a second send."""
+    if not gateway.grant(proposal["approval_id"], by_owner=True):
+        raise ComposeError("approval_refused")
+    outcome = gateway.propose(
+        ACTION,
+        proposal["exact_message"],
+        origin="owner_request",
+        idempotency_key=proposal["idempotency_key"],
+        approval_id=proposal["approval_id"],
+    )
+    if outcome.status != "done":
+        raise ComposeError(outcome.status)
+    return {"sent": True}
