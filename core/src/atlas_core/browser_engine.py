@@ -16,10 +16,12 @@ import contextlib
 import http.client
 import json
 import os
+import shutil
 import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Iterable
 from pathlib import Path
@@ -39,8 +41,7 @@ SAFE_ENV = (
     "LC_ALL",
     "TMPDIR",
     "PLAYWRIGHT_BROWSERS_PATH",
-    "HOME",
-)  # PYTHONPATH is never copied from the caller: the worker's own package location is set below  # all the worker is told; nothing else of this process's environment reaches it
+)  # PYTHONPATH and HOME are never copied from the caller: the worker gets its own empty home and package location below  # all the worker is told; nothing else of this process's environment reaches it
 
 
 class BrowserBlocked(Exception):
@@ -224,6 +225,9 @@ class WorkerBrowser:
         session_state: dict[str, Any] | None = None,
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
+        # A fresh, empty home for this worker only (Chromium needs one). The owner's real home is never passed, and the folder is removed with the worker.
+        self._home = tempfile.mkdtemp(prefix="atlas-worker-home-")
+        env["HOME"] = self._home
         # Only this package's parent directory: a caller's PYTHONPATH could load other code into the worker.
         env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
         config = json.dumps(
@@ -236,15 +240,19 @@ class WorkerBrowser:
                 "session_state": session_state,
             }
         )
-        self._proc = subprocess.Popen(  # noqa: S603  (fixed worker program; no shell)
-            [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            text=True,
-            close_fds=True,
-        )
+        try:
+            self._proc = subprocess.Popen(  # noqa: S603  (fixed worker program; no shell)
+                [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                text=True,
+                close_fds=True,
+            )
+        except BaseException:
+            shutil.rmtree(self._home, ignore_errors=True)
+            raise
         self._lock = threading.Lock()
         self._seq = 0
         assert self._proc.stdin is not None
@@ -289,3 +297,4 @@ class WorkerBrowser:
             self._call("close")
         self._proc.kill()
         self._proc.wait()
+        shutil.rmtree(self._home, ignore_errors=True)
