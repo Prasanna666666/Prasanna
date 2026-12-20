@@ -60,3 +60,7 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 ## Mac acceleration (website)
 - On macOS the CLIP models use Core ML (Apple Neural Engine and GPU) through ONNX Runtime when available; otherwise the CPU. Selection: `_providers()` in `tools/atlas_photos.py`.
 - Not yet verified on a Mac: speed gain and result equality. Required before relying on it: cached and fresh results equal on the same photos, and the measured speed on the owner's Mac.
+
+## Owner decision (20 Dec 2026): indexing on by default
+- The photo index (`.atlas-cache`, keyed by file fingerprint) is ON by default for speed. `--no-index` turns it off.
+- This overrides the earlier opt-in default in the UI spec's "Keep encrypted topics" rule; the UI spec must be updated by its owner to match.

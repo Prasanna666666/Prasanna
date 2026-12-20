@@ -42,7 +42,7 @@ def safe_name(raw: str) -> str | None:
 class Site:
     """The owner's document folder. Search reads the files each time (no index, no cache), so the folder is the only state."""
 
-    def __init__(self, docs: Path, save_topics: bool = False) -> None:
+    def __init__(self, docs: Path, save_topics: bool = True) -> None:
         self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
         self.token = secrets.token_urlsafe(16)
 
@@ -227,11 +227,11 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
-    parser.add_argument("--save-topics", action="store_true", help="opt in: save visual and text-in-picture data in .atlas-cache (faster repeat searches)")
+    parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
     options = parser.parse_args()
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
-    site = Site(docs, save_topics=options.save_topics)
+    site = Site(docs, save_topics=not options.no_index)
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")
