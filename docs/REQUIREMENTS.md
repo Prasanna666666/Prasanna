@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 9 | 2 | 3 | 0 | 0 |
-| Product and experience | 42 | 8 | 9 | 21 | 0 | 4 |
+| Product and experience | 42 | 9 | 8 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **92** | **28** | **82** | **3** | **6** |
+| **All** | **211** | **93** | **27** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **92** of 205.
+In scope (excluding Dropped): **205**. Built: **93** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -216,7 +216,7 @@ In scope (excluding Dropped): **205**. Built: **92** of 205.
 | PRD-3-03 | Product and experience | Native iOS client with secure access when travelling. | PRD §3 | Not built |  | Future platform; needs a threat model and an ADR first (PRD §9). |
 | PRD-3-04 | Product and experience | The Core host is an always-on Mac mini that starts automatically after a normal reboot or update. | PRD §3 | Dropped |  | Depends on the Mac app; dropped with it (owner direction, 20 Dec 2026). |
 | PRD-3-05 | Product and experience | Remote access to the Core uses device enrolment and revocation, authenticated encrypted access and no public database or model ports. | PRD §3 | Not built | `core/tests/test_devices.py`, `core/tests/test_device_reply_proof.py` code: `core/src/atlas_core/devices.py`,, `core/src/atlas_core/reply_proof.py`| The only listeners are loopback bridges (SEC-03). Remote access itself is not built. |
-| PRD-3-06 | Product and experience | No multi-user operation, no third-party hosted Atlas service and no cloud inference. | PRD §3, §7 | Partly built | `core/tests/test_atlas_web_security.py` code: `core/tools/atlas_web.py` | The website is local-only; the other exclusions are design rules. |
+| PRD-3-06 | Product and experience | No multi-user operation, no third-party hosted Atlas service and no cloud inference. | PRD §3, §7 | Built | `core/tests/test_app.py`; `core/tests/test_intelligence.py`; `core/tests/test_api.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/api.py`, `core/src/atlas_core/intelligence.py` | Only the owner-only socket serves, and a stopped core listens on nothing (test_app.py); routes are signed for the owner only (test_api.py, test_briefing_watchers.py); the model gateway opens no network connection (test_intelligence.py). There is no multi-user, hosted or cloud-inference path. |
 | PRD-4-00 | Product and experience | Atlas feels like a private home base for one owner's digital life, combining a portal, contextual Spaces, connected knowledge, discovery and services. | PRD §4.0 | Not built |  | Spaces, portal and discovery are not built. |
 | PRD-4-01 | Product and experience | Unified interaction: conversational text, voice, a dashboard, meaningful notifications, an approval queue and a searchable history. | PRD §4.1 | Not built |  | Only a website with search and approvals exists; no dashboard, voice, or history yet. |
 | PRD-4-02 | Product and experience | Cross-domain questions use only the sources the owner permits for each domain. | PRD §4.2 | Not built |  | See UC-001. |
