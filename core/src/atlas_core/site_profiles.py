@@ -89,3 +89,12 @@ def load_profiles(items: list[dict[str, Any]]) -> dict[str, SiteProfile]:
             raise ProfileError("duplicate_name")
         profiles[profile.name] = profile
     return profiles
+
+
+def any_page_on(host: str) -> SiteProfile:
+    """A profile for a site the owner has signed in to: every page on that one host over https, and nothing else.
+    Used instead of a per-page list. Sign-in is done by the owner in the visible window, so no sign-in boxes are needed.
+    Anything that changes something on the site still needs the owner's approval for that action."""
+    if not isinstance(host, str) or not HOST.match(host) or len(host) > MAX_HOST:
+        raise ProfileError("bad_host")
+    return SiteProfile(host, host, f"https://{host}/", {}, ("/",), frozenset({"https"}))

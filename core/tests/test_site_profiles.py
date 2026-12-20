@@ -128,3 +128,14 @@ def test_the_whole_flow_on_a_synthetic_site(tmp_path: Path, site) -> None:  # no
         assert "Signed out" in browser.open(f"{site}/account")[1]
     finally:
         browser.close()
+
+
+def test_any_page_on_a_signed_in_site_is_allowed_and_nothing_else():
+    site_profile = sp.any_page_on("shop.example.invalid")
+    assert site_profile.permits("https://shop.example.invalid/")
+    assert site_profile.permits("https://shop.example.invalid/any/page/at/all?x=1")
+    assert not site_profile.permits("http://shop.example.invalid/")  # https only
+    assert not site_profile.permits("https://shop.example.invalid:8443/")
+    assert not site_profile.permits("https://other.example.invalid/")
+    with pytest.raises(sp.ProfileError):
+        sp.any_page_on("not a host")

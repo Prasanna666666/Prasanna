@@ -95,3 +95,9 @@ Tests (`tests/test_site_profiles.py`, 5): completeness and host checks, allowed 
 and the full flow on a synthetic site: sign in once, allowed page open, sign-in page refused, sign-out ends the pass.
 
 Not verified: any real site's sign-in page and selectors; a real site's sign-in lifetime; the Mac mini's visible window and Keychain.
+
+### Any page on a signed-in site (no per-site setup)
+For a site the owner signs in to, no per-site rule sheet is needed: `site_profiles.any_page_on(host)` allows every page on that one
+host over https (port 443), and nothing else. Sign-in is still done by the owner in the visible window. Anything that changes
+something on the site still needs the owner's approval, each time. The trade-off: Atlas can open any page on that site, not only
+a listed set. Tests: `tests/test_site_profiles.py` (6 now).
