@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 from calendar import monthrange
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass

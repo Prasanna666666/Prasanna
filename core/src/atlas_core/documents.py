@@ -544,7 +544,8 @@ class IndexStore:
         marks = ",".join("?" for _ in words)
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT key, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY key ORDER BY n DESC, key", list(words)
+                f"SELECT key, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY key ORDER BY n DESC, key",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                list(words),
             ).fetchall()
         return [(r["key"], r["n"]) for r in rows]
 
@@ -558,7 +559,7 @@ class IndexStore:
         marks = ",".join("?" for _ in words)
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT p.key, count(*) AS n, COALESCE({trusted_date},0.0) AS stamp "
+                f"SELECT p.key, count(*) AS n, COALESCE({trusted_date},0.0) AS stamp "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 f"FROM postings p {trusted_join} WHERE p.term IN ({marks}) "
                 "GROUP BY p.key ORDER BY n DESC, stamp DESC, p.key",
                 list(words),
@@ -734,7 +735,7 @@ class DocumentIndex(IndexStore):
                 except BaseException:
                     self._conn.execute("ROLLBACK")
                     raise
-        self._prepare_postings(lambda: ((r["rel_path"], r["text"]) for r in self._conn.execute(f"SELECT rel_path, text FROM docs WHERE {_SEARCHABLE}")))
+        self._prepare_postings(lambda: ((r["rel_path"], r["text"]) for r in self._conn.execute(f"SELECT rel_path, text FROM docs WHERE {_SEARCHABLE}")))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         with self._lock:
             budget = self._meta("owner_scan_budget")
             if budget.isascii() and budget.isdigit() and len(budget) <= len(str(MAX_FILES)):
@@ -777,9 +778,9 @@ class DocumentIndex(IndexStore):
                 affected = "(status='indexed' OR (status='failed' AND reason='ocr_required'))" if suffix == ".pdf" else "status='indexed'"
             old = f"{affected} AND lower(substr(rel_path,-?))=?"
             params = (len(suffix), suffix)
-            self._conn.execute(f"DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE {old})", params)
+            self._conn.execute(f"DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE {old})", params)  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             self._conn.execute(
-                f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {old}",
+                f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {old}",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 params,
             )
             self._set_meta(revision_key, "1")
@@ -1133,7 +1134,7 @@ class DocumentIndex(IndexStore):
 
     def _discard_cached_text(self) -> None:
         self._conn.execute(
-            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {_SEARCHABLE}"
+            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {_SEARCHABLE}"  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         )
 
     # -- the owner revokes the designation: nothing stays behind ------------------------------------------------------------------------------------
@@ -1239,7 +1240,7 @@ class DocumentIndex(IndexStore):
         marks = ",".join("?" * len(wanted))
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT p.source_id,p.page,d.content_sha FROM ocr_postings p JOIN docs d USING(source_id) "
+                f"SELECT p.source_id,p.page,d.content_sha FROM ocr_postings p JOIN docs d USING(source_id) "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 f"WHERE p.term IN ({marks}) AND d.content_sha IS NOT NULL GROUP BY p.source_id,p.page "
                 "HAVING count(*)=? ORDER BY max(d.mtime) DESC,p.source_id,p.page LIMIT ?",
                 (*wanted, len(wanted), OCR_SEARCH_MAX_RESULTS),
@@ -1483,7 +1484,7 @@ class DocumentIndex(IndexStore):
         marks = ",".join("?" * len(words))
         with self._lock:
             rows = self._conn.execute(
-                "SELECT r.evidence_id,r.page,count(*) AS matches FROM ocr_postings p JOIN ocr_reviewed r USING(source_id,page) "
+                "SELECT r.evidence_id,r.page,count(*) AS matches FROM ocr_postings p JOIN ocr_reviewed r USING(source_id,page) "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 f"WHERE p.term IN ({marks}) GROUP BY r.evidence_id,r.page ORDER BY matches DESC,r.evidence_id LIMIT ?",
                 (*words, RESULT_LIMIT * 4),
             ).fetchall()
@@ -1515,7 +1516,7 @@ class DocumentIndex(IndexStore):
         if not self._access.permitted(self.source_type):
             return None  # not permitted now: no stored text and no byte on disk is touched
         with self._lock:
-            row = self._conn.execute(f"SELECT * FROM docs WHERE source_id=? AND {_SEARCHABLE}", (source_id,)).fetchone()
+            row = self._conn.execute(f"SELECT * FROM docs WHERE source_id=? AND {_SEARCHABLE}", (source_id,)).fetchone()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         if row is None:
             return self._get_reviewed(source_id)
         if not self._current(row):
@@ -1536,7 +1537,7 @@ class DocumentIndex(IndexStore):
         if not self._access.permitted(self.source_type):
             return None
         with self._lock:
-            row = self._conn.execute(f"SELECT * FROM docs WHERE source_id=? AND {_SEARCHABLE}", (source_id,)).fetchone()
+            row = self._conn.execute(f"SELECT * FROM docs WHERE source_id=? AND {_SEARCHABLE}", (source_id,)).fetchone()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         if row is None:
             selected = self._get_reviewed(source_id)
             mapped = self._reviewed_row(source_id)
@@ -1569,7 +1570,7 @@ class DocumentIndex(IndexStore):
     def _mark_unconfirmed(self, row: Any) -> None:
         """Withdraw only the matching derived version. Leave the owner's original untouched."""
         changed = self._conn.execute(
-            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL "
+            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             f"WHERE source_id=? AND content_sha=? AND seen_gen=? AND {_SEARCHABLE}",
             (row["source_id"], row["content_sha"], row["seen_gen"]),
         ).rowcount
@@ -1603,7 +1604,7 @@ class DocumentIndex(IndexStore):
         with self._lock:
             for at in range(0, len(keys), FETCH_CHUNK):
                 part = keys[at : at + FETCH_CHUNK]
-                rows += self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} AND rel_path IN ({','.join('?' for _ in part)})", part).fetchall()
+                rows += self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} AND rel_path IN ({','.join('?' for _ in part)})", part).fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         return rows
 
     def _block_passages(self, row: Any) -> Iterator[dict[str, Any]]:
@@ -1613,7 +1614,7 @@ class DocumentIndex(IndexStore):
 
     def _indexed(self) -> Iterator[Any]:
         with self._lock:
-            rows = self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} ORDER BY (mtime IS NULL), mtime DESC, rel_path").fetchall()
+            rows = self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} ORDER BY (mtime IS NULL), mtime DESC, rel_path").fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         return iter(rows)
 
     def _passage(self, row: Any, number: int, start: int, end: int, page: int | None = None) -> dict[str, Any]:

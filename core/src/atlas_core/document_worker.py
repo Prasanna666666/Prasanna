@@ -15,7 +15,7 @@ import os
 import resource
 import selectors
 import signal
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import sysconfig
 import time
@@ -50,10 +50,11 @@ def _check_yield(yield_to: Callable[[], bool] | None) -> None:
         raise ExtractionDeferred
 
 
-def _transfer(
+def _transfer(  # noqa: PLR0912 - one branch per pipe event in a single bounded loop
     child: subprocess.Popen[bytes], data: bytes, deadline: float, yield_to: Callable[[], bool] | None = None, *, max_output: int | None = None
 ) -> bytes:
-    assert child.stdin is not None and child.stdout is not None
+    if not (child.stdin is not None and child.stdout is not None):
+        raise RuntimeError("invariant violated")
     pending = memoryview(data)
     output = bytearray()
     limit = _MAX_REPLY if max_output is None else max_output
@@ -92,7 +93,8 @@ def _transfer(
 
 
 def _wait_for_ready(child: subprocess.Popen[bytes], expected: bytes, deadline: float, yield_to: Callable[[], bool] | None) -> None:
-    assert child.stdout is not None
+    if not (child.stdout is not None):
+        raise RuntimeError("invariant violated")
     ready = b""
     with selectors.DefaultSelector() as selector:
         fd = child.stdout.fileno()
@@ -139,7 +141,7 @@ def _exchange(
         "PYTHONNOUSERSITE": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    with subprocess.Popen(  # noqa: S603 - fixed parser entry point, no shell and no user filename
+    with subprocess.Popen(  # noqa: S603 - fixed parser entry point, no shell and no user filename  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd="/", close_fds=True, start_new_session=True
     ) as child:
         try:

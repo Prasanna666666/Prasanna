@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import secrets
 import select
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import time
 from pathlib import Path
@@ -59,10 +59,11 @@ class CoreProcess:
         command.extend(self._extra)
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
         env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
-        self.process = subprocess.Popen(  # noqa: S603
+        self.process = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, bufsize=0, close_fds=True
         )
-        assert self.process.stdin is not None and self.process.stdout is not None
+        if not (self.process.stdin is not None and self.process.stdout is not None):
+            raise RuntimeError("invariant violated")
         try:
             self.process.stdin.write((code + "\n").encode())
             self.process.stdin.close()

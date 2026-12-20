@@ -163,7 +163,8 @@ def request(
     try:
         parts = _parts(url)
         host = parts.hostname
-        assert host is not None
+        if not (host is not None):
+            raise RuntimeError("invariant violated")
         secure = parts.scheme == "https"
         addresses = _dns(host, deadline)
         if require_public and (not secure or not all(_public_destination(address) for address in addresses)):
@@ -177,7 +178,8 @@ def request(
         try:
             conn.connect()
             wire = conn.sock
-            assert wire is not None
+            if not (wire is not None):
+                raise RuntimeError("invariant violated")
             wire.settimeout(_remaining(deadline))
             if before_send is not None and not before_send():
                 raise OSError("connector_access_ended")

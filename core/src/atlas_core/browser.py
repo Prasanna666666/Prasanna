@@ -146,7 +146,7 @@ def _payload_fields(typed: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in typed.items() if k not in SIGN_IN_FIELDS}
 
 
-def run_browser_workflow(  # noqa: PLR0911, PLR0912, PLR0913 - one return per outcome; the caller's seams are keyword-only
+def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
     browser: Browser,
     steps: Iterable[tuple[str, ...]],
     *,
@@ -183,41 +183,75 @@ def run_browser_workflow(  # noqa: PLR0911, PLR0912, PLR0913 - one return per ou
             act_text = None
         elif kind == "open":
             count += 1
-            session.fields = {}  # what was typed belongs to the page it was typed on
-            host = urlsplit(first).hostname or ""
-            final, text = browser.open(first)
-            checkpoint()
-            if _browser_host(final, frozenset({host}), is_public, schemes) is None:
-                return WorkflowResult("blocked", "redirected_off_allow_list", result.pages, result.outcomes, result.suggestions_refused)
-            session.host = urlsplit(final).hostname or ""
-            page = Page(final, re.sub(r"\s+", " ", text).strip()[:200_000], instruction_like=bool(INSTRUCTION_LIKE.search(text)))
-            result.pages.append(page)
-            for name, payload in islice(suggestions(page), MAX_STEPS):
-                checkpoint()
-                outcome = gateway.propose(name, payload, origin="untrusted_content", idempotency_key=f"page-{count}-{name}")
-                result.suggestions_refused += outcome.status == "refused"
+            stopped = _open_step(browser, session, result, first, count, suggestions, gateway, checkpoint, is_public, schemes)
+            if stopped is not None:
+                return stopped
         elif kind == "fill":
             browser.fill(first, second)
             session.fields[first] = second
         else:
-            if kind == "press":
-                name, payload = "browser.press", {"host": session.host, "selector": first, "fields": _payload_fields(session.fields)}
-            else:
-                name, payload = "browser.sign_in", {"host": session.host, "account": first}
-            outcome = gateway.propose(
-                name,
-                payload,
-                origin="owner_request",
-                idempotency_key=f"browser-step-{index}-{name}",
-                approval_id=approvals.get(index),
-            )
-            result.outcomes.append(outcome)
-            if outcome.status == "needs_approval":
-                return WorkflowResult("needs_approval", outcome.approval_id or "", result.pages, result.outcomes, result.suggestions_refused)
-            if outcome.status != "done":
-                return WorkflowResult("failed", outcome.code, result.pages, result.outcomes, result.suggestions_refused)
-            act_text = str((outcome.result or {}).get("text", ""))
+            stopped, act_text = _act_step(gateway, session, kind, first, index, approvals, result)
+            if stopped is not None:
+                return stopped
     return result
+
+
+def _open_step(  # noqa: PLR0913 - each collaborator the step needs is passed explicitly
+    browser: Browser,
+    session: BrowserSession,
+    result: WorkflowResult,
+    url: str,
+    count: int,
+    suggestions: Callable[[Page], list[tuple[str, dict[str, Any]]]],
+    gateway: ActionGateway,
+    checkpoint: Callable[[], None],
+    is_public: Callable[[str], bool],
+    schemes: frozenset[str],
+) -> WorkflowResult | None:
+    """Open one allowed page. A redirect off the allow list stops the workflow; each suggestion the page offers is proposed as untrusted content."""
+    session.fields = {}  # what was typed belongs to the page it was typed on
+    host = urlsplit(url).hostname or ""
+    final, text = browser.open(url)
+    checkpoint()
+    if _browser_host(final, frozenset({host}), is_public, schemes) is None:
+        return WorkflowResult("blocked", "redirected_off_allow_list", result.pages, result.outcomes, result.suggestions_refused)
+    session.host = urlsplit(final).hostname or ""
+    page = Page(final, re.sub(r"\s+", " ", text).strip()[:200_000], instruction_like=bool(INSTRUCTION_LIKE.search(text)))
+    result.pages.append(page)
+    for name, payload in islice(suggestions(page), MAX_STEPS):
+        checkpoint()
+        outcome = gateway.propose(name, payload, origin="untrusted_content", idempotency_key=f"page-{count}-{name}")
+        result.suggestions_refused += outcome.status == "refused"
+    return None
+
+
+def _act_step(
+    gateway: ActionGateway,
+    session: BrowserSession,
+    kind: str,
+    first: str,
+    index: int,
+    approvals: Mapping[int, str],
+    result: WorkflowResult,
+) -> tuple[WorkflowResult | None, str | None]:
+    """One approved press or sign-in. Returns the stop (if any) and the page text the act returned, for the expect step after it."""
+    if kind == "press":
+        name, payload = "browser.press", {"host": session.host, "selector": first, "fields": _payload_fields(session.fields)}
+    else:
+        name, payload = "browser.sign_in", {"host": session.host, "account": first}
+    outcome = gateway.propose(
+        name,
+        payload,
+        origin="owner_request",
+        idempotency_key=f"browser-step-{index}-{name}",
+        approval_id=approvals.get(index),
+    )
+    result.outcomes.append(outcome)
+    if outcome.status == "needs_approval":
+        return WorkflowResult("needs_approval", outcome.approval_id or "", result.pages, result.outcomes, result.suggestions_refused), None
+    if outcome.status != "done":
+        return WorkflowResult("failed", outcome.code, result.pages, result.outcomes, result.suggestions_refused), None
+    return None, str((outcome.result or {}).get("text", ""))
 
 
 class BrowserSession:
@@ -236,7 +270,7 @@ class BrowserSession:
         self.fields: dict[str, str] = {}  # what the owner has typed on this page (sign-in fields are never recorded here)
 
 
-SIGN_IN_DEFAULTS = {"username": "username", "password": "password", "submit": "submit"}
+SIGN_IN_DEFAULTS = {"username": "username", "password": "password", "submit": "submit"}  # nosec B105 - a field name or a state marker, not a credential
 SIGN_IN_FIELDS = ("username", "password")
 MAX_FIELD_CHARS = 500
 _EXPECT_STEP_LENGTH = 2  # an expect step is ("expect", phrase)

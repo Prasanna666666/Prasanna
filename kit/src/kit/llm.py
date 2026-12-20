@@ -87,7 +87,7 @@ class OllamaClient:
                 raise Slow("out of time")
             timeout = min(timeout, left)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - the scheme is checked to be http or https before this call
                 result: dict[str, Any] = json.load(r)
                 return result
         except OSError as e:

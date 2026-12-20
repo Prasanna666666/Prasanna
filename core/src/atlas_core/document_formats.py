@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
-from xml.etree.ElementTree import Element, ParseError
+from xml.etree.ElementTree import Element, ParseError  # nosec B405 - XML types only; parsing uses defusedxml
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException

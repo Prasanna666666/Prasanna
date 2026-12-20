@@ -132,6 +132,7 @@ def test_finance_preview_from_a_raw_export_and_sealed_vault_never_opens_live_sto
         "source_only_rows": 0,
         "mapping_reconciled": True,
         "migration_performed": False,
+        "unlinked_statements": 0,
     }
     for verb, path, secret in (("preview-legacy-finance", source, OLD_KEY), ("preview-legacy-finance-vault", archive, PHRASE)):
         code, result = invoke(verb, path, secret)

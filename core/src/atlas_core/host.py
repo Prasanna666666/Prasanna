@@ -13,7 +13,7 @@ import importlib.util
 import os
 import plistlib
 import stat
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import tempfile
 from collections.abc import Callable
@@ -148,7 +148,7 @@ def _signed_mac_update(bundle: Path) -> bool:
     try:
         # Apply the explicit app identifier requirement to the app itself, not to nested Python binaries.
         return all(
-            subprocess.run(  # noqa: S603 - fixed system executable; bundle path is a file operand
+            subprocess.run(  # noqa: S603 - fixed system executable; bundle path is a file operand  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
                 check,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -168,7 +168,7 @@ def _update_core_help(executable: Path) -> bool:
         return False
     try:
         with tempfile.TemporaryDirectory(prefix="atlas-update-smoke-") as isolated:
-            completed = subprocess.run(  # noqa: S603 - fixed flags on an already authenticated bundled executable
+            completed = subprocess.run(  # noqa: S603 - fixed flags on an already authenticated bundled executable  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
                 [str(executable), "-I", "-B", "-m", "atlas_core.serve", "--help"],
                 cwd=isolated,
                 env={"HOME": isolated, "TMPDIR": isolated, "PATH": "/usr/bin:/bin", "LC_ALL": "C"},

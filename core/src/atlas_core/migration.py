@@ -345,7 +345,7 @@ def _tables(conn: sqlite3.Connection) -> dict[str, int]:
         definitions = conn.execute("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
         names = [name for name, definition in definitions if str(definition).upper().startswith("CREATE TABLE ")]
         identifiers = {name: name.replace('"', '""') for name in names}
-        return {name: int(conn.execute(f'SELECT count(*) FROM "{escaped}"').fetchone()[0]) for name, escaped in identifiers.items()}
+        return {name: int(conn.execute(f'SELECT count(*) FROM "{escaped}"').fetchone()[0]) for name, escaped in identifiers.items()}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     except sqlite3.DatabaseError:
         raise MigrationError("not_a_database") from None
 
@@ -367,7 +367,7 @@ def _tx_columns(conn: sqlite3.Connection) -> set[str]:
 def _raw_tx_totals(conn: sqlite3.Connection, main: str) -> dict[tuple[str, str], int]:
     totals: dict[tuple[str, str], int] = {}
     currency = "COALESCE(NULLIF(currency, ''), ?)" if "currency" in _tx_columns(conn) else "?"
-    for kind, cur, minor in conn.execute(f"SELECT kind, {currency}, amount_minor FROM transactions", (main,)):
+    for kind, cur, minor in conn.execute(f"SELECT kind, {currency}, amount_minor FROM transactions", (main,)):  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         if not isinstance(cur, str) or not _CODE.fullmatch(cur):
             raise MigrationError("bad_currency")
         if type(minor) is not int:
@@ -464,7 +464,7 @@ def legacy_coverage(source: Path, key: str | None = None) -> dict[str, object]:
             checked = {r[0] for r in definitions if r[0] in _LEGACY_TABLES and str(r[1]).upper().startswith("CREATE TABLE ")}
             columns = _legacy_columns(db, checked)
             origin = _legacy_origin(columns)
-            available = {name: int(db.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]) for name in sorted(checked)}
+            available = {name: int(db.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]) for name in sorted(checked)}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             supported = (
                 {"transactions", *(t.name for t in TABLES if _mapping_supported(t, available, db))}
                 if origin == MONEY_DOMAIN
@@ -536,7 +536,7 @@ def _match_library_original(conn: sqlite3.Connection, columns: set[str], fingerp
     table = _LEGACY_POLICY["library_table"]
     if table not in _LEGACY_TABLES or "area" not in columns:
         raise MigrationError("unsupported_library_schema")
-    lookup = f'SELECT 1 FROM "{table}" WHERE sha256 = ? COLLATE BINARY AND area = ? COLLATE BINARY'
+    lookup = f'SELECT 1 FROM "{table}" WHERE sha256 = ? COLLATE BINARY AND area = ? COLLATE BINARY'  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     if conn.execute(lookup + " LIMIT 1", (_library_fingerprint(fingerprint.digest, area), area)).fetchone():
         return "matched_original"
     if fingerprint.pdf_with_preamble and "kind" in columns:
@@ -1134,7 +1134,9 @@ def _sql_totals(conn: sqlite3.Connection, table: Table) -> Totals:
     # A missing optional legacy column contributes nothing instead of being interpreted as a literal string by SQLite.
     columns = ", ".join("NULL" if c in ("cost_minor", "vat_minor") and c not in present else f'SUM("{c}")' for c, _ in table.sums)
     try:
-        row = conn.execute(f'SELECT count(*), {columns} FROM "{table.name}" WHERE {table.where}').fetchone()  # the names are constants
+        row = conn.execute(
+            f'SELECT count(*), {columns} FROM "{table.name}" WHERE {table.where}'  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+        ).fetchone()
     except sqlite3.DatabaseError:
         raise MigrationError("unreadable_table") from None
     if any(v is not None and not isinstance(v, int) for v in row[1:]):
@@ -1182,7 +1184,7 @@ def _transaction_plan(conn: sqlite3.Connection, main: str, plan: Plan) -> None:
     money = "currency" if "currency" in columns else "NULL AS currency"
     peer = "transfer_id" if "transfer_id" in columns else "NULL AS transfer_id"
     refund = "refund_of" if "refund_of" in columns else "NULL AS refund_of"
-    for row in conn.execute(f"SELECT id, day, amount_minor, kind, category, note, {money}, {peer}, {refund} FROM transactions ORDER BY id"):
+    for row in conn.execute(f"SELECT id, day, amount_minor, kind, category, note, {money}, {peer}, {refund} FROM transactions ORDER BY id"):  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         try:
             record = _record(row, main)
         except (RecordError, ValueError, TypeError):
@@ -1246,7 +1248,7 @@ def dry_run(source: Path, key: str | None = None, *, expected_hash: str | None =
                 continue
             mapped: list[Record] = []
             plan.skipped_rows[table.name] = []
-            query = f'SELECT {table.key} AS legacy_key, * FROM "{table.name}" WHERE {table.where} ORDER BY {table.key}'  # the names are constants
+            query = f'SELECT {table.key} AS legacy_key, * FROM "{table.name}" WHERE {table.where} ORDER BY {table.key}'  # the names are constants  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             for row in conn.execute(query):
                 try:
                     mapped.append(table.mapper(row, as_of, main))

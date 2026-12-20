@@ -41,12 +41,12 @@ MAX_BRIEFING_MAIL_MARKS = 40
 _PAPERWORK_READ_DAY = "json_extract(fields, '$.due_on')"
 _PAPERWORK_OPEN = "json_extract(fields, '$.status')='open'"
 _PAPERWORK_DEADLINE = f"({_PAPERWORK_OPEN} AND {_PAPERWORK_READ_DAY}=date({_PAPERWORK_READ_DAY}, '+0 days'))"
-_PAPERWORK_PAGE = f"""
-SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY
-    CASE WHEN {_PAPERWORK_DEADLINE} THEN 0 WHEN {_PAPERWORK_OPEN} THEN 1 ELSE 2 END,
-    CASE WHEN {_PAPERWORK_DEADLINE} THEN {_PAPERWORK_READ_DAY} END,
-    date DESC, record_id DESC LIMIT ? OFFSET ?
-"""
+_PAPERWORK_PAGE = (  # the interpolated parts are module constants above; every value is a bound parameter
+    "SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+    f"CASE WHEN {_PAPERWORK_DEADLINE} THEN 0 WHEN {_PAPERWORK_OPEN} THEN 1 ELSE 2 END, "
+    f"CASE WHEN {_PAPERWORK_DEADLINE} THEN {_PAPERWORK_READ_DAY} END, "
+    "date DESC, record_id DESC LIMIT ? OFFSET ?"
+)
 _DEFAULT_PAGE = "SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY date DESC, record_id DESC LIMIT ? OFFSET ?"
 
 _SCHEMA = """
@@ -298,11 +298,11 @@ class RecordStore:
     # has an unknown outcome and is never compensated a second time. Stored in the same column (2); a build that predates it reads it as undone.
     def begin_undo(self, action_id: str) -> bool:
         with self._lock:
-            return self._conn.execute(f"UPDATE receipts SET undone={_UNDO_PENDING} WHERE action_id=? AND undone=0", (action_id,)).rowcount == 1
+            return self._conn.execute(f"UPDATE receipts SET undone={_UNDO_PENDING} WHERE action_id=? AND undone=0", (action_id,)).rowcount == 1  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
     def clear_undo(self, action_id: str) -> None:
         with self._lock:
-            self._conn.execute(f"UPDATE receipts SET undone=0 WHERE action_id=? AND undone={_UNDO_PENDING}", (action_id,))
+            self._conn.execute(f"UPDATE receipts SET undone=0 WHERE action_id=? AND undone={_UNDO_PENDING}", (action_id,))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
     def undo_pending(self, action_id: str) -> bool:
         with self._lock:

@@ -110,7 +110,8 @@ class Workspace:
 
     def preview_record(self, space: str, reference: str, version: int) -> dict[str, Any]:
         title = self._record(space, reference, version)
-        assert self.records is not None
+        if not (self.records is not None):
+            raise RuntimeError("invariant violated")
         try:
             row = self.records.get(reference, domain=SOURCES[space])
         except StoreError:

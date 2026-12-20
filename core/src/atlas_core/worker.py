@@ -121,7 +121,8 @@ def _handle(engine: Any, channel: _Channel, command: dict[str, Any], cancel: thr
         engine.unload()
         channel.send({"ok": True})
     elif op == "stream":
-        assert cancel is not None
+        if not (cancel is not None):
+            raise RuntimeError("invariant violated")
         if not cancel.is_set():
             for chunk in engine.stream(str(command["prompt"]), int(command["max_tokens"])):
                 if cancel.is_set():

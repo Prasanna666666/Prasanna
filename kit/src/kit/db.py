@@ -105,7 +105,7 @@ def _fingerprint(conn: sqlite3.Connection) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall():
         count = total = 0
-        for row in conn.execute(f'SELECT * FROM "{name.replace(chr(34), chr(34) * 2)}"'):
+        for row in conn.execute(f'SELECT * FROM "{name.replace(chr(34), chr(34) * 2)}"'):  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             count += 1
             total = (total + zlib.crc32(repr(tuple(row)).encode())) & 0xFFFFFFFFFFFFFFFF
         out[name] = (count, total)

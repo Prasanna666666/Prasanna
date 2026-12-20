@@ -11,7 +11,7 @@ import json
 import os
 import secrets
 import shlex
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -273,7 +273,7 @@ class TaskStore:
     def ids_in(self, states: tuple[str, ...]) -> list[str]:
         marks = ",".join("?" for _ in states)
         with self._lock:
-            return [r["task_id"] for r in self._conn.execute(f"SELECT task_id FROM tasks WHERE state IN ({marks}) ORDER BY created_at", states)]
+            return [r["task_id"] for r in self._conn.execute(f"SELECT task_id FROM tasks WHERE state IN ({marks}) ORDER BY created_at", states)]  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
     def next_work(self, *, foreground_only: bool = False) -> tuple[str, bool] | None:
         """One queued request, with owner questions ahead of the Core's optional highlights."""
@@ -552,7 +552,7 @@ class TaskStore:
                     "INSERT INTO deleted_task_requests (key_mark, erased_at) VALUES (?,?)", (self._request_mark(task["idempotency_key"]), _iso(now))
                 )
                 for table in ("task_events", "answers", "task_handoffs", "tasks"):
-                    self._conn.execute(f"DELETE FROM {table} WHERE task_id=?", (task_id,))
+                    self._conn.execute(f"DELETE FROM {table} WHERE task_id=?", (task_id,))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")

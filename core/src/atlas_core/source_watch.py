@@ -81,7 +81,7 @@ def _fresh() -> dict[str, Any]:
         "baseline": None,
         "alert_mode": "any_change",
         "stop_after": None,
-        "prepare_token": None,
+        "prepare_token": None,  # nosec B105 - a field name or a state marker, not a credential
         "prepare_left_out": 0,  # changed records beyond MAX_PREPARED_ITEMS that got no draft (shown to the owner, never silent)
         "pending_notification": None,
     }

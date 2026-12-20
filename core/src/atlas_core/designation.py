@@ -731,7 +731,8 @@ class DesignationStore:
         with self._lock:
             self.verify()
             rows = self._conn.execute(
-                f"SELECT seq, at, source_type, reason FROM audit WHERE reason IN ({marks}) ORDER BY seq DESC LIMIT 31", tuple(public)
+                f"SELECT seq, at, source_type, reason FROM audit WHERE reason IN ({marks}) ORDER BY seq DESC LIMIT 31",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                tuple(public),
             ).fetchall()
         entries = [{"id": row["seq"], "at": row["at"], "source_type": row["source_type"], "event": public[row["reason"]]} for row in rows[:30]]
         return {"entries": entries, "has_earlier": len(rows) > 30}  # noqa: PLR2004 - fixed response size

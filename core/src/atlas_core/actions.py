@@ -897,7 +897,8 @@ class ActionGateway:
             refused = self._undo_refusal(done)
             if refused is not None:
                 return Outcome("refused", refused)
-            assert done is not None
+            if not (done is not None):
+                raise RuntimeError("invariant violated")
             digest = hashlib.sha256(_canonical(done.payload)).hexdigest()
             can_undo = done.spec.undo_available
             if done.spec.connector in self._revoked or (can_undo is not None and not can_undo(done.result)):
@@ -1052,10 +1053,12 @@ class ActionGateway:
         unknown outcome: its recorded intent stays, and it is never sent again (UC-L14)."""
         try:
             if atomic:
-                assert done.spec.atomic_undo is not None
+                if not (done.spec.atomic_undo is not None):
+                    raise RuntimeError("invariant violated")
                 done.spec.atomic_undo(done.payload, done.result, action_id)  # the effect and the receipt's mark commit together
             else:
-                assert done.spec.undo is not None
+                if not (done.spec.undo is not None):
+                    raise RuntimeError("invariant violated")
                 done.spec.undo(done.payload, done.result)
         except ActionNotPerformed:
             if remote and self._receipts is not None:

@@ -48,7 +48,8 @@ def task_record_fields(record: dict[str, object], version: str) -> dict[str, obj
     """The TaskRecord to serve: under 1.1 a finished task also carries its outcome and closed next-step code; 1.0 is unchanged."""
     if version != "1.1" or record.get("state") not in _STATE:
         return record
-    return {**record, **outcome_of(str(record["state"]), record.get("terminal_reason") if isinstance(record.get("terminal_reason"), str) else None)}
+    reason = record.get("terminal_reason")
+    return {**record, **outcome_of(str(record["state"]), reason if isinstance(reason, str) else None)}
 
 
 # The owner-facing sentence for each closed next-step code (UC-016). Clients show these; the API sends only the code.

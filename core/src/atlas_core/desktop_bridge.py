@@ -13,7 +13,7 @@ Automation): that prompt has not been verified on the owner's Mac. Where osascri
 from __future__ import annotations
 
 import secrets
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import threading
 from collections.abc import Callable
 from http.server import ThreadingHTTPServer
@@ -48,7 +48,7 @@ class DesktopError(Exception):
 def mac_windows() -> list[dict[str, str]]:
     """The apps and window titles on this Mac, through the fixed System Events script. Raises DesktopError with a code."""
     try:
-        done = subprocess.run(["osascript", "-e", MAC_SCRIPT], capture_output=True, text=True, timeout=QUERY_TIMEOUT, check=False)  # noqa: S603, S607 - fixed script, no owner or web input
+        done = subprocess.run(["osascript", "-e", MAC_SCRIPT], capture_output=True, text=True, timeout=QUERY_TIMEOUT, check=False)  # noqa: S603, S607 - fixed script, no owner or web input  # nosec B603 B607 - a fixed system tool name and fixed argument list, run without a shell
     except FileNotFoundError:
         raise DesktopError("not_on_a_mac") from None
     except subprocess.TimeoutExpired:

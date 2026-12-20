@@ -24,7 +24,7 @@ _TYPES = {
     "month": "date",
     "week": "date",
     "time": "date",
-    "password": "password",
+    "password": "password",  # nosec B105 - a field name or a state marker, not a credential
     "file": "upload",
 }
 

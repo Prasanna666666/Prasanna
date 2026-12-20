@@ -6,7 +6,7 @@ import base64
 import json
 import re
 import secrets
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -50,7 +50,8 @@ from pathlib import Path
 from sys import argv
 
 allowed, *denied = (Path(item) for item in argv[1:])
-assert allowed.read_bytes() == b"atlas-staged-canary"
+if not (allowed.read_bytes() == b"atlas-staged-canary"):
+    raise RuntimeError("invariant violated")
 for item in denied:
     try:
         with item.open("rb") as source:
@@ -63,7 +64,7 @@ print("atlas-private-scope-ok")
 
 
 def _isolated_file_probe(launch: list[str], paths: tuple[Path, ...]) -> bytes:
-    result = subprocess.run(  # noqa: S603 - fixed packaged interpreter and a generated synthetic fixture
+    result = subprocess.run(  # noqa: S603 - fixed packaged interpreter and a generated synthetic fixture  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
         [*launch, sys.executable, "-I", "-B", "-c", _PRIVATE_READ_PROBE, *map(str, paths)],
         check=True,
         capture_output=True,

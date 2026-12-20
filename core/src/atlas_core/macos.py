@@ -21,7 +21,7 @@ import re
 import secrets
 import shlex
 import stat
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import threading
 from collections.abc import Callable
 from contextlib import suppress

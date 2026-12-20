@@ -787,7 +787,7 @@ class MailIndex(IndexStore):
         with self._lock:
             for at in range(0, len(keys), FETCH_CHUNK):
                 part = keys[at : at + FETCH_CHUNK]
-                rows += self._conn.execute(f"SELECT * FROM msgs WHERE status='indexed' AND message_id IN ({','.join('?' for _ in part)})", part).fetchall()
+                rows += self._conn.execute(f"SELECT * FROM msgs WHERE status='indexed' AND message_id IN ({','.join('?' for _ in part)})", part).fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         return rows
 
     def _texts(self) -> Iterator[tuple[str, str]]:

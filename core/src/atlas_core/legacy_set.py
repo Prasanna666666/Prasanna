@@ -195,7 +195,8 @@ def rehearse_catalogue_migration(sources: tuple[Catalogue, ...], *, reviewed: st
     preview = preview_catalogue_set(sources)
     _same_review(preview, reviewed)
     rows = preview["catalogues"]
-    assert isinstance(rows, list)
+    if not (isinstance(rows, list)):
+        raise ValueError("invariant violated")
     reports = []
     for source, row in zip(sources, rows, strict=True):
         try:
@@ -357,7 +358,8 @@ def recover_catalogue_set_all(path: Path, phrase: str, destination: Path, *, rev
 
 def _write_set(path: Path, sources: tuple[Catalogue, ...], report: dict[str, object], phrase: str) -> None:
     items = report["catalogues"]
-    assert isinstance(items, list)
+    if not (isinstance(items, list)):
+        raise ValueError("invariant violated")
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "wb") as target:
         target.write(_MAGIC + bytes((len(sources),)))
@@ -388,7 +390,8 @@ def seal_catalogue_set(sources: tuple[Catalogue, ...], destination: Path, phrase
         _write_set(staged, sources, report, phrase)
         final = verify_catalogue_set(staged, phrase, reviewed=reviewed)
         rows = final["catalogues"]
-        assert isinstance(rows, list)
+        if not (isinstance(rows, list)):
+            raise ValueError("invariant violated")
         for source, row in zip(sources, rows, strict=True):
             _verify_original_export(source.path, str(row["database_sha256"]))
         _publish_recovery(staged, target, parent)

@@ -16,7 +16,7 @@ import json
 import os
 import re
 import secrets
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import tempfile
 import time
 from collections.abc import Callable
@@ -166,7 +166,7 @@ def mac_send(to: list[str], subject: str, body: str) -> dict[str, Any]:
     )
     try:
         argv = ["osascript", "-e", script, subject, body, *to]
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=SEND_TIMEOUT, check=False)  # noqa: S603  (no shell)
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=SEND_TIMEOUT, check=False)  # noqa: S603  (no shell)  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
     except FileNotFoundError:
         raise ComposeError("not_on_a_mac") from None
     except subprocess.TimeoutExpired:

@@ -384,7 +384,7 @@ def _table_page(conn: sqlite3.Connection, kind: str, table: str, offset: int) ->
         raise MigrationError("vault_table_not_readable")
     primary = [row[1] for row in sorted(schema, key=lambda row: row[5]) if row[5]]
     order = ", ".join(_identifier(name) for name in primary) if primary else "ROWID"
-    total = int(conn.execute(f"SELECT count(*) FROM {sql_table}").fetchone()[0])
+    total = int(conn.execute(f"SELECT count(*) FROM {sql_table}").fetchone()[0])  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     if offset and offset >= total:
         raise MigrationError("vault_page_changed")
     select: list[str] = []
@@ -393,7 +393,7 @@ def _table_page(conn: sqlite3.Connection, kind: str, table: str, offset: int) ->
             f"CASE WHEN typeof({field})='blob' THEN NULL ELSE substr(CAST({field} AS TEXT),1,{CELL}) END,"
             f"CASE WHEN typeof({field})='blob' OR instr(CAST({field} AS BLOB),x'00')>0 OR length(CAST({field} AS TEXT))>{CELL} THEN 1 ELSE 0 END"
         )
-    rows = conn.execute(f"SELECT {','.join(select)} FROM {sql_table} ORDER BY {order} LIMIT ? OFFSET ?", (PAGE, offset)).fetchall()
+    rows = conn.execute(f"SELECT {','.join(select)} FROM {sql_table} ORDER BY {order} LIMIT ? OFFSET ?", (PAGE, offset)).fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return {
         "table": table,
         "columns": fields,
@@ -444,7 +444,7 @@ def _read_exact_excerpt(conn: sqlite3.Connection, row_id: int, selection: str) -
     if len(key) != 1 or key[0][1] != "id" or str(key[0][2]).upper() != "INTEGER" or column not in {row[1] for row in schema}:
         raise MigrationError(refused)
     row = conn.execute(
-        f"SELECT CASE WHEN typeof({column_q})='text' AND length(CAST({column_q} AS BLOB)) <= ? THEN {column_q} END "
+        f"SELECT CASE WHEN typeof({column_q})='text' AND length(CAST({column_q} AS BLOB)) <= ? THEN {column_q} END "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         f"FROM {table_q} WHERE id=? AND typeof(id)='integer'",
         (NOTE_BYTES, row_id),
     ).fetchone()
@@ -799,11 +799,11 @@ def _legacy_title_search(conn: sqlite3.Connection, kind: str, table: str, query:
     if len(primary) != 1 or primary[0][1] != primary_name or str(primary[0][2]).upper() != primary_type or not labels:
         raise MigrationError("vault_title_search_unavailable")
     order = _identifier(primary_name)
-    if table == "finance_docs" and conn.execute(f"SELECT 1 FROM {table_q} WHERE {order} IS NULL LIMIT 1").fetchone():
+    if table == "finance_docs" and conn.execute(f"SELECT 1 FROM {table_q} WHERE {order} IS NULL LIMIT 1").fetchone():  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         # A nullable SQLite TEXT primary key can share an indistinguishable sort position. Don't guess its browse page.
         raise MigrationError("vault_title_search_unavailable")
     select = ", ".join(f"CASE WHEN typeof({name})='text' AND length(CAST({name} AS BLOB)) <= {4 * CELL} THEN {name} END" for name in map(_identifier, labels))
-    rows = conn.execute(f"SELECT {select} FROM {table_q} ORDER BY {order} LIMIT ?", (_SEARCH_MAX_ROWS + 1,))
+    rows = conn.execute(f"SELECT {select} FROM {table_q} ORDER BY {order} LIMIT ?", (_SEARCH_MAX_ROWS + 1,))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return _matching_archive_titles(rows, labels, query)
 
 
@@ -968,7 +968,7 @@ def _library_case_hashes(conn: sqlite3.Connection, case_id: int) -> dict[str, tu
 
 def _validate_library_case_members(conn: sqlite3.Connection, member_ids: list[int], binding: str) -> dict[str, tuple[str, str]]:
     marks = ",".join("?" for _ in member_ids)
-    rows = conn.execute(f"SELECT id,sha256,kind,area FROM {_identifier(_LIBRARY_TABLE)} WHERE id IN ({marks})", member_ids).fetchall()
+    rows = conn.execute(f"SELECT id,sha256,kind,area FROM {_identifier(_LIBRARY_TABLE)} WHERE id IN ({marks})", member_ids).fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     if len(rows) != len(member_ids):
         raise MigrationError(_CASE_RECOVERY_REFUSED)
     by_id: dict[int, str] = {}

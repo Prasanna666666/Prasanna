@@ -19,7 +19,7 @@ import os
 import shutil
 import socket
 import ssl
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import tempfile
 import threading
@@ -241,7 +241,7 @@ class WorkerBrowser:
             }
         )
         try:
-            self._proc = subprocess.Popen(  # noqa: S603  (fixed worker program; no shell)
+            self._proc = subprocess.Popen(  # noqa: S603  (fixed worker program; no shell)  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
                 [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -255,7 +255,8 @@ class WorkerBrowser:
             raise
         self._lock = threading.Lock()
         self._seq = 0
-        assert self._proc.stdin is not None
+        if not (self._proc.stdin is not None):
+            raise RuntimeError("invariant violated")
         self._proc.stdin.write(config + "\n")
         self._proc.stdin.flush()
         self._call("ready")
@@ -263,7 +264,8 @@ class WorkerBrowser:
     def _call(self, op: str, *args: str) -> Any:
         with self._lock:
             self._seq += 1
-            assert self._proc.stdin is not None and self._proc.stdout is not None
+            if not (self._proc.stdin is not None and self._proc.stdout is not None):
+                raise RuntimeError("invariant violated")
             timer = threading.Timer(CALL_TIMEOUT, self._proc.kill)
             timer.start()
             try:

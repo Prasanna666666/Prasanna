@@ -805,7 +805,8 @@ def _list_mime_parts(root: EmailMessage) -> tuple[list[tuple[tuple[int, ...], st
                 choices.append((path, _name(part)))
             except AttachmentRefused:
                 blocked += 1
-    assert len(choices) + blocked == reviewed
+    if not (len(choices) + blocked == reviewed):
+        raise RuntimeError("invariant violated")
     return choices, blocked
 
 

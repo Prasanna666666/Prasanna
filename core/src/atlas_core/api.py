@@ -772,7 +772,8 @@ class CoreApi:
     def _index_status(self, client: str, method: str) -> Response:
         if method != "GET":
             raise CoreError("invalid_request")
-        assert self._consent is not None
+        if not (self._consent is not None):
+            raise RuntimeError("invariant violated")
         if self._registry.is_owner(client):
             return self._owner_reply(client, self._consent.index_status(), "IndexStatus")
         empty = {"state": "idle", "indexed": 0, "total": 0, "newest_indexed": None, "failed": [], "paused": None, "sources": []}
@@ -2639,7 +2640,8 @@ class CoreApi:
         return self._owner_reply(client, result, "ActionOutcome")
 
     def _signed_action_request(self, body: dict[str, Any], client: str) -> Response:
-        assert self._ops is not None
+        if not (self._ops is not None):
+            raise RuntimeError("invariant violated")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         validate("ActionRequest", body, "1.1")
@@ -2663,7 +2665,8 @@ class CoreApi:
         return self._owner_reply(client, result, "ActionOutcome")
 
     def _approval_decision(self, client: str, body: dict[str, Any]) -> Response:
-        assert self._ops is not None
+        if not (self._ops is not None):
+            raise RuntimeError("invariant violated")
         validate("ApprovalRequest", body, "1.1")
         if body.get("decision") == "decline":
             if not self._active_local_owner(client):
@@ -2675,7 +2678,8 @@ class CoreApi:
 
     def _bulk_route(self, path: str, body: Any, client: str) -> Response:
         """Local owner-only preparation and bulk record workflows."""
-        assert self._ops is not None
+        if not (self._ops is not None):
+            raise RuntimeError("invariant violated")
 
         def active() -> bool:
             return self._active_local_owner(client)

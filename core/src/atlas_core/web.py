@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
+from typing import Any
 from urllib.parse import urlsplit
 
 from .actions import ActionGateway
@@ -74,14 +75,14 @@ class WebReader:
             raise CoreError(error.code) from None
 
     # -- the owner's list ---------------------------------------------------------------------------------------------------------------------------
-    def hosts(self) -> dict[str, list[str]]:
+    def hosts(self) -> dict[str, Any]:
         try:
             data = json.loads(self._path.read_text())
         except (OSError, ValueError):
             return {"hosts": []}
         saved = data.get("hosts") if isinstance(data, dict) else None
         listed = [h for h in saved if isinstance(h, str) and HOST.fullmatch(h)] if isinstance(saved, list) else []
-        out: dict[str, object] = {"hosts": sorted(set(listed))[:MAX_HOSTS]}
+        out: dict[str, Any] = {"hosts": sorted(set(listed))[:MAX_HOSTS]}
         if len(set(listed)) > MAX_HOSTS:
             out["left_out"] = len(set(listed)) - MAX_HOSTS  # a list over the limit (only a damaged file can hold one): counted, never silent
         return out

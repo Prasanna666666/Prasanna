@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import select
-import subprocess
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -107,7 +107,7 @@ class IsolatedEngine:
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ}
         env["PYTHONPATH"] = os.pathsep.join(self._module_roots())
         env["PYTHONNOUSERSITE"] = "1"
-        return subprocess.Popen(  # noqa: S603
+        return subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
             command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -161,7 +161,8 @@ class IsolatedEngine:
     def _send(self, message: dict[str, Any]) -> None:
         proc = self._start()
         try:
-            assert proc.stdin is not None
+            if not (proc.stdin is not None):
+                raise RuntimeError("invariant violated")
             proc.stdin.write((json.dumps(message) + "\n").encode())
             proc.stdin.flush()
         except (OSError, ValueError):
@@ -255,7 +256,8 @@ class IsolatedEngine:
     def _cancel(self) -> None:
         proc = self._proc
         try:
-            assert proc is not None and proc.stdin is not None
+            if not (proc is not None and proc.stdin is not None):
+                raise RuntimeError("invariant violated")
             proc.stdin.write((json.dumps({"op": "cancel"}) + "\n").encode())
             proc.stdin.flush()
             deadline = time.monotonic() + CANCEL_DRAIN_SECONDS

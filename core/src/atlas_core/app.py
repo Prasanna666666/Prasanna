@@ -263,12 +263,12 @@ class Core:
         for store in [s for s in opened if s is not None]:
             try:
                 store.close()
-            except Exception:  # noqa: BLE001,S112 - best effort: the construction already failed and is re-raised
+            except Exception:  # noqa: BLE001,S112 - best effort: the construction already failed and is re-raised  # nosec B112 - best effort close after a failed start
                 continue
         for closer in c.closers:
             try:
                 closer()
-            except Exception:  # noqa: BLE001,S112
+            except Exception:  # noqa: BLE001,S112  # nosec B112 - best effort close after a failed start
                 continue
 
     def _mail_attachment_authority(self, c: CoreConfig) -> MailAttachmentAuthority | None:
@@ -684,7 +684,8 @@ class Core:
         edits = self.edits
 
         def own_records() -> list[tuple[str, str, str, Mapping[str, Any]]]:
-            assert edits is not None
+            if not (edits is not None):
+                raise RuntimeError("invariant violated")
             return [
                 (s.record.domain, s.record.record_id, s.record.title, dict(s.record.fields))
                 for d in ("calendar", "notes", "travel", "inventory", "admin", "projects", "commitments")

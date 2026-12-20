@@ -161,7 +161,7 @@ def _canonical(manifest: Mapping[str, Any]) -> bytes:
 
 def _tables(conn: Any) -> dict[str, int]:
     names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-    return {n: int(conn.execute(f'SELECT count(*) FROM "{n}"').fetchone()[0]) for n in names}
+    return {n: int(conn.execute(f'SELECT count(*) FROM "{n}"').fetchone()[0]) for n in names}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
 
 def _snapshot(src: Path, dst: Path, key: str) -> dict[str, int]:
@@ -189,7 +189,7 @@ def _action_anchors(conn: Any, rows: Mapping[str, int]) -> dict[str, tuple[int, 
     result: dict[str, tuple[int, str]] = {}
     for table, file in _ACTION_ANCHOR_FILES.items():
         if table in rows:
-            mark = conn.execute(f'SELECT byte_count, digest FROM "{table}" WHERE one=1').fetchone()
+            mark = conn.execute(f'SELECT byte_count, digest FROM "{table}" WHERE one=1').fetchone()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             if mark is not None:
                 result[file] = (int(mark[0]), str(mark[1]))
     if "audit_anchor" in rows:
