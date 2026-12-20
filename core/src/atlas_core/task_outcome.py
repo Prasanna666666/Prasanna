@@ -49,3 +49,13 @@ def task_record_fields(record: dict[str, object], version: str) -> dict[str, obj
     if version != "1.1" or record.get("state") not in _STATE:
         return record
     return {**record, **outcome_of(str(record["state"]), record.get("terminal_reason") if isinstance(record.get("terminal_reason"), str) else None)}
+
+
+# The owner-facing sentence for each closed next-step code (UC-016). Clients show these; the API sends only the code.
+NEXT_STEP_TEXT = {
+    "none": "No action needed.",
+    "read_remaining_sources": "Some sources were not read. Check the sources listed as not read, then ask again for the rest.",
+    "regrant_source": "Atlas needs access to a source it could not use. Grant that source again, or ask a question that does not use it.",
+    "retry_later": "The local model or a source was unavailable. Try again later; nothing was lost.",
+    "retry_or_report": "The task did not finish. Ask again, and report it if it fails again so the cause can be checked.",
+}

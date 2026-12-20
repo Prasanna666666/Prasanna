@@ -2,7 +2,7 @@
 
 import pytest
 
-from atlas_core.task_outcome import NEXT_STEPS, OUTCOMES, outcome_of
+from atlas_core.task_outcome import NEXT_STEP_TEXT, NEXT_STEPS, OUTCOMES, outcome_of
 
 
 def test_every_terminal_state_maps_to_one_of_the_five_outcomes_with_a_next_step():
@@ -47,3 +47,8 @@ def test_under_1_1_a_finished_task_carries_its_outcome_and_validates_and_1_0_is_
     assert task_outcome_record(record, "1.0") == record
     running = {**record, "state": "running", "terminal_reason": "none"}
     assert "outcome" not in task_outcome_record(running, "1.1")
+
+
+def test_every_next_step_code_has_one_owner_facing_sentence():  # UC-016: the owner is told the concrete next step in words
+    assert set(NEXT_STEP_TEXT) == set(NEXT_STEPS)
+    assert all(sentence.strip() for sentence in NEXT_STEP_TEXT.values())
