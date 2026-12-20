@@ -29,12 +29,12 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Product and experience | 42 | 17 | 0 | 17 | 4 | 4 |
 | Quality and reliability | 35 | 12 | 1 | 20 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
-| Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
+| Search and memory | 16 | 13 | 0 | 3 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **118** | **1** | **68** | **18** | **6** |
+| **All** | **211** | **119** | **1** | **67** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **118** of 205.
+In scope (excluding Dropped): **205**. Built: **119** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -159,7 +159,7 @@ In scope (excluding Dropped): **205**. Built: **118** of 205.
 | UC-007 | Search and memory | On 'why do you believe this?', show source, timestamp, version, location and a reasoning summary. | Use cases (use-case register) | Built | `core/tests/test_memory.py`, `core/tests/test_why_atlas_believes.py` code: `core/src/atlas_core/explain.py`, `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | The why view for source-backed answers gives location, version, timestamp and a reasoning summary, checked for each source type (test_why_atlas_believes.py). Memory facts show their provenance (test_memory.py). |
 | UC-028 | Search and memory | Retain useful facts and decisions with provenance, confidence, correction, expiry and deletion controls. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | Facts carry provenance and confidence; correction keeps history; an expiry removes the fact from answers and from the store; deletion removes the fact and its versions (test_memory.py, test_memory_lifecycle.py). |
 | UC-051 | Search and memory | Keep one owner-controlled, evidence-backed view of preferences, goals, priorities and commitments; the owner can inspect, correct and expire each entry. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | The owner lists each entry with its provenance and version, corrects it, and sets its expiry (test_memory_lifecycle.py). |
-| UC-L20 | Search and memory | A privacy request finds affected memories and sources and deletes or expires them under owner policy, with an audit record. | Use cases (use-case register) | Not built |  |  |
+| UC-L20 | Search and memory | A privacy request finds affected memories and sources and deletes or expires them under owner policy, with an audit record. | Use cases (use-case register) | Built | `core/tests/test_api_v11.py`, `core/tests/test_memory.py`, `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/memory.py` | A privacy preview finds the memories linked to a source without showing their text; deletion is owner-only, runs only on the reviewed snapshot, and keeps an audit of versions removed and the reason (test_api_v11.py, test_memory*.py: 77 passed). |
 | SRC-07 | Search and memory | Answer a question across reviewed domain sources and show only what each source allows. | Owner inventory (20 Dec 2026); UC-001 | Built | `core/tests/test_reviewed_domain_ask.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/models.py`, `core/src/atlas_core/policy.py` | Only the explicitly named domains are searched; unauthorised input never reaches retrieval or the model; a missing or uncited source withholds the answer; a forged quote withholds both originals (test_reviewed_domain_ask.py). |
 
 ### Research, web and sports
