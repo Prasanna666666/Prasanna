@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 1 | 0 | 2 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
-| Product and experience | 42 | 15 | 0 | 19 | 4 | 4 |
+| Product and experience | 42 | 16 | 0 | 18 | 4 | 4 |
 | Quality and reliability | 35 | 11 | 1 | 21 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **115** | **1** | **71** | **18** | **6** |
+| **All** | **211** | **116** | **1** | **70** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **115** of 205.
+In scope (excluding Dropped): **205**. Built: **116** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -239,7 +239,7 @@ In scope (excluding Dropped): **205**. Built: **115** of 205.
 | UC-032 | Product and experience | On 'what can Atlas do?', show available, connected, gated and future capabilities without implying unavailable ones work. | Use cases (use-case register) | Built |, `core/tests/test_notifications_capabilities.py` code: `core/src/atlas_core/capabilities.py`| The signed capability registry reports each capability as available, off, not set up, or not built; future items are never offered as working; device clients cannot read it (test_notifications_capabilities.py, 21 passed). |
 | UC-036 | Product and experience | Summarise what the owner is looking at only on explicit invocation; no continuous screen capture by default. | Use cases (use-case register) | Not built |  |  |
 | UC-L01 | Product and experience | One clear Get Started flow explains local processing, internet use and source access; no repeated incidental prompts; a read-only answer shows zero approval prompts after it. | Use cases (use-case register) | Not built |`core/tests/test_consent_api.py` code: `core/src/atlas_core/consent.py`|  |
-| UC-L25 | Product and experience | Notifications are material only, deduplicated, quiet-hours aware and actionable. | Use cases (use-case register) | Not built |  |  |
+| UC-L25 | Product and experience | Notifications are material only, deduplicated, quiet-hours aware and actionable. | Use cases (use-case register) | Built | `core/tests/test_notifications_capabilities.py` code: `core/src/atlas_core/watchers.py` | Notifications come only from a closed set of material kinds, are keyed so one event is never delivered twice, are held in quiet hours, and carry a suggested action name (test_notifications_capabilities.py, 21 passed). |
 | EXP-01 | Product and experience | Briefings that summarise the owner's inputs and watched sources. | Owner inventory (20 Dec 2026); UC-029 | Built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py` | The briefing summarises the owner's permitted inputs and watched sources; a source not permitted is skipped and disclosed, and a withdrawn grant withholds its details (test_briefing_watchers.py). |
 
 ### Quality and reliability
