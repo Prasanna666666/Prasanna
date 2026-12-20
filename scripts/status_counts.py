@@ -42,6 +42,9 @@ FEATURES = [
     "Library summary (counts, years, types, places)",
     "Proposed albums (proposals only)",
     "Query language (AND, OR, groups, -exclude, phrases, word*)",
+    "Mail search on the website: words, sort, date, sender and attachment filters",
+    "Mail drafts (encrypted, kept inside Atlas)",
+    "Mail review and approved send (each send once, exact message shown)",
 ]
 
 

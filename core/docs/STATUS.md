@@ -10,7 +10,7 @@ Regenerate with `python3 scripts/status_counts.py` before each commit. Commit hi
 | Tests (test functions, whole core) | 2779 | counted, not run |
 | Tests run: website modules | 113 | 112 pass, 0 fail, 1 skip (run now) |
 | Tests run: full core suite | — | Full core suite on f73fbe0c tree (run 8 min 38 s): 4041 passed, 1 failed (tracker stale, since fixed by progress --update), 20 skipped |
-| Features (website) | 17 | listed below |
+| Features (website) | 20 | listed below |
 
 Website features:
 1. Document search (all words on one line, size and type limits)
@@ -30,3 +30,6 @@ Website features:
 15. Library summary (counts, years, types, places)
 16. Proposed albums (proposals only)
 17. Query language (AND, OR, groups, -exclude, phrases, word*)
+18. Mail search on the website: words, sort, date, sender and attachment filters
+19. Mail drafts (encrypted, kept inside Atlas)
+20. Mail review and approved send (each send once, exact message shown)
