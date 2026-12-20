@@ -25,8 +25,16 @@ def write_fixture_manifest(pack: Path, public_key: Path) -> None:
         if asset.suffix not in (".json", ".txt", ".safetensors"):
             continue
         if asset.is_symlink() or not asset.is_file():
-            raise RuntimeError("Expected regular files in the downloaded model fixture.")
-        files.append({"path": asset.name, "sha256": sha256_file(asset), "size": asset.stat().st_size})
+            raise RuntimeError(
+                "Expected regular files in the downloaded model fixture."
+            )
+        files.append(
+            {
+                "path": asset.name,
+                "sha256": sha256_file(asset),
+                "size": asset.stat().st_size,
+            }
+        )
     notice = "CI-only integrity and runtime fixture; not an approved distribution pack."
     document = canonical(
         {
@@ -60,4 +68,6 @@ def exercise(pack: Path) -> None:
 
 if __name__ == "__main__":
     exercise(Path(sys.argv[1]))
-    print("The relocated runtime imported a CI-signed pack and generated offline from the installed model.")
+    print(
+        "The relocated runtime imported a CI-signed pack and generated offline from the installed model."
+    )

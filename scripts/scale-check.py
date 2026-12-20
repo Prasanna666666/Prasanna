@@ -1,11 +1,16 @@
 """Fills a throw-away Documents database with N synthetic documents and times the questions the pages ask. Run from library/: python ../scripts/scale-check.py 300000"""
 
-import json, os, sys, tempfile, time, random
+import json
+import os
+import random
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 sys.path[:0] = ["src", "../kit/src"]
-from kit import db
-from library import store, scanstatus, appstate, healthdata
+from kit import db  # noqa: E402
+from library import store, scanstatus, healthdata  # noqa: E402
 
 N = int(sys.argv[1])
 home = Path(tempfile.mkdtemp())
@@ -62,7 +67,9 @@ print(
     len(
         timed(
             "list_documents page",
-            lambda: store.list_documents(conn, narrow=store.Narrow(area="finance"), limit=50),
+            lambda: store.list_documents(
+                conn, narrow=store.Narrow(area="finance"), limit=50
+            ),
         )
     ),
     "rows",

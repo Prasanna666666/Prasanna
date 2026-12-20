@@ -13,12 +13,22 @@ PACKAGES = ("kit", "images", "finance", "library", "atlas")
 
 
 def interpreters() -> dict[str, str]:
-    given = dict(item.split("=", 1) for item in os.environ.get("ATLAS_PYTHONS", "").split(",") if "=" in item)
+    given = dict(
+        item.split("=", 1)
+        for item in os.environ.get("ATLAS_PYTHONS", "").split(",")
+        if "=" in item
+    )
     return {p: given.get(p, sys.executable) for p in PACKAGES}
 
 
 def collect(package: str, python: str) -> dict[str, int]:
-    out = subprocess.run([python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"], cwd=ROOT / package, capture_output=True, text=True, check=False).stdout
+    out = subprocess.run(
+        [python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        cwd=ROOT / package,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
     files: collections.Counter[str] = collections.Counter()
     for line in out.splitlines():
         if "::" in line:

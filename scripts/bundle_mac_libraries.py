@@ -12,21 +12,46 @@ from collections.abc import Iterator
 from pathlib import Path
 
 SYSTEM = ("/usr/lib/", "/System/Library/", "/Library/Apple/System/Library/")
-DYLIB_COMMANDS = {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"}
+DYLIB_COMMANDS = {
+    "LC_LOAD_DYLIB",
+    "LC_LOAD_WEAK_DYLIB",
+    "LC_REEXPORT_DYLIB",
+    "LC_LOAD_UPWARD_DYLIB",
+    "LC_LAZY_LOAD_DYLIB",
+}
 VERSION_FIELDS = {"LC_BUILD_VERSION": "minos", "LC_VERSION_MIN_MACOSX": "version"}
-MACH_MAGIC = {bytes.fromhex(n) for n in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
-SWIFT_BUILD_PATHS = {("usr", "lib", "swift", "macosx"), ("usr", "lib", "swift-6.2", "macosx")}
+MACH_MAGIC = {
+    bytes.fromhex(n)
+    for n in (
+        "feedface",
+        "cefaedfe",
+        "feedfacf",
+        "cffaedfe",
+        "cafebabe",
+        "bebafeca",
+        "cafebabf",
+        "bfbafeca",
+    )
+}
+SWIFT_BUILD_PATHS = {
+    ("usr", "lib", "swift", "macosx"),
+    ("usr", "lib", "swift-6.2", "macosx"),
+}
 
 
 def load_commands(binary: Path) -> set[tuple[str, str]]:
-    result = subprocess.run(["/usr/bin/otool", "-l", binary], check=True, stdout=subprocess.PIPE, text=True)  # noqa: S603 (locally built bundle)
+    result = subprocess.run(
+        ["/usr/bin/otool", "-l", binary], check=True, stdout=subprocess.PIPE, text=True
+    )  # noqa: S603 (locally built bundle)
     commands = set()
     command = ""
     for line in result.stdout.splitlines():
         field, _, value = line.strip().partition(" ")
         if field == "cmd":
             command = value
-        elif (field == "name" and command in DYLIB_COMMANDS) or (field == "path" and command == "LC_RPATH"):
+        elif (field == "name" and command in DYLIB_COMMANDS) or (
+            field == "path" and command == "LC_RPATH"
+        ):
             commands.add((command, value.rsplit(" (offset ", 1)[0]))
         elif field == VERSION_FIELDS.get(command):
             commands.add((command, value))
@@ -45,15 +70,25 @@ def relocate_swift_build_paths(executable: Path, developer_dir: Path) -> None:
     frameworks = executable.parent.parent / "Frameworks"
     framework_path = "@loader_path/../Frameworks"
     has_framework_path = ("LC_RPATH", framework_path) in commands
-    dylibs = [Path(reference.removeprefix("@rpath/")) for command, reference in commands if command in DYLIB_COMMANDS and reference.startswith("@rpath/")]
+    dylibs = [
+        Path(reference.removeprefix("@rpath/"))
+        for command, reference in commands
+        if command in DYLIB_COMMANDS and reference.startswith("@rpath/")
+    ]
     changes: list[str] = []
     for command, reference in sorted(commands):
         path = Path(reference)
-        if command != "LC_RPATH" or path.parts[-4:] not in SWIFT_BUILD_PATHS or not path.resolve().is_relative_to(developer_dir):
+        if (
+            command != "LC_RPATH"
+            or path.parts[-4:] not in SWIFT_BUILD_PATHS
+            or not path.resolve().is_relative_to(developer_dir)
+        ):
             continue
         compatibility_libraries = []
         if path.parent.name == "swift-6.2":
-            compatibility_libraries = [name for name in sorted(dylibs) if (path / name).is_file()]
+            compatibility_libraries = [
+                name for name in sorted(dylibs) if (path / name).is_file()
+            ]
         for name in compatibility_libraries:
             source = (path / name).resolve()
             if not source.is_relative_to(path.resolve()) or len(name.parts) != 1:
@@ -91,21 +126,31 @@ def embed(extension: Path, lib: Path, library_root: Path) -> None:
                 continue
             source = Path(reference).resolve()
             if not source.is_relative_to(library_root):
-                raise ValueError(f"{binary.name} has an unexpected build-machine link to {Path(reference).name}")
+                raise ValueError(
+                    f"{binary.name} has an unexpected build-machine link to {Path(reference).name}"
+                )
             if command == "LC_RPATH":
                 changes.extend(("-delete_rpath", reference))
                 continue
             target = lib / source.name
             if target not in sources:
                 if target.exists() or target.is_symlink():
-                    raise ValueError(f"a runtime file already uses the name {target.name}")
+                    raise ValueError(
+                        f"a runtime file already uses the name {target.name}"
+                    )
                 shutil.copy2(source, target)
                 target.chmod(target.stat().st_mode | stat.S_IWUSR)
                 sources[target] = source
                 pending.append(target)
             elif sources[target] != source:
                 raise ValueError(f"two native libraries use the name {target.name}")
-            changes.extend(("-change", reference, "@loader_path/" + os.path.relpath(target, binary.parent)))
+            changes.extend(
+                (
+                    "-change",
+                    reference,
+                    "@loader_path/" + os.path.relpath(target, binary.parent),
+                )
+            )
         if binary in sources:
             changes.extend(("-id", "@rpath/" + binary.name))
         if changes:
@@ -114,8 +159,15 @@ def embed(extension: Path, lib: Path, library_root: Path) -> None:
 
 def require_sqlcipher_link(extension: Path, library: Path) -> None:
     expected = library.resolve(strict=True)
-    if not any(command in DYLIB_COMMANDS and link.startswith("/") and Path(link).resolve() == expected for command, link in load_commands(extension)):
-        raise ValueError("the Python binding does not link to the SQLCipher library built for Atlas")
+    if not any(
+        command in DYLIB_COMMANDS
+        and link.startswith("/")
+        and Path(link).resolve() == expected
+        for command, link in load_commands(extension)
+    ):
+        raise ValueError(
+            "the Python binding does not link to the SQLCipher library built for Atlas"
+        )
 
 
 def binaries(bundle: Path) -> Iterator[Path]:
@@ -140,26 +192,43 @@ def validate(bundle: Path, minimum_macos: str) -> None:
         for command, reference in sorted(load_commands(binary)):
             if command in VERSION_FIELDS:
                 if macos_version(reference) > minimum:
-                    raise ValueError(f"{binary.name} requires macOS {reference}, above the app's macOS {minimum_macos} minimum")
+                    raise ValueError(
+                        f"{binary.name} requires macOS {reference}, above the app's macOS {minimum_macos} minimum"
+                    )
                 continue
             if reference.startswith(SYSTEM):
                 continue
-            if command == "LC_RPATH" and reference in {"@loader_path", "@executable_path"}:
+            if command == "LC_RPATH" and reference in {
+                "@loader_path",
+                "@executable_path",
+            }:
                 continue
             if reference.startswith("@loader_path/"):
-                target = (binary.parent / reference.removeprefix("@loader_path/")).resolve()
-                if not target.is_relative_to(bundle) or (command != "LC_RPATH" and not target.is_file()):
-                    raise ValueError(f"{binary.name} has an invalid bundle-relative link to {target.name}")
+                target = (
+                    binary.parent / reference.removeprefix("@loader_path/")
+                ).resolve()
+                if not target.is_relative_to(bundle) or (
+                    command != "LC_RPATH" and not target.is_file()
+                ):
+                    raise ValueError(
+                        f"{binary.name} has an invalid bundle-relative link to {target.name}"
+                    )
             elif not reference.startswith(("@rpath/", "@executable_path/")):
-                raise ValueError(f"{binary.name} has an external {command} reference: {reference!r}")
+                raise ValueError(
+                    f"{binary.name} has an external {command} reference: {reference!r}"
+                )
 
 
 def main(argv: list[str]) -> int:
     try:
-        bundle, extension, library_root, developer_dir = (Path(arg).resolve(strict=True) for arg in argv)
+        bundle, extension, library_root, developer_dir = (
+            Path(arg).resolve(strict=True) for arg in argv
+        )
         lib = bundle / "Contents/Resources/python/lib"
         if not extension.is_relative_to(lib) or not lib.is_dir():
-            raise ValueError("the SQLCipher extension must be inside the app's Python runtime")
+            raise ValueError(
+                "the SQLCipher extension must be inside the app's Python runtime"
+            )
         with (bundle / "Contents/Info.plist").open("rb") as handle:
             minimum_macos = plistlib.load(handle).get("LSMinimumSystemVersion")
         if not isinstance(minimum_macos, str) or not minimum_macos:
