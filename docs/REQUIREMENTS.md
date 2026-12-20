@@ -27,14 +27,14 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 13 | 0 | 21 | 4 | 4 |
-| Quality and reliability | 35 | 6 | 2 | 25 | 0 | 2 |
+| Quality and reliability | 35 | 7 | 1 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **103** | **2** | **82** | **18** | **6** |
+| **All** | **211** | **104** | **1** | **82** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **103** of 205.
+In scope (excluding Dropped): **205**. Built: **104** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -250,7 +250,7 @@ In scope (excluding Dropped): **205**. Built: **103** of 205.
 | PRD-Q02 | Quality and reliability | No fabricated facts, figures, source references or action outcomes; high-impact answers need deterministic validation or direct evidence. | PRD §6 | Built | `core/tests/test_evidence_answer.py`; `core/tests/test_finance_calc.py`; `core/tests/test_browser_outcome.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | A figure, date or citation that the cited text does not hold is not emitted as verified; a failed citation becomes a plain refusal; an uncited answer is never verified; a browser act whose outcome is not on its page is reported as not verified (test_evidence_answer.py, test_browser_outcome.py). |
 | PRD-Q03 | Quality and reliability | No cloud inference, no silent egress of personal data, explicit connector permissions and data minimisation. | PRD §6 | Built | `core/tests/test_egress.py`, `core/tests/test_designation.py`, `core/tests/test_space_work.py`, `core/tests/test_connectors.py`, `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/egress.py`, `core/src/atlas_core/designation.py`, `core/src/atlas_core/workspace.py` | Egress goes through one gateway and no cloud inference path exists; connector traffic goes only to the owner's address; the public web gates are off by default (WEB-01), so nothing is sent by default. The real Internet is not exercised (WEB-01). |
 | PRD-Q04 | Quality and reliability | Restart-safe jobs, durable state, idempotent retries, explicit partial and failure states, and recoverable migrations. | PRD §6 | Not built |  |  |
-| PRD-Q05 | Quality and reliability | No up-front indexing of the owner's files or mail; connector lookups and background work do not starve interactive use. | PRD §6 | Partly built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` | No Atlas index is created; DECISIONS 18 Dec 2026 and PRD §6 require no up-front indexing. Remaining: provider-search lookups and background-work isolation are to be verified against the provider path, not the export fallback. |
+| PRD-Q05 | Quality and reliability | No up-front indexing of the owner's files or mail; connector lookups and background work do not starve interactive use. | PRD §6 | Built | `core/tests/test_documents.py`, `core/tests/test_provider_mail_loopback.py`, `core/tests/test_provider_mail_search.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` | No Atlas index is created (DECISIONS 18 Dec 2026; PRD §6). Provider-search lookups run only on demand, create no index, and a slow provider search does not block a picked document or deliver after disconnect (test_provider_mail_loopback.py, test_provider_mail_search.py; 128 passed on the Linux container, synthetic data). |
 | PRD-Q06 | Quality and reliability | Plain language, coherent interaction patterns, keyboard and assistive-technology support. | PRD §6 | Not built |  | No accessibility audit has been run. |
 | PRD-Q07 | Quality and reliability | Support per language is measured across readers, OCR, retrieval, model and answers, and reported honestly; no language is claimed until measured. | PRD §6 | Not built |  |  |
 | PRD-Q08 | Quality and reliability | Typed contracts, modular boundaries, automated tests, CI and traceable decisions. | PRD §6 | Partly built | `core/tests/test_architecture.py`, `core/tests/test_release_smoke.py`, `core/tests/test_evals.py` code: `core/src/atlas_core/frozen_evals.py`, `core/src/atlas_core/release_egress.py`, `core/src/atlas_core/release_smoke.py`, `core/src/atlas_core/errors.py`| Blocker (outside repo): a hosted CI run for the current head. The local gates pass; the hosted check-runs for the head had not reported when last checked (PR_AND_CI_STATUS.md). |
