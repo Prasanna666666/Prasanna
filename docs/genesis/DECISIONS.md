@@ -243,3 +243,9 @@ Decided by the routine implementation owner within delegated authority, for trac
 - Provider mail selections (provider_mail_session.py _MAX_SELECTIONS): the oldest held selection is replaced when the limit is reached. Recommended and taken: keep. A replaced selection is not owner data, and using it later fails with an unavailable result, so the loss is visible at the point of use.
 - Model reply cap (mlx_runtime.py MAX_NEW_TOKENS): a reply that reaches the cap is refused as output_too_long, never shown cut short.
 - Searched passages beyond the read limit (reviewed_domain_ask.py _MAX_CANDIDATES): counted in the reviewed answer's `left_out`.
+
+
+## UC-001 / UC-004 / UC-021 / UC-030 closure pass (20 Dec 2026)
+- UC-001: coverage per domain was already reported by the cross-domain answer (`coverage`, `not_searched`); pinned by test_first_use_workflow.py. Recommended option taken: report only domains in the task's scope. Built.
+- UC-021: recommended option taken: cross-source dependencies are resolved in one merged graph with `source:id` references (work_projects.project_snapshots). The route still reads one work connector; a second live work service needs a real provider account (outside this repository). Partly built, one blocker.
+- UC-004 and UC-030: the remaining piece is a model-proposed plan of registered action steps, validated against the gateway's registered actions and run by run_workflow (which already gates each step and stops at approval). Not built in this pass; still Partly built.

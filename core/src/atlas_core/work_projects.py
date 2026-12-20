@@ -11,6 +11,7 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 STAGES = frozenset({"planned", "active", "blocked", "done"})
 MAX_PROJECTS = 100
 MAX_LINKS = 10
+MAX_SOURCES = 5
 ASCII_PRINTABLE_START = 32
 
 
@@ -34,9 +35,9 @@ def _project(raw: Any) -> dict[str, Any]:
     if due is not None and (not isinstance(due, str) or not DATE.fullmatch(due) or date.fromisoformat(due).isoformat() != due):
         raise ValueError("invalid_project")
     deps = raw["depends_on"]
-    if not isinstance(deps, list) or len(deps) > MAX_LINKS or any(not ID.fullmatch(_text(dependency, 80)) for dependency in deps):
+    if not isinstance(deps, list) or len(deps) > MAX_LINKS or any(not (ID.fullmatch(_text(dep, 80)) or _qualified(dep)) for dep in deps):
         raise ValueError("invalid_project")
-    if identity in deps or len(set(deps)) != len(deps):
+    if identity in deps or len(set(deps)) != len(deps):  # a qualified dependency on this same id in another source is allowed; see project_snapshots
         raise ValueError("invalid_project")
     return {
         "id": identity,
@@ -76,6 +77,54 @@ def _dependency_state(row: dict[str, Any], visible: dict[str, dict[str, Any]]) -
     if not all(visit(dependency) for dependency in direct):
         return "conflict"
     return "not_reported" if missing else "pending" if pending else "reported_done"
+
+
+def project_snapshots(payloads: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """UC-021: one view over several authorised work sources. A project depends on another source's project by writing `source:id`;
+    an unqualified dependency means the same source. Dependency states are computed over the merged graph, so a missing, cyclic or
+    unfinished project in any source is never reported as ready."""
+    if not 1 <= len(payloads) <= MAX_SOURCES or any(not ID.fullmatch(label) for label in payloads):
+        raise ValueError("invalid_project_report")
+    rows: list[dict[str, Any]] = []
+    for label, payload in payloads.items():
+        raw_rows = payload.get("projects")
+        if set(payload) != {"projects", "more"} or not isinstance(raw_rows, list) or len(raw_rows) > MAX_PROJECTS or type(payload["more"]) is not bool:
+            raise ValueError("invalid_project_report")
+        for raw in raw_rows:
+            row = _project(raw)
+            deps = [dep if ":" in dep else f"{label}:{dep}" for dep in row["depends_on"]]
+            if any(not _qualified(dep) for dep in deps):
+                raise ValueError("invalid_project")
+            rows.append({**row, "source": label, "key": f"{label}:{row['id']}", "depends_on_keys": deps})
+    keys = [row["key"] for row in rows]
+    if len(set(keys)) != len(keys) or len(rows) > MAX_PROJECTS * len(payloads):
+        raise ValueError("conflicting_projects")
+    visible = {row["key"]: {"id": row["key"], "stage": row["stage"], "depends_on": row["depends_on_keys"]} for row in rows}
+    ordered = sorted(rows, key=lambda row: (row["stage"] == "done", row["due"] or "9999-12-31", row["key"]))
+    return {
+        "state": "available",
+        "more": any(payloads[label]["more"] for label in payloads),
+        "sources": sorted(payloads),
+        "projects": [
+            {
+                "source": row["source"],
+                "id": row["id"],
+                "title": row["title"],
+                "stage": row["stage"],
+                "due": row["due"],
+                "deliverable": row["deliverable"],
+                "blocker": row["blocker"],
+                "depends_on": row["depends_on_keys"],
+                "dependency_state": _dependency_state({"id": row["key"], "depends_on": row["depends_on_keys"]}, visible),
+            }
+            for row in ordered
+        ],
+    }
+
+
+def _qualified(dependency: str) -> bool:
+    label, _, identity = dependency.partition(":")
+    return bool(ID.fullmatch(label) and ID.fullmatch(identity))
 
 
 def project_snapshot(payload: dict[str, Any]) -> dict[str, Any]:

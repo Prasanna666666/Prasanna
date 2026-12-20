@@ -1,5 +1,6 @@
 """One owner-requested view of the connected project's records, without external writes."""
 
+import pytest
 from test_first_use_workflow import _api
 from test_operations_api import OpsWorld
 
@@ -90,3 +91,29 @@ def test_private_project_details_do_not_leave_after_the_link_changes_during_enco
         assert own("GET", PATH) == {"state": "unavailable", "projects": [], "more": False}
     finally:
         world.close()
+
+
+def test_a_dependency_on_another_source_is_resolved_and_never_ready_when_missing_or_unfinished():
+    from atlas_core.work_projects import project_snapshots
+
+    team = {"more": False, "projects": [item("alpha", "planned", ["design:spec"]), item("beta", "active", ["design:gamma"])]}
+    design = {"more": False, "projects": [item("spec", "active", ["team:alpha"]), item("gamma", "done")]}
+    view = project_snapshots({"team": team, "design": design})
+    by_key = {(row["source"], row["id"]): row for row in view["projects"]}
+    assert view["sources"] == ["design", "team"] and not view["more"]
+    assert by_key[("team", "alpha")]["dependency_state"] == "conflict"  # alpha -> design:spec -> team:alpha is a cycle across two sources
+    assert by_key[("team", "beta")]["dependency_state"] == "reported_done"  # design:gamma is done and has no dependencies
+    pending = project_snapshots(
+        {"team": {"more": False, "projects": [item("alpha", "planned", ["design:spec"])]}, "design": {"more": False, "projects": [item("spec", "active")]}}
+    )
+    assert {(r["source"], r["id"]): r["dependency_state"] for r in pending["projects"]}[("team", "alpha")] == "pending"
+    done = project_snapshots(
+        {"team": {"more": False, "projects": [item("alpha", "planned", ["design:spec"])]}, "design": {"more": False, "projects": [item("spec", "done")]}}
+    )
+    assert {(r["source"], r["id"]): r["dependency_state"] for r in done["projects"]}[("team", "alpha")] == "reported_done"
+    missing = project_snapshots({"team": {"more": False, "projects": [item("alpha", "planned", ["design:nope"])]}, "design": {"more": False, "projects": []}})
+    assert {(r["source"], r["id"]): r["dependency_state"] for r in missing["projects"]}[("team", "alpha")] == "not_reported"
+    with pytest.raises(ValueError):
+        project_snapshots({"team": {"more": False, "projects": [item("alpha", "planned")]}, "bad label": {"more": False, "projects": []}})
+    with pytest.raises(ValueError):
+        project_snapshots({"team": {"more": False, "projects": [item("alpha", "planned", ["a:b:c"])]}})

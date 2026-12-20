@@ -168,6 +168,45 @@ def test_cross_domain_answer_reconciles_paid_rent_with_lease_only_from_permitted
         world.close()
 
 
+def test_a_cross_domain_answer_says_which_domains_it_searched_and_which_it_did_not(tmp_path):
+    world = DomainWorld(tmp_path)
+    try:
+        (world.docs / "synthetic-lease.txt").write_text("The rent agreed in the October 2026 lease is 425.00 EUR.", encoding="utf-8")
+        world.runtime.current = "lease"
+        world.runtime.scripts["lease"] = {
+            "mode": "honest_all",
+            "lang": "en",
+            "answer": "The total rent was 412.30 EUR; the rent agreed in the October 2026 lease is 425.00 EUR. These amounts differ.",
+            "quotes": ["412.30", "425.00"],
+        }
+        core = world.build()
+        call = _api(world, core)
+        for source in ("finance", "documents"):
+            world.os.set(source, "granted")
+        call("POST", "/v1/consent", {"sources": ["finance", "documents"]}, status=201)
+        for source in ("finance", "documents"):
+            index = core.indexes[source]
+            index.scan()
+            while index.run(20)["pending"]:
+                pass
+        task = call(
+            "POST",
+            "/v1/tasks",
+            request(scope=["finance", "documents", "health"], objective="Does the October 2026 rent payment match the rent in the October 2026 lease?"),
+            status=201,
+        )
+        target = f"/v1/tasks/{task['task_id']}"
+        assert core.service.run(task["task_id"])["state"] == "completed"
+        answer = call("GET", f"{target}/answer")
+        searched = {row["source_type"]: row for row in answer["coverage"]["sources"]}
+        assert set(searched) == {"finance", "documents"} and all(row["state"] == "complete" for row in searched.values())
+        assert answer["not_searched"] == [{"source_type": "health", "reason_code": "restricted_domain"}]
+        assert "source_type_not_searched" in answer["limitations"]
+        assert world.sources["health"].reads == 0
+    finally:
+        world.close()
+
+
 def test_setup_can_continue_without_data_and_only_offers_configured_sources(tmp_path):
     world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
     try:
