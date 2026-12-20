@@ -613,3 +613,22 @@ def test_gate_rechecks_egress_even_if_the_gateway_does_not_run_the_model_callbac
 
     with pytest.raises(PermissionRevoked):
         GatedModel(AlternateGateway(), labels(), policy).generate(token, ctx, T0)
+
+
+def test_a_switch_hands_the_same_context_to_the_fallback_model(tmp_path):
+    # UC-L09: a model switch keeps the context (and the evidence in it) and every attempt goes through the same gateway.
+    gw, rt, _, _ = world(tmp_path)
+    rt.fail = {"prim"}
+    seen = []
+    original = rt.complete
+
+    def spy(model_id, ctx, max_context, should_stop=lambda: False):
+        seen.append((model_id, ctx))
+        return original(model_id, ctx, max_context, should_stop)
+
+    rt.complete = spy
+    ctx = context()[0]
+    answer = gw.generate(ctx)
+    assert len(seen) >= 2 and seen[0][0] == "prim"
+    assert all(sent == ctx for _, sent in seen)
+    assert answer.identity[0] != "prim"

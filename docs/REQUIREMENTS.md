@@ -24,17 +24,17 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
-| Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
+| Model and inference | 3 | 1 | 0 | 2 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
-| Product and experience | 42 | 14 | 0 | 20 | 4 | 4 |
+| Product and experience | 42 | 15 | 0 | 19 | 4 | 4 |
 | Quality and reliability | 35 | 11 | 1 | 21 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
 | Security and privacy | 11 | 9 | 0 | 2 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **111** | **1** | **75** | **18** | **6** |
+| **All** | **211** | **113** | **1** | **73** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **111** of 205.
+In scope (excluding Dropped): **205**. Built: **113** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -224,7 +224,7 @@ In scope (excluding Dropped): **205**. Built: **111** of 205.
 | PRD-4-04 | Product and experience | The first workflow is a read-only, evidence-grounded answer that does not scan, index or search the owner's files or Mail without an explicit request. | PRD §4.3a | Blocked | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` | The read-only Ask workflow does not scan or index files or Mail without a request (PRD §4.3a; DECISIONS 18 Dec 2026). Remaining: the provider path for Mail, which depends on PRD-4-05 (live provider connection). |
 | PRD-4-05 | Product and experience | Connected-app lookups go only to that provider, need its connection permission, and send no source content or connector secret to a remote model. | PRD §4.3a | Blocked | `core/tests/test_mail_bridge.py`, `core/tests/test_provider_mail_loopback.py` code: `core/src/atlas_core/mail_bridge.py`, `core/src/atlas_core/mail_search.py`,, `core/src/atlas_core/provider_mail_session.py`| Blocker (outside repo): provider connections. The mail bridge is local and read-only (MAIL-07). Connected-app lookups need a live provider connection that is not available here. |
 | PRD-4-06 | Product and experience | Every answer identifies the model used by model ID and routing role only, never prompt text or personal content. | PRD §4.3b | Not built |  | No model routing is built. |
-| PRD-4-07 | Product and experience | Every model invocation, including after a route or switch, passes the same policy gate; model selection cannot grant or widen access. | PRD §4.3b | Not built |  |  |
+| PRD-4-07 | Product and experience | Every model invocation, including after a route or switch, passes the same policy gate; model selection cannot grant or widen access. | PRD §4.3b | Built | `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`| Every model invocation, including after a fallback or switch, passes the same gateway and policy gate after load and before the answer is returned; a model choice cannot widen access (test_intelligence.py, 35 passed). |
 | PRD-O01 | Product and experience | One first-run Get Started consent flow plus OS permission prompts; no repeated prompts, per-folder selection or confirmations for routine reading, search, analysis, drafting or computation. | PRD §10 | Not built |  | See UC-L01. |
 | PRD-O02 | Product and experience | Finance and Health: the local model may read owner-authorised records, kept in separately labelled, keyed stores with grants, provenance, redacted logs, cache controls and revocation. | PRD §10 | Built | `core/tests/test_domain_answer.py` (10 tests: granted citation, no grant, cross-domain grant, revoke mid-answer, unsupported claim withheld, owner route 200 and 403 after grant ends, nothing saved as a task, question and values never logged, finance and health stores separate); `core/tests/test_domains.py` (revocation purges the restricted index) code: `core/src/atlas_core/domain_answer.py`, `core/src/atlas_core/api.py`, `core/src/atlas_core/app.py`, `core/src/atlas_core/health_calc.py`, `core/src/atlas_core/finance_calc.py` | Built here: one owner-only route `POST /v1/domain/ask` (API 1.1, contract `RestrictedDomainQuestion`) answers one restricted domain at a time through the gate, under that domain's live grant, re-checked at delivery; no task is created; the question and record values are not logged (test_domain_answer.py). Finance and Health are separate encrypted stores with their own keys (app.py per-domain index; test_domain_answer.py). Cache controls: a revocation purges the domain index (test_domains.py) and the index is sized and rebuilt per domain (app.py storage report and rebuild state). |
 | PRD-O03 | Product and experience | Approval categories are exhaustive; any new category needs an explicit owner decision recorded in DECISIONS.md. | PRD §10 | Built | `core/tests/test_architecture.py`; `core/tests/test_action_sweep.py`; `core/tests/test_actions.py` code: `core/src/atlas_core/actions.py` | The four categories are the only ones in code and a new one is refused by the gateway; the prompt table in the use-case register agrees with the matrix (test_architecture.py, test_action_sweep.py). |
@@ -301,7 +301,7 @@ In scope (excluding Dropped): **205**. Built: **111** of 205.
 |---|---|---|---|---|---|---|
 | UC-042 | Model and inference | Run a frozen answer-quality, citation, safety, latency and resource regression suite before the default model changes. | Use cases (use-case register) | Not built |  |  |
 | UC-L08 | Model and inference | When the model is unavailable there is no cloud fallback; a deterministic or search-only alternative is offered where possible. | Use cases (use-case register) | Not built |`core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`|  |
-| UC-L09 | Model and inference | A model switch passes the same policy gate, shows the model ID and role, and keeps context and evidence. | Use cases (use-case register) | Not built |  |  |
+| UC-L09 | Model and inference | A model switch passes the same policy gate, shows the model ID and role, and keeps context and evidence. | Use cases (use-case register) | Built | `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`| A model switch runs through the same gateway and policy gate, shows the model ID and role of the model that answered, and hands the same context to each attempt (test_intelligence.py, 35 passed). |
 
 ### Travel
 
