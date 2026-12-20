@@ -7,6 +7,7 @@
 - Historical conversation, branch and package snapshots are records, not current implementation instructions. Follow their historical/superseded notices.
 
 ## How we work
+- **Strict reporting rule (owner, 20 Dec 2026):** no flattery, no praise, no filler, and no repeated summaries of earlier answers. State the result, the evidence (command and counts) and what remains, then stop. Do not restate the question or re-list numbers already given unless asked.
 - **One PR only:** PR #8 on branch `genesis-stage2-foundation`. Do not open another PR.
 - The owner is the product authority. ChatGPT is architect/integrator/documentation owner/independent reviewer by default; Claude remains the routine implementation owner. The owner's explicit 2026-11-25 direction to finish pending review/conformance work authorises narrowly scoped source/test fixes directly tied to reviewed findings. This does not transfer broad feature ownership or authorise merge, acceptance or release.
 - Keep changes scoped to one review finding or coherent batch. Reply to review threads with exact source/test evidence. Do not resolve a finding merely because its anchor is outdated; recheck the current source and tests first.
