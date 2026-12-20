@@ -13,7 +13,7 @@
 
 - The Mac app, its Swift sources, the Docker/Ollama folders (`atlas/`, `library/`, `finance/`, `images/`), the root `up.sh`/`update.sh`/`down.sh` and their tests are removed. Historical reports for them are in `docs/legacy/`.
 - The product is the finalized feature set in `docs/REQUIREMENTS.md` (the single source of truth for requirements and counts), not only the local website.
-- Requirement counts, the code map and the Stage 3 and 4–8 document test names are checked by tests; `docs/REQUIREMENTS.md` `--verify` passed 723 tests with 1 skipped on this tree.
+- Requirement counts, the code map and the Stage 3 and 4–8 document test names are checked by tests; `docs/REQUIREMENTS.md` `--verify` ran the Built rows' evidence on this tree: 730 passed, 1 skipped (20 Dec 2026).
 - Hosted CI for the latest head has not been checked in this session.
 
 ## Candidate note (2026-12-19; local implementation first)
