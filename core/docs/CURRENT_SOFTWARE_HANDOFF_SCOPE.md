@@ -83,7 +83,7 @@ not edit or delete those originals.
 
 The [PRD](../../docs/genesis/PRD.md) and [use cases](../../docs/genesis/USE_CASE_REGISTER.md)
 describe the intended product; this summary is an implementation boundary, not a
-reduction in scope. The [acceptance register](acceptance_register.json) defines the
+reduction in scope. The acceptance register (deleted 20 Dec 2026; see docs/REQUIREMENTS.md) defines the
 individual proofs. Record each proof on the exact candidate before claiming it.
 
 | Area | Supported software path, where the owner enables it | Still separate or open |

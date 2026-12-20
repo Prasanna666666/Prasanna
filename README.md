@@ -18,21 +18,17 @@ The repository includes development code and tests, not a verified installer.
 See the [current checkpoint](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#current-candidate-checkpoint-19-december-2026)
 for the distinction between local evidence and a downloadable Mac app.
 
-## Legacy development stack
+## Features and status
 
-The Docker/Ollama stack (`atlas/`, `library/`, `finance/`) is legacy. The Mac app and
-its root `up.sh`, `update.sh` and `down.sh` helpers were removed on 20 Dec 2026. Do not use
-the legacy stack as the Genesis first-run or installation procedure.
+The finalized features (photos, documents, finance, health, travel, and the mail and browser connectors) and their status are listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), the single source of truth.
+
+The earlier Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the Mac app (`app/`, `ios/`, `images/`) have been removed. Do not use them as an installation procedure.
 
 ## How it is built (for developers)
 | Folder | What it is |
 |---|---|
 | `core/` | Atlas service, permissions, local data, contracts and automated checks. See [Atlas Core](core/README.md). |
-| `app/`, `ios/` | The macOS application and iOS client. Code presence is not platform acceptance. |
-| `atlas/` | Older web hub and its compatibility tests. See [legacy web hub](atlas/README.md). |
-| `library/` | Documents, Mails, Pictures and Travel: the one reader and store for every file, mail and picture. See `library/README.md` |
-| `finance/` | The money part: income, expenses, savings, investments, net worth. See `finance/README.md` |
-| `images/` | Everything that understands a picture, in one place; `library/` runs it. See `images/README.md` |
+| `scripts/` | Repository tools: requirements status, code map, import and migration helpers |
 | `kit/` | What every part shares: encrypted database, local model client, no-network guard, retrieval |
 
 Current decisions and architecture are in [Genesis](docs/genesis/README.md).

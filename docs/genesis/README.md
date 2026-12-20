@@ -1,6 +1,6 @@
 # Project Genesis — Atlas canonical documentation
 
-> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only).
 
 **Purpose:** One authoritative product, UX, architecture and delivery specification for Atlas.  
 **Last reconciled:** 2026-11-25  
@@ -30,10 +30,6 @@ macOS is first; secure iOS access is a later platform goal. Android is out of sc
 | Public Internet, network and egress controls | [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md) | Public research is not cloud inference |
 | Collaboration, change control and acceptance | [Delivery protocol](DELIVERY_PROTOCOL.md) | Sole process authority |
 | Current restart point and verified status | [Handover](HANDOVER.md) | Operational summary only |
-| Code-to-document audit | [Implementation conformance](IMPLEMENTATION_CONFORMANCE.md) | Evidence ledger; does not itself accept a release |
-| PRD requirement trace | [PRD conformance](PRD_CONFORMANCE.md) | Maps every PRD section/principle to current implementation and gaps |
-| Scenario trace | [Use-case conformance](USE_CASE_CONFORMANCE.md) | Maps UC-001–055 and UC-L01–L30 to current evidence and residuals |
-| Reviewer history, changed-path coverage and open comments | [Review coverage reconciliation](REVIEW_COVERAGE_RECONCILIATION.md) | Review ledger, not product specification |
 | Branch/commit provenance | [Branch-history reconciliation](BRANCH_HISTORY_RECONCILIATION.md) | Historical inventory; not a substitute for current-head verification |
 
 ## Read order
@@ -48,12 +44,8 @@ macOS is first; secure iOS access is a later platform goal. Android is out of sc
 8. [Ingestion pipeline](INGESTION_PIPELINE.md)
 9. [Intelligence and performance](INTELLIGENCE_AND_PERFORMANCE.md)
 10. [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md)
-11. [PRD conformance](PRD_CONFORMANCE.md)
-12. [Use-case conformance](USE_CASE_CONFORMANCE.md)
-13. [Implementation conformance](IMPLEMENTATION_CONFORMANCE.md)
 14. [Delivery protocol](DELIVERY_PROTOCOL.md)
 15. [Handover](HANDOVER.md)
-16. [Review coverage reconciliation](REVIEW_COVERAGE_RECONCILIATION.md)
 17. [Stage 3 execution plan](STAGE-3-EXECUTION-PLAN.md)
 18. [Stage 3 baseline audit](STAGE-3-BASELINE-AUDIT.md)
 19. [Stage 2 work package](STAGE-2-WORK-PACKAGE.md)
@@ -64,7 +56,7 @@ macOS is first; secure iOS access is a later platform goal. Android is out of sc
 
 These documents define what Atlas is intended to do. They are not proof that a capability is implemented, integrated, tested on target hardware, accepted or released. Those claims require exact-commit code and test evidence.
 
-At the 2026-11-25 reconciliation, PR #8 is open, draft and unmerged. Its branch contains macOS app, Core, iOS client, tests and technical documentation. Stage 2 and WP3.1/WP3.2 have bounded exact-commit acceptances recorded in [Handover](HANDOVER.md). Stage 3 is not accepted; final-stage gates remain open. Stage 4–8 work is present on the branch but is not architect-reviewed or accepted. See [Implementation conformance](IMPLEMENTATION_CONFORMANCE.md) and the technical stage records in `core/docs/`.
+At the 2026-11-25 reconciliation, PR #8 is open, draft and unmerged. Its branch contains macOS app, Core, iOS client, tests and technical documentation. Stage 2 and WP3.1/WP3.2 have bounded exact-commit acceptances recorded in [Handover](HANDOVER.md). Stage 3 is not accepted; final-stage gates remain open. Stage 4–8 work is present on the branch but is not architect-reviewed or accepted. See Implementation conformance (deleted 20 Dec 2026; see docs/REQUIREMENTS.md) and the technical stage records in `core/docs/`.
 
 The current [software handoff scope](../../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md)
 keeps testing on a Mac separate from software completion and portable evidence.
