@@ -22,19 +22,19 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 |---|---:|---:|---:|---:|---:|---:|
 | Actions, connectors and agents | 45 | 21 | 8 | 15 | 1 | 0 |
 | Finance and health | 11 | 4 | 5 | 2 | 0 | 0 |
-| Life domains | 8 | 0 | 6 | 2 | 0 | 0 |
+| Life domains | 8 | 4 | 2 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 8 | 3 | 3 | 0 | 0 |
-| Product and experience | 42 | 3 | 14 | 21 | 0 | 4 |
+| Product and experience | 42 | 6 | 11 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 7 | 1 | 3 | 0 | 0 |
-| Travel | 2 | 1 | 1 | 0 | 0 | 0 |
-| **All** | **211** | **70** | **50** | **82** | **3** | **6** |
+| Travel | 2 | 2 | 0 | 0 | 0 | 0 |
+| **All** | **211** | **78** | **42** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **70** of 205.
+In scope (excluding Dropped): **205**. Built: **78** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -233,14 +233,14 @@ In scope (excluding Dropped): **205**. Built: **70** of 205.
 | UC-001 | Product and experience | Answer a question spanning several life domains using only permitted sources, reconciling conflicts and linking evidence. | Use cases (use-case register) | Partly built | `core/tests/test_reviewed_domain_ask.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/models.py`, `core/src/atlas_core/policy.py`, `core/src/atlas_core/provider_mail_connect.py`, `core/src/atlas_core/provider_mail_oauth.py`, `core/src/atlas_core/provider_mail_search.py`, `core/src/atlas_core/relay.py`, `core/src/atlas_core/reviewed_domain_ask.py`, `core/src/atlas_core/values.py` | A reviewed cross-domain answer is built; coverage across every domain is not verified. |
 | UC-002 | Product and experience | When evidence is insufficient, say what is missing and do not imply a search occurred when it did not. | Use cases (use-case register) | Not built |  |  |
 | UC-013 | Product and experience | Capture voice or quick input accurately; confirm an uncertain transcription only when it matters. | Use cases (use-case register) | Not built |  |  |
-| UC-014 | Product and experience | Produce a concise, prioritised scheduled briefing with links and suppress noise. | Use cases (use-case register) | Partly built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py`, `core/tests/test_briefing_inputs_module.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py`,, `core/src/atlas_core/briefing_inputs.py`| Briefing inputs and watchers exist; scheduling and quiet hours are not verified. |
-| UC-029 | Product and experience | Produce a daily briefing of calendar, priority messages, deadlines, follow-ups, weather and travel without notification noise. | Use cases (use-case register) | Partly built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py` | The briefing inputs are built; noise suppression is not verified. |
+| UC-014 | Product and experience | Produce a concise, prioritised scheduled briefing with links and suppress noise. | Use cases (use-case register) | Built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_briefing_inputs_module.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py`, `core/src/atlas_core/briefing_inputs.py` | The briefing runs at the owner's set time and cadence, once per period, across restarts and clock changes (test_briefing_watchers.py). Noise is suppressed by dedupe: an item seen before is not new (test_briefing_watchers.py). Stale or out-of-range readings are unavailable, not shown (test_briefing_inputs_module.py). |
+| UC-029 | Product and experience | Produce a daily briefing of calendar, priority messages, deadlines, follow-ups, weather and travel without notification noise. | Use cases (use-case register) | Built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py` | The daily briefing is built from local sources with dates and figures by code; weather and travel show as unavailable when they cannot be read; an item already reported is not reported again (test_briefing_watchers.py). |
 | UC-031 | Product and experience | Search, pin, archive and delete conversations on request, and explain retention. | Use cases (use-case register) | Not built |  |  |
 | UC-032 | Product and experience | On 'what can Atlas do?', show available, connected, gated and future capabilities without implying unavailable ones work. | Use cases (use-case register) | Not built |, `core/tests/test_notifications_capabilities.py` code: `core/src/atlas_core/capabilities.py`|  |
 | UC-036 | Product and experience | Summarise what the owner is looking at only on explicit invocation; no continuous screen capture by default. | Use cases (use-case register) | Not built |  |  |
 | UC-L01 | Product and experience | One clear Get Started flow explains local processing, internet use and source access; no repeated incidental prompts; a read-only answer shows zero approval prompts after it. | Use cases (use-case register) | Not built |`core/tests/test_consent_api.py` code: `core/src/atlas_core/consent.py`|  |
 | UC-L25 | Product and experience | Notifications are material only, deduplicated, quiet-hours aware and actionable. | Use cases (use-case register) | Not built |  |  |
-| EXP-01 | Product and experience | Briefings that summarise the owner's inputs and watched sources. | Owner inventory (20 Dec 2026); UC-029 | Partly built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py` |  |
+| EXP-01 | Product and experience | Briefings that summarise the owner's inputs and watched sources. | Owner inventory (20 Dec 2026); UC-029 | Built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/briefing.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py` | The briefing summarises the owner's permitted inputs and watched sources; a source not permitted is skipped and disclosed, and a withdrawn grant withholds its details (test_briefing_watchers.py). |
 
 ### Quality and reliability
 
@@ -286,14 +286,14 @@ In scope (excluding Dropped): **205**. Built: **70** of 205.
 
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| UC-019 | Life domains | Explain device state, energy, heating and environmental patterns; propose or run reversible device control under owner policy. | Use cases (use-case register) | Partly built | `core/tests/test_home_devices.py`; `core/tests/test_heating_schedule.py` code: `core/src/atlas_core/heating_schedule.py` | Device state and heating schedules are built; reversible device control is not verified. |
-| UC-052 | Life domains | Track whole-home and per-device energy, cost, heating schedules and comfort over time, separating measured readings from estimates. | Use cases (use-case register) | Partly built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py` code: `core/src/atlas_core/heating_schedule.py`, `core/src/atlas_core/home_energy.py` | Home energy and heating schedules are built; the whole-home meter coverage is not verified. |
+| UC-019 | Life domains | Explain device state, energy, heating and environmental patterns; propose or run reversible device control under owner policy. | Use cases (use-case register) | Built | `core/tests/test_home_devices.py`; `core/tests/test_heating_schedule.py` code: `core/src/atlas_core/heating_schedule.py` | The owner can set and undo an exact, fresh thermostat state; a scheduled change needs its owner marker and is refused if the owner is lost (test_home_devices.py, test_heating_schedule.py). |
+| UC-052 | Life domains | Track whole-home and per-device energy, cost, heating schedules and comfort over time, separating measured readings from estimates. | Use cases (use-case register) | Built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py` code: `core/src/atlas_core/heating_schedule.py`, `core/src/atlas_core/home_energy.py` | Measured meter readings are kept apart from estimates: measured hours never turn power or comfort into energy, optional device meters never change the total, and only complete measured days are shown (test_home_energy.py). |
 | UC-020 | Life domains | Research routes, lodging, entry rules, costs and accessible or vegetarian options; prepare an exact booking preview. | Use cases (use-case register) | Partly built | `core/tests/test_trip_compare.py`; `core/tests/test_booking_quote.py` code: `core/src/atlas_core/booking_quote.py` | Trip comparison and booking quotes are built; live provider research and the exact booking preview are not. |
 | UC-021 | Life domains | Track deliverables, blockers, deadlines, decisions and dependencies across authorised work sources. | Use cases (use-case register) | Partly built | `core/tests/test_work_projects.py` code: `core/src/atlas_core/work_projects.py` | Work and project tracking is built; cross-source dependencies are not verified. |
 | UC-023 | Life domains | Compare total cost, quality, warranty, repairability and resale; track return and warranty windows. | Use cases (use-case register) | Not built |  |  |
 | UC-025 | Life domains | Explain official correspondence, track renewals and deadlines, and prepare evidence or form drafts. | Use cases (use-case register) | Not built |  |  |
-| HOM-01 | Life domains | Track energy use, heating schedules and device state for the home. | Owner inventory (20 Dec 2026); UC-052 | Partly built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py`, `core/tests/test_home_devices_bridge.py` code: `core/src/atlas_core/heating_schedule.py`, `core/src/atlas_core/home_energy.py`,, `core/src/atlas_core/home_devices.py`|  |
-| WRK-01 | Life domains | Track projects and their status for the owner's work. | Owner inventory (20 Dec 2026); UC-021 | Partly built | `core/tests/test_work_projects.py` code: `core/src/atlas_core/work_projects.py` |  |
+| HOM-01 | Life domains | Track energy use, heating schedules and device state for the home. | Owner inventory (20 Dec 2026); UC-052 | Built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py`; `core/tests/test_home_devices_bridge.py` code: `core/src/atlas_core/heating_schedule.py`, `core/src/atlas_core/home_energy.py`, `core/src/atlas_core/home_devices.py` | Energy use, heating schedules and device state are tracked from the connected home bridge and reported with their measurement state (test_home_energy.py, test_heating_schedule.py, test_home_devices_bridge.py). |
+| WRK-01 | Life domains | Track projects and their status for the owner's work. | Owner inventory (20 Dec 2026); UC-021 | Built | `core/tests/test_work_projects.py` code: `core/src/atlas_core/work_projects.py` | Project status is reported from the owner's exact authorised link; transitive missing items and cycles never look ready (test_work_projects.py). |
 
 ### Model and inference
 
@@ -307,6 +307,6 @@ In scope (excluding Dropped): **205**. Built: **70** of 205.
 
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| TRV-01 | Travel | Compare trips and journey costs, not only ticket prices. | Owner inventory (20 Dec 2026); PRD §3.8 | Partly built | `core/tests/test_trip_compare.py`, `core/tests/test_trip_compare_module.py`, `core/tests/test_legacy_packing_import.py` code: `core/src/atlas_core/trip_compare.py`,, `core/src/atlas_core/packing.py`|  |
+| TRV-01 | Travel | Compare trips and journey costs, not only ticket prices. | Owner inventory (20 Dec 2026); PRD §3.8 | Built | `core/tests/test_trip_compare.py`; `core/tests/test_trip_compare_module.py` code: `core/src/atlas_core/trip_compare.py`, `core/src/atlas_core/packing.py` | Trips are compared on exact complete totals including cancellation loss; a missing cost prevents a winner and ties are explicit (test_trip_compare.py, test_trip_compare_module.py). |
 | TRV-02 | Travel | Prepare a booking quote with its exact selection before any booking or payment. | Owner inventory (20 Dec 2026); UC-L29 | Built | `core/tests/test_booking_quote.py`, `core/tests/test_booking_workflow_module.py`, `core/tests/test_purchase_terms.py` code: `core/src/atlas_core/booking_quote.py`, `core/src/atlas_core/booking_workflow.py` | The booking quote is exact and signed, refuses unknown fees and expired quotes, and is re-checked at the booking approval; nothing is booked without that approval (test_booking_quote.py, test_booking_workflow_module.py). |
 
