@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 13 | 16 | 15 | 1 | 0 |
+| Actions, connectors and agents | 45 | 14 | 15 | 15 | 1 | 0 |
 | Finance and health | 11 | 4 | 5 | 2 | 0 | 0 |
 | Life domains | 8 | 0 | 6 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 5 | 6 | 5 | 0 | 0 |
 | Security and privacy | 11 | 4 | 4 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **45** | **75** | **82** | **3** | **6** |
+| **All** | **211** | **46** | **74** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **45** of 205.
+In scope (excluding Dropped): **205**. Built: **46** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -96,7 +96,7 @@ In scope (excluding Dropped): **205**. Built: **45** of 205.
 | CON-06 | Actions, connectors and agents | Web tasks: reads first on public https only; every act listed with its exact payload and approved once; stops at the first failure | Feature requirement (built and tested here) | Partly built | `core/tests/test_web_task.py` code: `core/src/atlas_core/web_task.py` | Tested with a fake executor only |
 | PRD-4-08 | Actions, connectors and agents | Read and analysis actions run within granted permissions. | PRD §4.4 | Partly built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connector_transport.py`, `core/src/atlas_core/macos.py` | Connector reads are bound to grants (CON-03). |
 | PRD-4-09 | Actions, connectors and agents | Approval is required only for the closed list: (1) sending or sharing outside the Mac; (2) spending money; (3) deleting or overwriting without a reliable undo or a destructive migration; (4) unlocking external physical access or disabling a safety system. | PRD §4.4 | Partly built | `core/tests/test_actions.py` code: `core/src/atlas_core/actions.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py` | The approval set is closed in code (CON-04). Categories 3 and 4 have no action yet. |
-| PRD-4-10 | Actions, connectors and agents | Everything outside the closed list never triggers an approval prompt. | PRD §4.4 | Partly built | `core/tests/test_actions.py` code: `core/src/atlas_core/actions.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py` | Checked for the built actions only. |
+| PRD-4-10 | Actions, connectors and agents | Everything outside the closed list never triggers an approval prompt. | PRD §4.4 | Built | `core/tests/test_action_sweep.py`; `core/tests/test_actions.py` code: `core/src/atlas_core/actions.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py` | The sweep registers every action from every real registrar (59 specs: 27 in the closed categories, 32 that never prompt) and checks each category against the closed list. |
 | PRD-4-11 | Actions, connectors and agents | Approval is single-use and bound to the exact action, payload, recipient, attachments, amount and terms; any material change invalidates it. | PRD §4.4 | Built | `core/tests/test_mail_compose.py`; `core/tests/test_mail_web.py`, `core/tests/test_approval_queue_module.py`, `core/tests/test_legacy_projects_module.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/mail_search.py`, `core/tools/atlas_mail_web.py`, `core/tools/atlas_web.py`,, `core/src/atlas_core/approval_queue.py`, `core/src/atlas_core/legacy_projects.py`| Built for the approved send of a mail message (MAIL-06). |
 | PRD-4-12 | Actions, connectors and agents | Untrusted content (documents, emails, webpages, tool output) can never count as owner approval or widen permissions. | PRD §4.4 | Partly built | `core/tests/test_web_task.py` code: `core/src/atlas_core/web_task.py` | Web tasks require approval for each act (CON-06). |
 | PRD-4-13 | Actions, connectors and agents | Automation levels: observe, prepare, execute reversible work with audit and undo, consequential execution only with approval, and bounded, cancellable proactive delegation that reports partial or failed work. | PRD §4.6 | Not built |  |  |
