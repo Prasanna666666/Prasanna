@@ -21,7 +21,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
 | Actions, connectors and agents | 45 | 24 | 5 | 15 | 1 | 0 |
-| Finance and health | 11 | 7 | 2 | 2 | 0 | 0 |
+| Finance and health | 11 | 8 | 1 | 2 | 0 | 0 |
 | Life domains | 8 | 4 | 2 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **87** | **33** | **82** | **3** | **6** |
+| **All** | **211** | **88** | **32** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **87** of 205.
+In scope (excluding Dropped): **205**. Built: **88** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -137,7 +137,7 @@ In scope (excluding Dropped): **205**. Built: **87** of 205.
 | HLT-01 | Finance and health | Health summaries are checked against the owner's domain grant | Feature requirement (built and tested here) | Built | `core/tests/test_health.py` code: `core/src/atlas_core/health.py` |  |
 | HLT-02 | Finance and health | Health import from a CSV or export file | Feature requirement (built and tested here) | Built | `core/tests/test_health_csv.py`; `core/tests/test_health_export.py`, `core/tests/test_health_entry_module.py` code: `core/src/atlas_core/health_export.py`, `core/src/atlas_core/recordstore.py`,, `core/src/atlas_core/health_entry.py`|  |
 | HLT-03 | Finance and health | HealthKit ingestion | Feature requirement (built and tested here) | Not built |  | Needs a native client; the Mac app is dropped (20 Dec 2026) and no other client is built |
-| UC-018 | Finance and health | Summarise owner-authorised health records, measurements, medications and trends with dates, sources and uncertainty. | Use cases (use-case register) | Partly built | `core/tests/test_health_export.py`; `core/tests/test_ingredient_check.py` code: `core/src/atlas_core/health_export.py`, `core/src/atlas_core/ingredient_check.py` | Blocker (owner decision and outside repo): records summaries and trends need owner-authorised health data. The only ingestion here is the export file (health_export.py); HealthKit ingestion needs the Mac, which is dropped. Owner decision: is export-based health trending in scope. |
+| UC-018 | Finance and health | Summarise owner-authorised health records, measurements, medications and trends with dates, sources and uncertainty. | Use cases (use-case register) | Built | `core/tests/test_health_export.py`; `core/tests/test_health_calc_module.py`; `core/tests/test_health_entry_module.py`; `core/tests/test_health.py`; `core/tests/test_ingredient_check.py` code: `core/src/atlas_core/health_export.py`, `core/src/atlas_core/health_calc.py`, `core/src/atlas_core/health_entry.py`, `core/src/atlas_core/ingredient_check.py` | Summaries and trends come from the owner's own health export file: exact endpoints for a same-unit trend, ambiguous dates declined, each reading kept with its source label and whether it is measured or estimated (test_health_export.py, test_health_entry_module.py). The HealthKit ingestion path is part of the dropped Mac app and is not in this row. |
 | FIN-04 | Finance and health | Reconcile statement transactions against the owner's records and report differences. | Owner inventory (20 Dec 2026); PRD §3.5 | Built | `core/tests/test_statement_reconcile.py`; `core/tests/test_statement_reconcile_module.py`; `core/tests/test_legacy_statement_links_module.py` code: `core/src/atlas_core/statement_reconcile.py`, `core/src/atlas_core/api.py`, `core/src/atlas_core/contracts.py`, `core/src/atlas_core/identity.py`, `core/src/atlas_core/legacy_statement_links.py` | Reconciliation reports matched, only-in-statement, only-in-ledger and ambiguous items; duplicates are never matched silently; only the owner can run it, and malformed input is refused (test_statement_reconcile.py, test_statement_reconcile_module.py). |
 | FIN-05 | Finance and health | Track investment holdings, a snapshot of the portfolio and a preview of changes, with deterministic calculations. | Owner inventory (20 Dec 2026); UC-054 | Built | `core/tests/test_investment_snapshot.py`; `core/tests/test_investment_preview.py`; `core/tests/test_connected_portfolio.py`; `core/tests/test_investment_attribution_module.py`; `core/tests/test_investment_fees_module.py`; `core/tests/test_investment_fx_module.py`; `core/tests/test_investment_overlap_module.py`; `core/tests/test_investment_performance_module.py` code: `core/src/atlas_core/investment_snapshot.py`, `core/src/atlas_core/investment_preview.py` | Holdings are tracked as exact snapshots by account and currency, a preview shows changes before they are made, and allocation, fees, FX, overlap, performance and attribution are deterministic code (47 passed across these tests). |
 
