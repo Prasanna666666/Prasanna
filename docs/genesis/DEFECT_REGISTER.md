@@ -1084,6 +1084,8 @@ ATLAS-CONN-085 (failed re-link leaves earlier authority in force): fixed 20 Dec 
 
 ATLAS-ACT-074 (multiple approval effects shown as one category), decided 20 Dec 2026: latent. Every shipped catalogue write (`core/src/atlas_core/connectors.json`) declares exactly one effect, so no shipped action is shown with a wrong category. The `category` contract is an owner decision (PRD 4.4). Row stays open as latent.
 
+ATLAS-BACKUP-080 (restore drill deletes an owner's scratch directory): closed by test evidence on 20 Dec 2026. `core/src/atlas_core/backup.py` `run_restore_drill` refuses a non-empty or symlinked target and removes only its own `TemporaryDirectory`. Test `tests/test_backup.py::test_restore_drill_preserves_an_owner_supplied_directory_and_refuses_a_nonempty_one`: `tests/test_backup.py` 47 passed.
+
 ATLAS-CORE-084 (partial construction leaves stores open): closed by test evidence on 20 Dec 2026. `core/src/atlas_core/app.py` `_close_partial` closes every store opened before a failure. Tests `tests/test_app.py` (the task store, designation store and index failure cases), `tests/test_recordstore_open.py` and `tests/test_task_store_open.py`: 20 passed.
 
 ATLAS-EGRESS-077 (DNS resolution outside the egress timeout): closed by test evidence on 20 Dec 2026. `core/src/atlas_core/egress.py` `_resolve_before` shares one deadline, with a bounded resolver semaphore. Tests `tests/test_egress.py::test_stalled_dns_expires_without_sending_a_request`, `::test_public_budget_limits_requests_before_dns_and_expires_without_keeping_query_text`, `tests/test_web.py::test_shipping_web_request_does_not_send_after_owner_dies_during_dns`: 103 passed, 1 skipped across `tests/test_egress.py`, `tests/test_web.py`, `tests/test_mail_web.py`.
