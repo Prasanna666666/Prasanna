@@ -5033,6 +5033,68 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/actions/plan/preview:
+    post:
+      operationId: previewActionPlan
+      summary: Show a planned multi-step task - each registered step and its effects; nothing runs
+      x-atlas-status: served by the Core only to the signed Mac owner; private relay denied
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionPlanRequest
+      responses:
+        '200':
+          description: The checked plan result, never credentials
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionPlanPreview
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/actions/plan/run:
+    post:
+      operationId: runActionPlan
+      summary: Run exactly the previewed steps through the Action Gateway; a changed step is refused
+      x-atlas-status: served by the Core only to the signed Mac owner; private relay denied
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionPlanRun
+      responses:
+        '200':
+          description: The checked plan result, never credentials
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionPlanResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/picked-text/ask-with-domain:
     post:
       operationId: askPickedTextWithDomain

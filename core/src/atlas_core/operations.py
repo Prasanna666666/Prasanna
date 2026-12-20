@@ -16,6 +16,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .action_plan import PLAN_ID, check_plan, plan_id, preview
 from .actions import ActionGateway, Outcome, run_workflow
 from .approval_queue import ApprovalQueue
 from .booking_workflow import BookingWorkflow
@@ -46,6 +47,9 @@ def _outcome(o: Outcome) -> dict[str, Any]:
     }
 
 
+_PLAN_DETAILS = frozenset(
+    {"", "invalid_workflow", "workflow_plan_changed", "workflow_running", "workflow_owner_unavailable", "workflow_state_unavailable", "workflow_step_undone"}
+)
 RECORD_PAGE_SIZE = 500
 _RECORD_CURSOR = re.compile(r"(0|[1-9][0-9]{0,8}):([0-9a-f]{20})\Z")
 DEFAULT_EVENT = timedelta(hours=1)  # an event with no end is treated as an hour long
@@ -287,6 +291,41 @@ class Operations:
             "reversed": report.compensated,
             "unreversed": report.stuck,
             "uncertain": report.uncertain,
+        }
+
+    def plan_preview(self, body: dict[str, Any]) -> dict[str, Any]:
+        """UC-030: the planned steps and their effects, checked against the registered actions. Nothing runs."""
+        actions = {spec.name: spec for spec in self._gateway.specs()}
+        return preview(check_plan(body["steps"], actions), actions)
+
+    def plan_run(self, body: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Run exactly the previewed steps through the Action Gateway. A changed step makes the plan id differ, and nothing runs."""
+        actions = {spec.name: spec for spec in self._gateway.specs()}
+        steps = check_plan(body["steps"], actions)
+        identity = PLAN_ID + plan_id(steps)
+        if body["plan_id"] != identity:
+            raise CoreError("invalid_request")
+        granted = {int(row["step_index"]): row["approval_id"] for row in body.get("approvals") or []}  # the owner's approvals of the exact steps, by step index
+        report = run_workflow(self._gateway, steps, key=identity, approvals=granted, owner_active=owner_active)
+        approval = None
+        if report.approval is not None:
+            outcome = report.approval.outcome
+            approval = {"step_index": report.approval.step_index, "approval_id": outcome.approval_id or ""}
+            if outcome.approval_expires_at is not None:
+                approval["expires_at"] = outcome.approval_expires_at
+        return {
+            "plan_id": identity,
+            "status": report.status,
+            "detail": "approval_required"
+            if approval is not None
+            else report.detail
+            if report.detail in _PLAN_DETAILS
+            else ("" if not report.detail else "other"),
+            "completed": list(report.completed),
+            "compensated": list(report.compensated),
+            "stuck": list(report.stuck),
+            "uncertain": list(report.uncertain),
+            **({"approval": approval} if approval is not None else {}),
         }
 
     def approve(self, approval_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:

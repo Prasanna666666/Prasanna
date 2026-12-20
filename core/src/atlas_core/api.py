@@ -187,6 +187,8 @@ NOTIFICATION_PATHS = frozenset(
 CAPABILITIES = "/v1/capabilities"  # API 1.1 only, an enrolled OWNER client only
 TRAVEL_WORKFLOW_PREVIEW = "/v1/actions/workflow/travel/preview"
 TRAVEL_WORKFLOW_APPLY = "/v1/actions/workflow/travel/apply"
+PLAN_PREVIEW = "/v1/actions/plan/preview"  # UC-030: planned steps and effects, nothing runs
+PLAN_RUN = "/v1/actions/plan/run"  # UC-030: exactly the previewed steps, through the Action Gateway
 APPROVAL_HISTORY = "/v1/actions/decisions"
 PENDING_APPROVALS = "/v1/actions/pending"
 REVIEW_PENDING_APPROVAL = "/v1/actions/pending/review"
@@ -529,6 +531,8 @@ class CoreApi:
             REVEAL_FILE: lambda: self._reveal_file(request, client),
             TRAVEL_WORKFLOW_PREVIEW: lambda: self._travel_workflow(request, client, apply=False),
             TRAVEL_WORKFLOW_APPLY: lambda: self._travel_workflow(request, client, apply=True),
+            PLAN_PREVIEW: lambda: self._plan_route(request, client, run=False),
+            PLAN_RUN: lambda: self._plan_route(request, client, run=True),
             PENDING_APPROVALS: lambda: self._approval_queue_route(request, client, path),
             REVIEW_PENDING_APPROVAL: lambda: self._approval_queue_route(request, client, path),
             RECEIPT_PAGE: lambda: self._receipt_page(request, client),
@@ -2527,6 +2531,20 @@ class CoreApi:
         validate("TravelWorkflowApply" if apply else "TravelWorkflowPreview", body, "1.1")
         result = self._ops.travel_workflow(body, apply=apply, owner_active=lambda: self._active_local_owner(client))
         return self._owner_reply(client, result, "TravelWorkflowResult")
+
+    def _plan_route(self, request: Request, client: str, *, run: bool) -> Response:
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if self._ops is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("ActionPlanRun" if run else "ActionPlanRequest", body, "1.1")
+        if not run:
+            return self._owner_reply(client, self._ops.plan_preview(body), "ActionPlanPreview")
+        result = self._ops.plan_run(body, owner_active=lambda: self._active_local_owner(client))
+        return self._owner_reply(client, result, "ActionPlanResult")
 
     def _approval_queue_route(self, request: Request, client: str, path: str) -> Response:
         if not self._active_local_owner(client):

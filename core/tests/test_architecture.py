@@ -115,6 +115,7 @@ LAYER = {
     "recordstore": 4,
     "trip_compare": 4,
     "actions": 1,
+    "action_plan": 1,  # UC-030: a planned task is checked against the registry and run only through the gateway
     "local_files_bridge": 1,  # owner-chosen folder names and metadata only; loopback with a token
     "loopback_bridge": 1,  # the shared handler for the loopback bridges: token check, JSON, GET routes, POST refused
     "url_policy": 1,  # the one scheme and host check, shared by the browser and sign-in code

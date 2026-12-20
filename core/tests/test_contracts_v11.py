@@ -627,6 +627,8 @@ def open_object_maps(node, path="", out=None):
 
 ALLOWED_OWNER_OBJECT_MAPS = {
     "ActionRequest/properties/payload",
+    "ActionPlanRequest/properties/steps/items/properties/payload",  # UC-030: owner-supplied step payloads, same rules as ActionRequest
+    "ActionPlanRun/properties/steps/items/properties/payload",
     "ActionOutcome/properties/result/oneOf/0",
     "ActionOutcome/properties/exact_payload/oneOf/0",
     "SyncRequest/properties/ops/items/properties/payload",
@@ -657,6 +659,8 @@ def test_open_object_maps_are_explicitly_scoped_and_unlogged_allowlist():
         assert "never" in description and "logs" in description, path
         if path in {
             "ActionRequest/properties/payload",
+            "ActionPlanRequest/properties/steps/items/properties/payload",
+            "ActionPlanRun/properties/steps/items/properties/payload",
             "ActionOutcome/properties/result/oneOf/0",
             "ActionOutcome/properties/exact_payload/oneOf/0",
         }:
@@ -697,6 +701,8 @@ NEW_PATHS = {
     "/v1/picked-text/ask",
     "/v1/ask/offline-sample",
     "/v1/picked-text/ask-with-domain",
+    "/v1/actions/plan/preview",
+    "/v1/actions/plan/run",
     "/v1/domain/ask",
     "/v1/web/wikipedia/search",
     "/v1/web/wikipedia/stop",
