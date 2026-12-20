@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .claim_reconciler import Claim, reconcile
+
 SENSITIVITY = ("low", "medium", "high", "restricted")
 TERMINAL = frozenset({"completed", "failed", "cancelled", "expired", "skipped"})
 MAX_TASKS = 32
@@ -110,6 +112,7 @@ class RunReport:
     status: str
     tasks: dict[str, TaskResult] = field(default_factory=dict)
     reasons: list[str] = field(default_factory=list)
+    conflicts: dict[str, dict[str, Any]] = field(default_factory=dict)  # UC-L10: question -> reconciled conflict
 
 
 def workflow_checks(results: list[TaskResult]) -> dict[str, int]:
@@ -438,7 +441,25 @@ class _Run:
             self.report.status = "failed"
         if unverified:
             self.report.reasons.append("high_impact_not_verified")
+        self._reconcile_claims()
         return self.report
+
+    def _reconcile_claims(self) -> None:
+        # UC-L10: completed tasks may emit {"claims": [{"question", "value", "evidence"}]}; disagreement is exposed, never averaged.
+        grouped: dict[str, list[Claim]] = {}
+        for task_id, result in self.report.tasks.items():
+            output = result.output
+            if result.state != "completed" or not isinstance(output, dict):
+                continue
+            for item in output.get("claims", []):
+                if isinstance(item, dict) and isinstance(item.get("question"), str):
+                    evidence = tuple(str(e) for e in item.get("evidence", ()) if isinstance(e, str))
+                    grouped.setdefault(item["question"], []).append(Claim(task_id, item.get("value"), evidence))
+        for question, claims in grouped.items():
+            outcome = reconcile(claims)
+            if outcome["status"] == "conflict":
+                self.report.conflicts[question] = outcome
+                self.report.reasons.append("agent_conflict")
 
 
 def run(plan: list[TaskContract], registry: Registry, executors: Mapping[str, Executor], options: RunOptions | None = None) -> RunReport:

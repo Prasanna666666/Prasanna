@@ -332,3 +332,25 @@ def test_strict_terms_use_absolute_deadline_and_exact_retry_budget():
     old = ExecutionTerms("owner", now - timedelta(seconds=1), 0, "source_results", "current_refs")
     assert run([task("a", terms=old)], registry(), {"research": fail}, options).tasks["a"].state == "expired"
     assert call == [True]
+
+
+def test_agents_that_disagree_on_a_question_are_exposed_as_a_conflict_and_never_averaged():
+    # UC-L10: two agents claim different values for the same question; the run reports the conflict and chooses no value.
+    def research(ctx):
+        if ctx.contract.task_id == "a":
+            return {"claims": [{"question": "rent", "value": 460.0, "evidence": ["doc-1"]}]}
+        return {"claims": [{"question": "rent", "value": 495.0, "evidence": ["mail-2"]}]}
+
+    report = run([task("a"), task("b")], registry(), {"research": research})
+    conflict = report.conflicts["rent"]
+    assert conflict["status"] == "conflict" and "agent_conflict" in report.reasons
+    assert sorted(c["value"] for c in conflict["claims"]) == [460.0, 495.0]
+    assert 477.5 not in [c["value"] for c in conflict["claims"]]
+
+
+def test_agreeing_claims_raise_no_conflict():
+    def research(ctx):
+        return {"claims": [{"question": "rent", "value": 460.0, "evidence": [ctx.contract.task_id]}]}
+
+    report = run([task("a"), task("b")], registry(), {"research": research})
+    assert report.conflicts == {} and "agent_conflict" not in report.reasons
