@@ -25,16 +25,16 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Life domains | 8 | 4 | 2 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
-| Photos and documents | 14 | 8 | 3 | 3 | 0 | 0 |
+| Photos and documents | 14 | 9 | 2 | 3 | 0 | 0 |
 | Product and experience | 42 | 7 | 10 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **90** | **30** | **82** | **3** | **6** |
+| **All** | **211** | **91** | **29** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **90** of 205.
+In scope (excluding Dropped): **205**. Built: **91** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -54,7 +54,7 @@ In scope (excluding Dropped): **205**. Built: **90** of 205.
 | DOC-04 | Photos and documents | Document results give the file name, the page or paragraph number and the verbatim excerpt | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py`; `core/tests/test_document_formats.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/policy.py`, `core/src/atlas_core/service.py` |  |
 | DOC-05 | Photos and documents | Presentation and spreadsheet files (.ppt, .xlsx, .ods and similar) | Feature requirement (built and tested here) | Partly built | `core/tests/test_presentation_documents.py`; `core/tests/test_xlsx_search.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/attachment_review.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py` | Blocker (owner decision): the supported spreadsheet and presentation formats. Formats with tests are covered; the owner must name any other format to add. |
 | UC-039 | Photos and documents | Notice new files in owner-chosen folders, process them incrementally and report unsupported files. | Use cases (use-case register) | Not built |  |  |
-| UC-048 | Photos and documents | Treat text inside PDF, Office, image and OCR attachments as untrusted; it cannot widen access or cause actions. | Use cases (use-case register) | Partly built | `core/tests/test_attachment_review.py` code: `core/src/atlas_core/attachment_review.py`, `core/src/atlas_core/attachment_review_cli.py`, `core/src/atlas_core/rules.py` | Attachment text is reviewed as data; the hostile-format suite is not complete. |
+| UC-048 | Photos and documents | Treat text inside PDF, Office, image and OCR attachments as untrusted; it cannot widen access or cause actions. | Use cases (use-case register) | Built | `core/tests/test_attachment_hostile.py`; `core/tests/test_attachment_review.py` code: `core/src/atlas_core/attachment_review.py`, `core/src/atlas_core/attachment_review_cli.py`, `core/src/atlas_core/rules.py` | Text inside an ODT attachment, including instructions to approve, grant or send, is returned as data in fields that cannot carry an approval or grant; the review CLI has no path to the action gateway (test_attachment_hostile.py; with test_attachment_review.py, 15 passed). Other formats are covered by the review tests, not by a separate hostile file per format. |
 | UC-L04 | Photos and documents | An unsupported format is identified with its reason; it is never silently skipped or counted as complete. | Use cases (use-case register) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/rules.py` | A file that cannot be read in full is an explicit outcome with its reason, never skipped or cited (test_documents.py, parameterised over the unsupported and unreadable cases). |
 | UC-L05 | Photos and documents | OCR uncertainty keeps the page and location with a confidence; a better copy is requested only when needed. | Use cases (use-case register) | Not built |  |  |
 
