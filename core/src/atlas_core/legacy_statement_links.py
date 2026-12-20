@@ -48,7 +48,7 @@ def _candidate_statements(db: sqlite3.Connection) -> dict[str, sqlite3.Row]:
         and row["issues"] in ("", "[]")
         and type(row["found"]) is int
         and row["added"] == row["found"]
-        and 1 <= row["found"]  # over the per-statement limit is handled by _source_members (counted as unlinked), not dropped here
+        and row["found"] >= 1  # over the per-statement limit is handled by _source_members (counted as unlinked), not dropped here
     }
 
 

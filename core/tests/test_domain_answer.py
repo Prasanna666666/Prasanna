@@ -159,14 +159,12 @@ def test_the_owner_route_answers_a_granted_domain_and_refuses_when_the_grant_end
 
 def test_finance_and_health_are_kept_in_separate_stores_with_their_own_keys(tmp_path):
     from core_factory import build_config
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from test_domains import FINANCE, HEALTH
 
     from atlas_core.app import Core
-    from atlas_core.records import InMemoryRecords
-
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
     from atlas_core.identity import ClientRegistry
+    from atlas_core.records import InMemoryRecords
 
     registry = ClientRegistry()
     registry.register("desktop-owner", Ed25519PrivateKey.generate().public_key(), owner=True)
