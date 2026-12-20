@@ -11500,6 +11500,10 @@
                 "null"
               ],
               "pattern": "^(0|[1-9][0-9]{0,3}):[a-f0-9]{64}$"
+            },
+            "input_capped": {
+              "type": "boolean",
+              "description": "PRD-Q09: true when the owner has more photos than the bounded snapshot reads; optional so existing payloads stay valid"
             }
           }
         }

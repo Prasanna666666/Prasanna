@@ -271,3 +271,16 @@ def test_selected_photo_rechecks_its_exact_old_second_before_recent_match_limit(
         assert source.calls == requests
     finally:
         world.close()
+
+
+def test_a_capped_photo_snapshot_says_so_in_the_1_1_report_and_an_uncapped_one_does_not(tmp_path):  # PRD-Q09
+    from datetime import UTC, datetime
+
+    from atlas_core.contracts import validate
+    from atlas_core.photo_timeline import timeline
+
+    now = datetime(2026, 12, 20, 9, tzinfo=UTC)
+    capped = timeline([], "photos", now, {}, input_capped=True)
+    assert capped["input_capped"] is True
+    validate("PhotoTimeline", capped, "1.1")
+    assert timeline([], "photos", now, {})["input_capped"] is False

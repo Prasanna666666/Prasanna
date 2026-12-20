@@ -21,7 +21,9 @@ class PhotoPageChanged(ValueError):
     pass
 
 
-def timeline(records: Iterable[Record], source_type: str, now: datetime, filters: dict[str, str], *, grant: str = "") -> dict[str, Any]:
+def timeline(
+    records: Iterable[Record], source_type: str, now: datetime, filters: dict[str, str], *, grant: str = "", input_capped: bool = False
+) -> dict[str, Any]:
     """Group available metadata by UTC month; even a complete computation is not proof of total library coverage."""
     months: dict[str, Counter[str]] = {}
     seen, assets = set(), []
@@ -50,6 +52,7 @@ def timeline(records: Iterable[Record], source_type: str, now: datetime, filters
         "state": "metadata_snapshot",
         **paging,
         "total_in_snapshot": len(assets),
+        "input_capped": input_capped,  # PRD-Q09: true when the owner has more photos than the snapshot reads; never a silent cut
         "latest": assets[offset : offset + MAX_RECENT],
         "months": [{"month": month, "photos": counts["photo"], "videos": counts["video"]} for month, counts in sorted(months.items(), reverse=True)[:36]],
     }

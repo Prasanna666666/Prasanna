@@ -919,8 +919,8 @@ class Core:
         if grant is None:
             raise CoreError("source_denied")
         try:
-            records = self._read_photo_snapshot(entry[0], source, filters)
-            report = photos_timeline(records, source, self.clock(), filters, grant=grant)
+            records, capped = self._read_photo_snapshot(entry[0], source, filters)
+            report = photos_timeline(records, source, self.clock(), filters, grant=grant, input_capped=capped)
         except PhotoPageChanged:
             if source not in self.access.retain_granted({source: grant}):
                 raise CoreError("source_denied") from None
@@ -933,14 +933,17 @@ class Core:
             raise CoreError("source_denied")
         return report
 
-    def _read_photo_snapshot(self, adapter: Any, source: str, filters: dict[str, str]) -> list[Record]:
+    def _read_photo_snapshot(self, adapter: Any, source: str, filters: dict[str, str]) -> tuple[list[Record], bool]:
+        """The bounded photo snapshot and whether the cap left records out (PRD-Q09)."""
         filtered = getattr(adapter, "photo_metadata_snapshot", None)
         if callable(filtered):
-            return filtered(filters)[:PHOTO_MAX_INPUT]
-        snapshot = getattr(adapter, "metadata_snapshot", None) or self._domain_records(self.config, source)
-        if not callable(snapshot):
-            raise CoreError("not_found")
-        return snapshot()[:PHOTO_MAX_INPUT]
+            found = list(filtered(filters))
+        else:
+            snapshot = getattr(adapter, "metadata_snapshot", None) or self._domain_records(self.config, source)
+            if not callable(snapshot):
+                raise CoreError("not_found")
+            found = list(snapshot())
+        return found[:PHOTO_MAX_INPUT], len(found) > PHOTO_MAX_INPUT
 
     def _storage_alerts(self) -> list[Notification]:
         """A content-free attention item while the disk is low or critical on space (its kind and level only)."""
