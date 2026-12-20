@@ -1,0 +1,141 @@
+"""Per-site sign-in passes: the owner signs in once, the app keeps the pass until sign-out. Synthetic local site on
+127.0.0.1 with a fake account; the password is typed by the test acting as the owner and must never reach a saved file."""
+
+from __future__ import annotations
+
+import http.server
+import os
+import stat
+import threading
+from pathlib import Path
+
+import pytest
+
+from atlas_core import site_sessions
+from atlas_core.browser_engine import PlaywrightBrowser
+
+CHROMIUM = os.environ.get("ATLAS_TEST_CHROMIUM") or next((str(p) for p in (Path("/opt/pw-browsers/chromium"),) if p.exists()), None)
+try:
+    import playwright  # noqa: F401
+
+    HAVE_PLAYWRIGHT = True
+except ImportError:
+    HAVE_PLAYWRIGHT = False
+pytestmark = pytest.mark.skipif(not (HAVE_PLAYWRIGHT and CHROMIUM), reason="playwright or chromium is not installed")
+
+PASSWORD = "fake-password-for-tests"
+LOGIN = (
+    "<html><body><form method='post' action='/login'>"
+    "<input id='username' name='username'><input id='password' name='password' type='password'>"
+    "<button id='submit' type='submit'>Log in</button></form></body></html>"
+)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:  # keep test output quiet
+        pass
+
+    def _send(self, body: str, cookie: str | None = None, status: int = 200, location: str | None = None) -> None:
+        self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def do_GET(self) -> None:
+        if self.path == "/login":
+            self._send(LOGIN)
+        elif self.path == "/account":
+            cookie = self.headers.get("Cookie") or ""
+            self._send("<p>Signed in as owner</p>" if "sid=owner" in cookie else "<p>Signed out</p>")
+        else:
+            self._send("not found", status=404)
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        form = self.rfile.read(length).decode()
+        if f"password={PASSWORD}" in form:
+            self._send("", cookie="sid=owner-session; Path=/", status=303, location="/account")
+        else:
+            self._send("<p>Wrong password</p>")
+
+
+@pytest.fixture(scope="module")
+def site():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def owner_types_password(page: object) -> None:
+    page.fill("#username", "owner")
+    page.fill("#password", PASSWORD)
+    page.click("#submit")
+    page.wait_for_url("**/account")
+
+
+def test_store_keeps_one_owner_only_file_per_site_and_sign_out_removes_it(tmp_path: Path) -> None:
+    root = tmp_path / "sessions"
+    site_sessions.save(root, "shop.example", {"cookies": [{"name": "sid"}], "origins": []})
+    path = root / "shop.example.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert site_sessions.signed_in(root) == ["shop.example"]
+    assert site_sessions.load(root, "shop.example")["cookies"][0]["name"] == "sid"
+    assert site_sessions.sign_out(root, "shop.example") is True
+    assert site_sessions.load(root, "shop.example") is None
+    assert site_sessions.sign_out(root, "shop.example") is False
+    assert site_sessions.signed_in(root) == []
+
+
+@pytest.mark.parametrize("bad", ["../etc", "Shop", "a/b", "", "x" * 300])
+def test_bad_site_names_are_refused(tmp_path: Path, bad: str) -> None:
+    with pytest.raises(site_sessions.SessionError) as refused:
+        site_sessions.save(tmp_path, bad, {"cookies": []})
+    assert refused.value.code == "bad_site"
+
+
+def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path: Path, site: str) -> None:
+    root = tmp_path / "sessions"
+    host = "127.0.0.1"
+    saved = site_sessions.sign_in_interactively(
+        root, host, f"{site}/login", [host], ["http"], CHROMIUM, headless=True, no_sandbox=True, done=owner_types_password
+    )
+    assert saved is True
+    saved_text = (root / f"{host}.json").read_text()
+    assert PASSWORD not in saved_text  # the app keeps the pass, never the password
+
+    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, root)
+    try:
+        browser.open(f"{site}/account")
+        assert "Signed in as owner" in browser.open(f"{site}/account")[1]
+    finally:
+        browser.close()
+
+    assert site_sessions.sign_out(root, host) is True
+    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, root)
+    try:
+        assert "Signed out" in browser.open(f"{site}/account")[1]
+    finally:
+        browser.close()
+
+
+def test_without_a_saved_pass_the_engine_starts_signed_out(tmp_path: Path, site: str) -> None:
+    browser = PlaywrightBrowser(["127.0.0.1"], ["http"], CHROMIUM, True, None, tmp_path / "none")
+    try:
+        assert "Signed out" in browser.open(f"{site}/account")[1]
+    finally:
+        browser.close()
+
+
+def test_sign_in_is_refused_for_a_host_not_allowed(tmp_path: Path, site: str) -> None:
+    with pytest.raises(site_sessions.SessionError) as refused:
+        site_sessions.sign_in_interactively(
+            tmp_path, "127.0.0.1", f"{site}/login", ["example.invalid"], ["http"], CHROMIUM, headless=True, no_sandbox=True, done=owner_types_password
+        )
+    assert refused.value.code == "destination_not_allowed"
+    assert site_sessions.signed_in(tmp_path) == []

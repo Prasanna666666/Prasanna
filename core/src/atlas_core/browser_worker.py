@@ -11,7 +11,9 @@ from .browser_engine import BrowserBlocked, PlaywrightBrowser
 
 def main() -> int:
     config = json.loads(sys.stdin.readline())
-    engine = PlaywrightBrowser(config["hosts"], config["schemes"], config.get("executable"), bool(config.get("no_sandbox")), config.get("pins") or None)
+    engine = PlaywrightBrowser(
+        config["hosts"], config["schemes"], config.get("executable"), bool(config.get("no_sandbox")), config.get("pins") or None, config.get("session_root")
+    )
     handlers: dict[str, Any] = {
         "ready": lambda: None,
         "open": lambda url: list(engine.open(url)),

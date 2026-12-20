@@ -56,3 +56,20 @@ Owner decision (recorded from the owner's messages on 20 Dec 2026): Atlas may si
 - Linking sites to stored credentials (the connector credential store is not yet used for sign-in).
 - Typed multi-step workflows that wait for page changes beyond the single press (each press is one approved action).
 - Desktop (macOS) actions. The Mac app was dropped; see WEB_SEARCH_REQUIREMENTS.md.
+
+## Staying signed in (added 20 Dec 2026, owner direction)
+
+The owner signs in to a site once, by typing the password into a visible browser window. The app keeps only the site's
+sign-in pass, not the password, and stays signed in until the owner signs out.
+
+- `atlas_core/site_sessions.py`: one JSON file per site in an app-owned folder, owner-only (0600). `sign_in_interactively`
+  opens the sign-in page (only allowed hosts, only the allowed schemes), waits for the owner to close the window, then
+  saves the pass. `sign_out` deletes it. `signed_in` lists site names only.
+- The engine (`PlaywrightBrowser(session_root=...)`, also passed by the worker as `session_root`) loads the passes for its
+  allowed hosts when it starts. Without a pass it starts signed out.
+- Tests (`tests/test_site_sessions.py`, 9): owner-only file, one file per site, bad names refused, a full
+  sign-in then reuse then sign-out cycle on a synthetic local site, the saved file never contains the password, starts
+  signed out without a pass, a disallowed host is refused.
+
+Not verified: the visible window (no display in the test container, so tests use headless Chromium); the file is plain
+local storage, not yet protected by the Mac Keychain; how long a real site's pass lasts; any real site's sign-in page.

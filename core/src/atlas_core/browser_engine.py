@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
@@ -100,6 +101,7 @@ class PlaywrightBrowser:
         executable: str | None = None,
         no_sandbox: bool = False,
         pins: dict[str, str] | None = None,
+        session_root: str | None = None,
     ) -> None:
         from playwright.sync_api import sync_playwright
 
@@ -112,7 +114,14 @@ class PlaywrightBrowser:
         args = ["--no-sandbox"] if no_sandbox else []
         self.pins = dict(pins or {})  # host -> the public address the Core checked: connections go to that address and nowhere else
         self._browser = self._pw.chromium.launch(headless=True, executable_path=executable, args=args)
-        self._context = self._browser.new_context(accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True)
+        state = None
+        if session_root:  # the owner's sign-in passes for the allowed sites (see site_sessions); none when the owner is not signed in
+            from . import site_sessions
+
+            state = site_sessions.merged_state(Path(session_root), self.hosts)
+        self._context = self._browser.new_context(
+            accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=state
+        )
         self._context.route("**/*", self._gate)
         self._fresh_page()
 
