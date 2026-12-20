@@ -153,3 +153,37 @@ def fake_core():
     finally:
         core.close()
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_reply_over_the_relay_cap_is_refused_in_full_never_cut_silently(tmp_path, monkeypatch):
+    import threading
+
+    import atlas_core.relay as relay_module
+
+    monkeypatch.setattr(relay_module, "MAX_RESPONSE_BYTES", 1000)
+    path = tmp_path / "up.sock"
+    upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    upstream.bind(str(path))
+    upstream.listen(1)
+
+    def serve():
+        conn, _ = upstream.accept()
+        conn.recv(65536)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n" + b"x" * 5000)
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    relay = Relay("127.0.0.1", 0, path)
+    relay.start()
+    try:
+        with socket.create_connection(("127.0.0.1", relay.server_address[1]), timeout=10) as client:
+            client.sendall(b"GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n")
+            reply = b""
+            while chunk := client.recv(65536):
+                reply += chunk
+        assert reply.startswith(b"HTTP/1.1 502 Bad Gateway")
+        assert b"x" * 100 not in reply
+    finally:
+        relay.shutdown()
+        relay.server_close()
+        upstream.close()

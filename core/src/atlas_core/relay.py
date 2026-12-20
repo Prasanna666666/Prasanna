@@ -157,6 +157,18 @@ def _declared(head: bytes) -> int | None:
     return declared if declared <= MAX_BODY_BYTES else None
 
 
+def _reply_complete(reply: bytes) -> bool:
+    """True once a reply has its head and the body its Content-Length declares (the upstream may keep the connection open)."""
+    head, sep, body = reply.partition(b"\r\n\r\n")
+    if not sep:
+        return False
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length" and value.strip().isdigit():
+            return len(body) >= int(value.strip())
+    return False
+
+
 def _read_request(conn: socket.socket, deadline: float) -> bytes | None:
     """One complete request (head and declared body), or None if it is malformed, too large or too slow."""
     first = _read_head(conn, deadline)
@@ -206,13 +218,25 @@ class _Handler(socketserver.BaseRequestHandler):
                 channel.sendall(_refusal(502, "Bad Gateway"))
                 return
             upstream.sendall(request)
-            sent = 0
-            while time.monotonic() < deadline and sent < MAX_RESPONSE_BYTES:
-                chunk = upstream.recv(min(65536, MAX_RESPONSE_BYTES - sent))
+            reply = bytearray()
+            finished = False
+            while time.monotonic() < deadline and len(reply) <= MAX_RESPONSE_BYTES:
+                chunk = upstream.recv(65536)
                 if not chunk:
-                    return
-                channel.sendall(chunk)
-                sent += len(chunk)
+                    finished = True
+                    break
+                reply += chunk
+                if _reply_complete(bytes(reply)):
+                    finished = True
+                    break
+        # The whole reply is checked before anything is sent: a reply over the cap, or one cut short by the deadline, is refused in full
+        # (502 or 504), never forwarded as a silently cut response.
+        if len(reply) > MAX_RESPONSE_BYTES:
+            channel.sendall(_refusal(502, "Bad Gateway"))
+        elif not finished:
+            channel.sendall(_refusal(504, "Gateway Timeout"))
+        else:
+            channel.sendall(bytes(reply))
 
 
 _ServerRequest = socket.socket | tuple[bytes, socket.socket]

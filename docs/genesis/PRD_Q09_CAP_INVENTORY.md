@@ -336,5 +336,5 @@ Read at each use. Refused or disclosed unless listed under open items.
 
 ## Open items from the read (not yet fixed)
 
-1. relay.py MAX_RESPONSE_BYTES: a response over the cap is cut at the relay and the connection closes. The client gets an incomplete response, with no in-band notice. Fix: refuse before sending when the declared length is over the cap, and record the truncation otherwise.
+1. FIXED (20 Dec 2026): relay.py MAX_RESPONSE_BYTES. The relay now reads the whole upstream reply first. A reply over the cap is refused as 502, and one cut short by the deadline as 504; a complete reply is forwarded unchanged. test_relay.py::test_a_reply_over_the_relay_cap_is_refused_in_full_never_cut_silently.
 2. legacy_statement_links.py _MAX_STATEMENTS, _MAX_ROWS_PER_STATEMENT, _MAX_TOTAL_PROOF_ROWS: over the limit, the function returns no proofs. The owner sees no links and no reason. Fix: return a count of statements left without proofs and show it.
