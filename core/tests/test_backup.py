@@ -55,9 +55,12 @@ def make_backup(world, tmp_path):
 def test_a_backup_verifies_holds_only_what_cannot_be_rebuilt_and_leaks_no_plaintext(world, tmp_path):
     _task_id, _answer = a_core_with_a_finished_task(world)
     folder = make_backup(world, tmp_path)
-    assert sorted(p.name for p in folder.iterdir()) == ["clients.json", "designation.db", "keys.enc", "manifest.json", "tasks.db"] or sorted(
-        p.name for p in folder.iterdir()
-    ) == ["designation.db", "keys.enc", "manifest.json", "tasks.db"]
+    names = {p.name for p in folder.iterdir()}  # the always-present set, plus only the optional plain files the Core really has
+    assert (
+        {"designation.db", "keys.enc", "manifest.json", "tasks.db"}
+        <= names
+        <= {"clients.json", "actions-audit.jsonl", "designation.db", "keys.enc", "manifest.json", "tasks.db"}
+    )
     manifest = json.loads((folder / "manifest.json").read_text())
     assert {"documents.db", "mail.db", "models"} <= set(manifest["derived_not_backed_up"]) and manifest["grants_restored"] is False
     assert verify_backup(folder).ok and verify_backup(folder, PASS).authenticated
@@ -91,7 +94,10 @@ def test_a_corrupted_truncated_missing_or_tampered_backup_is_refused_with_a_code
     assert verify_backup(cases["manifest"]).ok and verify_backup(cases["manifest"], PASS).problems == (
         "manifest_not_authentic",
     )  # corruption checks pass; tampering needs the passphrase
-    assert verify_backup(cases["keys"]).problems == ("size_mismatch",) or verify_backup(cases["keys"]).problems == ("hash_mismatch",)
+    assert verify_backup(cases["keys"]).problems in {
+        ("size_mismatch",),
+        ("hash_mismatch",),
+    }  # 80 bytes replaces the wrapped-key file: either check may trip first
     assert verify_backup(folder, "wrong passphrase entirely").problems == ("bad_passphrase",)
     (folder / "manifest.json").write_text("not json")
     assert verify_backup(folder).problems == ("bad_manifest",)
