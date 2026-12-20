@@ -254,7 +254,7 @@ class RunOptions:
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     total_seconds: float = 120.0
     workers: int = 4
-    require_terms: bool = False
+    require_terms: bool = True  # PRD-4-14: every task carries owner, deadline, budget, expected output and termination
     output_check: Callable[[TaskContract, Any], bool] | None = None
     context_output_check: Callable[[TaskContext, Any], bool] | None = None
 

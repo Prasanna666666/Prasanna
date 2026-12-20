@@ -143,6 +143,7 @@ LAYER = {
     "purchase_quote": 1,
     "relay": 2,
     "orchestrator": 5,
+    "claim_reconciler": 5,  # UC-L10: pure function imported by the orchestrator; no dependency on other layers
     "review": 5,
     "research_settings": 6,
     "browser": 5,

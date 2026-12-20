@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 31 | 1 | 11 | 2 | 0 |
+| Actions, connectors and agents | 45 | 32 | 1 | 10 | 2 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 10 | 0 | 2 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **135** | **1** | **51** | **18** | **6** |
+| **All** | **211** | **136** | **1** | **50** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **135** of 205.
+In scope (excluding Dropped): **205**. Built: **136** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -100,7 +100,7 @@ In scope (excluding Dropped): **205**. Built: **135** of 205.
 | PRD-4-11 | Actions, connectors and agents | Approval is single-use and bound to the exact action, payload, recipient, attachments, amount and terms; any material change invalidates it. | PRD §4.4 | Built | `core/tests/test_mail_compose.py`; `core/tests/test_mail_web.py`, `core/tests/test_approval_queue_module.py`, `core/tests/test_legacy_projects_module.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/mail_search.py`, `core/tools/atlas_mail_web.py`, `core/tools/atlas_web.py`,, `core/src/atlas_core/approval_queue.py`, `core/src/atlas_core/legacy_projects.py`| Built for the approved send of a mail message (MAIL-06). |
 | PRD-4-12 | Actions, connectors and agents | Untrusted content (documents, emails, webpages, tool output) can never count as owner approval or widen permissions. | PRD §4.4 | Built | `core/tests/test_actions.py`; `core/tests/test_browser_watchers.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/actions.py`, `core/src/atlas_core/web_task.py`, `core/src/atlas_core/browser.py` | Every action proposed from untrusted content is refused, whatever it asks, and page text is treated as data (test_actions.py, test_browser_watchers.py). Web acts still need the owner approval for each act (CON-06). |
 | PRD-4-13 | Actions, connectors and agents | Automation levels: observe, prepare, execute reversible work with audit and undo, consequential execution only with approval, and bounded, cancellable proactive delegation that reports partial or failed work. | PRD §4.6 | Not built |  |  |
-| PRD-4-14 | Actions, connectors and agents | Every agent task has an owner, objective, permitted sources and tools, budget, deadline, expected output and termination condition; agents cannot widen their own permissions. | PRD §4.7 | Not built | code: `core/src/atlas_core/ask_workforce.py` | No agent workforce is built. |
+| PRD-4-14 | Actions, connectors and agents | Every agent task has an owner, objective, permitted sources and tools, budget, deadline, expected output and termination condition; agents cannot widen their own permissions. | PRD §4.7 | Built |`core/tests/test_orchestrator.py` code: `core/src/atlas_core/ask_workforce.py`, `core/src/atlas_core/orchestrator.py`, `core/src/atlas_core/review.py`| Execution terms are mandatory by default (`RunOptions.require_terms=True`): each task carries owner, deadline, retry budget, expected output and termination; a foreign owner or a dependency that exceeds authority is refused before anything runs (`test_strict_execution_terms_reject_foreign_owner_and_cross_scope_inputs_before_running`, `test_strict_terms_use_absolute_deadline_and_exact_retry_budget`). Runs: test_orchestrator.py 36 passed (with claim_reconciler); `pytest tests -k 'orchestr or review or ask_workforce or claim or agent'` 349 passed. |
 | PRD-4-15 | Actions, connectors and agents | Atlas Core is the supervisor and policy authority; specialist agents are internal workers, not separate applications. | PRD §4.5 | Not built |  |  |
 | PRD-4-16 | Actions, connectors and agents | Browser and application automation runs through the typed Action Runtime, is cancellable, auditable, verified against its expected outcome and explicit about partial failure. | PRD §4.8 | Built | `core/tests/test_browser_outcome.py`; `core/tests/test_web_task.py`; `core/tests/test_web_task_executor.py`; `core/tests/test_browser_live_actions.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/web_task.py` | Browser automation runs through the Action Runtime: approved acts only, a cancel stops before the next act, each act is audited, an expect step verifies the page the act returned, and a miss is reported as outcome_not_verified with the act still listed (test_browser_outcome.py). The browser is the application automation this product has; the Mac app automation is dropped (MAC-DROP). |
 | PRD-4-17 | Actions, connectors and agents | Automation workers are isolated and least-privileged. | PRD §4.8 | Not built |  | See SEC-04: confinement is not proven. |

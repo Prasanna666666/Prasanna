@@ -10,13 +10,13 @@ import pytest
 
 from atlas_core.orchestrator import (
     AgentSpec,
+    ExecutionTerms,
     PlanRejected,
     Registry,
     RunOptions,
     TaskContract,
     Transient,
     choose_path,
-    run,
 )
 
 pytestmark = pytest.mark.criterion(8)
@@ -32,7 +32,24 @@ def registry() -> Registry:
 
 
 def task(task_id, role="research", task_type="search", **kw):
+    if "terms" not in kw:  # PRD-4-14: execution terms are mandatory by default; tests get valid owner terms unless they set their own
+        from atlas_core.orchestrator import ExecutionTerms
+
+        kw["terms"] = ExecutionTerms("owner", datetime.now(UTC) + timedelta(hours=1), 2, "result", "evidence")
     return TaskContract(task_id, task_type, role, f"objective {task_id}", **kw)
+
+
+def run(plan, reg, executors, options=None):
+    """Default test options supply the mandatory output check; tests that set their own options keep them."""
+    import dataclasses
+
+    from atlas_core.orchestrator import run as _run
+
+    if options is None:
+        options = RunOptions(output_check=lambda *_: True)
+    elif options.output_check is None and options.context_output_check is None:
+        options = dataclasses.replace(options, output_check=lambda *_: True)
+    return _run(plan, reg, executors, options)
 
 
 def test_the_registry_is_sealed_and_an_agent_cannot_change_its_own_authority():
@@ -267,8 +284,9 @@ def test_retries_share_one_per_task_budget_instead_of_resetting_it():
 def test_an_unsealed_registry_or_cyclic_parent_chain_never_runs():
     with pytest.raises(PlanRejected, match="registry_not_sealed"):
         run([task("a")], Registry(), {})
+    shared = ExecutionTerms("owner", datetime.now(UTC) + timedelta(hours=1), 2, "result", "evidence")
     with pytest.raises(PlanRejected, match="parent_cycle"):
-        run([task("a", parent="b"), task("b", parent="a")], registry(), {})
+        run([task("a", parent="b", terms=shared), task("b", parent="a", terms=shared)], registry(), {})
 
 
 def test_production_review_never_displays_a_section_that_finished_after_its_deadline(monkeypatch):
@@ -278,7 +296,7 @@ def test_production_review_never_displays_a_section_that_finished_after_its_dead
     original = review.run
 
     def bounded(plan, agents, handlers, _options):
-        return original(plan, agents, handlers, RunOptions(total_seconds=0.15))
+        return original(plan, agents, handlers, RunOptions(total_seconds=0.15, output_check=lambda *_: True))
 
     def late_finance():
         release.wait(3)
