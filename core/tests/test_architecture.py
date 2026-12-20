@@ -65,6 +65,7 @@ LAYER = {
     "document_worker": 2,
     "document_service": 3,  # the replacement document reader client (not yet enabled); talks to its worker over a local pipe
     "reviewed_domain_ask": 6,  # ephemeral join through the Core policy gate
+    "domain_answer": 6,  # G-021: one restricted Finance or Health answer through the same local gate
     "attachment_answer": 6,  # one ephemeral owner-selected answer through the same local gate
     "attachment_review": 2,  # quarantined byte-only review; no live Mail or task integration
     "booking_workflow": 5,  # exact selected provider offer plus private records, only the action gateway writes
