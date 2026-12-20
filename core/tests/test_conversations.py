@@ -63,6 +63,7 @@ def test_the_owner_lists_past_questions_newest_first_with_their_text_and_answer_
     )
     assert top["pinned"] is False and top["archived"] is False
     assert top["source_scope"] == ["documents"]
+    assert body["retention"] == "kept_until_deleted"  # UC-031: the history says how long questions are kept
 
 
 def test_search_matches_the_question_text_case_insensitively_and_nothing_else(h):
@@ -198,17 +199,17 @@ def test_the_contract_types_are_strict_and_carry_no_free_text_beyond_the_one_lin
         "archived": False,
         "answer": "ready",
     }
-    contracts.validate("ConversationList", {"items": [good], "more": False}, V)
+    contracts.validate("ConversationList", {"items": [good], "more": False, "retention": "kept_until_deleted"}, V)
     contracts.validate("ConversationSearch", {"query": "", "view": "active"}, V)
     contracts.validate("ConversationChange", {"task_id": "task-0001", "change": "delete"}, V)
     contracts.validate("ConversationChanged", {"task_id": "task-0001", "change": "delete", "pinned": False, "archived": False, "deleted": True}, V)
     for bad in (
-        {"items": [{**good, "answer_text": "x"}], "more": False},
-        {"items": [{**good, "question": "two\nlines"}], "more": False},
-        {"items": [{**good, "question": "x" * 201}], "more": False},
-        {"items": [{**good, "answer": "maybe"}], "more": False},
-        {"items": [{**good, "source_scope": ["documents", "documents"]}], "more": False},
-        {"items": [{**good, "source_scope": ["grant-identifier"]}], "more": False},
+        {"items": [{**good, "answer_text": "x"}], "more": False, "retention": "kept_until_deleted"},
+        {"items": [{**good, "question": "two\nlines"}], "more": False, "retention": "kept_until_deleted"},
+        {"items": [{**good, "question": "x" * 201}], "more": False, "retention": "kept_until_deleted"},
+        {"items": [{**good, "answer": "maybe"}], "more": False, "retention": "kept_until_deleted"},
+        {"items": [{**good, "source_scope": ["documents", "documents"]}], "more": False, "retention": "kept_until_deleted"},
+        {"items": [{**good, "source_scope": ["grant-identifier"]}], "more": False, "retention": "kept_until_deleted"},
         {"items": [good]},
     ):
         with pytest.raises(ContractError):
@@ -313,4 +314,4 @@ def test_end_to_end_a_member_client_cannot_read_the_history(app):
     with pytest.raises(atlas_client.ClientError) as e:
         member.conversations()
     assert e.value.code == "forbidden"
-    assert json.loads(json.dumps(app.client().conversations())) == {"items": [], "more": False}
+    assert json.loads(json.dumps(app.client().conversations())) == {"items": [], "more": False, "retention": "kept_until_deleted"}

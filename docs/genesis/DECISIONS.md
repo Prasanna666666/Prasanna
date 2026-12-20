@@ -263,3 +263,7 @@ Decided by the routine implementation owner within delegated authority, for trac
 - A connector adapter may report the provider account its credentials belong to (`account()`; the REST profile reads it from the ping response). The Core stores only a SHA-256 digest of it.
 - A re-link that reports a different account is refused with `identity_changed`, and the earlier authority is revoked. The owner must unlink before linking another account. Reason: never silently bind a different account (UC-043).
 - An adapter that reports no account keeps the previous behaviour; nothing is compared.
+
+## UC-031 (conversation retention), 20 Dec 2026
+
+- The history listing carries `retention`, a closed code (`kept_until_deleted`): past questions are kept until the owner deletes them. The client explains the code in plain language. Reason: UC-031 requires retention to be explained; a closed code avoids free text in the contract.

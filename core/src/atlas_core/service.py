@@ -1956,13 +1956,13 @@ class TaskService:
             if needle and needle not in entry["objective"].casefold():
                 continue
             if len(items) == CONVERSATION_LIMIT:
-                return {"items": items, "more": True}
+                return {"items": items, "more": True, "retention": CONVERSATION_RETENTION}
             items.append({
                 "task_id": entry["task_id"], "question": _tidy(entry["objective"], 200), "state": entry["state"], "created_at": entry["created_at"],
                 "pinned": entry["pinned"], "archived": entry["archived"], "answer": self._answer_state(entry["task_id"], entry["state"]),
                 "source_scope": entry["source_scope"],
             })  # fmt: skip
-        return {"items": items, "more": False}
+        return {"items": items, "more": False, "retention": CONVERSATION_RETENTION}
 
     def create_handoff(self, task_id: str, device_id: str, *, authorized: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         record = self.get(task_id)
@@ -2139,6 +2139,8 @@ class TaskService:
 
 
 LIBRARY_LIMIT = 20
+# UC-031: the owner is told how long past questions are kept; a closed code the client explains.
+CONVERSATION_RETENTION = "kept_until_deleted"
 CONVERSATION_LIMIT = 200  # entries in one history listing; `more` says when there are others (narrow with a search)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 

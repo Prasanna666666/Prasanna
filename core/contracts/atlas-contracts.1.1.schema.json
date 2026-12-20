@@ -4077,7 +4077,8 @@
       "additionalProperties": false,
       "required": [
         "items",
-        "more"
+        "more",
+        "retention"
       ],
       "properties": {
         "items": {
@@ -4140,6 +4141,12 @@
         "more": {
           "type": "boolean",
           "description": "True when more conversations match than are listed."
+        },
+        "retention": {
+          "type": "string",
+          "enum": [
+            "kept_until_deleted"
+          ]
         }
       },
       "description": "The owner's past questions, pinned first and then newest first. The answers are not included: each is fetched from the answer route, which withholds an answer built from a withdrawn source."
