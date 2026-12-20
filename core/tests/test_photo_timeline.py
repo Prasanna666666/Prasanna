@@ -284,3 +284,29 @@ def test_a_capped_photo_snapshot_says_so_in_the_1_1_report_and_an_uncapped_one_d
     assert capped["input_capped"] is True
     validate("PhotoTimeline", capped, "1.1")
     assert timeline([], "photos", now, {})["input_capped"] is False
+
+
+def test_a_native_photo_library_over_the_cap_is_reported_as_capped_not_silently_cut(tmp_path):  # PRD-Q09
+    from datetime import UTC, datetime
+
+    from atlas_core.macos_sources import MAX_RECORDS, NativeRecords
+    from atlas_core.records import Record
+
+    now = datetime(2026, 12, 20, 9, tzinfo=UTC)
+
+    class Platform:
+        def fetch(self, domain, when):
+            return [
+                Record(
+                    f"p{n:06d}",
+                    "photos",
+                    "2026-12-01T10:00:00+00:00",
+                    f"Photo {n}",
+                    {"kind": "photo", "taken": "2026-12-01T10:00:00+00:00", "size": "1x1", "favourite": "false"},
+                )
+                for n in range(MAX_RECORDS + 40)
+            ]
+
+    adapter = NativeRecords(Platform(), "photos", lambda: now)
+    found = adapter.metadata_snapshot()
+    assert len(found) == MAX_RECORDS + 1  # one past the cap: the caller can tell the library is bigger than what it reads

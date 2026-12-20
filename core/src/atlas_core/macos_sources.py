@@ -108,14 +108,16 @@ class NativeRecords(InMemoryMailbox):
 
     def metadata_snapshot(self) -> list[Record]:
         """Bounded live snapshot of this adapter's records, behind its normal OS permission check."""
-        return self._platform.fetch(self.domain, self._clock())[:MAX_RECORDS]
+        # one record past the cap, so the caller can tell the cap was reached (PRD-Q09); the caller applies and reports the cap
+        return self._platform.fetch(self.domain, self._clock())[: MAX_RECORDS + 1]
 
     def photo_metadata_snapshot(self, filters: dict[str, str]) -> list[Record]:
         """Ask the OS to narrow its metadata before applying the recent-item bound."""
         port = getattr(self._platform, "photo_metadata", None)
         if self.domain != "photos" or not callable(port):
             return self.metadata_snapshot()
-        return port(self._clock(), {key: value for key, value in filters.items() if key in {"month", "kind", "favourite", "at"}})[:MAX_RECORDS]
+        # one record past the cap, so the caller can tell the cap was reached (PRD-Q09)
+        return port(self._clock(), {key: value for key, value in filters.items() if key in {"month", "kind", "favourite", "at"}})[: MAX_RECORDS + 1]
 
     def busy_snapshot(self, starts: datetime, ends: datetime) -> list[tuple[str, str]] | None:
         port = getattr(self._platform, "busy_intervals", None)
