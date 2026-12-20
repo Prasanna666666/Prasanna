@@ -231,6 +231,20 @@ def test_an_action_that_would_prompt_or_cannot_be_undone_is_never_offered_in_bul
         store.close()
 
 
+def test_a_rename_with_an_empty_find_is_refused_by_the_core_not_only_by_the_api(tmp_path):
+    store = RecordStore(tmp_path / "e.db", "synthetic-key-bulk-core-check", frozenset({"notes"}))
+    try:
+        gateway = ActionGateway()
+        gateway.register(ActionSpec("notes.edit", frozenset({"local_reversible"}), lambda p: {}, undo=lambda p: {}))
+        bulk = BulkOperations(gateway, store)
+        for find in ("", "x" * 201):
+            with pytest.raises(CoreError) as e:
+                bulk.preview({"domain": "notes", "kind": "rename", "ids": ["n1"], "find": find, "replace": "x"})
+            assert e.value.code == "invalid_request"
+    finally:
+        store.close()
+
+
 def _signed_bulk_fixture(tmp_path):
     from test_first_use_workflow import _api
 

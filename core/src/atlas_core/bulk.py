@@ -70,6 +70,8 @@ class BulkOperations:
         domain, kind = request["domain"], request["kind"]
         if domain not in DOMAINS or kind not in KINDS or not 1 <= len(request["ids"]) <= MAX_ITEMS or len(set(request["ids"])) != len(request["ids"]):
             raise CoreError("invalid_request")
+        if kind == "rename" and not 1 <= len(request.get("find", "")) <= MAX_TITLE:
+            raise CoreError("invalid_request")  # an empty find would insert the replacement between every character
         if kind == "set_field":
             schema = _schema()[domain]
             if request["field"] not in schema["fields"] or request["field"] in schema.get("times", ()):

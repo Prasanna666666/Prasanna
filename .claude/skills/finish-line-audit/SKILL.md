@@ -7,7 +7,7 @@ description: Use for any audit, review or cleanup of the Atlas repository that t
 
 ## Goal (state this at the start of every audit turn)
 
-Read every line of every in-scope file, word by word, and record the result. In scope:
+Read line by line, word by word, requirement by requirement, function by function, feature by feature, stage by stage. Link code to requirements, identify gaps, clean up code and docs, and report the final numbers. Do not stop before 100% of the task is complete. In scope:
 
 - `core/src`, `core/tools`, `core/tests`, `kit/src`, `kit/tests`, `scripts/`.
 - The current documents under `docs/` and `core/docs`. Historical records (`docs/legacy/`, `HISTORICAL_*`) are records, not targets.
@@ -16,6 +16,7 @@ Done means: every in-scope file has a line in `docs/AUDIT_2026-12-20.md` saying 
 
 ## Rules
 
+0. **Do not divert.** The work is the audit above. Do not start new features, rewrites or unrelated refactors. A finding outside the audit goes into the audit file as an open item.
 1. **Do not end the turn while in-scope files remain unread.** Ending a turn is allowed only when every in-scope file is recorded, or when the only remaining items are blocked by something only the owner or a Mac can do. Name the blocker in that case.
 2. **Keep an ordered queue.** List the in-scope files in a fixed order (largest-risk first: authorization, storage, egress, sandbox, then the rest). Work through the queue in order. Record the position in the audit file after each file.
 3. **Read in full.** Read each file in chunks of 250–400 lines until its last line. A grep or a sample does not count as reading. Note the line count read.
