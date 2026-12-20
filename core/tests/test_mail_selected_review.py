@@ -526,30 +526,6 @@ def test_qualified_core_still_requires_explicit_session_permission_and_mail_cons
         world.close()
 
 
-def test_packaged_mail_fixture_checks_real_parser_and_does_not_read_live_mail():
-    from io import BytesIO
-    from pathlib import Path
-    from runpy import run_path
-
-    import pypdf
-    from synthetic_files import pdf
-    from test_document_formats import _mixed_text_and_graphics
-
-    from atlas_core.attachment_review import _ATTACHMENT_FORMATS
-
-    helper = Path(__file__).resolve().parents[2] / "scripts/check_packaged_mail.py"
-    fixture = run_path(str(helper))
-    check_attachment_fixture = fixture["check_attachment_fixture"]
-    covered_types = {Path(name).suffix: mime for name, mime, _, _, _ in fixture["_other_attachments"]()}
-    assert covered_types | {".txt": "text/plain", ".pdf": "application/pdf"} == _ATTACHMENT_FORMATS
-    writer = pypdf.PdfWriter()
-    writer.add_page(pypdf.PdfReader(BytesIO(pdf([["Synthetic Atlas PDF"]]))).pages[0])
-    writer.add_page(pypdf.PdfReader(BytesIO(_mixed_text_and_graphics())).pages[1])
-    target = BytesIO()
-    writer.write(target)
-    check_attachment_fixture(target.getvalue())
-
-
 @pytest.mark.parametrize(
     ("mime", "fixture"),
     [

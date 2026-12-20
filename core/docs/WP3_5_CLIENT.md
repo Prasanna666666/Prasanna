@@ -1,6 +1,6 @@
 # WP3.5 — Minimal experience: reference client, UX catalogue, end-to-end path — historical package snapshot
 
-> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
 
 **Snapshot note (2026-11-25):** This WP3.5 package record describes the reference-client scope and the Linux environment in which it was first written. The native SwiftUI macOS app and iOS client sources were subsequently added to PR #8 and have hosted-runner build/test evidence. Current screen-by-screen status and gaps are in `UI_IMPLEMENTATION_MAP.md`; current owner visual/accessibility and final-stage gates are in `STAGE3_ACCEPTANCE.md` and `OWNER_ACCEPTANCE_CHECKLIST.md`. Do not use the historical “app not built” statements below as current status.
 

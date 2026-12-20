@@ -96,9 +96,3 @@ def test_every_artefact_the_workflow_publishes_is_scanned_first_and_held_back_wh
     assert unscanned == []
 
 
-def test_app_smoke_keeps_the_raw_launch_log_private_and_scans_the_bundle_before_compression():
-    job = _job("app", "security")
-    assert "cat /tmp/atlas-app.log" not in job and "ps aux" not in job
-    assert job.index("scan_artefacts.py build/Atlas.app") < job.index("ditto -c -k")
-    assert "files=(/tmp/atlas-app.log)" in job
-    assert "steps.scan_launch.outcome" in job and "steps.scan_bundle.outcome" in job

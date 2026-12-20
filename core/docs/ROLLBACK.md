@@ -1,6 +1,6 @@
 # Historical Stage 2 package rollback note
 
-> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
 
 **Historical scope notice:** This describes the initial Stage 2 `core/`-only package snapshot. It is not the current PR #8 rollback procedure and must not be used to roll back the present branch or live user data. The current branch also changes `app/`, `ios/`, `kit/`, `scripts/`, workflows and multiple Core stores/keys; use verified backups and the signed updater's own rollback semantics where applicable. No complete owner-data rollback/restore run has been accepted.
 
