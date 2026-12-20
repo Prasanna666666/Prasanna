@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from atlas_query import matches, parse
 from PIL import Image, UnidentifiedImageError
 
 ALLOWED = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 MAX_PHOTO_BYTES = 50 * 1024 * 1024
-MAX_QUERY_CHARS = 300
 EXIF_DATE_TAG = 36867  # DateTimeOriginal
 EXIF_FORMAT = "%Y:%m:%d %H:%M:%S"
 
@@ -128,10 +128,10 @@ def _taken(path: Path) -> tuple[str, str, str]:
     return datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(timespec="seconds"), "file", kind
 
 
-def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "", text: str = "", place_query: str = "") -> PhotoResult:
+def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "", place_query: str = "") -> PhotoResult:
     """Photos whose name contains every word of `query`, dated between `since` and `until` (ISO dates, inclusive), of file type `kind`."""
-    if len(query) > MAX_QUERY_CHARS:
-        return PhotoResult("refused", [], [], [])
+    if query.strip():
+        parse(query)  # raises QueryError with the reason for a malformed search
     result = PhotoResult("no_results", [], [], [])
     for path in _files(folder):
         rel = path.relative_to(folder).as_posix()
@@ -147,11 +147,6 @@ def search(folder: Path, query: str = "", since: str = "", until: str = "", kind
             continue
         if (since and taken[:10] < since) or (until and taken[:10] > until) or (kind and file_kind != kind.casefold()):
             continue
-        if text:
-            words_in_picture = text.casefold().split()
-            lines = _ocr_lines(path)
-            if not any(all(w in line.casefold() for w in words_in_picture) for line in lines):
-                continue
         album = str(Path(rel).parent) if Path(rel).parent != Path(".") else ""
         position = _gps(path)
         place = place_name(*position) if position else ""
@@ -315,42 +310,13 @@ def fast_content_search(folder: Path, query: str, limit: int = 20, save: bool = 
 
 
 def fast_text_search(folder: Path, text: str, save: bool = False, **filters) -> list[Photo]:
-    """Photos whose written text contains every word of `text`, using saved OCR results (each photo is read once)."""
+    """Photos whose written text matches `text` (full query syntax, across the whole picture), using saved OCR results (each photo is read once)."""
     photos = search(folder, **filters).photos
     cache = load_cache(folder) if save else {}
-    hits = [p for p in photos if any(matches(text, line) for line in _ocr_for(folder, p, cache))]
+    hits = [p for p in photos if matches(text, " ".join(_ocr_for(folder, p, cache)))]
     if save:
         save_cache(folder, cache, {p.digest for p in search(folder).photos})
     return hits
-
-
-def _parse(query: str) -> tuple[list[str], list[str]]:
-    """(required, excluded). Quoted text is an exact phrase; a bare word must appear; a word prefixed by - must not appear."""
-    import shlex
-
-    required: list[str] = []
-    excluded: list[str] = []
-    for token in shlex.split(query.casefold()) if query.count('"') % 2 == 0 else query.casefold().replace('"', "").split():
-        if token.startswith("-") and len(token) > 1:
-            excluded.append(token[1:])
-        else:
-            required.append(token)
-    return required, excluded
-
-
-def _has(term: str, folded: str, tokens: set[str]) -> bool:
-    """A quoted phrase must appear as text; a single word must appear as a whole word (not inside another word)."""
-    return term in folded if " " in term else term in tokens
-
-
-def matches(query: str, text: str) -> bool:
-    """True when `text` satisfies the query: every required word or phrase is present and no excluded one is."""
-    import re
-
-    required, excluded = _parse(query)
-    folded = text.casefold()
-    tokens = set(re.findall(r"[^\W_]+", folded))
-    return all(_has(t, folded, tokens) for t in required) and not any(_has(t, folded, tokens) for t in excluded)
 
 
 def events(photos: list[Photo]) -> dict[str, list[Photo]]:

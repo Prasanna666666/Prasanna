@@ -66,7 +66,10 @@ def test_a_damaged_image_is_reported_not_listed(photos):
 
 def test_hidden_files_are_ignored_and_long_queries_refused(photos):
     assert ".hidden.jpg" not in names(search(photos))
-    assert search(photos, "x" * 301).state == "refused"
+    from atlas_query import QueryError
+
+    with pytest.raises(QueryError, match="longer than"):
+        search(photos, "x" * 301)
 
 
 def test_a_photo_is_never_read_back_as_text_and_nothing_is_stored(photos, tmp_path):
@@ -111,9 +114,11 @@ def test_text_written_inside_a_picture_is_found_and_nothing_else_is(tmp_path):
     ImageDraw.Draw(sign).text((20, 60), "Boiler service 14 March", fill="black", font=ImageFont.load_default(size=48))
     sign.save(tmp_path / "receipt.png")
     make_photo(tmp_path / "plain.jpg")
-    result = search(tmp_path, text="boiler service")
-    assert names(result) == ["receipt.png"]
-    assert search(tmp_path, text="dentist").photos == []
+    from atlas_photos import fast_text_search
+
+    assert [p.file for p in fast_text_search(tmp_path, "boiler service")] == ["receipt.png"]
+    assert [p.file for p in fast_text_search(tmp_path, "boiler OR plain")] == ["receipt.png"]
+    assert fast_text_search(tmp_path, "dentist") == []
 
 
 def test_content_search_ranks_a_red_picture_above_a_blue_one_for_red(tmp_path):

@@ -19,12 +19,17 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atlas_photos import (  # noqa: E402
+    PhotoResult,
+    fast_content_search,
+    fast_text_search,
+)
 from atlas_photos import albums as photo_albums  # noqa: E402
 from atlas_photos import duplicates as photo_duplicates  # noqa: E402
 from atlas_photos import events as photo_events  # noqa: E402
-from atlas_photos import fast_content_search, fast_text_search  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
+from atlas_query import MAX_QUERY_CHARS, QueryError  # noqa: E402
 from atlas_search import search as folder_search  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
@@ -101,16 +106,21 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
 
 def render_photos(site, query: dict) -> bytes:
     def first(key: str) -> str:
-        return query.get(key, [""])[0].strip()[:20]
+        return query.get(key, [""])[0].strip()[:MAX_QUERY_CHARS]
 
     filters = {"since": first("since"), "until": first("until"), "kind": first("kind")}
-    result = photo_search(site.docs, first("q"), place_query=first("place"), **filters)
-    if first("text"):
-        found = fast_text_search(site.docs, first("text"), save=site.save_topics, **filters)
-        result.photos = [p for p in result.photos if p.file in {f.file for f in found}]
-    if first("what"):
-        ranked = dict(fast_content_search(site.docs, first("what"), limit=20, save=site.save_topics, **filters))
-        result.photos = sorted((p for p in result.photos if p.file in ranked), key=lambda p: ranked[p.file], reverse=True)
+    notes = ""
+    try:
+        result = photo_search(site.docs, first("q"), place_query=first("place"), **filters)
+        if first("text"):
+            found = fast_text_search(site.docs, first("text"), save=site.save_topics, **filters)
+            result.photos = [p for p in result.photos if p.file in {f.file for f in found}]
+        if first("what"):
+            ranked = dict(fast_content_search(site.docs, first("what"), limit=20, save=site.save_topics, **filters))
+            result.photos = sorted((p for p in result.photos if p.file in ranked), key=lambda p: ranked[p.file], reverse=True)
+    except QueryError as error:
+        result = PhotoResult("no_results", [], [], [])
+        notes = f"<p role='alert'><strong>Search not run:</strong> {html.escape(str(error))}</p>"
     sections = []
     for event, photos in photo_events(result.photos).items():
         cards = "".join(
@@ -129,7 +139,6 @@ def render_photos(site, query: dict) -> bytes:
     body = "".join(sections) or "<p>No photos match.</p>"
     dupes = photo_duplicates(result.photos)
     dupe_html = "<h2>Duplicates (same bytes)</h2><ul>" + "".join(f"<li>{html.escape(', '.join(group))}</li>" for group in dupes) + "</ul>" if dupes else ""
-    notes = ""
     if result.unreadable:
         notes += "<p><small>Could not read as images: " + html.escape(", ".join(result.unreadable)) + "</small></p>"
     if result.skipped:
@@ -141,10 +150,10 @@ def render_photos(site, query: dict) -> bytes:
         "form{display:flex;flex-wrap:wrap;gap:.4rem}input,select,button{font-size:1rem;padding:.4rem}"
         ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.6rem}figure{margin:0}figcaption{font-size:.85rem;word-break:break-all}"
         "img{width:100%;height:auto;object-fit:cover}</style></head><body>"
-        "<h1>Photos</h1><p><em>Finds photos by file name and date, and by words written inside them. Nothing a picture shows is recognised yet.</em></p>"
-        f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name'>"
+        '<h1>Photos</h1><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
+        f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name, e.g. beach OR holiday -2019'>"
         f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"
-        f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture'>"
+        f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture, e.g. boiler service OR invoice'>"
         f"<input name='what' value='{html.escape(first('what'))}' aria-label='What the picture shows' placeholder='What it shows (ranked guess)'>"
         f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'>"
         f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'>"
