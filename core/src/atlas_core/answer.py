@@ -680,8 +680,12 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
         set(unproven_figures(item.draft, cited or [""])) | set(unproven_marked_figures(item.draft, cited + _typed_money_marks(checked_citations, store)))
     )
     dates = _unproven_dates(item.draft, cited)
-    status_mismatch = _status_contradicts(item.draft, cited)  # ATLAS-DOC/finding 17: a paid/unpaid claim the source contradicts is named, not silently delivered
-    attribution_supported = _reference_attributions_supported(item.draft, cited) and _qualitative_claims_supported(item.draft, cited, checked_citations, store) and not status_mismatch
+    status_mismatch = _status_contradicts(item.draft, cited)  # audit finding 17: a paid/unpaid claim the source contradicts is named, not silently delivered
+    attribution_supported = (
+        _reference_attributions_supported(item.draft, cited)
+        and _qualitative_claims_supported(item.draft, cited, checked_citations, store)
+        and not status_mismatch
+    )
     language, limits = _language(item.language, rules)
     not_searched = [dict(d) for d in item.denied]
     disclose = rules.discloses_attachments(item.requested)

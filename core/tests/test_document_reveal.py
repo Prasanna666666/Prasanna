@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 from test_first_use_workflow import _api
 from test_operations_api import OpsWorld
 
