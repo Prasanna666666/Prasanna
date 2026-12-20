@@ -76,7 +76,7 @@ def _document(raw: bytes, suffix: str) -> dict[str, Any]:
         "snapshot": hashlib.sha256(raw).hexdigest(),
         "text": preview,
         "scan_pages": list(extracted.review_pages),
-        "more_text": preview != extracted.text or extracted.unread_document_parts or bool(extracted.review_pages),
+        "more_text": bool(preview != extracted.text or extracted.unread_document_parts or extracted.review_pages),
     }
 
 

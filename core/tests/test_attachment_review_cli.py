@@ -141,6 +141,7 @@ def test_direct_document_budget_does_not_slip_into_other_types_or_give_a_false_f
     large = docx(["é" * 9_000])
     part = _call(large, "document", ".docx")
     assert part["status"] == "document_read" and part["more_text"] and len(part["text"].encode()) <= 12_000
+    assert part["more_text"] is True  # a boolean, never a count of unread parts
     assert "�" not in part["text"]
     assert _call(large, "document", ".exe")["status"] == "refused"
     assert _call(b"not a zip", "document", ".docx")["status"] == "refused"
