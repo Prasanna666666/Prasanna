@@ -51,6 +51,7 @@ from .service import (
     WorkspacePort,
     XTimelinePort,
     format_passage_location,
+    task_outcome_record,
 )
 
 JSON = "application/json"
@@ -846,8 +847,8 @@ class CoreApi:
         service = self._service
         answer = service.answer_v11 if version == "1.1" else service.answer
         actions: dict[tuple[str | None, str], tuple[Callable[[str], dict[str, Any]], str]] = {
-            (None, "GET"): (service.get, "TaskRecord"),
-            ("cancel", "POST"): (service.cancel, "TaskRecord"),
+            (None, "GET"): (lambda task: task_outcome_record(service.get(task), version), "TaskRecord"),
+            ("cancel", "POST"): (lambda task: task_outcome_record(service.cancel(task), version), "TaskRecord"),
             ("answer", "GET"): (answer, "AnswerEnvelope"),
             ("receipt", "GET"): (service.receipt, "ExecutionReceipt"),
         }

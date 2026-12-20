@@ -5,7 +5,8 @@
     "ErrorCode",
     "Limitation",
     "Locator",
-    "SafeEvent"
+    "SafeEvent",
+    "TaskRecord"
   ],
   "x-additions": [
     "AttachmentCloseRequest",
@@ -2572,6 +2573,11 @@
           "items": {
             "$ref": "#/$defs/SourceType"
           }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "PRD-Q09: items the briefing section left out because of its item cap; optional so 1.0 payloads stay valid"
         }
       },
       "description": "One area of a briefing. A source that is not permitted now is withheld (not_permitted) whatever it held when the briefing was made; weather and live travel updates are always unavailable (network_off): the briefing makes no network request."
@@ -17518,6 +17524,110 @@
           }
         }
       ]
+    },
+    "TaskRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "created_at",
+        "updated_at",
+        "deadline",
+        "attempt",
+        "cancel_requested",
+        "source_scope",
+        "budget",
+        "idempotency_key"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "parent_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "deadline": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "source_scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "checkpoint_step": {
+          "type": "string",
+          "enum": [
+            "none",
+            "policy_checked",
+            "retrieved",
+            "drafted",
+            "verified"
+          ]
+        },
+        "terminal_reason": {
+          "type": "string",
+          "enum": [
+            "none",
+            "completed",
+            "partial",
+            "cancelled",
+            "expired",
+            "needs_attention",
+            "citation_failed",
+            "model_unavailable",
+            "denied"
+          ]
+        },
+        "policy_decision": {
+          "$ref": "#/$defs/PolicyDecision"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "partial",
+            "blocked",
+            "unavailable",
+            "failed"
+          ],
+          "description": "UC-016: the owner-facing outcome of a finished task; absent while the task is not finished"
+        },
+        "next_step": {
+          "type": "string",
+          "enum": [
+            "none",
+            "read_remaining_sources",
+            "regrant_source",
+            "retry_later",
+            "retry_or_report"
+          ],
+          "description": "UC-016: the closed next-step code for the owner's outcome; absent while the task is not finished"
+        }
+      }
     }
   }
 }

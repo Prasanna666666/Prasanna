@@ -1038,3 +1038,18 @@ def test_briefing_schedule_does_not_commit_when_owner_lease_is_absent(tmp_path):
         briefing.set_schedule(DAILY, owner_active=lambda: False)
     assert briefing.view()["schedule"] is None
     assert not (tmp_path / "briefing.json").exists()
+
+
+def test_an_attention_list_over_the_briefing_cap_says_how_many_were_left_out_never_a_silent_drop(tmp_path):
+    clock, sources = Clock(), Sources()
+    sources.attention_items = [
+        {"kind": "calendar_conflict", "record_id": f"ev-{n}", "title": f"Overlap {n}", "priority": "normal", "key": f"conflict:{n}"} for n in range(25)
+    ]
+    svc = service(tmp_path, clock, sources)
+    svc.set_schedule({"schedule": {"cadence": "daily", "hour": 7}})
+    svc.tick()
+    view = svc.view()
+    validate("Briefing", view, "1.1")  # the 1.1 contract accepts the new optional field
+    attention = {s["area"]: s for s in view["latest"]["sections"]}["attention"]
+    assert len(attention["items"]) == 20  # the briefing cap (MAX_ITEMS) still applies
+    assert attention["omitted"] == 5  # PRD-Q09: the owner is told what the cap left out

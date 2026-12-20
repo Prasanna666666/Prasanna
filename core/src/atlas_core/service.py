@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce
+from . import ask_workforce, task_outcome
 from .answer import NO_EVIDENCE_TEXT, AnswerInput, build_envelope, denied_envelope, find_conflicts, recheck_saved_answer, stopped_envelope, withheld_envelope
 from .attachment_answer import _check_reviewed_text
 from .coverage import Provider as CoverageProvider
@@ -2137,3 +2137,8 @@ def _cited_types(envelope: dict[str, Any]) -> frozenset[str]:
 def _denied_now(decision: dict[str, Any], revoked: frozenset[str]) -> list[dict[str, str]]:
     known = {d["source_type"] for d in decision["denied"]}
     return [*decision["denied"], *({"source_type": t, "reason_code": "grant_revoked"} for t in sorted(revoked) if t not in known)]
+
+
+def task_outcome_record(record: dict[str, object], version: str) -> dict[str, object]:
+    """UC-016: the TaskRecord to serve for this contract version (1.1 adds the outcome of a finished task)."""
+    return task_outcome.task_record_fields(record, version)

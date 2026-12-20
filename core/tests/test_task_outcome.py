@@ -2,7 +2,7 @@
 
 import pytest
 
-from atlas_core.task_outcome import OUTCOMES, outcome_of
+from atlas_core.task_outcome import NEXT_STEPS, OUTCOMES, outcome_of
 
 
 def test_every_terminal_state_maps_to_one_of_the_five_outcomes_with_a_next_step():
@@ -10,7 +10,7 @@ def test_every_terminal_state_maps_to_one_of_the_five_outcomes_with_a_next_step(
         for reason in (None, "none", "denied", "model_unavailable"):
             result = outcome_of(state, reason)
             assert result["outcome"] in OUTCOMES
-            assert result["next_step"].strip()
+            assert result["next_step"] in NEXT_STEPS
 
 
 def test_completed_and_partial_and_failed_states_keep_their_meaning_without_a_reason():
@@ -32,3 +32,18 @@ def test_a_completed_task_is_never_downgraded_by_a_reason():
 def test_an_unknown_state_is_refused_not_guessed():
     with pytest.raises(ValueError, match="not_a_terminal_state"):
         outcome_of("running")
+
+
+def test_under_1_1_a_finished_task_carries_its_outcome_and_validates_and_1_0_is_unchanged():
+    from atlas_core.contracts import validate
+    from atlas_core.service import task_outcome_record
+
+    record = {"task_id": "task-00000001", "state": "failed", "terminal_reason": "denied", "created_at": "2026-12-20T09:00:00+00:00", "updated_at": "2026-12-20T09:00:00+00:00",
+              "deadline": "2026-12-21T09:00:00+00:00", "attempt": 1, "cancel_requested": False, "source_scope": [], "budget": {"max_seconds": 60, "max_retries": 0}, "idempotency_key": "key-00000001",
+              "checkpoint_step": "none", "policy_decision": {"decision": "deny", "policy_version": "2026-11-20.1", "reason_code": "no_grant", "permitted_source_types": [], "denied": []}}  # fmt: skip
+    served = task_outcome_record(record, "1.1")
+    assert served["outcome"] == "blocked" and served["next_step"] == "regrant_source"
+    validate("TaskRecord", served, "1.1")
+    assert task_outcome_record(record, "1.0") == record
+    running = {**record, "state": "running", "terminal_reason": "none"}
+    assert "outcome" not in task_outcome_record(running, "1.1")

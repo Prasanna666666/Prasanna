@@ -572,7 +572,7 @@ class BriefingService:
             for area in selected:
                 section = sections[area]
                 keys: list[list[Any]] = []
-                already = 0
+                already = omitted = 0
                 for item in section["items"]:
                     if item["kind"] in REPORT_ONCE and item["key"] in reported:
                         already += 1
@@ -580,7 +580,11 @@ class BriefingService:
                     if len(keys) < MAX_ITEMS:
                         keys.append([item["key"], item["key"] not in reported])
                         newly.append(item["key"])
-                stored.append({"area": area, "state": section["state"], "reason": section["reason"], "keys": keys, "already_reported": already})
+                    else:
+                        omitted += 1  # PRD-Q09: the cap is visible to the owner, never a silent drop
+                stored.append(
+                    {"area": area, "state": section["state"], "reason": section["reason"], "keys": keys, "already_reported": already, "omitted": omitted}
+                )
             identifier = briefing_id(period)
             new_keys = set(newly)
             brief = {
@@ -611,6 +615,7 @@ class BriefingService:
             "reason": now_section["reason"],
             "items": [],
             "already_reported": int(stored.get("already_reported", 0)),
+            "omitted": int(stored.get("omitted", 0)),
             "resolved": 0,
             "counts": now_section.get("counts"),
             "not_checked": now_section.get("not_checked", []),

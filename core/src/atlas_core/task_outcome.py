@@ -24,12 +24,13 @@ _REASON = {
     "not_configured": "unavailable",
     "network_off": "unavailable",
 }
-_NEXT = {
-    "completed": "No action needed.",
-    "partial": "Check the sources listed as not read, then ask again for the rest.",
-    "blocked": "Re-grant the source Atlas needs, or ask a question that does not use it.",
-    "unavailable": "Try again once the local model or the source is available; nothing was lost.",
-    "failed": "Ask again. If it fails again, report the task so the cause can be checked.",
+NEXT_STEPS = ("none", "read_remaining_sources", "regrant_source", "retry_later", "retry_or_report")
+_NEXT = {  # closed codes, not sentences: the contract forbids new free-text fields; the client words them
+    "completed": "none",
+    "partial": "read_remaining_sources",
+    "blocked": "regrant_source",
+    "unavailable": "retry_later",
+    "failed": "retry_or_report",
 }
 
 
@@ -41,3 +42,10 @@ def outcome_of(state: str, reason: str | None = None) -> dict[str, str]:
     if outcome != "completed" and reason in _REASON:
         outcome = _REASON[reason]
     return {"outcome": outcome, "next_step": _NEXT[outcome]}
+
+
+def task_record_fields(record: dict[str, object], version: str) -> dict[str, object]:
+    """The TaskRecord to serve: under 1.1 a finished task also carries its outcome and closed next-step code; 1.0 is unchanged."""
+    if version != "1.1" or record.get("state") not in _STATE:
+        return record
+    return {**record, **outcome_of(str(record["state"]), record.get("terminal_reason") if isinstance(record.get("terminal_reason"), str) else None)}

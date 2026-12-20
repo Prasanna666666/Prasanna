@@ -2314,6 +2314,11 @@
           "items": {
             "$ref": "#/$defs/SourceType"
           }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "PRD-Q09: items the briefing section left out because of its item cap; optional so 1.0 payloads stay valid"
         }
       },
       "description": "One area of a briefing. A source that is not permitted now is withheld (not_permitted) whatever it held when the briefing was made; weather and live travel updates are always unavailable (network_off): the briefing makes no network request."
@@ -15316,6 +15321,28 @@
         },
         "policy_decision": {
           "$ref": "#/$defs/PolicyDecision"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "partial",
+            "blocked",
+            "unavailable",
+            "failed"
+          ],
+          "description": "UC-016: the owner-facing outcome of a finished task; absent while the task is not finished"
+        },
+        "next_step": {
+          "type": "string",
+          "enum": [
+            "none",
+            "read_remaining_sources",
+            "regrant_source",
+            "retry_later",
+            "retry_or_report"
+          ],
+          "description": "UC-016: the closed next-step code for the owner's outcome; absent while the task is not finished"
         }
       }
     },
