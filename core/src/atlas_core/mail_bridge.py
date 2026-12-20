@@ -27,6 +27,11 @@ from .loopback_bridge import handler_for
 Messages = Callable[[], list[dict[str, Any]]]
 
 
+def _first(params: dict[str, list[str]], key: str, default: str | None = None) -> str | None:
+    values = params.get(key) or []
+    return values[0] if values else default
+
+
 class MailBridge:
     def __init__(self, messages: Messages, index: mail_search.AttachmentIndex | None, port: int = 0) -> None:
         self.messages = messages
@@ -44,14 +49,14 @@ class MailBridge:
         self._server.server_close()
 
     def search(self, params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
-        query = (params.get("q") or [""])[0]
-        sort = (params.get("sort") or ["date"])[0]
-        descending = (params.get("desc") or ["1"])[0] != "0"
+        query = _first(params, "q", "") or ""
+        sort = _first(params, "sort", "date") or "date"
+        descending = _first(params, "desc", "1") != "0"
         filters = mail_search.Filters(
-            since=(params.get("since") or [None])[0],
-            until=(params.get("until") or [None])[0],
-            sender=(params.get("sender") or [None])[0],
-            with_attachments=(params.get("attachments") or ["0"])[0] == "1",
+            since=_first(params, "since"),
+            until=_first(params, "until"),
+            sender=_first(params, "sender"),
+            with_attachments=_first(params, "attachments", "0") == "1",
         )
         try:
             messages = self.messages()

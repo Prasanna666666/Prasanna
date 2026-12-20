@@ -47,3 +47,9 @@ The figures below are the 25 November record. Current counts must come from the 
 - Never write that a feature is "not verified" because it has not run on the Mac. The Mac run is for the final app only, and the owner has said so.
 - Report only what was actually run: the tests that passed here (name them and their counts), and any real service, real website or real device check that was actually attempted and failed or is still outstanding.
 - Do not add "Mac not verified" caveats to requirements, status or docs. Remove any that exist when you touch those lines.
+
+## Owner rule (20 Dec 2026): every change gets an end-to-end document update
+- Every source, test, data or docs change must update every document it affects, end to end, in the same commit: the acceptance register and its scoring revision where evidence changes, `core/docs/STATUS.md`, `core/docs/PROGRESS_TRACKER.md`, `core/docs/PR_AND_CI_STATUS.md`, `core/docs/FULL_SUITE_LAST.txt` when a full run is recorded, the handover (`docs/genesis/HANDOVER.md`), and any feature or requirement document the change touches.
+- Regenerate the generated documents (`python3 scripts/progress.py --update`, `python3 core/scripts/progress.py --update`, `python3 scripts/status_counts.py`) and run `core/tests/test_progress_tracker.py` before committing.
+- Report the latest numbers after each change: test counts actually run, implementation and review completion, and the hosted check state for the head.
+- No architect is active. The owner owns the register, verdicts and sign-off.

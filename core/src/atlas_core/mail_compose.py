@@ -180,7 +180,12 @@ def register_send(gateway: ActionGateway, sender: Sender = mac_send) -> None:
     """Register `mail.send`. Each send needs the owner's approval for its exact recipients, subject and body, once."""
 
     def handler(payload: dict[str, Any]) -> dict[str, Any]:
-        checked = check_message(payload.get("to"), payload.get("subject"), payload.get("body"))
+        to, subject, body = payload.get("to"), payload.get("subject"), payload.get("body")
+        checked = check_message(
+            list(to) if isinstance(to, list) else [],
+            subject if isinstance(subject, str) else "",
+            body if isinstance(body, str) else "",
+        )
         return sender(checked["to"], checked["subject"], checked["body"])
 
     gateway.register(ActionSpec(ACTION, frozenset({"external_send"}), handler))

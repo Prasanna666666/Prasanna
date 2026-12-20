@@ -140,7 +140,8 @@ def extract(raw: bytes) -> list[Attachment]:
         if disposition != "attachment" and ctype in ("text/plain", "text/html"):
             continue  # the body, already searched as body text
         name = part.get_filename() or "(unnamed)"
-        payload = part.get_payload(decode=True) or b""
+        decoded = part.get_payload(decode=True)
+        payload = decoded if isinstance(decoded, bytes) else b""
         if len(payload) > MAX_ATTACHMENT_BYTES:
             result.append(Attachment(name, "not_searched", "too_large"))
             continue

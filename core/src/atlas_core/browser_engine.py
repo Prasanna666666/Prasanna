@@ -111,8 +111,9 @@ class PlaywrightBrowser:
         args = ["--no-sandbox"] if no_sandbox else []
         self.pins = dict(pins or {})  # host -> the public address the Core checked: connections go to that address and nowhere else
         self._browser = self._pw.chromium.launch(headless=True, executable_path=executable, args=args)
+        state_arg: Any = session_state  # a storage_state dict from the owner's encrypted pass, or None
         self._context = self._browser.new_context(
-            accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=session_state
+            accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=state_arg
         )
         self._context.route("**/*", self._gate)
         self._fresh_page()

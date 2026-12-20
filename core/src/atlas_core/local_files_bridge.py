@@ -14,6 +14,7 @@ import threading
 from datetime import UTC, datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 from .loopback_bridge import handler_for
 
@@ -37,7 +38,8 @@ class LocalFilesBridge:
         self._server.server_close()
 
     def listing(self) -> dict:
-        files, truncated = [], False
+        files: list[dict[str, Any]] = []
+        truncated = False
         for path in sorted(self.folder.rglob("*")):
             relative = path.relative_to(self.folder)
             if any(part.startswith(".") for part in relative.parts) or path.is_symlink() or not path.is_file():

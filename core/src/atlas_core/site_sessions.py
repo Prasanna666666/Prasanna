@@ -191,7 +191,7 @@ def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing ch
                 raise SessionError("sign_in_not_finished") from None
             if not state.get("cookies") and not state.get("origins"):
                 return False
-            save(root, site, state, key)
+            save(root, site, dict(state), key)
             return True
         finally:
             with contextlib.suppress(Exception):
