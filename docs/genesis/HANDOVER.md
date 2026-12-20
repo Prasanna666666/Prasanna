@@ -1,6 +1,6 @@
 # Atlas — current handover
 
-- **Current local checkpoint:** 2026-12-19
+- **Current local checkpoint:** 2026-12-20
 - **Historical PR snapshot below:** 2026-11-25
 - **Repository:** `Prasanna666666/Prasanna`
 - **Working branch:** `genesis-stage2-foundation`
@@ -63,7 +63,7 @@ The following status distinctions are mandatory:
 - WP3.1 API 1.1 contract/specification was accepted for its exact scope at `800d13743f6cf4ce0ab87b4b8e098d441e459a56`; the API 1.1 contract was subsequently implemented and is served additively by WP3.4 (the 1.0 contract remains frozen). See `core/docs/CONTRACT_1_1.md`.
 - WP3.2 document-only vertical path was accepted for its exact scope at `ad6e59bcb6fb5d6124ac56ea419f8330dc913e4c`. Its accepted scope and limitations remain as recorded in `core/docs/WP3_2_DOCUMENTS.md`.
 - The current criterion-level matrix in `core/docs/STAGE3_ACCEPTANCE.md` records criteria 2, 7 and 8 as PARTIAL with open findings. Stage 3 itself is **not accepted**. The separate final-stage gates F-4, F-11, F-12 and F-13 remain unmet, unwaived and release-blocking. Use the acceptance matrix, not broad summary wording in older handover snapshots, for criterion status.
-- Stage 4–8 code/documentation work is present on this same branch by owner direction, but it is not architect-reviewed or accepted. Presence on the branch must not be described as completed, released or owner-verified functionality; see `core/docs/STAGES_4_TO_8.md`.
+- Stage 4–8 code/documentation work is present on this same branch by owner direction, but it is not accepted. Presence on the branch must not be described as completed, released or owner-verified functionality; see `core/docs/STAGES_4_TO_8.md`.
 - Exact source/test snapshot CI run `45577911258` is queued for `35d41c800046ca3042991134f66bece7611191cc` (16 jobs); all jobs remained queued at last check. Later commits are documentation-only. No pass is claimed until the run completes; refresh the live head before resuming.
 - General-purpose browser/app automation is documented as a Stage 6 target architecture, not a Stage 3 completion claim. Playwright is a recommendation, not an adopted runtime dependency; OpenClaw is not adopted.
 
@@ -79,7 +79,7 @@ The existence of iOS source files does not prove secure worldwide access, offlin
 2. **Remaining review threads:** 7 of 127 remain unresolved: three sandbox least-privilege/security residuals (release-blocking) and four code/test patches awaiting CI (exact arithmetic, API 1.1 open-map boundary, connector reversible-action compensation, full Keychain test inventory). Current review snapshot: 120 resolved, 7 unresolved; 6 unresolved anchors are outdated and 1 is current.
 3. **Full conformance trace:** the canonical docs and known cross-document contradictions are substantially reconciled, but a certified row-by-row trace of every PRD requirement, all use cases, integrations, screens and all 283 changed paths is not complete. Continue from `IMPLEMENTATION_CONFORMANCE.md`; do not infer coverage from file presence or old path counts.
 4. **Outstanding implementation findings:** ATLAS-CORE-092, ATLAS-CORE-083/084, browser worker isolation, Action Gateway durability, egress residuals, currency precision, app cancellation/undo and accessibility patches pending CI, plus mobile/relay findings still need exact-head dispositions. See `DEFECT_REGISTER.md`.
-5. Keep Stage 3 NOT ACCEPTED and Stages 4–8 not architect-reviewed/accepted. Do not merge, close the PR, waive release gates or claim owner acceptance without explicit authority.
+5. Keep Stage 3 NOT ACCEPTED and Stages 4–8 not accepted. Do not merge, close the PR, waive release gates or claim owner acceptance without explicit authority.
 
 ## Change-control rules
 
@@ -196,7 +196,7 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 - Updated the Core README to describe current Core/API/runtime and acceptance boundaries; corrected app and iOS READMEs; corrected the backup.py module inventory; documented branch-wide recovery limits; and recorded the owner-authorised bounded implementation exception in DELIVERY_PROTOCOL.md.
 - Additional app fixes: Stop requested before Core returns the new task ID is queued against that new task; failed Undo preserves the action handle and shows an error unless Core confirms done. Added helper tests. Accessibility UI test now waits for Welcome/Home and no longer suppresses contrast failures using pixel extrema. Exact-head CI pending.
 - Latest source/test snapshot observed: `35d41c800046ca3042991134f66bece7611191cc`; latest PR head before this note: `2d40ecf5bed5efee16761c7b973ad058e70d1dec`; PR #8 open/draft/unmerged; 285 changed paths; 127 review threads (120 resolved, 7 unresolved: 3 sandbox least-privilege residuals, 4 code/test findings awaiting CI). CI run 45577911258 is queued with 16 jobs; no pass claimed.
-- Remaining work is not cosmetic: exact-head CI and failure triage; a defensible least-privilege macOS sandbox; ATLAS-CORE-092, ATLAS-CORE-083/084, ATLAS-SEC-016, ATLAS-ACT-019, ATLAS-CONN-025, egress residuals, currency semantics, and remote-phone defects; AppModel integration/owner UX verification; and final row-by-row audit of every changed path. Stage 3 remains NOT ACCEPTED; Stage 4–8 not architect-reviewed/accepted.
+- Remaining work is not cosmetic: exact-head CI and failure triage; a defensible least-privilege macOS sandbox; ATLAS-CORE-092, ATLAS-CORE-083/084, ATLAS-SEC-016, ATLAS-ACT-019, ATLAS-CONN-025, egress residuals, currency semantics, and remote-phone defects; AppModel integration/owner UX verification; and final row-by-row audit of every changed path. Stage 3 remains NOT ACCEPTED; Stage 4–8 not accepted.
 
 
 ## Final restart checkpoint — 2026-11-25
@@ -206,7 +206,7 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 - Exact source/test snapshot CI run `45577911258` is queued with 16 jobs. All jobs are still queued; no pass/failure is yet available. Do not close the four pending code/test threads until the run completes and the exact job results are inspected.
 - The 285-path inventory is classified: 65 documentation/README paths (28 core docs, 33 Genesis docs, four project READMEs), 132 Core source/test paths, 61 macOS app source/test/project paths, 7 iOS source/test/project paths, 14 Core contract/client/bench/eval/tool/config paths, 2 shared-kit paths, 3 scripts and 3 root/workflow/config files. This is a path-family inventory, not a claim that all 285 files have had line-by-line semantic review.
 - Canonical active documentation has been reconciled and all registered use cases have a first-pass matrix. Historical archives remain historical. The full 285-path source/test semantic audit, AppModel-level integration tests, owner walkthrough and release acceptance remain incomplete.
-- Restart instructions: refresh PR head/threads/CI; inspect run 45577911258 and all 16 jobs; fix failures; re-run on the resulting source/test head; re-review the four code/test findings; keep three sandbox findings open until a defensible least-privilege design or explicit residual-risk decision; continue ATLAS-CORE-092/083/084, SEC-016, ACT-019, CONN-025, egress, currency and mobile findings. Stage 3 remains NOT ACCEPTED; Stages 4–8 remain not architect-reviewed/accepted.
+- Restart instructions: refresh PR head/threads/CI; inspect run 45577911258 and all 16 jobs; fix failures; re-run on the resulting source/test head; re-review the four code/test findings; keep three sandbox findings open until a defensible least-privilege design or explicit residual-risk decision; continue ATLAS-CORE-092/083/084, SEC-016, ACT-019, CONN-025, egress, currency and mobile findings. Stage 3 remains NOT ACCEPTED; Stages 4–8 remain not accepted.
 
 
 ## Post-checkpoint source-comment reconciliation — 2026-11-25
@@ -302,9 +302,9 @@ Owner directed finalisation of development throughput improvements. Follow [DELI
 - Restore fixes for ATLAS-BACKUP-080/081 use an owned disposable directory for the drill and validate the on-disk KDF and decrypted key-bundle shapes. The tests cover preserving an owner-provided empty directory, refusing a nonempty directory, and returning content-free errors for malformed metadata and key bundles. Six focused backup/marker cases, Core Ruff and mypy passed locally on Linux. The full integration suite needs hosted CI because the local executor denies the Core's Unix socket; verify the exact candidate there before closing findings. The real target-Mac restore remains unverified.
 - Continue on this draft PR: finish developer-side confinement and remaining independent review. The approved signed production model and real-Mac installation, permissions, Mail, accessibility, performance and recovery checks remain release gates. Use the [owner checklist](../../core/docs/OWNER_ACCEPTANCE_CHECKLIST.md); do not conflate an archive upload with product acceptance.
 
-## Current state (20 Dec 2026, updated by Claude; pending architect review)
+## Current state (20 Dec 2026)
 - Mail, sign-in, browser and desktop work since the earlier restart point is recorded in `core/docs/WEB_SEARCH_REQUIREMENTS.md` (R21–R34), with tests and status there.
 - Live status (counts, test totals, PR and hosted CI): `core/docs/STATUS.md`, `core/docs/PROGRESS_TRACKER.md`, `core/docs/PR_AND_CI_STATUS.md`.
 - Acceptance register (`core/docs/acceptance_register.json`) and its scores are unchanged: scores stay pinned to revision `3717bed` until the baseline is agreed.
-- The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged. Architect review of that exception is pending.
-- Open for architect review: the acceptance evidence for R21–R34.
+- The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged.
+- Open: R21–R34 are built and tested here on synthetic data; they are not yet scored in the acceptance register.

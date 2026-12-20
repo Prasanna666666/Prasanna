@@ -1,7 +1,7 @@
 # Atlas review and implementation tracker
 
-One versioned **final-product acceptance register** (`core/docs/acceptance_register.json`) and one headline pair, scored by the rules both
-the implementer (Claude) and the architect (Codex) agreed on PR #8 ([comment 7226542434](https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7226542434)).
+One versioned **final-product acceptance register** (`core/docs/acceptance_register.json`) and one headline pair, scored by the rules agreed on PR #8 with
+the former architect (Codex); no architect is active (owner, 20 Dec 2026) ([comment 7226542434](https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7226542434)).
 The first Mac release checks are mapped into the same register as MAC-01 to MAC-20, so the milestone is a subset, not a separate score.
 
 - **Implementation readiness** = earned points / every criterion. A criterion earns 1 when all its required checks pass with traceable
@@ -13,7 +13,7 @@ The first Mac release checks are mapped into the same register as MAC-01 to MAC-
   aggregate and boundary rows are listed and excluded from both scores. A reopened criterion loses implementation and review credit. Mandatory blockers and owner sign-off are reported separately: release approval needs
   every mandatory criterion passing and the owner's sign-off, whatever the percentages say.
 
-Neither number is an acceptance. Codex owns the verdicts and the score reconciliation; Claude owns fixes and evidence; the owner signs off.
+Neither number is an acceptance. As of 20 Dec 2026 the owner owns the register, the verdicts and the sign-off; Claude maintains the evidence and the calculator. The Codex verdicts recorded to date stand as history. No new reviewer verdicts are recorded until the owner decides otherwise.
 
 ## Current measure
 
