@@ -1,5 +1,7 @@
 # ADR G-O17 — macOS/iOS Application Runtime and Core API Boundary
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. This ADR's application-layer decision (Swift/SwiftUI for the Mac and iOS apps) no longer applies to the Mac; the product is the feature set in `docs/REQUIREMENTS.md`, served by the local website. The Core API boundary and the iOS direction are unchanged here. Whether this ADR is marked superseded is an owner decision (recorded in the audit file).
+
 **Status:** ACCEPTED BY OWNER — 2026-11-20  
 **Stage 2 authority:** AUTHORISED BY OWNER — 2026-11-20; ChatGPT package-acceptance gate waived by owner  
 **Decision owner:** Atlas owner  

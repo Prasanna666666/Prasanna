@@ -453,6 +453,8 @@ The design must not assume a single screenshot-sized window.
 
 ### Photo archive search
 
+> Note (20 Dec 2026): this subsection describes the Mac Photos library, which is dropped with the Mac app. It is kept as the design record; the current photo search is the local website's file-name search (REQUIREMENTS PHO-01 to PHO-03).
+
 The metadata browser keeps its disclosed bounded recent snapshot. To search wider, enter visual topic words and explicitly use **Scan all available local photos**. The scan covers matching still images visible under the current Photos permission and does not download items from iCloud. It shows progress and separate checked/matched counts, can be stopped, and clears results when permission or the monitored library changes. Opening a result rechecks the exact opaque item and UTC second rather than falling back to a recently listed photo.
 
 **Keep encrypted topics for faster full scans** is off by default. With full Photos access and explicit opt-in, Atlas stores Vision's suggestions locally against the precise asset revision, with no raw pixels, location metadata or Photos identifiers. Reused, new and unsaved counts are named. Restricted photo access can scan available photos without saving an index. Delete saved photo topics erases the derived data without editing Photos. Permission loss retires the grant-bound key; a replaced grant cannot recover earlier topics.
@@ -473,7 +475,7 @@ Accessibility is a release requirement, not polish:
 
 Mac setup keeps Continue outside the scrollable choices so it is reachable in a short window and at larger text sizes. In the workspace, the Go menu lists all current areas; Command-1 through Command-6 use sidebar order and Command-Shift-L focuses the unsent question. These commands do not bypass setup, permission review or approvals. The question controls reflow at accessibility sizes and VoiceOver can focus Evidence or individual buttons without collapsing them into informational text. On iPhone, the pairing form announces validation and keeps paste available without camera access. The inactive app's privacy cover also hides underlying content from accessibility and interaction.
 
-The Mac UI tests exercise keyboard focus and the first screen in both appearances; the phone UI tests exercise pairing validation and the largest text size. These checks do not replace manual VoiceOver on both devices, full audit coverage of the application, or native measurements and supported-region evidence.
+The Mac app and its UI tests were removed on 20 Dec 2026. No accessibility audit of the local website (`core/tools/atlas_web.py`) is recorded; accessibility is tracked as PRD-Q06 in `docs/REQUIREMENTS.md`.
 
 Claude must run automated accessibility checks where available and complete a manual VoiceOver/keyboard walkthrough on a real Mac. A passing build is not an accessibility audit.
 

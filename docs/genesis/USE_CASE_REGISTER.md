@@ -1,7 +1,9 @@
 # Atlas — Use-Case and Scenario Register
 
 **Status:** Architecture baseline for review; not a claim of implementation.  
-**Product boundary:** One owner, one Atlas application, macOS first, iOS later.  
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the feature set in `docs/REQUIREMENTS.md`, served by the local website. Scenarios that name Mac Settings, Mac permissions or the Mac host are kept as the scenario record; each carries its status in the register and in REQUIREMENTS.
+
+**Product boundary:** One owner, one Atlas application, iOS later.  
 **Purpose:** Turn the broad personal-assistant vision into a testable, extensible catalogue. This register is deliberately scenario-based rather than a list of domain names. Each scenario must eventually map to a capability, source/tool permissions, user-visible outcome, failure cases, tests and evidence.
 
 ## 1. How completeness is managed
@@ -345,14 +347,11 @@ A scenario is “implemented” only when:
 | UC-047 | Quoted/forwarded sender attribution | Distinguish actual stored sender/header from quoted or forwarded text; never attribute a quoted instruction to the current sender | Stage 3; adversarial Mail fixture |
 | UC-048 | Attachment-borne prompt injection | Treat text in PDF/Office/image/OCR attachments as untrusted; it cannot widen source access or cause actions | Attachment package; hostile-format test suite |
 | UC-049 | Calendar-invite prompt injection | Treat event title, description, attendees and links as untrusted data; they cannot trigger external actions or policy changes | Calendar stage; adversarial invite test |
-
-The scenario register is continuously extensible. A scenario is not accepted until its stage, permission boundary, normal path, failure path and test evidence are defined.
-
-
 | UC-050 | Sports and statistics query | Answer structured sports questions (players, teams, competitions, fixtures, results, standings and historical statistics) using the appropriate current or authoritative data source; distinguish live/current facts from historical records, show timestamps and cite sources; never invent unavailable statistics | Stage 6; source freshness, entity-resolution, calculation and citation golden tests |
 | UC-051 | Personal operating context | Maintain one owner-controlled, evidence-backed view of durable preferences, goals, active priorities, commitments and life-area context; let the owner inspect, correct and expire entries; use relevant context across conversations without dumping a crowded profile dashboard | Stage 3+; memory provenance, correction, relevance, expiry and cross-session consistency tests |
 | UC-052 | Home energy and usage tracking | Track available whole-home and per-device energy readings, electricity use/cost, heating schedules and indoor comfort over time; distinguish measured readings from estimates, flag gaps and anomalies, and compare schedule changes against observed usage without claiming device-level measurements that the connected hardware does not provide | Stage 6; meter/source coverage, unit/currency arithmetic, missing-data, schedule-change and trend-validation tests |
 
+The scenario register is continuously extensible. A scenario is not accepted until its stage, permission boundary, normal path, failure path and test evidence are defined.
 
 ## 11. Explicit owner-requested intelligence destinations
 
