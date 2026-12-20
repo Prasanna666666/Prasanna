@@ -60,7 +60,7 @@ class ConsentService:
 
     def state(self) -> dict[str, Any]:
         try:
-            return self._access.consent_state()
+            return self._access.consent_state()  # UC-L01: the closed codes the Get Started screen explains
         except StoreCorrupt:
             raise CoreError("internal_error") from None
 

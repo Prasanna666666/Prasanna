@@ -78,7 +78,11 @@ def test_a_fresh_install_enables_nothing_and_everything_is_denied(env):
     decision, token = env.decision(DOCS)
     assert token is None and decision["reason_code"] == "no_grant"
     state = env.access.consent_state()
-    assert state == {"grants": [], "sources": [{"source_type": DOCS, "os_access": UNKNOWN}, {"source_type": MAIL, "os_access": UNKNOWN}]}
+    assert state == {
+        "grants": [],
+        "sources": [{"source_type": DOCS, "os_access": UNKNOWN}, {"source_type": MAIL, "os_access": UNKNOWN}],
+        "explanation": {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"},
+    }
     validate("ConsentState", state, version="1.1")  # the owner-facing shape is the 1.1 shape (not served)
 
 

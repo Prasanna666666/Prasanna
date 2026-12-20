@@ -20,6 +20,10 @@ from .policy import PermissionRevoked, PolicyEngine
 from .rules import Rules, load_rules
 
 GRANTED, MISSING, UNKNOWN = "granted", "missing", "unknown"  # the 1.1 ConsentState.os_access values
+# UC-L01: how Atlas handles the owner's data, as closed codes the Get Started screen explains in plain language. Part of every ConsentState.
+GET_STARTED_EXPLANATION = {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"}
+# UC-L01: how Atlas handles the owner's data, as closed codes the Get Started screen explains in plain language. Part of every ConsentState.
+GET_STARTED_EXPLANATION = {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"}
 MAX_EVIDENCE_AGE = timedelta(seconds=30)
 
 
@@ -166,4 +170,4 @@ class SourceAccess:
             if source_type in latest:
                 row["system_revocation_id"] = latest[source_type]
             sources.append(row)
-        return {"grants": grants, "sources": sources}
+        return {"grants": grants, "sources": sources, "explanation": dict(GET_STARTED_EXPLANATION)}
