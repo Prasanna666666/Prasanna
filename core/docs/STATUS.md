@@ -1,0 +1,32 @@
+# Status counts
+
+Latest commit: `f2080b76` Status: record the photo index and label tests against 16dff7dc in the register; regenerat
+Generated: 2026-12-20 07:30 UTC by `scripts/status_counts.py` (run after every commit).
+
+| Count | Number | Note |
+|---|---:|---|
+| Requirements (register criteria) | 232 | 218 in scope |
+| Designs (UI spec sections) | 14 | `docs/genesis/UI_UX_SPECIFICATION.md` |
+| Tests (test functions, whole core) | 2698 | counted, not run |
+| Tests run: website modules | 106 | 105 pass, 0 fail, 1 skip (run now) |
+| Tests run: full core suite | — | not recorded yet |
+| Features (website) | 17 | listed below |
+
+Website features:
+1. Document search (all words on one line, size and type limits)
+2. Document upload (.txt, .md, .pdf, .docx; 20 MB limit)
+3. Sign-in link and local-only server (127.0.0.1)
+4. Photo search by file name
+5. Photo filter by date
+6. Photo filter by file type
+7. Photo place from GPS (nearest city)
+8. Words written inside pictures (OCR)
+9. Visual guess (ranked, CLIP)
+10. Duplicate photos (same bytes)
+11. Events (same day and place)
+12. Albums by folder
+13. Owner labels and label filter
+14. Photo library: full scan with progress and stop
+15. Library summary (counts, years, types, places)
+16. Proposed albums (proposals only)
+17. Query language (AND, OR, groups, -exclude, phrases, word*)
