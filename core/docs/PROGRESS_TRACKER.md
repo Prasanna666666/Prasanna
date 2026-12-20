@@ -25,7 +25,7 @@ not match it. A read-only commit check (`--hook`, Claude Code PreToolUse) refuse
 
 Mandatory criteria not yet passing: **189** of 218. Owner sign-offs recorded: 0. Excluded from both scores: 6 aggregate, 2 boundary, 6 out-device.
 
-Record structure validated by the calculator: 218 of 218 scored criteria carry no flag. Human verification of the linked evidence is separate: it is Codex's recorded verdicts (35).
+Record structure validated by the calculator: 216 of 218 scored criteria carry no flag. Human verification of the linked evidence is separate: it is Codex's recorded verdicts (35).
 
 | Part of the register | Criteria | Implementation | Review |
 |---|---:|---:|---:|
@@ -41,6 +41,10 @@ First Mac milestone view (criteria tagged first-mac): implementation 14/19 (73.7
 Supporting inventory (git-tracked): 602 source files, 121,375 lines, 6938 functions; 437 test files, 4123 test functions. Whole-product line and function review coverage: **unmeasured** (reviewed ranges are recorded per batch from 17 batch record(s); no defensible whole-product numerator yet).
 
 Open owner decisions (recorded separately, not criteria): DEC-PUBLIC-SEARCH.
+
+Flags (2, scored 0 and kept in the denominator):
+- PRD-4-08: evidence is for 3d66805, not the scored revision 3717bed
+- UC-026: evidence is for 3d66805, not the scored revision 3717bed
 <!-- measure:end -->
 
 ## Register v0.4: withdrawn
