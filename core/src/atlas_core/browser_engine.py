@@ -1,6 +1,6 @@
 """The real browser engine behind the `Browser` seam (Stage 6; TARGET_ARCHITECTURE 20): a local Playwright Chromium in its OWN process, with nothing of the Core's.
 
-* **Isolated.** `WorkerBrowser` starts `python -m atlas_core.browser_worker` with a scrubbed environment (no Keychain item, key, token or home path of the Core), talks to it over a pipe in JSON lines, bounds every
+* **Isolated.** `WorkerBrowser` starts `python -m atlas_core.browser_worker` with a scrubbed environment (only the variables in SAFE_ENV: no Keychain item, key, token or Core data path; HOME is passed only because Chromium needs it), talks to it over a pipe in JSON lines, bounds every
   call with a timeout and kills the worker if it does not answer. The worker holds no Core state and no secret; a fresh, empty browser context is made for every worker and nothing is persisted (no profile, no
   cookies kept, no downloads).
 * **Narrow.** Every request the page makes (the page itself, redirects, images, scripts, frames) is checked against the allowed hosts and schemes and aborted otherwise, so a page cannot pull in or send anything
