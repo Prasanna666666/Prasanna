@@ -230,29 +230,31 @@ def _ocr_for(folder: Path, photo: Photo, cache: dict) -> list[str]:
     return entry["ocr"]
 
 
-def fast_content_search(folder: Path, query: str, limit: int = 20, **filters) -> list[tuple[str, float]]:
+def fast_content_search(folder: Path, query: str, limit: int = 20, save: bool = False, **filters) -> list[tuple[str, float]]:
     """Ranked CLIP matches using the saved cache: a photo is embedded once, then each search only compares saved numbers."""
     import numpy as np
 
     photos = search(folder, **filters).photos
     if not photos or not query.strip():
         return []
-    cache = load_cache(folder)
+    cache = load_cache(folder) if save else {}
     vectors = _clip_vectors(folder, photos, cache)
     text = np.asarray(next(iter(_clip_text().embed([query]))), dtype=float)
     matrix = np.asarray([vectors[p.digest] for p in photos], dtype=float)
     scores = matrix @ text / (np.linalg.norm(matrix, axis=1) * np.linalg.norm(text) + 1e-12)
-    save_cache(folder, cache, {p.digest for p in search(folder).photos})
+    if save:
+        save_cache(folder, cache, {p.digest for p in search(folder).photos})
     ranked = sorted(zip((p.file for p in photos), scores.tolist(), strict=True), key=lambda pair: pair[1], reverse=True)
     return [(name, round(score, 3)) for name, score in ranked[:limit]]
 
 
-def fast_text_search(folder: Path, text: str, **filters) -> list[Photo]:
+def fast_text_search(folder: Path, text: str, save: bool = False, **filters) -> list[Photo]:
     """Photos whose written text contains every word of `text`, using saved OCR results (each photo is read once)."""
     photos = search(folder, **filters).photos
-    cache = load_cache(folder)
+    cache = load_cache(folder) if save else {}
     hits = [p for p in photos if any(matches(text, line) for line in _ocr_for(folder, p, cache))]
-    save_cache(folder, cache, {p.digest for p in search(folder).photos})
+    if save:
+        save_cache(folder, cache, {p.digest for p in search(folder).photos})
     return hits
 
 

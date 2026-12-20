@@ -153,12 +153,12 @@ def test_the_saved_cache_is_reused_and_pruned_when_a_photo_is_deleted(tmp_path, 
 
     monkeypatch.setattr(ap, "_clip_image", Fake)
     monkeypatch.setattr(ap, "_clip_text", FakeText)
-    ap.fast_content_search(tmp_path, "red")
+    ap.fast_content_search(tmp_path, "red", save=True)
     assert len(calls) == 3
-    ap.fast_content_search(tmp_path, "red")
+    ap.fast_content_search(tmp_path, "red", save=True)
     assert len(calls) == 3  # second search reuses the saved numbers
     (tmp_path / "c0.png").unlink()
-    ap.fast_content_search(tmp_path, "red")
+    ap.fast_content_search(tmp_path, "red", save=True)
     assert len(ap.load_cache(tmp_path)) == 2  # the deleted photo's saved data is gone
     assert not any(p.name.startswith(".") for p in tmp_path.glob("c*"))
 

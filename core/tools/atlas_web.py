@@ -2,7 +2,7 @@
 
 Serves on 127.0.0.1 only. Sign-in is a random token printed at start; open the printed link once and the browser keeps it in a cookie.
 Your documents stay in a folder on this machine (default ./atlas-docs); the search index lives in a temporary folder and is rebuilt at each start.
-Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [--samples]
+Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [--save-topics]
 """
 
 from __future__ import annotations
@@ -41,8 +41,8 @@ def safe_name(raw: str) -> str | None:
 class Site:
     """The owner's document folder. Search reads the files each time (no index, no cache), so the folder is the only state."""
 
-    def __init__(self, docs: Path) -> None:
-        self.docs, self.lock = docs, threading.Lock()
+    def __init__(self, docs: Path, save_topics: bool = False) -> None:
+        self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
         self.token = secrets.token_urlsafe(16)
 
     def add(self, name: str, data: bytes) -> None:
@@ -105,10 +105,10 @@ def render_photos(site, query: dict) -> bytes:
     filters = {"since": first("since"), "until": first("until"), "kind": first("kind")}
     result = photo_search(site.docs, first("q"), **filters)
     if first("text"):
-        found = fast_text_search(site.docs, first("text"), **filters)
+        found = fast_text_search(site.docs, first("text"), save=site.save_topics, **filters)
         result.photos = [p for p in result.photos if p.file in {f.file for f in found}]
     if first("what"):
-        ranked = dict(fast_content_search(site.docs, first("what"), limit=20, **filters))
+        ranked = dict(fast_content_search(site.docs, first("what"), limit=20, save=site.save_topics, **filters))
         result.photos = sorted((p for p in result.photos if p.file in ranked), key=lambda p: ranked[p.file], reverse=True)
     sections = []
     for album, photos in photo_albums(result.photos).items():
@@ -218,11 +218,11 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
-    parser.add_argument("--samples", action="store_true", help="also load the synthetic sample documents")
+    parser.add_argument("--save-topics", action="store_true", help="opt in: save visual and text-in-picture data in .atlas-cache (faster repeat searches)")
     options = parser.parse_args()
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
-    site = Site(docs)
+    site = Site(docs, save_topics=options.save_topics)
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")
