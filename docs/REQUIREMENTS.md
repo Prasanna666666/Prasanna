@@ -28,13 +28,13 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Photos and documents | 14 | 8 | 3 | 3 | 0 | 0 |
 | Product and experience | 42 | 3 | 14 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
-| Research, web and sports | 11 | 2 | 8 | 0 | 1 | 0 |
+| Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 7 | 1 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **67** | **53** | **82** | **3** | **6** |
+| **All** | **211** | **68** | **52** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **67** of 205.
+In scope (excluding Dropped): **205**. Built: **68** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -169,7 +169,7 @@ In scope (excluding Dropped): **205**. Built: **67** of 205.
 | WEB-01 | Research, web and sports | Public web research is off by default behind two gates (`CoreConfig.egress` and `CoreConfig.live_network`) | Feature requirement (built and tested here) | Built | `core/tests/test_egress.py`; `core/tests/test_research_boundary.py`, `core/tests/test_x_timeline.py`, `core/tests/test_research_settings_module.py` code: `core/src/atlas_core/egress.py`, `core/src/atlas_core/events.py`,, `core/src/atlas_core/research_settings.py`, `core/src/atlas_core/x_timeline.py`|  |
 | WEB-02 | Research, web and sports | Public secure sites: https on 443 to public addresses only; private, loopback and link-local addresses refused | Feature requirement (built and tested here) | Built | `core/tests/test_site_profiles.py`, `core/tests/test_egress.py`, `core/tests/test_web_forms.py` code: `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/egress.py`, `core/src/atlas_core/site_profiles.py`, `core/src/atlas_core/site_sessions.py`,, `core/src/atlas_core/web_forms.py`| Built, not enabled |
 | WEB-03 | Research, web and sports | Public web research on the real Internet | Feature requirement (built and tested here) | Blocked |  | Needs the owner's search service address; not exercised |
-| UC-L07 | Research, web and sports | When the internet is unavailable, local capabilities continue and web-dependent parts are marked unavailable. | Use cases (use-case register) | Partly built | `core/tests/test_egress.py` code: `core/src/atlas_core/egress.py` |  |
+| UC-L07 | Research, web and sports | When the internet is unavailable, local capabilities continue and web-dependent parts are marked unavailable. | Use cases (use-case register) | Built | `core/tests/test_offline.py`; `core/tests/test_egress.py` code: `core/src/atlas_core/egress.py` | A DNS outage or a failed connection is a typed unavailable result with no error text in the answer or the audit; local memory still answers while the web part is unavailable (test_offline.py). |
 | UC-003 | Research, web and sports | For a current fact, search the public web when useful, cite dated sources and separate web facts from personal facts. | Use cases (use-case register) | Partly built | `core/tests/test_egress.py` code: `core/src/atlas_core/egress.py` |  |
 | UC-022 | Research, web and sports | Search current public information, compare primary sources, and build cited learning or decision briefs. | Use cases (use-case register) | Partly built | `core/tests/test_web_task.py`, `core/tests/test_wikipedia_workflow_module.py` code: `core/src/atlas_core/web_task.py`,, `core/src/atlas_core/wikipedia_workflow.py`|  |
 | UC-053 | Research, web and sports | A personalised, source-linked news briefing on AI, technology and science, with announcement, analysis and rumour kept apart and duplicates removed. | Use cases (use-case register) | Partly built | `core/tests/test_news_desk.py` code: `core/src/atlas_core/news_desk.py` | The news desk is built; duplicate detection and attribution tests are not verified against live feeds. |
