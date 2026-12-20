@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Architecture: layers
 
 Everything reusable lives in the common layer. An app holds only what is specific to it.

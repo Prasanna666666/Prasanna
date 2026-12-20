@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Reconciliation of every defect and open item
 
 Status words: **FIXED** (changed, and a test fails if the defect returns), **PARTIALLY FIXED**, **OPEN**, **NOT REPRODUCED**. "Mutation check" means I put the defect back into the code (one line) and ran the named test: DETECTED = it failed. Where I did not do that, the column says **not mutation-checked**: the test may still be real, but it was not proven to bite. Line numbers are from commit `0761872`+ (the head of this review round).

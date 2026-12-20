@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Claude review notes on PR #6
 
 Reviewed head (full SHA): `cc06e92097736d81a1ea0b64f5a603555a183bb7` (branch `atlas`). Code is unchanged from `97d5e29`; the commits after it change only `docs/`.

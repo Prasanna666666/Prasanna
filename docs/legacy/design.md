@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Design
 
 The longer decision log is `docs/decisions.md`; the layer map is `docs/architecture.md`. This page is the review-friendly summary, with the data flows and the safety design in one place.

@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Comment tracker
 
 One place for every review comment, whoever wrote it, and what became of it. **Rule:** every review the owner pastes gets rows here in the same session; a row is updated when its status changes; nothing is dropped. Reviewers (ChatGPT, Gemini) cannot post on GitHub; the owner pastes their reviews and the author posts the replies as PR comments (links below).

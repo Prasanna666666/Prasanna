@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Testing
 
 Everything below was run on this branch (head of the pull request), in **fresh Python 3.11 environments** installed exactly as CI installs them, plus the browser checks against the running apps with invented data. Nothing here is copied from an earlier run.

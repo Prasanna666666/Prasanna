@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # UI review
 
 All screenshots are of the real apps running locally with **invented data** (an "Example Employer", "Alex Example", dummy shops, dummy documents). No real personal data appears anywhere. The AI model was not running, so the assistant shows "AI model not running"; chat answers are not shown.
@@ -9,36 +11,36 @@ Generated with Playwright at 1280×900 (desktop), 1280×900 dark, and 390×844 (
 ## Desktop, light
 
 ### UI-1 Overview
-![Overview](screenshots/01-overview.png)
+![Overview](../screenshots/01-overview.png)
 
 ### UI-2 Finance dashboard
-![Finance dashboard](screenshots/02-finance-dashboard.png)
+![Finance dashboard](../screenshots/02-finance-dashboard.png)
 
 ### UI-2b Finance dashboard, scrolled
-![Finance dashboard scrolled](screenshots/02b-finance-dashboard-scrolled.png)
+![Finance dashboard scrolled](../screenshots/02b-finance-dashboard-scrolled.png)
 
 ### UI-3 Health
-![Health](screenshots/03-health.png)
+![Health](../screenshots/03-health.png)
 
 ### UI-4 Travel
-![Travel](screenshots/04-travel.png)
+![Travel](../screenshots/04-travel.png)
 
 ### UI-5 Photos (no photo drive is connected in this demo, so this is the "not connected" state)
-![Photos](screenshots/05-photos.png)
+![Photos](../screenshots/05-photos.png)
 
 ### UI-6 Calendar (the demo's events are in December, so November is empty)
-![Calendar](screenshots/06-calendar.png)
+![Calendar](../screenshots/06-calendar.png)
 
 Documents has no page of its own: it is a hidden module that feeds Health, Travel, Photos and Calendar. Its stand-alone address only says "These pages belong inside Atlas".
 
 ### UI-8 First run (an empty database)
-![First run](screenshots/08-finance-first-run-empty.png)
+![First run](../screenshots/08-finance-first-run-empty.png)
 
 ## Dark (re-taken after the contrast fix: active controls now use dark text on the light accent)
 
-![Overview, dark](screenshots/01-overview-dark.png)
-![Finance, dark](screenshots/02-finance-dashboard-dark.png)
-![Health, dark](screenshots/03-health-dark.png)
+![Overview, dark](../screenshots/01-overview-dark.png)
+![Finance, dark](../screenshots/02-finance-dashboard-dark.png)
+![Health, dark](../screenshots/03-health-dark.png)
 
 ## Phone
 

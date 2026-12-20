@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Where personal data lives on disk
 
 Built from the code (file and line named). "Verified" means a test or a run in this review shows it; "Code only" means I read it but did not run it on a Mac. Docker volumes and the Mac's own folders were **not inspected**.

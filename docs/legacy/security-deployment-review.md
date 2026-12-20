@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Security and deployment review: what was inspected, what was not
 
 Only what was actually read or run is claimed. **Nothing here was run on a Mac. The repository's own Dockerfiles, compose files and `./up.sh` were not run.** The one exception is the sealed hand-over (O-16, below), which the author exercised in Docker with equivalent images; that is author-run evidence, not a check of the real deployment.

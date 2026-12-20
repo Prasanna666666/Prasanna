@@ -23,3 +23,7 @@ The evolved Atlas product and target are specified in [Project Genesis](genesis/
 Other files in this directory (including legacy requirements/design, review trackers, screenshots, test reports and deployment reviews) are historical evidence from earlier implementation/review phases. They are not competing current product specifications unless a canonical Genesis document explicitly incorporates them.
 
 Do not delete historical evidence merely to simplify navigation. Where a legacy record remains relevant, link it from the appropriate canonical document and state whether it is current, historical or superseded. Code and executable tests establish current implementation behaviour; Genesis documents establish intended product behaviour.
+
+## Legacy records
+
+`docs/legacy/` holds the reports and checklists for the removed Docker/Ollama stack and the removed Mac app (test coverage matrix, defect and comment trackers, deployment reviews, decisions log, data locations). They are superseded; see `REQUIREMENTS.md` and `genesis/`.

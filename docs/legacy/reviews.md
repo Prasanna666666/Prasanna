@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Review comments
 
 Three kinds of review are recorded here: the two outside reviews the owner asked for, the author's own findings, and the place where friends add theirs. Each comment says what was **checked**, whether it was **confirmed**, **challenged** or **not reproduced**, and where it went (`defects.md` IDs).

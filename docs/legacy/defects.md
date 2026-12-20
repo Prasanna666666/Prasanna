@@ -1,3 +1,5 @@
+> **Legacy record (moved 20 Dec 2026).** This describes the removed Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the removed Mac app. Its tests and scripts no longer exist. Kept as historical evidence only; current scope is `docs/REQUIREMENTS.md` and `docs/genesis/`.
+
 # Defect register
 
 Every defect found in this review round, who found it, how it was verified, and what changed. "Found by": **R1** = the ChatGPT review, **R2** = the Gemini audit prompt, **S** = found by the author while doing the work (including by taking the screenshots). Severity: P0 (wrong money or exposed data), P1 (silent loss or broken gate), P2 (risk or inconsistency), UI.
