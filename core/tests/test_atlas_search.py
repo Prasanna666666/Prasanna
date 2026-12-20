@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from atlas_search import MAX_FILE_BYTES, search  # noqa: E402
+from atlas_search import search
 
 
 @pytest.fixture
