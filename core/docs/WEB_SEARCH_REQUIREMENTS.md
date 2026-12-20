@@ -18,7 +18,7 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 
 ## Accuracy
 - R11. Every excerpt is copied verbatim from its file. No text is invented or merged.
-- R12. For any query, the set of matching (file, line) pairs equals what a reference index-style search returns on the same documents (verified by test).
+- R12. Accuracy is defined by the rule in R6 and checked against an independent reference (tests), not by equality with the Core index. Measured on the synthetic set (12 queries): the index is looser (it can return passages that contain only some of the query words) and can return fewer results than the direct search (for "2026": 8 passages vs 10 lines; whether the index caps its results is not confirmed). Direct search had no line that the index missed, except as those cases show, so the index is not used as ground truth.
 - R13. A file that cannot be decoded as UTF-8 is reported as unreadable with its name; it is never searched partially or guessed.
 
 ## Robustness

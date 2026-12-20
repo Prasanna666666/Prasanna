@@ -121,3 +121,12 @@ def test_word_text_is_searched_per_paragraph_and_a_damaged_file_is_reported(tmp_
     result = search(tmp_path, "boiler service")
     assert [(h.file, h.line, h.where) for h in result.hits] == [("plan.docx", 2, "paragraph")]
     assert "damaged.docx" in result.unreadable
+
+
+def test_a_line_matches_only_when_every_word_is_on_it_independent_of_the_index(folder):
+    """R12: accuracy is the R6 rule, checked against a plain reference, not against the Core index."""
+    reference = [
+        ("invoice.txt", 1),  # "Total due 1250.50 euro" has neither 'boiler' nor 'service'
+    ]
+    assert ("invoice.txt", 1) not in [(h.file, h.line) for h in search(folder, "boiler service").hits]
+    assert [(h.file, h.line) for h in search(folder, "total euro").hits] == reference
