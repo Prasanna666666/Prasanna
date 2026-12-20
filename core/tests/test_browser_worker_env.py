@@ -47,3 +47,19 @@ def test_worker_gets_a_fresh_private_home_that_is_removed_when_start_fails(monke
         browser_engine.WorkerBrowser(["example.org"])
     assert seen["home"] != str(tmp_path / "owner-home")
     assert not Path(seen["home"]).exists()  # removed on failed start
+
+
+def test_worker_still_finds_the_browsers_when_the_caller_sets_no_browser_path(monkeypatch, tmp_path):
+    # Without this, the worker's empty home hides the default browser cache: chromium is not found, the worker exits silently, and the call reports worker_stopped.
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "owner-home"))
+    seen = {}
+
+    def fake_popen(argv, **kwargs):
+        seen["env"] = kwargs["env"]
+        raise _Captured
+
+    monkeypatch.setattr(browser_engine.subprocess, "Popen", fake_popen)
+    with pytest.raises(_Captured):
+        browser_engine.WorkerBrowser(["example.org"])
+    assert seen["env"]["PLAYWRIGHT_BROWSERS_PATH"] == str(tmp_path / "owner-home" / ".cache" / "ms-playwright")

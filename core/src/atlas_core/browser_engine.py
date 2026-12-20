@@ -225,6 +225,9 @@ class WorkerBrowser:
         session_state: dict[str, Any] | None = None,
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
+        # Playwright finds its installed browsers through the caller's home when no path is set. The worker's home is replaced below,
+        # so the caller's default location is resolved first and passed on: otherwise a worker on a machine with browsers under ~/.cache starts, fails to find chromium, and exits without answering.
+        env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache" / "ms-playwright"))
         # A fresh, empty home for this worker only (Chromium needs one). The owner's real home is never passed, and the folder is removed with the worker.
         self._home = tempfile.mkdtemp(prefix="atlas-worker-home-")
         env["HOME"] = self._home
@@ -241,7 +244,7 @@ class WorkerBrowser:
             }
         )
         try:
-            self._proc = subprocess.Popen(  # noqa: S603  (fixed worker program; no shell)  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
+            self._proc = subprocess.Popen(  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
                 [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
