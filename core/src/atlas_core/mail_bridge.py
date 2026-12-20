@@ -14,16 +14,15 @@ is a code only.
 
 from __future__ import annotations
 
-import hmac
-import json
 import secrets
 import threading
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 from . import mail_search
+from .loopback_bridge import handler_for
 
 Messages = Callable[[], list[dict[str, Any]]]
 
@@ -65,36 +64,10 @@ class MailBridge:
 
 
 def _handler(bridge: MailBridge):
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):  # message text and queries are never logged
-            return
-
-        def _send(self, status: int, data: dict) -> None:
-            body = json.dumps(data).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _authorised(self) -> bool:
-            header = self.headers.get("Authorization", "")
-            return header.startswith("Bearer ") and hmac.compare_digest(header[7:], bridge.token)
-
-        def do_GET(self) -> None:
-            if not self._authorised():
-                return self._send(401, {"error": "unauthorised"})
-            parts = urlsplit(self.path)
-            if parts.path == "/atlas/v1/ping":
-                return self._send(200, {"ok": True})
-            if parts.path == "/atlas/v1/read/search":
-                status, body = bridge.search(parse_qs(parts.query, max_num_fields=20))
-                return self._send(status, body)
-            return self._send(404, {"error": "not_found"})
-
-        def do_POST(self) -> None:
-            if not self._authorised():
-                return self._send(401, {"error": "unauthorised"})
-            return self._send(404, {"error": "no_actions"})
-
-    return Handler
+    return handler_for(
+        lambda: bridge.token,
+        {
+            "/atlas/v1/ping": lambda q: (200, {"ok": True}),
+            "/atlas/v1/read/search": lambda q: bridge.search(parse_qs(q, max_num_fields=20)),
+        },
+    )

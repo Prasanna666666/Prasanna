@@ -12,13 +12,13 @@ Automation): that prompt has not been verified on the owner's Mac. Where osascri
 
 from __future__ import annotations
 
-import hmac
-import json
 import secrets
 import subprocess
 import threading
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
+
+from .loopback_bridge import handler_for
 
 MAX_WINDOWS = 500
 QUERY_TIMEOUT = 10.0
@@ -88,34 +88,7 @@ class DesktopBridge:
 
 
 def _handler(bridge: DesktopBridge):
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):  # window titles are never logged
-            return
-
-        def _send(self, status: int, data: dict) -> None:
-            body = json.dumps(data).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _authorised(self) -> bool:
-            header = self.headers.get("Authorization", "")
-            return header.startswith("Bearer ") and hmac.compare_digest(header[7:], bridge.token)
-
-        def do_GET(self) -> None:
-            if not self._authorised():
-                return self._send(401, {"error": "unauthorised"})
-            if self.path == "/atlas/v1/ping":
-                return self._send(200, {"ok": True})
-            if self.path == "/atlas/v1/read/windows":
-                return self._send(200, bridge.windows())
-            return self._send(404, {"error": "not_found"})
-
-        def do_POST(self) -> None:
-            if not self._authorised():
-                return self._send(401, {"error": "unauthorised"})
-            return self._send(404, {"error": "no_actions"})
-
-    return Handler
+    return handler_for(
+        lambda: bridge.token,
+        {"/atlas/v1/ping": lambda q: (200, {"ok": True}), "/atlas/v1/read/windows": lambda q: (200, bridge.windows())},
+    )
