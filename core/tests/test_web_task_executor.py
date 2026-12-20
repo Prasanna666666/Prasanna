@@ -26,13 +26,15 @@ def buy(url=f"{SHOP}/order", selector="#order", fields=None):
 def test_an_approved_buy_opens_its_page_types_its_fields_presses_its_control_and_reports_the_page_reached():
     browser = FakeBrowser({f"{SHOP}/order": "Order form"})
     gateway = gateway_with(browser)
-    reads, acts = wt.split([{"kind": "act", **buy()}], is_public=lambda u: True)
+    _reads, acts = wt.split([{"kind": "act", **buy()}], is_public=lambda u: True)
     bundle = wt.prepare(gateway, acts, "task-1")
     assert bundle["items"][0]["payload"]["fields"] == {"#email": "owner@example.invalid"}  # the owner sees the exact payload
     assert browser.opened == []  # nothing has run yet
     assert wt.approve(gateway, bundle) == {"done": ["buy"], "stopped_at": None, "code": "all_done"}
     assert browser.opened == [f"{SHOP}/order"]
-    assert browser.sent == [{"url": f"{SHOP}/order", "selector": "#order", "fields": {"#email": "owner@example.invalid"}}]  # the approved fields and control, exactly
+    assert browser.sent == [
+        {"url": f"{SHOP}/order", "selector": "#order", "fields": {"#email": "owner@example.invalid"}}
+    ]  # the approved fields and control, exactly
 
 
 def test_an_act_on_a_host_the_owner_did_not_allow_is_refused_and_nothing_is_opened_or_pressed():

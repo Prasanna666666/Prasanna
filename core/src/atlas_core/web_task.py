@@ -100,7 +100,9 @@ def approve(gateway: ActionGateway, bundle: dict[str, Any]) -> dict[str, Any]:
     return {"done": done, "stopped_at": None, "code": "all_done"}
 
 
-def browser_executor(browser: Any, allowed_hosts: frozenset[str], schemes: frozenset[str] = frozenset({"https"})) -> Callable[[str, dict[str, Any]], dict[str, Any]]:
+def browser_executor(
+    browser: Any, allowed_hosts: frozenset[str], schemes: frozenset[str] = frozenset({"https"})
+) -> Callable[[str, dict[str, Any]], dict[str, Any]]:
     """The real executor for web acts (CON-06): an approved act opens its own page, types its approved fields and presses its
     approved control, then reports the page it reached. An act whose page is off the allowed hosts, or whose control is missing, raises
     and the run stops there. Acts run only after the owner's approval of the exact payload (the gateway checks that)."""
