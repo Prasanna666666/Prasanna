@@ -132,15 +132,21 @@ class RestProfileAdapter:
 
     def check(self, credentials: Mapping[str, str]) -> str:
         try:
-            status, _ = self._call("GET", "/atlas/v1/ping", credentials)
+            status, data = self._call("GET", "/atlas/v1/ping", credentials)
         except OSError:
             return "unreachable"
+        account = data.get("account")  # kept for `account()`, so a link makes one ping, not two (UC-043)
+        self._pinged = (credentials.get("address", ""), credentials.get("token", ""), account if isinstance(account, str) and account else None)
         if status in (401, 403):
             return "unauthorised"
         return "ok" if status == 200 else "unreachable"  # noqa: PLR2004
 
     def account(self, credentials: Mapping[str, str]) -> str | None:
-        """The provider account named by the ping response, if it names one (UC-043)."""
+        """The provider account named by the ping response, if it names one (UC-043). The ping `check()` just made is reused for the same credentials."""
+        pinged = getattr(self, "_pinged", None)
+        if pinged is not None and pinged[:2] == (credentials.get("address", ""), credentials.get("token", "")):
+            self._pinged = None
+            return pinged[2]
         try:
             _, data = self._call("GET", "/atlas/v1/ping", credentials)
         except OSError:
