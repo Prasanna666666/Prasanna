@@ -102,6 +102,7 @@ class PlaywrightBrowser:
         no_sandbox: bool = False,
         pins: dict[str, str] | None = None,
         session_root: str | None = None,
+        session_key: bytes | None = None,
     ) -> None:
         from playwright.sync_api import sync_playwright
 
@@ -118,7 +119,7 @@ class PlaywrightBrowser:
         if session_root:  # the owner's sign-in passes for the allowed sites (see site_sessions); none when the owner is not signed in
             from . import site_sessions
 
-            state = site_sessions.merged_state(Path(session_root), self.hosts)
+            state = site_sessions.merged_state(Path(session_root), self.hosts, session_key if session_key is not None else site_sessions.default_key())
         self._context = self._browser.new_context(
             accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=state
         )

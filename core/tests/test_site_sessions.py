@@ -79,23 +79,43 @@ def owner_types_password(page: object) -> None:
     page.wait_for_url("**/account")
 
 
-def test_store_keeps_one_owner_only_file_per_site_and_sign_out_removes_it(tmp_path: Path) -> None:
+KEY = os.urandom(32)
+
+
+def test_store_keeps_one_owner_only_encrypted_file_per_site_and_sign_out_removes_it(tmp_path: Path) -> None:
     root = tmp_path / "sessions"
-    site_sessions.save(root, "shop.example", {"cookies": [{"name": "sid"}], "origins": []})
+    site_sessions.save(root, "shop.example", {"cookies": [{"name": "sid", "value": "top-secret-cookie"}], "origins": []}, KEY)
     path = root / "shop.example.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert b"top-secret-cookie" not in path.read_bytes()  # encrypted on disk
     assert site_sessions.signed_in(root) == ["shop.example"]
-    assert site_sessions.load(root, "shop.example")["cookies"][0]["name"] == "sid"
+    assert site_sessions.load(root, "shop.example", KEY)["cookies"][0]["name"] == "sid"
     assert site_sessions.sign_out(root, "shop.example") is True
-    assert site_sessions.load(root, "shop.example") is None
+    assert site_sessions.load(root, "shop.example", KEY) is None
     assert site_sessions.sign_out(root, "shop.example") is False
     assert site_sessions.signed_in(root) == []
+
+
+def test_a_pass_opens_only_with_its_key_and_only_under_its_own_site(tmp_path: Path) -> None:
+    root = tmp_path / "sessions"
+    site_sessions.save(root, "shop.example", {"cookies": [{"name": "sid"}]}, KEY)
+    assert site_sessions.load(root, "shop.example", os.urandom(32)) is None  # wrong key
+    (root / "bank.example.json").write_bytes((root / "shop.example.json").read_bytes())  # copied under another name
+    assert site_sessions.load(root, "bank.example", KEY) is None
+    assert site_sessions.load(root, "shop.example", KEY) is not None
+
+
+def test_without_the_keychain_nothing_is_saved_and_no_plain_text_fallback(tmp_path: Path) -> None:
+    with pytest.raises(site_sessions.SessionError) as refused:
+        site_sessions.default_key()
+    assert refused.value.code == "keychain_unavailable"
+    assert not any(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("bad", ["../etc", "Shop", "a/b", "", "x" * 300])
 def test_bad_site_names_are_refused(tmp_path: Path, bad: str) -> None:
     with pytest.raises(site_sessions.SessionError) as refused:
-        site_sessions.save(tmp_path, bad, {"cookies": []})
+        site_sessions.save(tmp_path, bad, {"cookies": []}, KEY)
     assert refused.value.code == "bad_site"
 
 
@@ -103,13 +123,13 @@ def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path
     root = tmp_path / "sessions"
     host = "127.0.0.1"
     saved = site_sessions.sign_in_interactively(
-        root, host, f"{site}/login", [host], ["http"], CHROMIUM, headless=True, no_sandbox=True, done=owner_types_password
+        root, host, f"{site}/login", [host], KEY, ["http"], CHROMIUM, headless=True, no_sandbox=True, done=owner_types_password
     )
     assert saved is True
-    saved_text = (root / f"{host}.json").read_text()
-    assert PASSWORD not in saved_text  # the app keeps the pass, never the password
+    saved_bytes = (root / f"{host}.json").read_bytes()
+    assert PASSWORD.encode() not in saved_bytes  # the app keeps the pass, never the password
 
-    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, root)
+    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, str(root), KEY)
     try:
         browser.open(f"{site}/account")
         assert "Signed in as owner" in browser.open(f"{site}/account")[1]
@@ -117,7 +137,7 @@ def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path
         browser.close()
 
     assert site_sessions.sign_out(root, host) is True
-    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, root)
+    browser = PlaywrightBrowser([host], ["http"], CHROMIUM, True, None, str(root), KEY)
     try:
         assert "Signed out" in browser.open(f"{site}/account")[1]
     finally:
@@ -125,7 +145,7 @@ def test_owner_signs_in_once_and_the_app_stays_signed_in_until_sign_out(tmp_path
 
 
 def test_without_a_saved_pass_the_engine_starts_signed_out(tmp_path: Path, site: str) -> None:
-    browser = PlaywrightBrowser(["127.0.0.1"], ["http"], CHROMIUM, True, None, tmp_path / "none")
+    browser = PlaywrightBrowser(["127.0.0.1"], ["http"], CHROMIUM, True, None, str(tmp_path / "none"), KEY)
     try:
         assert "Signed out" in browser.open(f"{site}/account")[1]
     finally:
@@ -135,7 +155,7 @@ def test_without_a_saved_pass_the_engine_starts_signed_out(tmp_path: Path, site:
 def test_sign_in_is_refused_for_a_host_not_allowed(tmp_path: Path, site: str) -> None:
     with pytest.raises(site_sessions.SessionError) as refused:
         site_sessions.sign_in_interactively(
-            tmp_path, "127.0.0.1", f"{site}/login", ["example.invalid"], ["http"], CHROMIUM, headless=True, no_sandbox=True, done=owner_types_password
+            tmp_path, "127.0.0.1", f"{site}/login", ["example.invalid"], KEY, ["http"], CHROMIUM, headless=True, no_sandbox=True, done=owner_types_password
         )
     assert refused.value.code == "destination_not_allowed"
     assert site_sessions.signed_in(tmp_path) == []
