@@ -11,8 +11,8 @@ from test_api import Harness
 
 from atlas_core import API_VERSION, SUPPORTED_VERSIONS, contracts
 
-FROZEN_SHA256 = {
-    "atlas-contracts.schema.json": "65f5a3f6ac41410ea494e2902759a8dca3c2d3ef48e023ebdb6fe548a66a386c",
+FROZEN_SHA256 = {  # atlas-contracts.schema.json was unfrozen once, on 20 Dec 2026, for one additive Limitation value: "status_unproven" (finding 17, owner decision option 1)
+    "atlas-contracts.schema.json": "d982e359788a49102c78a5d523f6e3aa827d69791cad2a9c24e469445358733f",
     "openapi.yaml": "c653a427fc632dd6f834338b4c1c0cbf6513e12771b541aff68935682e034393",
 }
 

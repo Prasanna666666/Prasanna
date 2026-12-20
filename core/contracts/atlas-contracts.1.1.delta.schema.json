@@ -8796,6 +8796,7 @@
         "answer_withheld",
         "task_stopped_no_answer",
         "sensitive_items_excluded",
+        "status_unproven",
         "indexing_incomplete",
         "source_unsupported",
         "os_access_missing",

@@ -67,6 +67,7 @@
   "language_unsupported": "Atlas cannot reliably handle this language yet.",
   "low_confidence": "Atlas is not confident about the language of this question.",
   "figures_unproven": "The cited text doesn’t confirm every number, currency or unit in the answer.",
+  "status_unproven": "The cited text says something different about whether an item is paid.",
   "dates_unproven": "Some dates in the answer do not appear in the cited text.",
   "context_truncated": "There was more material than fitted; the answer used only part of it.",
   "partial_work": "Atlas couldn’t check every part of this answer. Some details may be missing or uncertain.",

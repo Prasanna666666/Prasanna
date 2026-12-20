@@ -445,6 +445,29 @@ def _record_claim_supported(claim: str, spans: Sequence[str]) -> bool:
     )
 
 
+_UNPAID = re.compile(r"\b(?:unpaid|not\s+paid|isn['’]t\s+paid|wasn['’]t\s+paid|never\s+paid)\b", re.IGNORECASE)
+_PAID = re.compile(r"\bpaid\b", re.IGNORECASE)
+
+
+def _payment_status(text: str) -> set[str]:
+    """The payment status a text asserts: 'paid', 'unpaid', or both. Narrow by design: English paid/unpaid only."""
+    found = set()
+    if _UNPAID.search(text):
+        found.add("unpaid")
+    if _PAID.search(_UNPAID.sub(" ", text)):
+        found.add("paid")
+    return found
+
+
+def _status_contradicts(draft: str, cited: Sequence[str]) -> bool:
+    """A status claim (paid or unpaid) that the cited passages assert the opposite of. Not a general claim checker."""
+    claimed = _payment_status(draft)
+    if not claimed:
+        return False
+    sourced = set().union(*(_payment_status(passage) for passage in cited)) if cited else set()
+    return bool(sourced) and claimed.isdisjoint(sourced)
+
+
 def _reference_attributions_supported(draft: str, cited: Sequence[str]) -> bool:
     """A same-valued amount or date from a different named record cannot confirm this claim."""
     claims = _record_segments(draft)
@@ -657,7 +680,8 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
         set(unproven_figures(item.draft, cited or [""])) | set(unproven_marked_figures(item.draft, cited + _typed_money_marks(checked_citations, store)))
     )
     dates = _unproven_dates(item.draft, cited)
-    attribution_supported = _reference_attributions_supported(item.draft, cited) and _qualitative_claims_supported(item.draft, cited, checked_citations, store)
+    status_mismatch = _status_contradicts(item.draft, cited)  # ATLAS-DOC/finding 17: a paid/unpaid claim the source contradicts is named, not silently delivered
+    attribution_supported = _reference_attributions_supported(item.draft, cited) and _qualitative_claims_supported(item.draft, cited, checked_citations, store) and not status_mismatch
     language, limits = _language(item.language, rules)
     not_searched = [dict(d) for d in item.denied]
     disclose = rules.discloses_attachments(item.requested)
@@ -666,6 +690,7 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
     limits = [*limits, *(["attachments_not_searched"] if disclose else [])]
     limits += ["source_type_not_searched"] if item.denied else []
     limits += ["figures_unproven"] if figures else []
+    limits += ["status_unproven"] if status_mismatch else []
     limits += ["dates_unproven"] if dates else []
     limits += ["context_truncated"] if item.truncated else []
     limits += ["partial_work"] if item.partial or not attribution_supported else []
