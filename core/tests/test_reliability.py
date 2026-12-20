@@ -330,7 +330,8 @@ def test_no_question_or_source_content_reaches_any_log_or_output_on_normal_failu
         core.grants._grants[:] = []
         client.answer(ok)
         core.service.purge_source_type("documents")
-        text = "\n".join([*core.lines, *(r.getMessage() for r in caplog.records), capsys.readouterr().out, capsys.readouterr().err])
+        captured = capsys.readouterr()  # one read: a second readouterr() call returns empty and would silently drop stderr
+        text = "\n".join([*core.lines, *(r.getMessage() for r in caplog.records), captured.out, captured.err])
         assert core.lines
         for needle in ("QSENT-8841", *content):
             assert needle not in text, needle
