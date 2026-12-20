@@ -178,7 +178,6 @@ STOP_WORDS = frozenset(
         "like",
         "each",
         "other",
-        "dit",
         "dat",
         "een",
         "het",
@@ -195,7 +194,6 @@ STOP_WORDS = frozenset(
         "bij",
         "naar",
         "door",
-        "over",
         "uit",
         "heeft",
         "hebben",
@@ -203,7 +201,6 @@ STOP_WORDS = frozenset(
         "worden",
         "deze",
         "die",
-        "dit",
     ]
 )  # function words (English, Dutch) that no public query should be refused for
 
@@ -369,9 +366,20 @@ def public_address(host: str, resolve: Callable[[str], Iterable[str]]) -> bool:
             ip = ipaddress.ip_address(raw.split("%")[0])
         except ValueError:
             return False
-        if not ip.is_global or ip.is_multicast:
+        if not ip.is_global or ip.is_multicast or _embedded_private_ipv4(ip):
             return False
     return True
+
+
+_NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")  # RFC 6052: an IPv4 address written inside an IPv6 one; a translator sends it to that IPv4 address
+
+
+def _embedded_private_ipv4(ip: ipaddress.IPv6Address | ipaddress.IPv4Address) -> bool:
+    """True when an address is a NAT64 form of an IPv4 address that is not public (Python calls such addresses global)."""
+    if not isinstance(ip, ipaddress.IPv6Address) or ip not in _NAT64_PREFIX:
+        return False
+    embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return not embedded.is_global
 
 
 def resolve_public_addresses(host: str, resolve: Callable[[str], Iterable[str]], deadline: float) -> list[str]:
