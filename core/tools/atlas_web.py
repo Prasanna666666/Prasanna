@@ -1,7 +1,7 @@
 """Atlas, local website. Search your own documents with exact excerpts and page locators. No AI model is used: results are the passages that match.
 
 Serves on 127.0.0.1 only. Sign-in is a random token printed at start; open the printed link once and the browser keeps it in a cookie.
-Your documents stay in a folder on this machine (default ./atlas-docs); the search index lives in a temporary folder and is rebuilt at each start.
+Your documents stay in a folder on this machine (default ./atlas-docs); the search reads the files each time and keeps no index of documents (photo data is saved only in `.atlas-cache/` inside the documents folder, as plain JSON, and `--no-index` turns that off).
 Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [--save-topics]
 """
 
@@ -84,7 +84,12 @@ def render_results(query: str, result) -> str:
     if result.state == "refused":
         return f"<h2>Results for “{html.escape(query)}”</h2><p role='alert'><strong>Search not run:</strong> {html.escape(result.reason)}</p>"
     shown = result.hits[:MAX_SHOWN_HITS]
-    items = "".join(f"<li><strong>{html.escape(h.file)}</strong>, {h.where} {h.line}<br>{html.escape(h.excerpt)}</li>" for h in shown) or "<li>No matches.</li>"
+    items = (
+        "".join(
+            f"<li><strong>{html.escape(h.file)}</strong>, {html.escape(h.where)} {html.escape(str(h.line))}<br>{html.escape(h.excerpt)}</li>" for h in shown
+        )
+        or "<li>No matches.</li>"
+    )
     if len(result.hits) > MAX_SHOWN_HITS:
         items += f"<li><em>Showing the first {MAX_SHOWN_HITS} of {len(result.hits)} matching lines. Add words or use quotes to narrow the search.</em></li>"
     notes = ""
