@@ -190,5 +190,17 @@
     "offline": "Shows the last list, marked as old.",
     "retention": "The file list is kept on this Mac only.",
     "failure": "A folder that cannot be read is reported as needing attention."
+  },
+  "desktop": {
+    "title": "Open apps and windows on this Mac",
+    "category": "computer",
+    "summary": "Lists the apps open on this Mac and their window titles. It does not read what is inside a window, and it clicks or types nothing.",
+    "read_scopes": [
+      "windows"
+    ],
+    "write_scopes": [],
+    "offline": "Shows the last list, marked as old.",
+    "retention": "The list is kept on this Mac only.",
+    "failure": "If macOS has not allowed Atlas to see windows, Atlas says so and lists nothing."
   }
 }
