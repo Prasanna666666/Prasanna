@@ -206,3 +206,16 @@ def test_events_group_by_day_and_place(tmp_path):
     grouped = events(photos)
     assert list(grouped) == ["2025-07-15 · no place", "2025-07-14 · Amsterdam, NL"]
     assert [p.file for p in grouped["2025-07-14 · Amsterdam, NL"]] == ["a.jpg", "b.jpg"]
+
+
+def test_an_image_too_large_to_decode_is_reported_unreadable_not_raised(tmp_path, monkeypatch):
+    # Pillow refuses an oversized image with DecompressionBombError; one such file must not abort the whole listing (audit).
+    import atlas_photos
+    from PIL import Image
+
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    Image.new("RGB", (40, 40)).save(tmp_path / "big.png")
+    Image.new("RGB", (4, 4)).save(tmp_path / "small.png")
+    result = atlas_photos.search(tmp_path)
+    assert result.unreadable == ["big.png"]
+    assert [p.file for p in result.photos] == ["small.png"]

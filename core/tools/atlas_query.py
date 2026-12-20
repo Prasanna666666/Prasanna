@@ -171,8 +171,8 @@ def parse(query: str):
 
 
 def _term_matches(term: Term, folded: str, tokens: set[str]) -> bool:
-    if term.phrase:
-        return term.text in " ".join(_WORD.findall(folded))
+    if term.phrase:  # whole words only: "at dog" is not found inside "cat dog"
+        return f" {term.text} " in f" {' '.join(_WORD.findall(folded))} "
     if term.prefix:
         return any(token.startswith(term.text) for token in tokens)
     return term.text in tokens

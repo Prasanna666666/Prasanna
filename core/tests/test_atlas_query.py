@@ -73,3 +73,10 @@ def test_a_long_complex_query_within_the_limit_is_accepted():
     query = " OR ".join(f"word{i}" for i in range(30))
     assert len(query) <= MAX_QUERY_CHARS
     assert matches(query, "something word20 here") is True
+
+
+def test_a_quoted_phrase_matches_whole_words_only():
+    # The phrase "at dog" must not match inside "cat dog" (audit: phrases were matched as substrings).
+    assert matches('"at dog"', "cat dog") is False
+    assert matches('"cat dog"', "a cat dog here") is True
+    assert matches('"cat dog"', "bobcat dog") is False

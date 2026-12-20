@@ -140,7 +140,7 @@ def search(folder: Path, query: str = "", since: str = "", until: str = "", kind
             continue
         try:
             taken, source, file_kind = _taken(path)
-        except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError):
             result.unreadable.append(rel)
             continue
         if query and not matches(query, rel):
