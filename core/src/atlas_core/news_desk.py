@@ -68,7 +68,9 @@ def _stories(rows: list[dict[str, Any]]) -> tuple[Story, ...]:
     return tuple(result)
 
 
-def briefing(as_of: date, *, follow: frozenset[str] = frozenset(), mute: frozenset[str] = frozenset()) -> tuple[date, tuple[Story, ...]]:
+def briefing(
+    as_of: date, *, follow: frozenset[str] = frozenset(), mute: frozenset[str] = frozenset(), limit: int | None = MAX_STORIES
+) -> tuple[date, tuple[Story, ...]]:
     catalogue = json.loads(resources.files("atlas_core").joinpath("news_catalogue.json").read_text(encoding="utf-8"))
     cutoff = date.fromisoformat(catalogue["through"])
     if as_of < cutoff:
@@ -78,13 +80,16 @@ def briefing(as_of: date, *, follow: frozenset[str] = frozenset(), mute: frozens
         for story in _stories(catalogue["stories"])
         if as_of - MAX_AGE <= story.published <= cutoff and story.topic not in mute and (not follow or story.topic in follow)
     ]
-    return cutoff, tuple(sorted(candidates, key=lambda story: (-story.published.toordinal(), story.key))[:MAX_STORIES])
+    ranked = sorted(candidates, key=lambda story: (-story.published.toordinal(), story.key))
+    return cutoff, tuple(ranked if limit is None else ranked[:limit])
 
 
 def briefing_payload(as_of: date) -> dict[str, Any]:
     cutoff, stories = briefing(as_of)
+    _, every = briefing(as_of, limit=None)
     return {
         "catalogue_through": cutoff.isoformat(),
+        "omitted": len(every) - len(stories),  # PRD-Q09: never a silent cap
         "stories": [
             {
                 "id": story.key,

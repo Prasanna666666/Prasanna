@@ -10384,6 +10384,11 @@
               }
             }
           }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "PRD-Q09: stories the briefing left out because of its cap of 8; optional so existing payloads stay valid"
         }
       }
     },

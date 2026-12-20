@@ -49,3 +49,12 @@ def test_news_payload_applies_its_public_contract():
     result = briefing_payload(AS_OF)
     validate("NewsBriefingResponse", result, "1.1")
     assert result["catalogue_through"] == "2026-12-12" and len(result["stories"]) == 2
+
+
+def test_stories_left_out_by_the_briefing_cap_are_counted_never_silently_dropped():  # PRD-Q09
+    from atlas_core.news_desk import MAX_STORIES, briefing, briefing_payload
+
+    every = briefing(AS_OF, limit=None)[1]
+    shown = briefing(AS_OF)[1]
+    assert len(shown) == min(MAX_STORIES, len(every))
+    assert briefing_payload(AS_OF)["omitted"] == len(every) - len(shown)

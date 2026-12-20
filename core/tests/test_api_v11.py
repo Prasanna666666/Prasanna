@@ -236,7 +236,7 @@ def test_news_briefing_is_owner_only_and_does_not_invent_live_coverage(tmp_path)
     assert owner.json("GET", path, sign=False, version="1.1")[0] == 401
     assert Harness(world, owner=False).json("GET", path, version="1.1")[0] == 403
     world.clock.now = datetime(2027, 2, 1, tzinfo=UTC)
-    assert owner.json("GET", path, version="1.1") == (200, {"catalogue_through": "2026-12-12", "stories": []})
+    assert owner.json("GET", path, version="1.1") == (200, {"catalogue_through": "2026-12-12", "omitted": 0, "stories": []})
 
 
 def test_home_energy_signed_owner_route_uses_live_grant_and_fails_closed(tmp_path):
