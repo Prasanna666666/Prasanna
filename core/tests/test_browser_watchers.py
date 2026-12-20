@@ -60,18 +60,89 @@ def test_only_open_exists_and_an_unknown_or_endless_workflow_is_stopped():
     assert run_browser_workflow(browser, [("open", "https://shop.example.invalid/form")] * 41, allowed_hosts=ALLOWED, gateway=g).code == "too_many_steps"
 
 
-@pytest.mark.parametrize("control", ["Send", "Buy now", "Book", "Delete account", "Unlock the door", "Submit", "Pay", "Next"])
-@pytest.mark.parametrize("kind", ["press", "fill"])
-def test_no_click_and_no_form_entry_can_run_as_a_browser_step_whatever_the_control_is_called(kind, control):
-    """A button can send, buy, book, delete or unlock; none of those exists as a bare browser primitive, so asking for one is refused and the browser is never touched."""
-    g, _ = gateway()
-    browser = FakeBrowser({"https://shop.example.invalid/form": "Form"})
+def _approving_gateway(credentials=lambda account: None):
+    from atlas_core.browser import BrowserSession, register_browser_actions
+
+    g = ActionGateway()
+    browser = FakeBrowser({"https://shop.example.invalid/form": "Form", "https://shop.example.invalid/login": "Sign in"})
+    session = BrowserSession(browser, credentials)
+    register_browser_actions(g, session)
+    return g, browser, session
+
+
+def test_filling_a_field_sends_nothing_and_a_control_named_send_is_just_a_name():
+    g, browser, session = _approving_gateway()
     result = run_browser_workflow(
-        browser, [("open", "https://shop.example.invalid/form"), (kind, control, "x")[: 3 if kind == "fill" else 2]], allowed_hosts=ALLOWED, gateway=g
+        browser,
+        [("open", "https://shop.example.invalid/form"), ("fill", "Send", "x")],
+        allowed_hosts=ALLOWED,
+        gateway=g,
+        session=session,
     )
-    assert result.status == "failed" and result.code == "interaction_not_available"
-    assert not hasattr(browser, "press") and not hasattr(browser, "fill")  # there is nothing to call
-    assert browser.opened == []  # validate all steps before starting even the first read
+    assert result.status == "completed" and browser.sent == []
+
+
+def test_a_press_needs_its_own_approval_sends_only_once_and_the_approval_cannot_be_reused():
+    from atlas_core.browser import run_browser_workflow as run
+
+    g, browser, session = _approving_gateway()
+    steps = [("open", "https://shop.example.invalid/form"), ("fill", "email", "owner@example.invalid"), ("press", "order")]
+    first = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session)
+    assert first.status == "needs_approval" and browser.sent == []
+    approval = first.outcomes[-1].approval_id
+    assert first.outcomes[-1].exact_payload == {"host": "shop.example.invalid", "selector": "order", "fields": {"email": "owner@example.invalid"}}
+    assert g.grant(approval, by_owner=True)
+    done = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={2: approval})
+    assert done.status == "completed"
+    assert browser.sent == [{"url": "https://shop.example.invalid/form", "selector": "order", "fields": {"email": "owner@example.invalid"}}]
+    again = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={2: approval})
+    assert again.status == "completed" and len(browser.sent) == 1  # the same action is replayed from its record, never sent twice
+    other = [("open", "https://shop.example.invalid/form"), ("fill", "email", "owner@example.invalid"), ("press", "cancel")]
+    refused = run(browser, other, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={2: approval})
+    assert refused.status != "completed" and len(browser.sent) == 1  # an approval for one payload does not cover another
+
+
+def test_values_changed_after_approval_are_never_sent():
+    from atlas_core.browser import run_browser_workflow as run
+
+    g, browser, session = _approving_gateway()
+    steps = [("open", "https://shop.example.invalid/form"), ("fill", "email", "owner@example.invalid"), ("press", "order")]
+    approval = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session).outcomes[-1].approval_id
+    g.grant(approval, by_owner=True)
+    changed = [("open", "https://shop.example.invalid/form"), ("fill", "email", "someone.else@example.invalid"), ("press", "order")]
+    result = run(browser, changed, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={2: approval})
+    assert result.status == "needs_approval" and browser.sent == []
+
+
+def test_a_press_before_any_page_is_opened_is_refused():
+    g, browser, session = _approving_gateway()
+    result = run_browser_workflow(browser, [("press", "order")], allowed_hosts=ALLOWED, gateway=g, session=session)
+    assert result.status == "failed" and result.code == "no_page_open" and browser.opened == []
+
+
+def test_sign_in_uses_the_owners_credentials_and_the_password_is_never_in_an_approval_or_a_record():
+    from atlas_core.browser import run_browser_workflow as run
+
+    g, browser, session = _approving_gateway(credentials=lambda account: ("owner@example.invalid", "correct-horse-battery") if account == "shop" else None)
+    steps = [("open", "https://shop.example.invalid/login"), ("sign_in", "shop")]
+    pending = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session)
+    assert pending.status == "needs_approval" and browser.sent == []
+    assert "correct-horse-battery" not in repr(pending) and "correct-horse-battery" not in repr(pending.outcomes[-1].exact_payload)
+    g.grant(pending.outcomes[-1].approval_id, by_owner=True)
+    done = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={1: pending.outcomes[-1].approval_id})
+    assert done.status == "completed" and len(browser.sent) == 1
+    assert "correct-horse-battery" not in repr(g.receipts()) and "correct-horse-battery" not in repr(done)
+
+
+def test_sign_in_for_an_account_with_no_credentials_fails_closed():
+    from atlas_core.browser import run_browser_workflow as run
+
+    g, browser, session = _approving_gateway(credentials=lambda account: None)
+    steps = [("open", "https://shop.example.invalid/login"), ("sign_in", "unknown")]
+    pending = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session)
+    g.grant(pending.outcomes[-1].approval_id, by_owner=True)
+    result = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={1: pending.outcomes[-1].approval_id})
+    assert result.status == "failed" and browser.sent == []
 
 
 NOON = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
@@ -196,3 +267,9 @@ def test_read_checkpoint_prevents_later_steps_and_suggestions_after_owner_revoca
     with pytest.raises(CoreError, match="forbidden"):
         run_browser_workflow(brain, [("open", first), ("open", second)], allowed_hosts=ALLOWED, gateway=g, checkpoint=checkpoint, suggestions=unexpected)
     assert brain.opened == [first]
+
+
+def test_an_approved_action_without_its_registered_session_is_refused_not_run():
+    g, browser, _session = _approving_gateway()
+    result = run_browser_workflow(browser, [("open", "https://shop.example.invalid/form"), ("press", "order")], allowed_hosts=ALLOWED, gateway=g)
+    assert result.status == "failed" and result.code == "no_session" and browser.sent == []

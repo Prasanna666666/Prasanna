@@ -157,6 +157,12 @@ class PlaywrightBrowser:
             raise BrowserBlocked("destination_not_allowed")
         return pinned_fetch(url, ip, route.request.method, dict(route.request.headers), route.request.post_data_buffer)
 
+    def fill(self, selector: str, value: str) -> None:
+        raise BrowserBlocked("interaction_not_available")  # typing into a page is not built in the real engine yet: fails closed
+
+    def press(self, selector: str) -> tuple[str, str]:
+        raise BrowserBlocked("interaction_not_available")  # pressing a control is not built in the real engine yet: fails closed
+
     def open(self, url: str) -> tuple[str, str]:
         if not allowed(url, self.hosts, self.schemes):
             raise BrowserBlocked("destination_not_allowed")
@@ -191,7 +197,7 @@ class WorkerBrowser:
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
         config = json.dumps({"hosts": sorted(hosts), "schemes": sorted(schemes), "no_sandbox": no_sandbox, "executable": executable, "pins": pins or {}})
-        self._proc = subprocess.Popen(  # noqa: S603 - fixed interpreter and module; worker config is passed as data
+        self._proc = subprocess.Popen(
             [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -227,6 +233,12 @@ class WorkerBrowser:
         if not reply.get("ok"):
             raise BrowserBlocked(str(reply.get("code", "worker_error")))
         return reply.get("result")
+
+    def fill(self, selector: str, value: str) -> None:
+        raise BrowserBlocked("interaction_not_available")  # the worker does not carry fill yet: fails closed
+
+    def press(self, selector: str) -> tuple[str, str]:
+        raise BrowserBlocked("interaction_not_available")  # the worker does not carry press yet: fails closed
 
     def open(self, url: str) -> tuple[str, str]:
         final, text = self._call("open", url)

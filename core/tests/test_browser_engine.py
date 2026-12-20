@@ -83,7 +83,11 @@ def test_a_page_is_read_as_visible_text_and_nothing_it_does_can_post_anything(en
     try:
         _final, text = browser.open(f"http://127.0.0.1:{site.port}/")
         assert "Monday to Friday 9 to 17" in text  # the page is read as it is
-        assert not hasattr(browser, "press") and not hasattr(browser, "fill")  # the engine has no click and no form entry
+        from atlas_core.browser_engine import BrowserBlocked as Blocked
+
+        for call in (lambda: browser.fill("x", "y"), lambda: browser.press("x")):  # the engine reads pages, and cannot type or press until those are built
+            with pytest.raises(Blocked):
+                call()
         with contextlib.suppress(BrowserBlocked):
             browser.open(f"http://127.0.0.1:{site.port}/form")  # a form that submits itself
     finally:

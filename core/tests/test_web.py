@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
+from pathlib import Path
 
 import pytest
 from test_client import atlas_client
@@ -543,6 +545,7 @@ def test_wikipedia_workflow_signed_single_fixed_query_cancellation_and_no_query_
 
 
 def test_a_search_with_many_matches_shows_a_bounded_page_and_states_the_total(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     from atlas_search import search as folder_search
     from atlas_web import MAX_SHOWN_HITS, render_results
 
@@ -553,6 +556,7 @@ def test_a_search_with_many_matches_shows_a_bounded_page_and_states_the_total(tm
 
 
 def test_a_refused_search_page_shows_the_reason(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     from atlas_search import search as folder_search
     from atlas_web import render_results
 
