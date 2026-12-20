@@ -1,4 +1,4 @@
-"""The macOS-side providers, exercised on Linux: a fake `security` tool, folders whose permission the test controls, synthetic `.emlx` files. UNVERIFIED on a Mac."""
+"""The macOS-side providers, exercised on Linux: a fake `security` tool, folders whose permission the test controls, synthetic `.emlx` files."""
 
 from __future__ import annotations
 

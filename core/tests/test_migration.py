@@ -1025,36 +1025,6 @@ def test_recovery_dry_run_does_not_confirm_a_selected_file_that_changes(tmp_path
     assert report["items"] == [{"position": 1, "status": "original_document_changed"}]
 
 
-@pytest.mark.parametrize(
-    ("relative_fixture", "kind"),
-    [],
-)
-def test_settings_inventory_helper_handles_actual_released_catalogue_layouts(tmp_path, relative_fixture, kind):
-    import io
-    import json
-
-    from atlas_core.maintenance import run
-
-    fixture = Path(__file__).resolve().parents[2] / relative_fixture
-    source = tmp_path / "old-export.db"
-    with sqlite3.connect(source) as db:
-        db.executescript(fixture.read_text())
-        db.execute("CREATE TABLE sqliteXprivate(text TEXT)")
-    original = source.read_bytes(), source.stat().st_mtime_ns
-
-    def forbid(*_args):
-        pytest.fail("the Settings inventory must not open Keychain or the live record sink")
-
-    out = io.StringIO()
-    assert run(["inspect-legacy-migration", str(source)], stdin=io.StringIO("\n"), out=out, read_key=forbid, write_keys=forbid, open_sink=forbid) == 0
-    report = json.loads(out.getvalue())
-    assert report["legacy_kind"] == kind and report["migration_performed"] is False
-    assert report["known_tables"] and report["other_table_count"] >= 1
-    assert set(report["tables_with_partial_or_full_mapping"]) <= set(report["known_tables"])
-    assert "sqliteXprivate" not in out.getvalue() and str(source) not in out.getvalue()
-    assert original == (source.read_bytes(), source.stat().st_mtime_ns)
-
-
 @pytest.mark.parametrize("collection", ["", "Finance 2026"])
 def test_recovers_exact_legacy_pdf_with_stray_leading_bytes(tmp_path, collection):
     import hashlib
