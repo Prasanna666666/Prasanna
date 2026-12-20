@@ -178,7 +178,7 @@ CATEGORIES = (
     "source_changed",
     "storage_pressure",
 )  # the kinds the owner can turn on or off, one switch each
-MAX_KEPT = 200  # notifications kept for the in-app list (the oldest dismissed ones go first)
+MAX_KEPT = 200  # notifications kept for the in-app list (the oldest dismissed, then the oldest read, go first; unread ones are kept)
 MAX_SEEN = 5000  # dedupe keys remembered across restarts
 ITEM_STATES = ("unread", "read", "dismissed")
 
@@ -282,9 +282,10 @@ class NotificationCenter(Notifier):
                 **({"grant_id": n.grant_id} if n.grant_id is not None else {}),
             }
         )
-        if len(self._items) > MAX_KEPT:
-            dismissed = next((i for i in self._items if i["state"] == "dismissed"), self._items[0])
-            self._items.remove(dismissed)
+        if len(self._items) > MAX_KEPT:  # the oldest dismissed, else the oldest read, goes; an unread notification is never dropped
+            victim = next((i for i in self._items if i["state"] == "dismissed"), None) or next((i for i in self._items if i["state"] == "read"), None)
+            if victim is not None:
+                self._items.remove(victim)
         self._pending_push.append(n)
 
     def _flush_push(self) -> None:

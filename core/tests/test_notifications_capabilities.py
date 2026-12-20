@@ -423,3 +423,15 @@ def test_one_signed_workspace_registry_matches_each_local_record_route_and_persi
         assert call("GET", "/v1/records/nonexistent", status=404)["code"] == "not_found"
     finally:
         world.close()
+
+
+def test_an_unread_notification_is_never_dropped_when_the_kept_list_is_full(tmp_path):
+    sent: list[dict[str, str]] = []
+    kept = centre(tmp_path, sent=sent)
+    first = Notification("bill_due", "tx-0000", "normal", "bill_due:tx-0000:2026-11-21", "finance.review_bill")
+    assert kept.offer(first) == "delivered"
+    for n in range(1, 201):  # 200 more, all unread: the list goes past MAX_KEPT rather than drop one the owner has not seen
+        kept.offer(Notification("bill_due", f"tx-{n:04d}", "normal", f"bill_due:tx-{n:04d}:2026-11-21", "finance.review_bill"))
+    listed = kept.listing()["notifications"]
+    assert len(listed) == 201 and all(item["state"] == "unread" for item in listed)
+    assert any(item["id"] == notification_id(first.dedupe_key) for item in listed)
