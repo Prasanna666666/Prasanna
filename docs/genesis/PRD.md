@@ -1,5 +1,7 @@
 # Atlas — Product Requirements Document
 
+> **Status note (20 Dec 2026, owner direction):** the Mac app is dropped. Where §3 and §4 say "macOS first" or "native macOS application", they describe the dropped app (see `docs/REQUIREMENTS.md` PRD-3-02 and PRD-3-04, both Dropped). The product is the feature set in `docs/REQUIREMENTS.md`, served by the local website. This note does not change any owner-approved requirement; whether §3 is rewritten is an owner decision (recorded in the audit file).
+
 **Version:** 0.2 · **Status:** Owner-directed canonical product baseline; implementation conformance is tracked separately · **Initiative:** Project Genesis
 
 ## 1. Product summary

@@ -74,7 +74,7 @@ In scope (excluding Dropped): **204**. Built: **43** of 204.
 | UC-047 | Mail, calendar and communication | Distinguish the stored sender from quoted or forwarded text; never attribute a quoted instruction to the current sender. | Use cases (use-case register) | Not built |  |  |
 | UC-024 | Mail, calendar and communication | Remember owner-approved dates and preferences, prepare messages and track commitments without sending. | Use cases (use-case register) | Not built |  |  |
 | UC-049 | Mail, calendar and communication | Treat calendar invite title, description, attendees and links as untrusted; they cannot trigger external actions or policy changes. | Use cases (use-case register) | Not built |  |  |
-| CAL-01 | Mail, calendar and communication | Read the owner's agenda and plan around it; create the owner's own calendar events without approval. | Owner inventory (20 Dec 2026); PRD §3.3 | Partly built | `core/tests/test_calendar_plan.py`; `core/tests/test_native_calendar_block.py` code: `core/src/atlas_core/calendar_plan.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/native_calendar_block.py` | Native calendar access is Mac-only and not verified. |
+| CAL-01 | Mail, calendar and communication | Read the owner's agenda and plan around it; create the owner's own calendar events without approval. | Owner inventory (20 Dec 2026); PRD §3.3 | Partly built | `core/tests/test_calendar_plan.py`; `core/tests/test_native_calendar_block.py` code: `core/src/atlas_core/calendar_plan.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/native_calendar_block.py` | Native calendar reading is in `native_calendar_block.py`, which is macOS-only. |
 
 ### Actions, connectors and agents
 

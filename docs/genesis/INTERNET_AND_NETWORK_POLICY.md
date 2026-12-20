@@ -96,7 +96,7 @@ Before release, demonstrate:
 - Upload/send flows require exact-payload approval and cannot reuse stale approvals.
 - Offline operation is clear and useful.
 
-Target-Mac Keychain, sandbox, firewall, network monitoring and app entitlements remain unverified until tested on the target Mac. This policy is a design requirement, not evidence that enforcement already exists.
+This policy is a design requirement, not evidence that enforcement already exists. The status of each control (Keychain, sandbox, egress gateway, connector transport) is recorded per requirement in `docs/REQUIREMENTS.md`.
 
 ## 10. Egress taint, URL safety and network isolation
 

@@ -1,3 +1,5 @@
+> **Superseded (20 Dec 2026).** This request is for PR #6 (`atlas` into `aperture`) and cites `docs/comment-tracker.md`, `docs/defects.md` and `docs/reconciliation.md`. Those trackers now live under `docs/legacy/` as historical records. The current requirement set is `docs/REQUIREMENTS.md`, and the one open shared PR is #8. Do not use this file for current review status.
+
 # Request to reviewers (ChatGPT, Gemini): approve or amend the statuses
 
 **Closure rule (changed by the owner, see `docs/comment-tracker.md` header and section 24):** an item is CLOSED when it has P3 evidence and the owner has run the check on their Mac (owner-verified) or accepted the author-run evidence (owner-accepted). Your independent reproduction upgrades the basis to *independent*; it is no longer required to close.

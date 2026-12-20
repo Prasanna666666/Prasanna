@@ -12,7 +12,7 @@ Atlas is one local-first personal AI operating system: a personal smart intranet
 
 The everyday UI must be neat, approachable and uncluttered. Persistent primary navigation is **Home, Ask Atlas, Explore and Library**. Specialist capabilities (for example Investments, Home energy, Sports/Stats, Travel, Fitness, News and Projects) open contextually and must not each become permanent navigation sections. Settings is a restrained utility.
 
-macOS is first; secure iOS access is a later platform goal. Android is out of scope. Personal-data processing and inference remain local and owner-controlled. Public Internet research is a distinct, governed egress path; it does not authorise cloud inference or silent fallback.
+The Mac app was dropped on 20 Dec 2026; the product is served by the local website (127.0.0.1). Secure iOS access is a later platform goal. Android is out of scope. Personal-data processing and inference remain local and owner-controlled. Public Internet research is a distinct, governed egress path; it does not authorise cloud inference or silent fallback.
 
 ## Canonical authorities
 
@@ -44,13 +44,13 @@ macOS is first; secure iOS access is a later platform goal. Android is out of sc
 8. [Ingestion pipeline](INGESTION_PIPELINE.md)
 9. [Intelligence and performance](INTELLIGENCE_AND_PERFORMANCE.md)
 10. [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md)
-14. [Delivery protocol](DELIVERY_PROTOCOL.md)
-15. [Handover](HANDOVER.md)
-17. [Stage 3 execution plan](STAGE-3-EXECUTION-PLAN.md)
-18. [Stage 3 baseline audit](STAGE-3-BASELINE-AUDIT.md)
-19. [Stage 2 work package](STAGE-2-WORK-PACKAGE.md)
-20. [G-O17 platform/runtime ADR](ADR-G-O17-PLATFORM-RUNTIME.md)
-21. [Stage 3 contract delta](STAGE-3-CONTRACT-DELTA.md) — historical/superseded; WP3.1 authority is `core/docs/CONTRACT_1_1.md`.
+11. [Delivery protocol](DELIVERY_PROTOCOL.md)
+12. [Handover](HANDOVER.md)
+13. [Stage 3 execution plan](STAGE-3-EXECUTION-PLAN.md)
+14. [Stage 3 baseline audit](STAGE-3-BASELINE-AUDIT.md)
+15. [Stage 2 work package](STAGE-2-WORK-PACKAGE.md)
+16. [G-O17 platform/runtime ADR](ADR-G-O17-PLATFORM-RUNTIME.md)
+17. [Stage 3 contract delta](STAGE-3-CONTRACT-DELTA.md) — historical/superseded; WP3.1 authority is `core/docs/CONTRACT_1_1.md`.
 
 ## Implementation and acceptance boundary
 

@@ -43,7 +43,7 @@ The owner’s Mac is not used. Deferred release evidence is still tracked separa
 
 Atlas is one local-first personal AI operating system: a personal smart intranet and intelligent chief of staff, not a collection of separate mini-apps. The everyday experience must remain calm, uncluttered and useful to a regular user. The persistent primary navigation is **Home, Ask Atlas, Explore and Library**; specialist capabilities open contextually rather than each becoming a permanent top-level section. Settings is a restrained utility surface.
 
-The target is macOS first, with a secure iOS client later. Android is out of scope. Personal-data processing and inference remain owner-controlled and local; public Internet research is a separate, explicitly governed egress path and must not be confused with cloud inference. No silent cloud inference or fallback.
+The Mac app was dropped on 20 Dec 2026 (owner direction); the product is the feature set in `docs/REQUIREMENTS.md`, served by the local website on 127.0.0.1. A secure iOS client is a later goal (PRD-3-03). Android is out of scope. Personal-data processing and inference remain owner-controlled and local; public Internet research is a separate, explicitly governed egress path and must not be confused with cloud inference. No silent cloud inference or fallback.
 
 Atlas should unify conversation, voice, dashboard, notifications, connected knowledge, contextual Spaces, personal memory, domain capabilities, app/service integrations, automation and action history. It may research, monitor authorised sources, prepare work and execute permitted reversible actions. Approval remains limited to the exhaustive categories in PRD §4.4. Do not add generic approval prompts for routine reading, analysis, drafting or reversible local work.
 
@@ -73,7 +73,7 @@ The following status distinctions are mandatory:
 
 ### Explicitly unaccepted / unverified
 
-At minimum, the PR's own current delivery statement identifies these outstanding items: selected production model injection and evaluation; target-Mac performance/resource measurements; real owner-machine sandbox and real-Internet egress exercise plus owner decision to enable public search; human UI/accessibility walkthrough; real TCC prompts and Mail store; Developer ID signing/notarisation; self-contained install; and target-Mac Keychain/LOCAL_PEERCRED and lifecycle/recovery verification. Do not convert these into completed claims without new exact evidence.
+At minimum, the PR's own delivery statement of 25 Nov 2026 identified these outstanding items. The Mac app and its Mac-only items (Developer ID signing and notarisation, self-contained install, real TCC prompts, the Mail store on a Mac, target-Mac Keychain and LOCAL_PEERCRED checks) were dropped with the Mac app on 20 Dec 2026, so they are no longer release gates. The remaining items still apply: selected production model injection and evaluation; target-Mac performance/resource measurements; real owner-machine sandbox and real-Internet egress exercise plus owner decision to enable public search; human UI/accessibility walkthrough; real TCC prompts and Mail store; Developer ID signing/notarisation; self-contained install; and target-Mac Keychain/LOCAL_PEERCRED and lifecycle/recovery verification. Do not convert these into completed claims without new exact evidence.
 
 The existence of iOS source files does not prove secure worldwide access, offline sync or release readiness. The existence of automation modules does not prove broad real-world app coverage or safe end-to-end execution.
 
@@ -310,4 +310,4 @@ Owner directed finalisation of development throughput improvements. Follow [DELI
 - **One requirements source (owner direction, 20 Dec 2026):** `docs/REQUIREMENTS.md` is the only requirements document. Counts are generated from it by `scripts/requirements_status.py`. The acceptance register, tracker, conformance matrices and status files were deleted as redundant.
 - Live PR and hosted CI status: `core/docs/PR_AND_CI_STATUS.md`.
 - The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged.
-- Open: R21–R34 are built and tested here on synthetic data; they are not yet scored in the acceptance register.
+- Open: the rows formerly numbered R21–R34 (PRD addendum, `genesis/PRD.md`) are now the MAIL, DSK, BRW, CON, WEB and SRC rows in `docs/REQUIREMENTS.md`. They are built and tested here on synthetic data. The acceptance register that scored them was deleted on 20 Dec 2026.
