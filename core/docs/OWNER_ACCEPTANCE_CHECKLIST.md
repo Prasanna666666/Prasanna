@@ -1,5 +1,7 @@
 # Owner acceptance and final-stage checklist
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 This checklist records owner-only and final-stage acceptance actions; it is **not** a statement that PR #8 has no outstanding developer work or that independent review is complete. For branch-wide rollback and recovery boundaries, see `BRANCH_ROLLBACK_AND_RECOVERY.md`; no complete owner-Mac recovery drill has been accepted. The 2026-11-24 path counts below are historical only. For the latest PR head, review-thread counts and current developer-review status, use `docs/genesis/REVIEW_COVERAGE_RECONCILIATION.md`. PR #8 remains open/draft/unmerged; Stage 3 is not accepted. Developer fixes and re-review may still be outstanding; see `docs/genesis/DEFECT_REGISTER.md` and `core/docs/STAGE3_ACCEPTANCE.md`. The items below are owner/final-stage gates, not a substitute for the complete developer and architect acceptance process.
 
 ## Target Mac verification sequence

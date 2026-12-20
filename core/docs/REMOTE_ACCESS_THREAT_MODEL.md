@@ -1,5 +1,7 @@
 # Atlas remote access: trust boundaries and release evidence
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 ## Scope and deployment choice
 
 Atlas Core continues to listen only on its owner-only Unix socket. Remote access

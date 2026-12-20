@@ -1,5 +1,7 @@
 # Model runtime: verified loading, yielding, isolation (WP3.4)
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 Most of this is verified on Linux with fake engines and stubs. On a GitHub-hosted macOS runner (Apple silicon, the CI `macos` and `macos-mlx` jobs) the real `sandbox-exec` profile and a **real, small public MLX model** (`mlx-community/SmolLM-135M-Instruct-4bit`, chosen only to prove loading) have also been run in the worker. **Nothing is claimed about the speed, memory or answer quality of the models the owner will use, about the owner's own Mac, or about the prompt-injection resistance of any model.**
 
 ## Verified-only loading (`models.py`)

@@ -1,5 +1,7 @@
 # Direct Mac mail search (candidate, not release accepted)
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 Path in the Mac app: **Connections → Search connected mail → Connect read-only**. The browser asks for the provider's read approval. Return to Atlas and select **Check sign-in**, search for a phrase, then preview one result. Atlas sends the search phrase to that mailbox provider, not to an AI service. It does not import, watch, send, or modify mail. The first page may be incomplete. Preview supports a bounded plain-text body and refuses unsupported originals; it does not fetch HTML images or attachments. Find evidence can then use the installed local model to select exact quotes from that one same original. Atlas re-reads it and refuses a changed original. It shows verified quotes only, not a generated summary or actionable instructions. **Compare with one local document** is a separate explicit workflow. It sends neither the file nor the comparison question to the mail provider. Atlas re-reads both exact snapshots, runs only the local model, and returns labelled proof only if each source supplies a verified quote. This narrow workflow does not automatically add cloud mail or local files to ordinary Ask.
 
 ## Release setup and verification

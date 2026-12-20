@@ -1,5 +1,7 @@
 # Project Genesis — Atlas canonical documentation
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 **Purpose:** One authoritative product, UX, architecture and delivery specification for Atlas.  
 **Last reconciled:** 2026-11-25  
 **Working branch:** `genesis-stage2-foundation` · **Shared PR:** #8 (open, draft, unmerged)
