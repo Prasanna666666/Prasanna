@@ -82,6 +82,7 @@ def _fresh() -> dict[str, Any]:
         "alert_mode": "any_change",
         "stop_after": None,
         "prepare_token": None,
+        "prepare_left_out": 0,  # changed records beyond MAX_PREPARED_ITEMS that got no draft (shown to the owner, never silent)
         "pending_notification": None,
     }
 
@@ -427,6 +428,10 @@ class SourceWatchers:
         selected = set(matched)
         ordered = sorted(((date or "", ident, sha) for ident, (sha, date) in prints.items() if _key(ident) in selected), reverse=True)
         if ordered and self.preparation_current(source, grant, token):
+            left_out = max(0, len(ordered) - MAX_PREPARED_ITEMS)
+            with self._lock:
+                self._state[source]["prepare_left_out"] = left_out
+                self._save()
             with suppress(CoreError, OSError):  # an optional draft must not stop the watcher
                 self._prepare_review(source, grant, token, {ident: sha for _, ident, sha in ordered[:MAX_PREPARED_ITEMS]})
 
@@ -476,6 +481,7 @@ class SourceWatchers:
             **({"notification_pending": True} if entry["pending_notification"] is not None else {}),
             "stop_after": entry["stop_after"],
             **({"prepare_review": entry["prepare_token"] is not None} if source_type in self._prepare_sources else {}),
+            **({"review_left_out": entry["prepare_left_out"]} if source_type in self._prepare_sources and entry.get("prepare_left_out") else {}),
             **({"last_poll_unavailable": entry["last_poll_unavailable"]} if source_type.startswith(EXTERNAL_PREFIX) else {}),
         }
 

@@ -16987,6 +16987,11 @@
               "type": "null"
             }
           ]
+        },
+        "review_left_out": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Changed records beyond the draft limit that got no review draft; present only when some were left out."
         }
       },
       "description": "One watcher over a local source (UC-038): its state, how often it looks (cadence) and how many looks a day it may make (budget). A source that is not permitted stops its watcher before any further read."

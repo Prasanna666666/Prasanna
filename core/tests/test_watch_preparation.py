@@ -91,3 +91,26 @@ def test_pause_or_revoke_never_reads_or_publishes_pending_preparation(tmp_path, 
         assert next(row for row in report if row["watcher_id"] == kind)["prepare_review"] is False
     finally:
         world.close()
+
+
+def test_changes_beyond_the_draft_limit_are_counted_on_the_watcher_row(tmp_path):
+    from atlas_core.source_watch import MAX_PREPARED_ITEMS
+
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        for file in world.docs.iterdir():
+            file.unlink()
+        kind = load_rules().document_index_source
+        world.enable(core, kind)
+        assert _index(world, core) == 0
+        core.source_watch.configure({"watcher_id": kind, "prepare_review": True})
+        for n in range(MAX_PREPARED_ITEMS + 2):
+            (world.docs / f"batch{n:02d}.txt").write_text(f"Batch record {n} states the total is {100 + n}.00 EUR.")
+        assert _index(world, core) == MAX_PREPARED_ITEMS + 2
+        row = next(w for w in core.source_watch.listing()["watchers"] if w["watcher_id"] == kind)
+        assert row["review_left_out"] == 2
+        task, background = core.tasks.next_work()
+        assert background and len(core.tasks.checkpoint(task)[1]["watched_review"]["refs"]) == MAX_PREPARED_ITEMS
+    finally:
+        world.close()
