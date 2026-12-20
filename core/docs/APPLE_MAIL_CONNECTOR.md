@@ -20,15 +20,26 @@ which said ordinary Mail does not search attachments. The change is limited to t
 - The key is the owner's Keychain key (the same mechanism as the sign-in passes). Without it, nothing is stored.
 - A changed message is read again. `forget` removes one message's text; `clear` removes all of it.
 
+## Drafts (default chosen: kept inside Atlas)
+Drafts are plain text (to, subject, body), one encrypted file each (`DraftStore`, owner's Keychain key). Nothing is put into
+Apple Mail's drafts. Malformed messages are refused before anything is kept. This was the default I chose because you had not
+answered the question; if you want drafts in Apple Mail's own drafts folder instead, that is a change to make.
+
 ## Tests (synthetic messages only)
 - `tests/test_mail_search.py` (8): query grammar, whole words, attachment text, unsupported and broken attachments reported,
   encrypted and owner-only index, changed-message re-read, forget and clear, sort and filter.
+- `tests/test_mail_compose.py` (9): encrypted owner-only drafts, malformed messages refused, send needs approval and sends once
+  with the exact message, a changed message after approval is not sent, the Mac sender refuses off a Mac, and the message is passed
+  as arguments, never in the script.
 - `tests/test_mail_bridge.py` (5): ping and token, search with sort and attachments, bad query, no actions, mailbox failure
   reported as a code only.
 
 ## Not built or not verified
 - **Real Apple Mail:** the bridge takes a messages function. Wiring it to Mail's store on the owner's Mac needs the Full
   Disk Access permission, the two owner grants in the quarantine design, and a real-mail test. None of that has run.
-- **Drafts and sending:** not built. They need a separate approval design; this connector has no write actions.
+- **Sending is not reachable from the bridge.** `mail_compose.py` registers `mail.send` with the approval gateway (effect
+  `external_send`): each send needs your approval for that exact recipient, subject and body, works once, and a changed message
+  is refused. The bridge stays read-only (every POST is 404) and the catalogue entry stays read-only until a send path is
+  wired to the approval screen. Not verified on your Mac: the send itself (`osascript` with Mail).
 - **Scanned PDFs and images:** not searched (no OCR for attachments).
 - **PDF:** searched only when `pypdf` is installed.

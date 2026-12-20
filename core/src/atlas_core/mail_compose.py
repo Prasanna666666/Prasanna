@@ -1,0 +1,149 @@
+"""Drafts kept inside Atlas, and sending a mail only with the owner's approval for that exact message.
+
+- Drafts: plain text (to, subject, body), one encrypted file per draft (AES-256-GCM, key from the owner's Keychain). They are
+  not written to Apple Mail until the owner sends.
+- Sending: the action "mail.send" is registered with the approval gateway (effect `external_send`). The approval binds the
+  exact recipient, subject and body. It works once. A change after approval is refused by the gateway.
+- The Mac sender runs `osascript` with the message passed as arguments (never inside the script text). It is not verified on
+  the owner's Mac: on any other system it refuses with `not_on_a_mac`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from .actions import ActionGateway, ActionSpec
+
+MAGIC = b"ATDR1"
+NONCE_BYTES = 12
+KEY_BYTES = 32
+MAX_BODY = 20_000
+MAX_SUBJECT = 300
+MAX_RECIPIENTS = 20
+ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+\Z")
+SEND_TIMEOUT = 30.0
+ACTION = "mail.send"
+Sender = Callable[[list[str], str, str], dict[str, Any]]
+
+
+class ComposeError(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def check_message(to: list[str], subject: str, body: str) -> dict[str, Any]:
+    """The exact message to send or keep. Refuses anything malformed; nothing is changed or trimmed silently."""
+    if not isinstance(to, list) or not to or len(to) > MAX_RECIPIENTS:
+        raise ComposeError("bad_recipients")
+    if not all(isinstance(a, str) and ADDRESS.match(a) for a in to):
+        raise ComposeError("bad_recipients")
+    if not isinstance(subject, str) or len(subject) > MAX_SUBJECT or "\n" in subject or "\r" in subject:
+        raise ComposeError("bad_subject")
+    if not isinstance(body, str) or len(body) > MAX_BODY:
+        raise ComposeError("bad_body")
+    return {"to": list(to), "subject": subject, "body": body}
+
+
+class DraftStore:
+    """Encrypted drafts inside Atlas. Nothing is written to Apple Mail here."""
+
+    def __init__(self, root: Path, key: bytes) -> None:
+        if not isinstance(key, bytes) or len(key) != KEY_BYTES:
+            raise ComposeError("keychain_unavailable")
+        self.root, self._key = Path(root), key
+
+    def _path(self, draft_id: str) -> Path:
+        return self.root / (hashlib.sha256(draft_id.encode()).hexdigest() + ".draft")
+
+    def _aad(self, draft_id: str) -> bytes:
+        return hashlib.sha256(draft_id.encode()).digest()
+
+    def save(self, draft_id: str, message: dict[str, Any]) -> None:
+        if not re.fullmatch(r"[a-z0-9-]{1,64}", draft_id):
+            raise ComposeError("bad_draft_id")
+        check_message(message["to"], message["subject"], message["body"])
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.root, 0o700)
+        nonce = secrets.token_bytes(NONCE_BYTES)
+        sealed = AESGCM(self._key).encrypt(nonce, json.dumps(message).encode(), self._aad(draft_id))
+        fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".draft-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(MAGIC + nonce + sealed)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self._path(draft_id))
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+
+    def load(self, draft_id: str) -> dict[str, Any] | None:
+        path = self._path(draft_id)
+        if not path.is_file():
+            return None
+        blob = path.read_bytes()
+        if not blob.startswith(MAGIC):
+            return None
+        nonce = blob[len(MAGIC) : len(MAGIC) + NONCE_BYTES]
+        try:
+            data = json.loads(AESGCM(self._key).decrypt(nonce, blob[len(MAGIC) + NONCE_BYTES :], self._aad(draft_id)))
+        except (InvalidTag, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def delete(self, draft_id: str) -> bool:
+        try:
+            self._path(draft_id).unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
+
+def mac_send(to: list[str], subject: str, body: str) -> dict[str, Any]:
+    """Send through Apple Mail on the owner's Mac. The message travels as arguments, never inside the script text."""
+    script = (
+        "on run argv\n"
+        'tell application "Mail"\n'
+        "set m to make new outgoing message with properties {subject:item 1 of argv, content:item 2 of argv, visible:false}\n"
+        "repeat with a in items 3 thru -1 of argv\n"
+        "tell m to make new to recipient at end of to recipients with properties {address:a}\n"
+        "end repeat\n"
+        "send m\n"
+        "end tell\n"
+        "end run\n"
+    )
+    try:
+        argv = ["osascript", "-e", script, subject, body, *to]
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=SEND_TIMEOUT, check=False)  # noqa: S603  (no shell)
+    except FileNotFoundError:
+        raise ComposeError("not_on_a_mac") from None
+    except subprocess.TimeoutExpired:
+        raise ComposeError("send_outcome_unknown") from None
+    if done.returncode != 0:
+        raise ComposeError("send_refused")  # the mail program's text is never returned
+    return {"done": True, "sent_at": int(time.time())}
+
+
+def register_send(gateway: ActionGateway, sender: Sender = mac_send) -> None:
+    """Register `mail.send`. Each send needs the owner's approval for its exact recipients, subject and body, once."""
+
+    def handler(payload: dict[str, Any]) -> dict[str, Any]:
+        checked = check_message(payload.get("to"), payload.get("subject"), payload.get("body"))
+        return sender(checked["to"], checked["subject"], checked["body"])
+
+    gateway.register(ActionSpec(ACTION, frozenset({"external_send"}), handler))

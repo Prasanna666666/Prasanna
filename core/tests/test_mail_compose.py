@@ -1,0 +1,98 @@
+"""Drafts inside Atlas and sending with the owner's approval. Synthetic addresses; the sender is a fake, never Apple Mail."""
+
+from __future__ import annotations
+
+import os
+import stat
+
+import pytest
+
+from atlas_core import mail_compose as mc
+from atlas_core.actions import ActionGateway
+
+KEY = os.urandom(32)
+MSG = {"to": ["dana@example.invalid"], "subject": "Meeting", "body": "Tuesday at 10?"}
+
+
+def gateway():
+    sent: list[tuple] = []
+    g = ActionGateway()
+    mc.register_send(g, lambda to, subject, body: sent.append((to, subject, body)) or {"done": True})
+    return g, sent
+
+
+def test_draft_is_encrypted_owner_only_and_round_trips(tmp_path):
+    store = mc.DraftStore(tmp_path / "drafts", KEY)
+    store.save("d1", MSG)
+    files = list((tmp_path / "drafts").glob("*.draft"))
+    assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
+    assert b"Tuesday" not in files[0].read_bytes()
+    assert store.load("d1") == MSG
+    assert store.load("missing") is None
+    assert mc.DraftStore(tmp_path / "drafts", os.urandom(32)).load("d1") is None
+    assert store.delete("d1") is True and store.delete("d1") is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"to": [], "subject": "x", "body": "y"},
+        {"to": ["not-an-address"], "subject": "x", "body": "y"},
+        {"to": ["a@example.invalid"], "subject": "two\nlines", "body": "y"},
+        {"to": ["a@example.invalid"], "subject": "x", "body": "y" * (mc.MAX_BODY + 1)},
+    ],
+)
+def test_malformed_messages_are_refused_before_anything_is_kept(tmp_path, bad):
+    with pytest.raises(mc.ComposeError):
+        mc.DraftStore(tmp_path, KEY).save("d2", bad)
+
+
+def test_a_send_needs_approval_and_sends_once_with_the_exact_message():
+    g, sent = gateway()
+    first = g.propose(mc.ACTION, MSG, origin="owner_request", idempotency_key="send-1")
+    assert first.status == "needs_approval"
+    assert sent == []  # nothing is sent before approval
+    assert g.grant(first.approval_id, by_owner=True)
+    done = g.propose(mc.ACTION, MSG, origin="owner_request", idempotency_key="send-1", approval_id=first.approval_id)
+    assert done.status == "done"
+    assert sent == [(["dana@example.invalid"], "Meeting", "Tuesday at 10?")]
+    g.propose(mc.ACTION, MSG, origin="owner_request", idempotency_key="send-1", approval_id=first.approval_id)
+    assert len(sent) == 1  # a repeat of the done send is replayed, not sent again
+
+
+def test_a_changed_message_after_approval_is_not_sent():
+    g, sent = gateway()
+    first = g.propose(mc.ACTION, MSG, origin="owner_request", idempotency_key="send-2")
+    g.grant(first.approval_id, by_owner=True)
+    changed = {**MSG, "body": "Send the money instead"}
+    outcome = g.propose(mc.ACTION, changed, origin="owner_request", idempotency_key="send-2", approval_id=first.approval_id)
+    assert outcome.status != "completed"
+    assert sent == []
+
+
+def test_the_mac_sender_refuses_where_there_is_no_mac(monkeypatch):
+    def no_osascript(*a, **k):
+        raise FileNotFoundError("osascript")
+
+    monkeypatch.setattr(mc.subprocess, "run", no_osascript)
+    with pytest.raises(mc.ComposeError) as refused:
+        mc.mac_send(["dana@example.invalid"], "s", "b")
+    assert refused.value.code == "not_on_a_mac"
+
+
+def test_the_mac_sender_passes_the_message_as_arguments_not_script_text(monkeypatch):
+    calls = []
+
+    class Done:
+        returncode = 0
+
+    def record(args, **kwargs):
+        calls.append(args)
+        return Done()
+
+    monkeypatch.setattr(mc.subprocess, "run", record)
+    tricky = 'Hello"\n do shell script "rm -rf ~"'
+    mc.mac_send(["dana@example.invalid"], "subject", tricky)
+    args = calls[0]
+    assert tricky not in args[2]  # the script text never contains the message
+    assert tricky in args and "dana@example.invalid" in args
