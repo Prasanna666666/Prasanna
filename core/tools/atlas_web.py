@@ -59,7 +59,8 @@ def render_results(query: str, result) -> str:
     if result.state == "refused":
         return f"<h2>Results for “{html.escape(query)}”</h2><p>Enter a shorter search (up to 300 characters).</p>"
     items = (
-        "".join(f"<li><strong>{html.escape(h.file)}</strong>, line {h.line}<br>{html.escape(h.excerpt)}</li>" for h in result.hits) or "<li>No matches.</li>"
+        "".join(f"<li><strong>{html.escape(h.file)}</strong>, {h.where} {h.line}<br>{html.escape(h.excerpt)}</li>" for h in result.hits)
+        or "<li>No matches.</li>"
     )
     notes = ""
     if result.unreadable:

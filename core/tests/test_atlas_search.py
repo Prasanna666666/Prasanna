@@ -80,3 +80,32 @@ def test_changes_on_disk_are_seen_at_the_next_search_with_nothing_stored(folder)
     assert search(folder, "boiler").state == "results"
     (folder / "invoice.txt").write_text("Nothing here\n", encoding="utf-8")
     assert [h.file for h in search(folder, "boiler").hits] == ["notes.md"]
+
+
+def test_pdf_text_is_searched_per_page_and_reported_with_its_page(tmp_path):
+    reportlab = pytest.importorskip("reportlab.pdfgen.canvas")
+    pdf = reportlab.Canvas(str(tmp_path / "agreement.pdf"))
+    pdf.drawString(72, 720, "Quarterly service agreement starts on 1 April.")
+    pdf.showPage()
+    pdf.drawString(72, 720, "Boiler service visit booked for 14 March.")
+    pdf.save()
+    result = search(tmp_path, "boiler service")
+    assert [(h.file, h.line, h.where) for h in result.hits] == [("agreement.pdf", 2, "page")]
+    assert result.hits[0].excerpt == "Boiler service visit booked for 14 March."
+
+
+def test_a_pdf_without_a_text_layer_is_reported_unreadable_not_searched(tmp_path):
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    with (tmp_path / "scan.pdf").open("wb") as handle:
+        writer.write(handle)
+    result = search(tmp_path, "boiler")
+    assert "scan.pdf" in result.unreadable and not result.hits
+
+
+def test_a_damaged_pdf_is_reported_not_guessed(tmp_path):
+    (tmp_path / "broken.pdf").write_bytes(b"%PDF-1.4 boiler service but not a real file")
+    result = search(tmp_path, "boiler")
+    assert "broken.pdf" in result.unreadable and not result.hits
