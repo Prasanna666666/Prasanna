@@ -119,15 +119,18 @@ class RecordStore:
         self._domains, self._clock, self._lock = domains, clock, threading.RLock()
         self._page_session = secrets.token_hex(16)  # restored or reopened stores must refuse old pagination cursors
         self._conn = connect(path, key)
-        self._conn.isolation_level = None
-        self._conn.execute("PRAGMA temp_store=MEMORY")  # never spill private record sorts into an external temp database
-        with self._lock:
-            if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:  # refuse BEFORE any DDL: an older app must not alter a newer store
-                self._conn.close()
-                raise StoreError("newer_store")
-            self._conn.executescript(_SCHEMA)
-            self._conn.execute("CREATE TABLE IF NOT EXISTS owner_write_policy (key TEXT PRIMARY KEY, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))")
-            self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        try:  # ATLAS-CORE-084: a constructor that fails after acquiring its connection closes it here, at the acquisition site
+            self._conn.isolation_level = None
+            self._conn.execute("PRAGMA temp_store=MEMORY")  # never spill private record sorts into an external temp database
+            with self._lock:
+                if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:  # refuse BEFORE any DDL: an older app must not alter a newer store
+                    raise StoreError("newer_store")
+                self._conn.executescript(_SCHEMA)
+                self._conn.execute("CREATE TABLE IF NOT EXISTS owner_write_policy (key TEXT PRIMARY KEY, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))")
+                self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        except BaseException:
+            self._conn.close()
+            raise
 
     # -- action receipts (ATLAS-ACT-019): what an executed action needs for its undo, kept in this encrypted store so undo survives a restart ----
     def bind_action_approval(self, name: str, key: str, digest: str, approval_id: str, category: int) -> None:
