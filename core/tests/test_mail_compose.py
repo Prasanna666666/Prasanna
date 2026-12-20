@@ -121,3 +121,42 @@ def test_a_missing_draft_is_refused_and_nothing_is_proposed(tmp_path):
         mc.propose_send(g, mc.DraftStore(tmp_path / "drafts", KEY), "nope")
     assert refused.value.code == "no_such_draft"
     assert sent == []
+
+
+def test_a_send_leaves_an_approval_receipt_and_an_outcome_receipt_on_disk_and_a_restart_never_sends_twice(tmp_path):
+    from atlas_core.actions import ApprovalFile, AuditFile, IdempotencyFile
+    from atlas_core.recordstore import RecordStore
+
+    sent: list[tuple] = []
+
+    def open_gateway():
+        receipts = RecordStore(tmp_path / "receipts.db", KEY.hex() + "r", frozenset({"admin"}))
+        g = ActionGateway(
+            audit_file=AuditFile(tmp_path / "audit.jsonl"),
+            idempotency=IdempotencyFile(tmp_path / "idem.jsonl"),
+            receipts=receipts,
+            approvals=ApprovalFile(tmp_path / "approvals.jsonl"),
+        )
+        mc.register_send(g, lambda to, subject, body: sent.append((to, subject, body)) or {"message_ref": "m1"})
+        return g, receipts
+
+    g, receipts = open_gateway()
+    store = mc.DraftStore(tmp_path / "drafts", KEY)
+    store.save("d1", MSG)
+    proposal = mc.propose_send(g, store, "d1")
+    assert proposal["exact_message"] == MSG  # exact preview
+    assert proposal["idempotency_key"] == "send-d1"  # idempotency key
+    assert sent == []
+    approvals_on_disk = (tmp_path / "approvals.jsonl").read_text()
+    assert proposal["approval_id"] in approvals_on_disk  # approval receipt is durable
+    assert "dana@example.invalid" not in approvals_on_disk  # and holds only the binding hash, never the payload
+    assert mc.approve_send(g, proposal) == {"sent": True}
+    assert sent == [(["dana@example.invalid"], "Meeting", "Tuesday at 10?")]
+    done = g.propose(mc.ACTION, proposal["exact_message"], origin="owner_request", idempotency_key="send-d1", approval_id=proposal["approval_id"])
+    assert done.status == "done" and done.action_id  # the repeat replays the recorded outcome
+    name, payload, result, _undone = receipts.receipt(done.action_id)  # outcome receipt on disk
+    assert name == mc.ACTION and payload["to"] == ["dana@example.invalid"] and result == {"message_ref": "m1"}
+
+    restarted, _ = open_gateway()  # a restart
+    again = restarted.propose(mc.ACTION, proposal["exact_message"], origin="owner_request", idempotency_key="send-d1", approval_id=proposal["approval_id"])
+    assert again.status == "done" and len(sent) == 1  # after the restart the same approval cannot send a second time
