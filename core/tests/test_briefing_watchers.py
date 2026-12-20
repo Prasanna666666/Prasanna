@@ -95,6 +95,7 @@ def test_one_briefing_per_period_at_the_owner_set_time_and_the_schedule_and_dedu
     first = service(tmp_path, clock, sources, offered)
     view = first.set_schedule(DAILY)
     validate("Briefing", view, "1.1")
+    assert view["timezone"] == "UTC"  # UC-L21: the zone the schedule times are read in is shown
     assert view["schedule"] == {"cadence": "daily", "hour": 7, "minute": 30, "weekday": None} and view["next_at"] == "2026-11-20T07:30:00+00:00"
     assert first.tick() is None and offered == []  # 07:00: not yet
     clock.at(minute=30)

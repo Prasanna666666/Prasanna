@@ -634,6 +634,13 @@ class BriefingService:
             entry["state"] = "empty"
         return entry
 
+    def _zone_name(self, now: datetime) -> str:
+        """The zone the schedule's times are read in, shown with the schedule so the owner can see it (UC-L21): the named zone, or the system zone with its offset."""
+        if self._tz is not None:
+            return str(self._tz)
+        local = now.astimezone()
+        return f"{local.tzname() or 'local'} (UTC{local.strftime('%z')})"
+
     def view(self) -> dict[str, Any]:
         """The schedule, when the next briefing is due, and the latest briefing with each item's details read again now under the current grants."""
         with self._lock:
@@ -643,6 +650,7 @@ class BriefingService:
                 "schedule": self._state["schedule"],
                 "next_at": None if next_at is None else next_at.astimezone(UTC).replace(microsecond=0).isoformat(),
                 "latest": None,
+                "timezone": self._zone_name(now),
             }
             if not self._state["briefings"]:
                 return out

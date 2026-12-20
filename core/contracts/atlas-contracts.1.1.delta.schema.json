@@ -2062,7 +2062,8 @@
       "required": [
         "schedule",
         "next_at",
-        "latest"
+        "latest",
+        "timezone"
       ],
       "properties": {
         "schedule": {
@@ -2177,6 +2178,10 @@
               "type": "null"
             }
           ]
+        },
+        "timezone": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_+./-]{1,40}( \\(UTC[+-][0-9]{4}\\))?$"
         }
       },
       "description": "The owner's briefing schedule, when the next one is due, and the latest briefing (one per period; UC-014, UC-029), from authorised local sources only. Owner client only."
