@@ -22,7 +22,7 @@ Package scope at this snapshot: implemented and tested on Linux CI with syntheti
 - English, Dutch, Russian and Hindi questions round-trip through the whole path (UTF-8).
 - A 1.0 client works unchanged against the same Core.
 
-## Not done / Mac-pending (never to be claimed from Linux)
+## Not done (outstanding, with the reason)
 1. The SwiftUI app: **dropped on 20 Dec 2026.** Its source (`app/`) and its Swift tests (`tests/test_swift_app_sources.py` (not in repo since 20 Dec 2026)) were removed with the Mac app; the product is the feature set in `docs/REQUIREMENTS.md`. This item is superseded and records only what the app had reached before removal: its hosted-CI launch check, with no person having walked its UI.
 2. First-run **Get Started** consent (one screen) and macOS permission prompts (TCC): triggering, denial paths, and the `os_access_missing` experience.
 3. Client private key in the Keychain, enrolment of the owner client, and macOS peer-credential check (`LOCAL_PEERCRED`) on the socket.

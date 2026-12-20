@@ -33,7 +33,7 @@ Message body and stored headers (sender, date, subject) as text. **Not built:** 
 * Coverage was not carried in the answer envelope at the WP3.3 implementation snapshot; WP3.4 subsequently added it to served API 1.1 answers. Ranking is lexical term overlap.
 * Listing bounds assume only that the adapter honours `limit` and the cursor; an adapter that never ends its cursor is stopped by the work bound, and one that ignores the limit is cut to it. Whether a real Apple Mail adapter can page newest-first efficiently is unverified (Mac-pending).
 * The listing change-marker is adapter-supplied and only an optimisation: correctness never depends on it (every read is re-hashed).
-* Mac-pending: TCC/Mail automation permission, the Keychain anchor and store key provider on the owner's Mac (the real `security` tool is exercised on a macOS runner), real-volume behaviour, performance, owner-authorised end-to-end validation (which needs explicit owner enablement).
+* Not run here: real Mail automation permission, the Keychain anchor and store key provider (the Mac app is dropped, 20 Dec 2026), real-volume behaviour, performance, owner-authorised end-to-end validation (which needs explicit owner enablement).
 
 ## Rollback
 
