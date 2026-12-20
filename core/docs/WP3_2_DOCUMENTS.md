@@ -34,7 +34,7 @@ Plain UTF-8 text (`.txt`) and Markdown (`.md`), stdlib only. Plain UTF-8 text an
 | Candidate | Finding | Decision |
 |---|---|---|
 | `kit/src/kit/rag.py` | own SQLite schema and chunker with no exact offsets or version hash, driven by the legacy source objects | Not reused: cannot give exact locators or the fail-closed version check |
-| `library/src/library/readers.py` | PDF/OCR/mail readers that shell out (`subprocess`, tesseract, poppler), heavy third-party engines, no parser isolation | Not reused: fails the parser-isolation and bounded-dependency checks |
+| `library/src/library/readers.py` (not in repo since 20 Dec 2026) | PDF/OCR/mail readers that shell out (`subprocess`, tesseract, poppler), heavy third-party engines, no parser isolation | Not reused: fails the parser-isolation and bounded-dependency checks |
 | `kit/src/kit/extract.py` | model-driven financial fact extraction | Not applicable (Finance is out of scope; the model must not extract) |
 
 ## Known limitations and pending evidence

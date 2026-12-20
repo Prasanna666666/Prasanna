@@ -50,8 +50,8 @@ Rules enforced by tests: no import cycles; the API/transport cannot import stora
 | `kit.db.connect` (SQLCipher, key handling) | **Reused** for the new task store, with its own key. |
 | `kit.audit.unproven_figures` (figures must come from the source) | **Reused** unchanged in `answer.py`; numeric dates added next to it. |
 | Idempotent marks / atomic publish pattern (library reader) | **Adapted** as idempotency keys + one transaction per state change. |
-| Staged change, nonce, undo (`library/changes.py`) | **Not used**: the first slice has no actions; belongs to the Action Runtime stage. |
-| Hash-chained audit (`finance/audit.py`) | **Not used in the Stage 2 slice** (Finance integration was outside that bounded package); later Finance domain storage/import and policy are documented in Stage 4–8 records. |
+| Staged change, nonce, undo (`library/changes.py` (not in repo since 20 Dec 2026)) | **Not used**: the first slice has no actions; belongs to the Action Runtime stage. |
+| Hash-chained audit (`finance/audit.py` (not in repo since 20 Dec 2026)) | **Not used in the Stage 2 slice** (Finance integration was outside that bounded package); later Finance domain storage/import and policy are documented in Stage 4–8 records. |
 | `kit.sign` (shared platform key) | **Not reused**: per-client Ed25519 identity is required; the shared key proves "a platform process", not "which device". |
 | `kit.consent` (English/Dutch word lists) | **Discarded** (Stage 1 G-4); no consent logic here. |
 | `kit.rag` FTS5 retrieval, `library.store._sources` (no filter) | **Unchanged**: the gap G-13 remains in the legacy path; the new gate is the replacement point when ingestion is wired in a later stage. |

@@ -18,7 +18,7 @@ For a packaged fresh installation with the pinned release key, use **Choose mode
 
 The following manual procedure registers a model in an already populated, approved store. It is not the first-install pack workflow.
 
-Use the model manifest and public key approved for the candidate. Start Atlas once so the installation owns its Keychain items, then quit it. Place `manifest.json` and `manifest.sig` in the Core data directory's `models` folder, and place the model files under `models/<model-id>` with the relative names in the manifest. Use the same public key configured for the app. For a packaged build this is the pinned `Atlas.app/Contents/Resources/AtlasModel/manifest.pub`; only an unpackaged developer launcher reads `~/Library/Application Support/Atlas/models/manifest.pub`. The app bundle is not modified when model assets are installed.
+Use the model manifest and public key approved for the candidate. Start Atlas once so the installation owns its Keychain items, then quit it. Place `manifest.json` (not in repo since 20 Dec 2026) and `manifest.sig` in the Core data directory's `models` folder, and place the model files under `models/<model-id>` with the relative names in the manifest. Use the same public key configured for the app. For a packaged build this is the pinned `Atlas.app/Contents/Resources/AtlasModel/manifest.pub`; only an unpackaged developer launcher reads `~/Library/Application Support/Atlas/models/manifest.pub`. The app bundle is not modified when model assets are installed.
 
 Run the import using the Python inside the candidate bundle. Set `approved_model_id` to the signed entry's ID and adjust the app path if the bundle lives outside Applications.
 

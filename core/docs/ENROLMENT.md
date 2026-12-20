@@ -1,6 +1,6 @@
 # Owner enrolment (first run) and client roles
 
-Requirement: only an enrolled, authenticated owner client may change settings and source grants (TARGET_ARCHITECTURE.md; HANDOVER.md). The Core, not the UI, decides (signed request, fresh, single-use nonce, audited change). This page records the first-run enrolment flow. The Python Core path is tested on Linux; `CoreLauncher` and `CoreClient` are exercised against the real Core by `app/Tests/AtlasKitTests/EndToEndTests.swift` in the hosted macOS CI job. The exact-head workflow result must be checked before claiming that job passed. The app's KeyStore/Get Started UI still needs owner-side walkthrough; this is not proof of owner-Mac TCC or human UX acceptance.
+Requirement: only an enrolled, authenticated owner client may change settings and source grants (TARGET_ARCHITECTURE.md; HANDOVER.md). The Core, not the UI, decides (signed request, fresh, single-use nonce, audited change). This page records the first-run enrolment flow. The Python Core path is tested on Linux; `CoreLauncher` and `CoreClient` are exercised against the real Core by `app/Tests/AtlasKitTests/EndToEndTests.swift` (not in repo since 20 Dec 2026) in the hosted macOS CI job. The exact-head workflow result must be checked before claiming that job passed. The app's KeyStore/Get Started UI still needs owner-side walkthrough; this is not proof of owner-Mac TCC or human UX acceptance.
 
 ## Flow
 1. The app creates a random client id and an Ed25519 key (Keychain on a Mac) and keeps the private key there. Nothing secret is ever sent.
@@ -17,4 +17,4 @@ Requirement: only an enrolled, authenticated owner client may change settings an
 - iOS and remote devices: Stage 8 (G-O14/G-O15). Nothing here is remote enrolment.
 
 ## Evidence
-`tests/test_enrolment.py` (23 tests, including the code tests; mutation checks: the lock-level one-owner rule, member-only rule, file mode), `tests/test_consent_api.py`. Swift: `CoreClient.enrolSelf` is exercised by `EndToEndTests.swift` against a real Core on the hosted macOS runner. This does not prove the app's KeyStore identity flow, TCC prompts, visual UX or owner-Mac operation.
+`tests/test_enrolment.py` (23 tests, including the code tests; mutation checks: the lock-level one-owner rule, member-only rule, file mode), `tests/test_consent_api.py`. Swift: `CoreClient.enrolSelf` is exercised by `EndToEndTests.swift` (not in repo since 20 Dec 2026) against a real Core on the hosted macOS runner. This does not prove the app's KeyStore identity flow, TCC prompts, visual UX or owner-Mac operation.

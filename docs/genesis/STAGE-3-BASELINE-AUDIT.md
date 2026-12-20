@@ -1,6 +1,6 @@
 # Atlas Stage 3 — Baseline Audit
 
-**Historical snapshot notice (2026-11-20):** This was the pre-Stage-3 repository baseline. Its statements about absent app, Mail, API 1.1, durable grants and model integration describe only audited ref `ea4e48f5665055e988d7a04ebb6f27faca95173b`; they are not current status. Current implementation and acceptance evidence are in `core/docs/STAGE3_ACCEPTANCE.md`, `core/docs/STAGES_4_TO_8.md`, `core/docs/UI_IMPLEMENTATION_MAP.md` and `docs/REQUIREMENTS.md` (`docs/genesis/IMPLEMENTATION_CONFORMANCE.md` was deleted on 20 Dec 2026).
+**Historical snapshot notice (2026-11-20):** This was the pre-Stage-3 repository baseline. Its statements about absent app, Mail, API 1.1, durable grants and model integration describe only audited ref `ea4e48f5665055e988d7a04ebb6f27faca95173b`; they are not current status. Current implementation and acceptance evidence are in `core/docs/STAGE3_ACCEPTANCE.md`, `core/docs/STAGES_4_TO_8.md`, `core/docs/UI_IMPLEMENTATION_MAP.md` and `docs/REQUIREMENTS.md` (`docs/genesis/IMPLEMENTATION_CONFORMANCE.md` (not in repo since 20 Dec 2026) was deleted on 20 Dec 2026).
 
 **Audit status:** Architect-inspected repository snapshot; not a code review or runtime test  
 **Audited ref:** `ea4e48f5665055e988d7a04ebb6f27faca95173b`  
@@ -11,7 +11,7 @@
 
 The repository contains a useful Stage 2 policy/task/evidence foundation and several legacy domain capabilities, but **it does not yet contain the Stage 3 application workflow**. There is no checked-in native macOS app target, no concrete Core document or Mail retriever, no durable source-grant management path, no production local-model adapter, and no end-to-end source-to-cited-answer integration.
 
-This is a repository inspection, not proof that no untracked code exists on a developer's machine. The audited Git tree contains no `.xcodeproj`, `.xcworkspace`, `Package.swift` for an app, or Swift application sources. The only Swift file found is `library/scripts/atlas-ocr.swift`, an OCR script, not an Atlas client.
+This is a repository inspection, not proof that no untracked code exists on a developer's machine. The audited Git tree contains no `.xcodeproj`, `.xcworkspace`, `Package.swift` (not in repo since 20 Dec 2026) for an app, or Swift application sources. The only Swift file found is `library/scripts/atlas-ocr.swift` (not in repo since 20 Dec 2026), an OCR script, not an Atlas client.
 
 **Recommendation:** retain Stage 2 Core as the policy/task/evidence reference foundation, build the first vertical slice around its versioned API, and add concrete adapters behind existing protocols. Do not transplant legacy application shells or rewrite Core as part of Stage 3.
 

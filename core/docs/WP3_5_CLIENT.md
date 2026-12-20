@@ -23,7 +23,7 @@ Package scope at this snapshot: implemented and tested on Linux CI with syntheti
 - A 1.0 client works unchanged against the same Core.
 
 ## Not done / Mac-pending (never to be claimed from Linux)
-1. The SwiftUI app: **dropped on 20 Dec 2026.** Its source (`app/`) and its Swift tests (`tests/test_swift_app_sources.py`) were removed with the Mac app; the product is the feature set in `docs/REQUIREMENTS.md`. This item is superseded and records only what the app had reached before removal: its hosted-CI launch check, with no person having walked its UI.
+1. The SwiftUI app: **dropped on 20 Dec 2026.** Its source (`app/`) and its Swift tests (`tests/test_swift_app_sources.py` (not in repo since 20 Dec 2026)) were removed with the Mac app; the product is the feature set in `docs/REQUIREMENTS.md`. This item is superseded and records only what the app had reached before removal: its hosted-CI launch check, with no person having walked its UI.
 2. First-run **Get Started** consent (one screen) and macOS permission prompts (TCC): triggering, denial paths, and the `os_access_missing` experience.
 3. Client private key in the Keychain, enrolment of the owner client, and macOS peer-credential check (`LOCAL_PEERCRED`) on the socket.
 4. Source inspection: served as `GET /v1/tasks/{task_id}/citations/{index}` (API 1.1 `PassageText`, additive) and called by `AtlasClient.passage` (`tests/test_client.py::test_the_cited_passage_can_be_opened_exactly_and_stops_opening_when_the_source_changes_or_is_revoked`); the app's passage view is not built.

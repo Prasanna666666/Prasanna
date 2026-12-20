@@ -105,7 +105,7 @@ Project Genesis establishes the single-application product boundary and evolves 
 
 Do not remove existing security controls or owner data casually. Map each current component to reuse, reference-only or discard; existing tests can serve as regression evidence. Select the best target design even if it replaces the current implementation. Preserve owner data, keys and history through integrity checks and rollback.
 
-**Historical decision reconciliation:** `docs/decisions.md` is preserved unchanged as historical evidence. Its line 162 statement (“no app is private or special”) and line 178 statement (“local AI … private data … is the design”) are superseded by G-015 wherever they conflict. The separate line 32 rule that the developer assistant never accesses the owner's Finance data remains in force.
+**Historical decision reconciliation:** `docs/decisions.md` (not in repo since 20 Dec 2026) is preserved unchanged as historical evidence. Its line 162 statement (“no app is private or special”) and line 178 statement (“local AI … private data … is the design”) are superseded by G-015 wherever they conflict. The separate line 32 rule that the developer assistant never accesses the owner's Finance data remains in force.
 
 ## 5. Personal Agent Workforce direction
 
@@ -119,7 +119,7 @@ The owner-established outcome is personal and professional work automation insid
 - 2026-11-19: Added the personal-work automation direction and recommended Agent Workforce architecture; specialist rollout and first workflow remain subject to review and owner prioritisation.
 - 2026-11-19: Owner initially confirmed iOS and Android as future mobile platforms; this was superseded the same day by the owner's direction to drop Android. The committed sequence is macOS first, then iOS only. Secure global access remains gated by remote-access threat modelling and ADR; no cloud inference or hosted Atlas brain is authorised.
 - 2026-11-19: Owner confirmed the first read-only workflow includes local documents and Mail. Mail attachment contents remain unavailable until the separate technical package passes acceptance; owner scope is all supported formats. G-O19 source onboarding is delegated to a single Get Started flow plus OS permissions.
-- 2026-11-19: Added G-019 language support/evaluation requirement and recorded the legacy `docs/decisions.md` conflict with G-015 without modifying the historical file.
+- 2026-11-19: Added G-019 language support/evaluation requirement and recorded the legacy `docs/decisions.md` (not in repo since 20 Dec 2026) conflict with G-015 without modifying the historical file.
 - 2026-11-19: Owner relaxed the default-evolve/no-rewrite constraint. Choose the best Atlas architecture; assess existing components as reuse, reference-only or discard, while preserving owner data, keys and history through integrity-checked migration and rollback.
 - 2026-11-19: Owner intends the Atlas Core host to be an always-on Mac mini. Treat this as an operating assumption; provide normal reboot/update auto-start and a clear mobile unreachable state. Do not engineer for extreme outage scenarios; retain proportionate security controls for remote access.
 - 2026-11-20: Owner authorised all of Stage 3 in plan order (G-027). WP3.0 baseline inventory accepted; WP3.1 contract brief to be issued and reviewed before implementation.

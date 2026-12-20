@@ -8,7 +8,7 @@
 **Scope:** Complete target design for the single Atlas product, macOS-first with future iOS client  
 **Owner:** Product owner  
 **Architect:** ChatGPT  
-**Historical process rule:** This proposal originally required design, ADR, contract, threat-model and acceptance review before production implementation. The owner later authorised implementation on PR #8; the presence of this document does not mean PR #9 or this full design was independently accepted. Current requirement status is in `docs/REQUIREMENTS.md`. `core/docs/STAGE3_ACCEPTANCE.md` (25 Nov evidence snapshot) and `core/docs/STAGES_4_TO_8.md` remain as records. `docs/genesis/IMPLEMENTATION_CONFORMANCE.md` was deleted in commit a997a499. This remains the target design authority where not superseded by later owner decisions or accepted contracts.
+**Historical process rule:** This proposal originally required design, ADR, contract, threat-model and acceptance review before production implementation. The owner later authorised implementation on PR #8; the presence of this document does not mean PR #9 or this full design was independently accepted. Current requirement status is in `docs/REQUIREMENTS.md`. `core/docs/STAGE3_ACCEPTANCE.md` (25 Nov evidence snapshot) and `core/docs/STAGES_4_TO_8.md` remain as records. `docs/genesis/IMPLEMENTATION_CONFORMANCE.md` (not in repo since 20 Dec 2026) was deleted in commit a997a499. This remains the target design authority where not superseded by later owner decisions or accepted contracts.
 
 ---
 

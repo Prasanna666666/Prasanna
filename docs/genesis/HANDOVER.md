@@ -11,7 +11,7 @@
 
 ## Current state (2026-12-20, cleanup)
 
-- The Mac app, its Swift sources, the Docker/Ollama folders (`atlas/`, `library/`, `finance/`, `images/`), the root `up.sh`/`update.sh`/`down.sh` and their tests are removed. Historical reports for them are in `docs/legacy/`.
+- The Mac app, its Swift sources, the Docker/Ollama folders (`atlas/`, `library/`, `finance/`, `images/`), the root `up.sh` (not in repo since 20 Dec 2026)/`update.sh` (not in repo since 20 Dec 2026)/`down.sh` (not in repo since 20 Dec 2026) and their tests are removed. Historical reports for them are in `docs/legacy/`.
 - The product is the finalized feature set in `docs/REQUIREMENTS.md` (the single source of truth for requirements and counts), not only the local website.
 - Requirement counts, the code map and the Stage 3 and 4–8 document test names are checked by tests; `docs/REQUIREMENTS.md` `--verify` ran the Built rows' evidence on this tree: 730 passed, 1 skipped (20 Dec 2026).
 - Hosted CI for the latest head has not been checked in this session.
@@ -81,7 +81,7 @@ The existence of iOS source files does not prove secure worldwide access, offlin
 
 1. **CI validation:** check run `45574340059` for code/test snapshot `5284191f013ff5f9b29a35ff237d19ead7e51ad3`; then require a new completed run for the latest PR head. Fix any failures and keep the exact run/commit in this handover.
 2. **Remaining review threads:** 7 of 127 remain unresolved: three sandbox least-privilege/security residuals (release-blocking) and four code/test patches awaiting CI (exact arithmetic, API 1.1 open-map boundary, connector reversible-action compensation, full Keychain test inventory). Current review snapshot: 120 resolved, 7 unresolved; 6 unresolved anchors are outdated and 1 is current.
-3. **Full conformance trace:** the canonical docs and known cross-document contradictions are substantially reconciled, but a certified row-by-row trace of every PRD requirement, all use cases, integrations, screens and all 283 changed paths is not complete. Continue from `IMPLEMENTATION_CONFORMANCE.md`; do not infer coverage from file presence or old path counts.
+3. **Full conformance trace:** the canonical docs and known cross-document contradictions are substantially reconciled, but a certified row-by-row trace of every PRD requirement, all use cases, integrations, screens and all 283 changed paths is not complete. Continue from `IMPLEMENTATION_CONFORMANCE.md` (not in repo since 20 Dec 2026); do not infer coverage from file presence or old path counts.
 4. **Outstanding implementation findings:** ATLAS-CORE-092, ATLAS-CORE-083/084, browser worker isolation, Action Gateway durability, egress residuals, currency precision, app cancellation/undo and accessibility patches pending CI, plus mobile/relay findings still need exact-head dispositions. See `DEFECT_REGISTER.md`.
 5. Keep Stage 3 NOT ACCEPTED and Stages 4–8 not accepted. Do not merge, close the PR, waive release gates or claim owner acceptance without explicit authority.
 
@@ -102,7 +102,7 @@ The following documentation-only commits were made after the code/evidence snaps
 
 ## Final documentation-only reconciliation checkpoint — 2026-11-25
 
-Additional corrections after the initial index/UX pass: `PROGRAMME_AUDIT.md` and `STAGE3_HANDOVER.md` are explicitly identified as historical work-package records; `OWNER_ACCEPTANCE_CHECKLIST.md` no longer presents 2026-11-24 path counts as current; `BRANCH_HISTORY_RECONCILIATION.md` records that Stage 4–8 work was subsequently rebased onto PR #8. Latest documentation-only head: `c3679dc914e31a1f0fda7c709b45ae0119aa9096`. The latest live review snapshot is in `REVIEW_COVERAGE_RECONCILIATION.md`.
+Additional corrections after the initial index/UX pass: `PROGRAMME_AUDIT.md` and `STAGE3_HANDOVER.md` are explicitly identified as historical work-package records; `OWNER_ACCEPTANCE_CHECKLIST.md` no longer presents 2026-11-24 path counts as current; `BRANCH_HISTORY_RECONCILIATION.md` records that Stage 4–8 work was subsequently rebased onto PR #8. Latest documentation-only head: `c3679dc914e31a1f0fda7c709b45ae0119aa9096`. The latest live review snapshot is in `REVIEW_COVERAGE_RECONCILIATION.md` (not in repo since 20 Dec 2026).
 
 The later technical-document cleanup commits were: `f8c3550faef58b34074f0c7d514b457ca8e43997` (programme audit historical status), `43fc99f6492ea58911ebba49d239ae6ce845447b` (Stage 3 handover), `a3ab530dd8229498901caa825eb844679048190a` (owner checklist), `c3679dc914e31a1f0fda7c709b45ae0119aa9096` (branch-history reconciliation), `1a35610a0f9f1c26c2e2363fd494f03e3e4cc60c` (handover checkpoint), `e9fedf9ec5024f6901e6f66d4fd8117fa9546a0a` (conformance checkpoint), `72db4262079508d09d07253604177c5c1d42ed90` (review ledger), `13bcc8e329c0bda00c8a44aa4c03ecdb9dec14af` (Stage 3 threat traceability), `4b1687cb3a25990dfcc8561405800104f14fa688` (WP3.1 proposal history label), and `80dbd8584201aafce3697f28e3ec35fb6d5f42af` (Stage 3 handover correction).
 
@@ -119,7 +119,7 @@ The later technical-document cleanup commits were: `f8c3550faef58b34074f0c7d514b
 
 The WP3.1 acceptance was acceptance of the contract/specification scope, not a claim that runtime routes were already served at that commit. Subsequent WP3.4 work implements and serves API 1.1 additively; `core/docs/CONTRACT_1_1.md` is the current contract/runtime status authority. Do not repeat the historical statement that API 1.1 is still specification-only or not served.
 
-Additional documentation-only corrections in the final pass: `3706b95afd02b038d26134300c8ed568f91142c2` corrected the API 1.1 contract title/status; `6e463c714f963e3f42c3fabbc6d191d200353088` corrected the handover's API 1.1 status; `83051aea4269c4a178b371ef15fdca741cfc1a94` corrected Stage 3 handover egress/rollback wording and the PR description; `4ade8a8b526826e0d037876b113fa1220f17c818` removed the remaining Stage 3 egress-path wording conflict; `b230633b3b8d027576be42f6a6508c638e6e3a6f` aligned the handover with the criterion matrix. Review snapshot after those changes is recorded in `REVIEW_COVERAGE_RECONCILIATION.md`.
+Additional documentation-only corrections in the final pass: `3706b95afd02b038d26134300c8ed568f91142c2` corrected the API 1.1 contract title/status; `6e463c714f963e3f42c3fabbc6d191d200353088` corrected the handover's API 1.1 status; `83051aea4269c4a178b371ef15fdca741cfc1a94` corrected Stage 3 handover egress/rollback wording and the PR description; `4ade8a8b526826e0d037876b113fa1220f17c818` removed the remaining Stage 3 egress-path wording conflict; `b230633b3b8d027576be42f6a6508c638e6e3a6f` aligned the handover with the criterion matrix. Review snapshot after those changes is recorded in `REVIEW_COVERAGE_RECONCILIATION.md` (not in repo since 20 Dec 2026).
 
 ## Additional package-level documentation corrections — 2026-11-25
 
@@ -132,7 +132,7 @@ Additional documentation-only corrections in the final pass: `3706b95afd02b038d2
 - `OWNER_ACCEPTANCE_CHECKLIST.md`: distinguishes native framework CI coverage from synthetic `.emlx` fixtures and the unverified real Mail store.
 - Commits: `08b973d7d3e6213c2ec63ad14dd0e8780a73733a`, `bd4d0bd05a8b03f9d8454a1e396d8c0405301e07`, `cefb48de9a0177c8f5bd035330ab9fdc2bbfa020`, `30a665987e54c119f01ac5bfe8455125cf2b96de`, `35e16243b6a3ddc43bae2dbdb24984f9c9869d9a`, `7cf97cbf1574b81d0084c2d40c200743fa664a8b`, `58b7e2de4b203977e437338f33928856484fdda4`, `2418e38f958d8be1600bf16711bd6b1800c020b1`, `36a8379f253e321103148d88e8aaa46752fb04e5`, and `408add907fb0b5a33151c52c66a1e8a213ff51f3`.
 
-The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a Stage 2 snapshot and corrected its hosted-macOS Keychain evidence note (`e1815bbc983f21f4d9d0cac448ab15f719bd5dc1`); the latest review snapshot is recorded in `REVIEW_COVERAGE_RECONCILIATION.md` (`fe8a34efc8db686afe1ae7b2efaffb1f471f4115`).
+The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a Stage 2 snapshot and corrected its hosted-macOS Keychain evidence note (`e1815bbc983f21f4d9d0cac448ab15f719bd5dc1`); the latest review snapshot is recorded in `REVIEW_COVERAGE_RECONCILIATION.md` (not in repo since 20 Dec 2026) (`fe8a34efc8db686afe1ae7b2efaffb1f471f4115`).
 
 ## Final granular documentation pass — 2026-11-25
 
@@ -149,7 +149,7 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 - Corrected OpenAPI 1.1 operation-level security exceptions for the unsigned first-owner enrolment and device-pairing offer-code operations (`security: []`); the root default remains signed-request security.
 - Added current residual-risk disclosure for ATLAS-SEC-014, ATLAS-EGRESS-077/078/079/091, connector undo/transport, and relay/iOS/unpair-cache issues. No runtime source or tests were changed; the OpenAPI 1.1 contract file was updated.
 - Latest observed head: `d877a4ec3ce02244a070eb1dbbdaf021e6988de0`. PR #8 remains open/draft/unmerged; 282 changed paths; 127 review threads (21 resolved, 106 unresolved; 73 unresolved outdated and 33 unresolved current; 85 outdated and 42 current overall). Exact-head workflow query returned no run and combined status had no entries. No CI pass is claimed.
-- `IMPLEMENTATION_CONFORMANCE.md` records the initial evidence-based comparison and remaining work. The full row-by-row PRD/use-case/screen/path/thread audit is not complete.
+- `IMPLEMENTATION_CONFORMANCE.md` (not in repo since 20 Dec 2026) records the initial evidence-based comparison and remaining work. The full row-by-row PRD/use-case/screen/path/thread audit is not complete.
 ## Code-review reconciliation checkpoint — 2026-11-25
 
 - Verified and resolved specific review findings for app Core lifecycle, live-socket preservation, EMLX regular-file replacement identity, and exact private-name/short-phrase egress fingerprints. Regression tests are present for each; owner UI/Mail/real-Internet validation remains separate.
@@ -162,7 +162,7 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 - Canonical active documentation was reconciled across the product requirements, architecture/LLD, decisions, privacy/network policy, ingestion/intelligence, UI/UX specification/map, API 1.1 contract/OpenAPI, Stage 2/3 records, Stage 4–8 developer report, provider/runtime/egress/connector/storage/rollback/owner-acceptance records, review ledger and handover.
 - Historical Stage 2/3 package snapshots, proposal documents, Linux-only test reports and branch/chat archives are explicitly identified as historical or superseded where they could otherwise be mistaken for current capability/status. The baseline audit and old rollback procedures are not current implementation instructions.
 - Latest live PR snapshot: head `d66cb24907d77746a96814f0865dead0448b363e`; 282 changed paths; 127 review threads (44 resolved, 83 unresolved; 78 unresolved outdated, 5 unresolved current). Exact-head CI run 45566805549 is queued; no pass is claimed.
-- The active canonical documentation is substantially reconciled, but this is not a certification of every historical chat/archive artifact or all 282 implementation paths. The five current unresolved review threads are source/test findings listed in `IMPLEMENTATION_CONFORMANCE.md`.
+- The active canonical documentation is substantially reconciled, but this is not a certification of every historical chat/archive artifact or all 282 implementation paths. The five current unresolved review threads are source/test findings listed in `IMPLEMENTATION_CONFORMANCE.md` (not in repo since 20 Dec 2026).
 
 
 ## Final PR description and CI checkpoint — 2026-11-25
@@ -188,7 +188,7 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 
 ## Latest implementation continuation — 2026-11-25
 
-- Added complete first-pass conformance matrices: `PRD_CONFORMANCE.md` maps PRD sections/principles to implementation; `USE_CASE_CONFORMANCE.md` maps UC-001–055 and UC-L01–L30 with current gaps. These are evidence-based first passes, not certification of every changed path or owner acceptance.
+- Added complete first-pass conformance matrices: `PRD_CONFORMANCE.md` (not in repo since 20 Dec 2026) maps PRD sections/principles to implementation; `USE_CASE_CONFORMANCE.md` (not in repo since 20 Dec 2026) maps UC-001–055 and UC-L01–L30 with current gaps. These are evidence-based first passes, not certification of every changed path or owner acceptance.
 - Fixed app cancellation's stale task-ID race using `SubmissionCancellation`; Stop requests received before Core returns an ID are applied to that newly created task. Failed Undo now preserves the retry affordance and shows an error unless Core confirms success. Added helper tests.
 - Hardened the macOS accessibility UI test: removed the unsafe pixel-extrema contrast exemption and replaced fixed sleep with a bounded wait for the expected first-run or Home screen.
 - Latest observed PR head `67c7ee475db4188b0460a48807a8f0210c78a7d9`; 285 changed paths; 127 review threads (120 resolved, 7 unresolved: 3 sandbox residuals and 4 code/test patches awaiting CI). Exact-head CI run 45576209883 queued, 16 jobs. Refresh the live head and CI before resuming.
@@ -196,7 +196,7 @@ The final historical-evidence cleanup also labelled `core/docs/DESIGN.md` as a S
 
 ## Latest audit continuation — 2026-11-25
 
-- Added `PRD_CONFORMANCE.md` (PRD principles/sections to implementation) and `USE_CASE_CONFORMANCE.md` (UC-001–055 plus UC-L01–L30). Together with `IMPLEMENTATION_CONFORMANCE.md`, these are the restartable requirement-to-code audit set. The matrices identify major absent capabilities including governed memory, home energy, sports/Statsguru, personalised news, investment cockpit, general agentic workflows, full Health ingestion, app automation, persistent conversation history, bulk operations, location triggers, OCR/attachments and production-ready iOS remote access.
+- Added `PRD_CONFORMANCE.md` (not in repo since 20 Dec 2026) (PRD principles/sections to implementation) and `USE_CASE_CONFORMANCE.md` (not in repo since 20 Dec 2026) (UC-001–055 plus UC-L01–L30). Together with `IMPLEMENTATION_CONFORMANCE.md` (not in repo since 20 Dec 2026), these are the restartable requirement-to-code audit set. The matrices identify major absent capabilities including governed memory, home energy, sports/Statsguru, personalised news, investment cockpit, general agentic workflows, full Health ingestion, app automation, persistent conversation history, bulk operations, location triggers, OCR/attachments and production-ready iOS remote access.
 - Updated the Core README to describe current Core/API/runtime and acceptance boundaries; corrected app and iOS READMEs; corrected the backup.py module inventory; documented branch-wide recovery limits; and recorded the owner-authorised bounded implementation exception in DELIVERY_PROTOCOL.md.
 - Additional app fixes: Stop requested before Core returns the new task ID is queued against that new task; failed Undo preserves the action handle and shows an error unless Core confirms done. Added helper tests. Accessibility UI test now waits for Welcome/Home and no longer suppresses contrast failures using pixel extrema. Exact-head CI pending.
 - Latest source/test snapshot observed: `35d41c800046ca3042991134f66bece7611191cc`; latest PR head before this note: `2d40ecf5bed5efee16761c7b973ad058e70d1dec`; PR #8 open/draft/unmerged; 285 changed paths; 127 review threads (120 resolved, 7 unresolved: 3 sandbox least-privilege residuals, 4 code/test findings awaiting CI). CI run 45577911258 is queued with 16 jobs; no pass claimed.
@@ -310,4 +310,4 @@ Owner directed finalisation of development throughput improvements. Follow [DELI
 - **One requirements source (owner direction, 20 Dec 2026):** `docs/REQUIREMENTS.md` is the only requirements document. Counts are generated from it by `scripts/requirements_status.py`. The acceptance register, tracker, conformance matrices and status files were deleted as redundant.
 - Live PR and hosted CI status: `core/docs/PR_AND_CI_STATUS.md`.
 - The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged.
-- Open: the rows formerly numbered R21–R34 (PRD addendum, `genesis/PRD.md`) are now the MAIL, DSK, BRW, CON, WEB and SRC rows in `docs/REQUIREMENTS.md`. They are built and tested here on synthetic data. The acceptance register that scored them was deleted on 20 Dec 2026.
+- Open: the rows formerly numbered R21–R34 (PRD addendum, `genesis/PRD.md` (not in repo since 20 Dec 2026)) are now the MAIL, DSK, BRW, CON, WEB and SRC rows in `docs/REQUIREMENTS.md`. They are built and tested here on synthetic data. The acceptance register that scored them was deleted on 20 Dec 2026.
