@@ -7,7 +7,7 @@ Regenerate with `python3 scripts/status_counts.py` before each commit. Commit hi
 |---|---:|---|
 | Requirements (register criteria) | 232 | 218 in scope |
 | Designs (UI spec sections) | 14 | `docs/genesis/UI_UX_SPECIFICATION.md` |
-| Tests (test functions, whole core) | 2773 | counted, not run |
+| Tests (test functions, whole core) | 2774 | counted, not run |
 | Tests run: website modules | 113 | 112 pass, 0 fail, 1 skip (run now) |
 | Tests run: full core suite | — | Full core suite on f73fbe0c tree (run 8 min 38 s): 4041 passed, 1 failed (tracker stale, since fixed by progress --update), 20 skipped |
 | Features (website) | 17 | listed below |

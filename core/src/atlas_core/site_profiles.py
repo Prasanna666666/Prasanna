@@ -9,6 +9,7 @@ Profiles are data: nothing in a page can add one.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -98,3 +99,16 @@ def any_page_on(host: str) -> SiteProfile:
     if not isinstance(host, str) or not HOST.match(host) or len(host) > MAX_HOST:
         raise ProfileError("bad_host")
     return SiteProfile(host, host, f"https://{host}/", {}, ("/",), frozenset({"https"}))
+
+
+def public_secure_site(url: str, resolve: Callable[[str], Iterable[str]]) -> bool:
+    """True for any https address on the public internet: https on port 443, and a name that resolves ONLY to public addresses
+    (private, loopback, link-local and similar addresses are refused). This is the check the browser uses in place of the
+    host list. It is NOT enabled by default: public web access is behind the two off-by-default gates in CoreConfig
+    (`egress` and `live_network`). Turning them on is the owner's decision."""
+    from .egress import public_address
+
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.port not in (None, 443) or not parts.hostname:
+        return False
+    return public_address(parts.hostname, resolve)

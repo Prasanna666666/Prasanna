@@ -101,3 +101,10 @@ For a site the owner signs in to, no per-site rule sheet is needed: `site_profil
 host over https (port 443), and nothing else. Sign-in is still done by the owner in the visible window. Anything that changes
 something on the site still needs the owner's approval, each time. The trade-off: Atlas can open any page on that site, not only
 a listed set. Tests: `tests/test_site_profiles.py` (6 now).
+
+### Any secure public site (built, NOT enabled)
+`site_profiles.public_secure_site(url, resolve)` accepts any https address on the public internet (port 443; the name must
+resolve only to public addresses; private, loopback and link-local addresses are refused). It can be passed to the browser as
+its `is_public` check. It is **not enabled**: public web access sits behind the two off-by-default gates in `CoreConfig`
+(`egress`, `live_network`), and the real internet has not been exercised. Turning them on is the owner's decision. Page content
+stays untrusted, and every change still needs approval. Tests: `tests/test_site_profiles.py` (7).

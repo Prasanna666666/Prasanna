@@ -139,3 +139,20 @@ def test_any_page_on_a_signed_in_site_is_allowed_and_nothing_else():
     assert not site_profile.permits("https://other.example.invalid/")
     with pytest.raises(sp.ProfileError):
         sp.any_page_on("not a host")
+
+
+def test_any_secure_public_site_is_allowed_and_private_addresses_are_refused():
+    public = {"news.example.invalid": ["93.184.216.34"]}
+    private = {"lan.example.invalid": ["192.168.1.5"], "loop.example.invalid": ["127.0.0.1"], "meta.example.invalid": ["169.254.169.254"]}
+    resolver = {**public, **private}.get
+
+    def resolve(host):
+        return resolver(host) or []
+
+    assert sp.public_secure_site("https://news.example.invalid/any/page", resolve)
+    assert not sp.public_secure_site("http://news.example.invalid/", resolve)  # https only
+    assert not sp.public_secure_site("https://news.example.invalid:8443/", resolve)
+    assert not sp.public_secure_site("https://lan.example.invalid/", resolve)
+    assert not sp.public_secure_site("https://loop.example.invalid/", resolve)
+    assert not sp.public_secure_site("https://meta.example.invalid/", resolve)
+    assert not sp.public_secure_site("https://unknown.example.invalid/", resolve)  # does not resolve
