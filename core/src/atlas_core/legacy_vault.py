@@ -1047,6 +1047,8 @@ def recover_vault_case_originals(  # noqa: PLR0913 - independent archive and com
     as_folder: bool,
 ) -> int:
     """Recover one complete checked case as a single private folder or ZIP; never trust an archive path or restore grants."""
+    if not re.fullmatch(r"[a-f0-9]{64}", reviewed_files):  # checked first: compare_digest raises TypeError on a non-ASCII str
+        raise MigrationError("reviewed_recovery_changed")
     recover = recover_legacy_folder if as_folder else recover_legacy_batch
     with _reviewed_original_vault(archive, phrase, reviewed_database) as (source, key, recheck):
         report, areas = _case_originals_plan(source, key, case_id, originals)

@@ -978,3 +978,13 @@ def test_checked_project_vault_stops_between_chunks_and_removes_private_scratch_
         legacy_vault.verify_legacy_finance_projects(archive, PHRASE, (1, 2), reviewed_digest=digest, authorized=authority)
     assert len(checks) == 5 and len(written) == 1 and not written[0].exists()
     assert (source.read_bytes(), archive.read_bytes()) == old
+
+
+def test_case_recovery_refuses_a_non_ascii_review_before_any_comparison(tmp_path):
+    # compare_digest raises TypeError on a non-ASCII str: the review is refused by its exact shape first, never by a crash.
+    _, archive, digest = _library_cases_archive(tmp_path, "selected-case", [(5, "old generated text")])
+    destination = tmp_path / "recovered.zip"
+    with pytest.raises(MigrationError) as refused:
+        legacy_vault.recover_vault_case_originals(archive, PHRASE, 5, (), destination, reviewed_database=digest, reviewed_files="é" * 64, as_folder=False)
+    assert refused.value.code == "reviewed_recovery_changed"
+    assert not destination.exists()
