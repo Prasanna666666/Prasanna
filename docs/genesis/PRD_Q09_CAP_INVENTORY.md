@@ -340,3 +340,8 @@ Read at each use. Refused or disclosed unless listed under open items.
 2. FIXED (20 Dec 2026): legacy_statement_links.py. A statement whose proof passes a limit (_MAX_STATEMENTS, _MAX_ROWS_PER_STATEMENT, _MAX_TOTAL_PROOF_ROWS) is counted as unlinked. The dry-run report shows unlinked_statements, mapping_reconciled is false while any remain, and the preparation refuses with unmappable_rows, as it does for other rows it cannot carry over (decision: owner raises the limit or reviews the statements; recorded here as the recommended option). Tests: test_migration.py (3 new).
 
 The 138 'refuses' entries from the second pass are a heuristic (a refusal sits near each use). They are not yet confirmed one by one.
+
+## Closed (20 Dec 2026)
+
+- The 121 'refuses' entries whose guard body raises, returns a refusal or otherwise refuses were checked by a scan of each guard body. Four guard bodies did not refuse at once: MAX_AGE (news freshness window: kept, DECISIONS 20 Dec 2026), MAX_ATTACHMENT_BYTES (the attachment is listed as too_large, visible), MAX_FIELDS (current_partial is set, visible), _MAX_SELECTIONS (oldest selection replaced: kept, DECISIONS 20 Dec 2026).
+- The 17 unguarded uses were read: validation refusals (MAX_AHEAD, MAX_RANGE, MAX_HUMIDITY_TENTHS_PERCENT, MAX_ITEM, MAX_TERMS, MAX_YEARS, MAX_LENGTH_DIGITS, MAX_REVEAL_PATH, _MAX_COMPONENT_BYTES, _MAX_QUERY_BYTES), a redirect cap that refuses (MAX_REDIRECTS, too_many_redirects), a PDF form budget that flags the page for review (_MAX_PDF_FORMS_PER_PAGE), and two that were not silent: MAX_NEW_TOKENS (now refused as output_too_long, mlx_runtime.py, test_mlx_runtime.py) and _MAX_CANDIDATES (now counted in left_out, reviewed_domain_ask.py, test_reviewed_domain_ask.py).

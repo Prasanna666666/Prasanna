@@ -200,3 +200,20 @@ def test_local_runtime_hints_at_languages_but_cannot_claim_support(tag, confiden
     )
     assert (response.language.detected, response.language.confidence) == expected
     assert response.language.requested is None and not response.language.path_unsupported
+
+
+def test_a_reply_that_reaches_the_token_cap_is_refused_not_shown_cut_short(tmp_path):
+    from atlas_core.mlx_runtime import MAX_NEW_TOKENS
+
+    class Endless(FakeMlx):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+            self.runs.append((model, tokenizer, prompt, max_tokens))
+            for _ in range(max_tokens):  # one piece per token, never a stop: the cap is reached
+                yield SimpleNamespace(text="a")
+
+    rt = runtime(Endless())
+    rt.load(verified(tmp_path))
+    with pytest.raises(RuntimeFailure) as refused:
+        rt.complete("m1", ctx(), 32768)
+    assert refused.value.args[0] == "output_too_long"
+    assert MAX_NEW_TOKENS == 1024

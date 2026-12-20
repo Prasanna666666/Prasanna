@@ -236,3 +236,10 @@ Decided by the routine implementation owner within delegated authority, for trac
 - A recommendation with no citable evidence is shown as an unsupported suggestion, never as a recommendation.
 - A recommendation never performs an action by itself. An action it suggests goes through the approval rules in PRD §4.4.
 - Status: the definition is recorded; no recommendation feature exists yet, so PRD-P09 stays Partly built until one is built and tested.
+
+## 20 Dec 2026: PRD-Q09 cap decisions (recommended options taken, no owner question open)
+
+- News story freshness window (news_desk.py MAX_AGE): a story older than the window is left out of the briefing. Recommended and taken: keep. The window is a product definition for public news, not a cap on owner data, and the briefing states its count through `omitted` for the story cap. Record: PRD-Q09 inventory.
+- Provider mail selections (provider_mail_session.py _MAX_SELECTIONS): the oldest held selection is replaced when the limit is reached. Recommended and taken: keep. A replaced selection is not owner data, and using it later fails with an unavailable result, so the loss is visible at the point of use.
+- Model reply cap (mlx_runtime.py MAX_NEW_TOKENS): a reply that reaches the cap is refused as output_too_long, never shown cut short.
+- Searched passages beyond the read limit (reviewed_domain_ask.py _MAX_CANDIDATES): counted in the reviewed answer's `left_out`.

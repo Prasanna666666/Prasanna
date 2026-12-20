@@ -6,7 +6,6 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import islice
 from typing import Any
 
 from .attachment_answer import MAX_QUESTION, _check_reviewed_text, _pair_part, _passages, _PrivateAttachment
@@ -37,6 +36,7 @@ class _JoinedSources:
         self.originals = (picked,) if document is None else (picked, document)
         self.policy, self.token, self.clock = policy, token, clock
         self.ids: set[str] = set()
+        self.candidates_left_out = False  # set when the search found more passages than it may read
 
     def permitted(self) -> bool:
         now = self.clock()
@@ -74,7 +74,10 @@ class _ExplicitDomainRetriever:
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         if source_type != self.joined.domain or not self.joined.permitted():
             raise PolicyViolation("passage_not_permitted")
-        for p in islice(self.underlying.search(source_type, query), _MAX_CANDIDATES):
+        for index, p in enumerate(self.underlying.search(source_type, query)):
+            if index == _MAX_CANDIDATES:  # one more passage exists than may be read: counted, not silently dropped
+                self.joined.candidates_left_out = True
+                break
             if not self.joined.permitted() or p["evidence"]["source_type"] != source_type:
                 raise PolicyViolation("passage_not_permitted")
             source_id = p["evidence"]["source_id"]
@@ -169,6 +172,8 @@ class ReviewedDomainAsk:
             return _report(request, (), rules.document_index_source), joined.permitted
         draft = generate_authorized_context(self.model, labels, policy, combined, context, self.clock)
         report = _report(request, _checked(draft.citations, context.passages, joined), rules.document_index_source)
+        if joined.candidates_left_out and report["status"] == "verified_quotes":
+            report["left_out"] = report.get("left_out", 0) + 1
 
         def current() -> bool:
             moment = self.clock()

@@ -380,3 +380,19 @@ def test_quotes_beyond_the_shown_limit_are_counted_as_left_out_not_silently_drop
     assert len(report["domain_citations"]) == 2 and report["left_out"] == 3
     small = _report(request, citations[:2], "documents")
     assert "left_out" not in small
+
+
+def test_a_search_with_more_passages_than_it_may_read_says_so():
+    from types import SimpleNamespace
+
+    from atlas_core.reviewed_domain_ask import _MAX_CANDIDATES, _ExplicitDomainRetriever
+
+    joined = SimpleNamespace(domain="finance", originals=(), ids=set(), candidates_left_out=False, permitted=lambda: True)
+    passages = [{"evidence": {"source_type": "finance", "source_id": f"f{n}"}} for n in range(_MAX_CANDIDATES + 1)]
+    underlying = SimpleNamespace(search=lambda source_type, query: iter(passages))
+    read = list(_ExplicitDomainRetriever(joined, underlying).search("finance", "rent"))
+    assert len(read) == _MAX_CANDIDATES and joined.candidates_left_out is True
+    joined.candidates_left_out = False
+    few = SimpleNamespace(search=lambda source_type, query: iter(passages[:_MAX_CANDIDATES]))
+    list(_ExplicitDomainRetriever(joined, few).search("finance", "rent"))
+    assert joined.candidates_left_out is False

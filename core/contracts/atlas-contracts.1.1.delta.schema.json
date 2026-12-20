@@ -17044,7 +17044,7 @@
         "left_out": {
           "type": "integer",
           "minimum": 1,
-          "description": "Quotes found beyond the shown limit; present only when some were left out."
+          "description": "Quotes, or searched passages beyond the read limit, not shown; present only when some were left out."
         }
       },
       "allOf": [

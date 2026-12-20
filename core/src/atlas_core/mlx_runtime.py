@@ -191,6 +191,8 @@ class MlxRuntime:
                 if should_stop():
                     raise Preempted
                 parts.append(chunk)
+            if len(parts) >= MAX_NEW_TOKENS:  # one chunk per token: the reply reached the cap and may be cut mid-sentence
+                raise RuntimeFailure("output_too_long")  # refused, never shown as a complete answer
         except Preempted:
             self._loaded.discard(model_id)  # the isolated worker may have been replaced
             raise
