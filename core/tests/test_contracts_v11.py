@@ -489,6 +489,8 @@ ALLOWED_FREE_TEXT = {
     "DirectMailSearch/properties/query",
     "DirectMailQuestion/properties/question",
     "DirectMailEvidence/properties/quotes/items",
+    "RestrictedDomainQuestion/properties/question",  # owner-typed question for one owner-authorised domain, local owner socket only, never logged
+    "RestrictedDomainQuestion/properties/lines/items",  # the owner-approved redacted lines of that domain, local owner socket only, never logged
     "DirectMailCompare/properties/text",
     "DirectMailCompare/properties/question",
     "DirectMailPairedEvidence/properties/document_quotes/items",
@@ -695,6 +697,7 @@ NEW_PATHS = {
     "/v1/picked-text/ask",
     "/v1/ask/offline-sample",
     "/v1/picked-text/ask-with-domain",
+    "/v1/domain/ask",
     "/v1/web/wikipedia/search",
     "/v1/web/wikipedia/stop",
     "/v1/calendar/local-targets",

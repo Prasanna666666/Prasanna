@@ -282,7 +282,8 @@
     "OfflineSampleRequest",
     "OfflineSampleEvidence",
     "DirectMailAttachmentRequest",
-    "DirectMailAttachmentResult"
+    "DirectMailAttachmentResult",
+    "RestrictedDomainQuestion"
   ],
   "$defs": {
     "AccountReviewRequest": {
@@ -17660,6 +17661,39 @@
             "retry_or_report"
           ],
           "description": "UC-016: the closed next-step code for the owner's outcome; absent while the task is not finished"
+        }
+      }
+    },
+    "RestrictedDomainQuestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain",
+        "question",
+        "lines"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "enum": [
+            "finance",
+            "health"
+          ]
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
         }
       }
     }

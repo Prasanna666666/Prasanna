@@ -59,6 +59,8 @@ SSE = "text/event-stream"
 MAX_MEMORY_LOCATION = 120
 MAX_BODY_BYTES = 64 * 1024
 MAX_PICKED_TEXT_BODY = 80_000
+MAX_RESTRICTED_DOMAIN_BODY = 80_000
+RESTRICTED_DOMAIN_ASK = "/v1/domain/ask"  # G-021 / PRD-O02: one owner-authorised Finance or Health question, answered under that domain's live grant
 MAX_OFFLINE_SAMPLE_BODY = 64
 FOLLOW_SECONDS = 30.0  # a stream of an unfinished task is followed this long, then ends (the client resumes with ?after=)
 FOLLOW_POLL = 0.05
@@ -283,6 +285,7 @@ class _ApiPorts(TypedDict, total=False):
     picked_text_answer: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None
     offline_sample: Callable[[Callable[[], bool]], dict[str, Any]] | None
     reviewed_domain_ask: Callable[[dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
+    restricted_domain_answer: Callable[[dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     web: WebPort | None
     storage: Callable[[], dict[str, Any]] | None
     index_rebuild: Callable[[str], dict[str, Any]] | None
@@ -359,6 +362,7 @@ class CoreApi:
         self._picked_text_answer = ports.get("picked_text_answer")
         self._offline_sample = ports.get("offline_sample")
         self._reviewed_domain_ask = ports.get("reviewed_domain_ask")
+        self._restricted_domain_answer = ports.get("restricted_domain_answer")
         self._connected_portfolio_port = ports.get("connected_portfolio")
         self._connected_sports_port = ports.get("connected_sports")
         self._heating_schedule = ports.get("heating_schedule")
@@ -549,6 +553,8 @@ class CoreApi:
             return self._picked_text_evidence(request, client)
         if path == "/v1/picked-text/ask-with-domain":
             return self._picked_domain_evidence(request, client)
+        if path == RESTRICTED_DOMAIN_ASK:
+            return self._restricted_domain_ask(request, client)
         if direct := DIRECT_MAIL.fullmatch(path):
             return self._direct_mail_request(request, direct.group(1), direct.group(2), client)
         if operation := CONNECTION_CUSTODY.get(path):
@@ -1456,6 +1462,31 @@ class CoreApi:
         reply = self._owner_reply(client, result, "DirectMailEvidence")
         reply.delivery_guard = lambda: self._check_current_read(current)
         reply.delivery_guard()
+        return reply
+
+    def _restricted_domain_ask(self, request: Request, client: str) -> Response:
+        def owner_current() -> bool:
+            return self._active_local_owner(client)
+
+        self._check_current_read(owner_current)
+        port = self._restricted_domain_answer
+        if port is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_RESTRICTED_DOMAIN_BODY:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("RestrictedDomainQuestion", body, "1.1")
+        result, grant_current = port(body, owner_current)
+
+        def delivery_guard() -> None:
+            self._check_current_read(owner_current)
+            if not grant_current():
+                raise CoreError("source_denied")
+            self._check_current_read(owner_current)
+
+        reply = self._owner_reply(client, result, "AnswerEnvelope")
+        reply.delivery_guard = delivery_guard
+        delivery_guard()
         return reply
 
     def _picked_domain_evidence(self, request: Request, client: str) -> Response:

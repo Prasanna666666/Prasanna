@@ -98,3 +98,88 @@ def test_lines_beyond_the_answer_window_are_disclosed_as_truncated_not_silently_
 def test_a_very_long_line_is_disclosed_as_truncated_too():
     envelope = answer_domain_question("finance", ["2026-12-03 " + "x" * 600], "What was the rent?", {"finance": "finance-1"}.get, Model(), clock)
     assert "context_truncated" in envelope["limitations"]
+
+
+def test_the_owner_route_answers_a_granted_domain_and_refuses_when_the_grant_ends(tmp_path, caplog):
+    import json
+
+    from core_factory import build_config
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from test_client import RunScripted
+    from test_domains import FINANCE
+
+    from atlas_core.api import Request
+    from atlas_core.app import Core
+    from atlas_core.identity import ClientRegistry, sign_request
+    from atlas_core.models import ModelStore
+    from atlas_core.records import InMemoryRecords
+
+    owner, phone = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    registry = ClientRegistry()
+    registry.register("desktop-owner", owner.public_key(), owner=True)
+    registry.register("paired-phone", phone.public_key(), owner=False)
+    c = build_config(tmp_path / "atlas", tmp_path / "private.sock", None)
+    c.clients = registry
+    c.records = {"finance": (InMemoryRecords("finance", FINANCE[:1]), "f" * 40)}
+    c.os_permissions.set("finance", "granted")
+    c.runtime = RunScripted({"rent": {"mode": "honest_all", "lang": "en", "answer": "The rent was 900.00 EUR.", "quotes": ["900.00"]}})
+    c.runtime.current = "rent"
+    weights = c.data_dir / "models" / "primary-1"
+    weights.mkdir(parents=True)
+    (weights / "w.safetensors").write_bytes(b"w")
+    ModelStore(weights.parent, c.manifest, c.model_record_key).import_model("primary-1")
+    core = Core(c)
+
+    def call(method, route, payload, signer=owner, client="desktop-owner", version="1.1"):
+        data = json.dumps(payload).encode()
+        headers = sign_request(signer, client, method, route, data, c.clock(), version=version)
+        return core.api.handle(Request(method, route, headers, data))
+
+    body = {"domain": "finance", "question": "What was the rent?", "lines": FINANCE_LINES}
+    path = "/v1/domain/ask"
+    try:
+        assert call("POST", "/v1/consent", {"sources": ["finance"]}).status == 201
+        assert call("POST", path, body, phone, "paired-phone").status == 403
+        assert call("POST", path, body, version="1.0").status == 404
+        assert call("POST", path, body | {"domain": "health"}).status == 403
+        assert call("POST", path, body | {"lines": []}).status == 400
+        response = call("POST", path, body)
+        assert response.status == 200, response.body
+        result = json.loads(response.for_delivery().body)
+        assert result["citations"] and all(c["evidence"]["source_type"] == "finance" for c in result["citations"])
+        core.designation.withdraw("finance", "fixture-withdrawal")
+        refused = response.for_delivery()
+        assert refused.status == 403 and b"900.00" not in refused.body
+        assert call("POST", path, body).status == 403
+        assert not core.tasks.ids_in(("queued", "running", "completed", "failed", "cancelled", "expired"))  # nothing saved as a task
+        assert "What was the rent?" not in caplog.text and "900.00" not in caplog.text  # the question and the records are never logged
+    finally:
+        assert core.close()
+
+
+def test_finance_and_health_are_kept_in_separate_stores_with_their_own_keys(tmp_path):
+    from core_factory import build_config
+    from test_domains import FINANCE, HEALTH
+
+    from atlas_core.app import Core
+    from atlas_core.records import InMemoryRecords
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from atlas_core.identity import ClientRegistry
+
+    registry = ClientRegistry()
+    registry.register("desktop-owner", Ed25519PrivateKey.generate().public_key(), owner=True)
+    c = build_config(tmp_path / "atlas", tmp_path / "private.sock", None)
+    c.clients = registry
+    c.records = {
+        "finance": (InMemoryRecords("finance", FINANCE[:1]), "f" * 40),
+        "health": (InMemoryRecords("health", HEALTH[:1]), "h" * 40),
+    }
+    core = Core(c)
+    try:
+        assert set(core.indexes) == {"finance", "health"}
+        assert (c.data_dir / "finance.db").exists() and (c.data_dir / "health.db").exists()
+        assert (c.data_dir / "finance.db").read_bytes() != (c.data_dir / "health.db").read_bytes()
+    finally:
+        assert core.close()

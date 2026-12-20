@@ -48,6 +48,7 @@ from .device_backup import PUBLIC_CORE
 from .devices import CoreIdentity, DeviceDirectory
 from .documents import ARRIVAL_BATCH, BackgroundYield, DocumentIndex, OCRWorker
 from .documents import SCHEMA_VERSION as documents_schema
+from .domain_answer import answer_domain_question
 from .egress import EgressGateway
 from .errors import CoreError
 from .events import SafeLog
@@ -492,6 +493,17 @@ class Core:
         request = ReviewedDomainRequest(body["text"], body["original_sha256"], body["question"], body["domain"], body["grant_id"])
         return self._reviewed_domain(request.domain).answer(request, owner_current)
 
+    def _answer_restricted_domain(
+        self,
+        body: dict[str, Any],
+        owner_current: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """G-021 / PRD-O02: the grant is read now and again at delivery; the owner check is the API's. A grant that changes in between refuses the answer."""
+        domain = body["domain"]
+        grant = self.access.grant_id(domain)
+        envelope = answer_domain_question(domain, body["lines"], body["question"], self.access.grant_id, self.gateway, self.clock)
+        return envelope, lambda: grant is not None and self.access.grant_id(domain) == grant
+
     def _answer_mail_domain(
         self,
         text: str,
@@ -552,6 +564,7 @@ class Core:
             picked_text_answer=lambda text, snap, question, current: answer_picked_text(text, snap, question, current, self.gateway, self.clock),
             offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
             reviewed_domain_ask=self._answer_reviewed_domain,
+            restricted_domain_answer=self._answer_restricted_domain,
             **self._public_read_api_ports(),
             storage=self._storage_status,
             index_rebuild=self._request_index_rebuild,

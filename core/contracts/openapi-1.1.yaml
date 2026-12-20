@@ -5000,6 +5000,39 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/domain/ask:
+    post:
+      operationId: askRestrictedDomain
+      summary: Answer one question from one owner-authorised Finance or Health domain through the local gate, under that domain's live grant, without creating a task
+      x-atlas-status: served by the Core only to the signed Mac owner; private relay denied
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/RestrictedDomainQuestion
+      responses:
+        '200':
+          description: The checked answer envelope, never credentials
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/AnswerEnvelope
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/picked-text/ask-with-domain:
     post:
       operationId: askPickedTextWithDomain
