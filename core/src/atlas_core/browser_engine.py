@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
@@ -38,9 +39,8 @@ SAFE_ENV = (
     "LC_ALL",
     "TMPDIR",
     "PLAYWRIGHT_BROWSERS_PATH",
-    "PYTHONPATH",
     "HOME",
-)  # all the worker is told; nothing else of this process's environment reaches it
+)  # PYTHONPATH is never copied from the caller: the worker's own package location is set below  # all the worker is told; nothing else of this process's environment reaches it
 
 
 class BrowserBlocked(Exception):
@@ -224,6 +224,8 @@ class WorkerBrowser:
         session_state: dict[str, Any] | None = None,
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
+        # Only this package's parent directory: a caller's PYTHONPATH could load other code into the worker.
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
         config = json.dumps(
             {
                 "hosts": sorted(hosts),
