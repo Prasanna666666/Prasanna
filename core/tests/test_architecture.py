@@ -61,6 +61,7 @@ LAYER = {
     "policy": 3,
     "gate": 4,
     "evidence": 4,
+    "recommendation": 5,
     "documents": 4,
     "document_formats": 1,
     "document_worker": 2,

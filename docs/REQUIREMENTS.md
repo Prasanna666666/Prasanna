@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 10 | 1 | 3 | 0 | 0 |
-| Product and experience | 42 | 10 | 7 | 21 | 0 | 4 |
+| Product and experience | 42 | 11 | 6 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 5 | 3 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **96** | **24** | **82** | **3** | **6** |
+| **All** | **211** | **97** | **23** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **96** of 205.
+In scope (excluding Dropped): **205**. Built: **97** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -206,7 +206,7 @@ In scope (excluding Dropped): **205**. Built: **96** of 205.
 | PRD-P06 | Product and experience | Atlas may monitor and prepare work proactively, but consequential actions require the configured approval policy. | PRD §2.6 | Built | `core/tests/test_watch_preparation.py`; `core/tests/test_connector_watch.py`; `core/tests/test_actions.py`; `core/tests/test_action_sweep.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py`, `core/src/atlas_core/actions.py` | Watchers monitor the owner's permitted sources and prepare the exact changed records, at most once a day (test_watch_preparation.py); pausing or revoking stops reads (test_connector_watch.py). Every consequential action still needs the owner approval of its exact payload, and the sweep confirms the closed list (test_actions.py, test_action_sweep.py). |
 | PRD-P07 | Product and experience | Domain capabilities are internal modules of one application, testable and coordinated through stable contracts. | PRD §2.7 | Built | `core/tests/test_architecture.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/api.py` | The domain modules are internal to one application (the local website and its core API), coordinated through the typed contracts, and tested as modules (test_architecture.py, test_domains.py). The Mac app is dropped, so the website is the single application. |
 | PRD-P08 | Product and experience | No single model family, runtime or vendor defines the product. | PRD §2.8 | Not built |  |  |
-| PRD-P09 | Product and experience | Important facts, recommendations and actions are traceable to evidence and execution records. | PRD §2.9 | Partly built | `core/tests/test_traceability.py`; `core/tests/test_evidence_answer.py`; `core/tests/test_mail_compose.py` code: `core/src/atlas_core/evidence.py`, `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/memory.py`, `core/src/atlas_core/actions.py` | Facts trace to their source and location, cited answers to their evidence, and actions to their audit entry and receipt (test_traceability.py, test_evidence_answer.py). A recommendation is now defined in DECISIONS.md (20 Dec 2026): a suggestion with cited evidence or an execution record, never an action by itself. Remaining: build the recommendation feature so it is traced, with tests. |
+| PRD-P09 | Product and experience | Important facts, recommendations and actions are traceable to evidence and execution records. | PRD §2.9 | Built | `core/tests/test_traceability.py`; `core/tests/test_evidence_answer.py`; `core/tests/test_mail_compose.py`; `core/tests/test_recommendation.py` code: `core/src/atlas_core/evidence.py`, `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/memory.py`, `core/src/atlas_core/actions.py`, `core/src/atlas_core/recommendation.py` | Facts trace to their source and location, cited answers to their evidence, actions to their audit entry and receipt (test_traceability.py, test_evidence_answer.py). A recommendation (DECISIONS 20 Dec 2026) is built in recommendation.py: it is a recommendation only when a citation checks against the stored version; otherwise it is an unsupported suggestion; it never performs an action, and a suggested action is only a proposal needing approval (test_recommendation.py, 4 tests). |
 | PRD-P10 | Product and experience | Existing implementation is preserved only where it is the best choice; owner data, keys and history migrate with integrity checks and a rollback. | PRD §2.10 | Not built |  | No migration is implemented. |
 | PRD-3-01 | Product and experience | Primary user: one owner. Atlas serves no other user and is not multi-user. | PRD §3 | Built | `core/tests/test_atlas_web_security.py`, `core/tests/test_launcher.py` code: `core/tools/atlas_web.py`,, `core/src/atlas_core/launcher.py`, `core/src/atlas_core/serve.py`| The website is for one owner (sign-in token, local address only). |
 | PRD-3-02 | Product and experience | Native macOS application as the first client. | PRD §3 | Dropped |  | Owner direction, 20 Dec 2026: the Mac app is dropped. The product is the feature set in this document. |
