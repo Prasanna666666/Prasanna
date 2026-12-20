@@ -126,6 +126,16 @@ def _validate_workflow(  # noqa: PLR0911 - one return per refusal
             checked.append(("fill", step[1], step[2]))
         elif kind in ("press", "sign_in") and len(step) == 2 and isinstance(step[1], str) and step[1]:  # noqa: PLR2004
             checked.append((kind, step[1], ""))
+        elif (
+            kind == "expect"
+            and len(step) == 2
+            and isinstance(step[1], str)
+            and step[1]
+            and len(step[1]) <= MAX_FIELD_CHARS
+            and checked
+            and checked[-1][0] in ("press", "sign_in")
+        ):  # noqa: PLR2004
+            checked.append(("expect", step[1], ""))  # the owner's expected outcome of the act just before it
         else:
             return [], WorkflowResult("failed", "unknown_step")
     return checked, None
@@ -136,7 +146,7 @@ def _payload_fields(typed: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in typed.items() if k not in SIGN_IN_FIELDS}
 
 
-def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
+def run_browser_workflow(  # noqa: PLR0911, PLR0912, PLR0913 - one return per outcome; the caller's seams are keyword-only
     browser: Browser,
     steps: Iterable[tuple[str, ...]],
     *,
@@ -149,7 +159,8 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
     approvals: Mapping[int, str] | None = None,
     schemes: frozenset[str] = frozenset({"https"}),
 ) -> WorkflowResult:
-    """Steps: ("open", url), ("fill", field, value), ("press", control), ("sign_in", account).
+    """Steps: ("open", url), ("fill", field, value), ("press", control), ("sign_in", account), and ("expect", phrase) right after a press or sign_in:
+    the page that act returned must contain the phrase, or the workflow stops with `outcome_not_verified` (the act has already run; its outcome is in `outcomes`).
     `press` and `sign_in` are actions with an approval for the exact payload: without the approval id for that step the
     workflow stops with `needs_approval` and the pending approval to show the owner. Anything else is refused.
     Page text and its suggestions are untrusted: a suggestion is proposed as untrusted content and therefore refused."""
@@ -163,9 +174,14 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
     approvals = dict(approvals or {})
     result = WorkflowResult("completed")
     count = 0
+    act_text: str | None = None  # the page text the last act returned, for the expect step that must follow it
     for index, (kind, first, second) in enumerate(checked):
         checkpoint()
-        if kind == "open":
+        if kind == "expect":
+            if act_text is None or first not in act_text:  # the act ran, but its page does not show the expected outcome
+                return WorkflowResult("failed", "outcome_not_verified", result.pages, result.outcomes, result.suggestions_refused)
+            act_text = None
+        elif kind == "open":
             count += 1
             session.fields = {}  # what was typed belongs to the page it was typed on
             host = urlsplit(first).hostname or ""
@@ -200,7 +216,7 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
                 return WorkflowResult("needs_approval", outcome.approval_id or "", result.pages, result.outcomes, result.suggestions_refused)
             if outcome.status != "done":
                 return WorkflowResult("failed", outcome.code, result.pages, result.outcomes, result.suggestions_refused)
-    checkpoint()
+            act_text = str((outcome.result or {}).get("text", ""))
     return result
 
 
