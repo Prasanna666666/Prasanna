@@ -7,6 +7,7 @@ a file that cannot be opened as an image is reported as unreadable; results are 
 
 from __future__ import annotations
 
+import functools
 import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,6 +20,19 @@ MAX_PHOTO_BYTES = 50 * 1024 * 1024
 MAX_QUERY_CHARS = 300
 EXIF_DATE_TAG = 36867  # DateTimeOriginal
 EXIF_FORMAT = "%Y:%m:%d %H:%M:%S"
+
+
+@functools.lru_cache(maxsize=1)
+def _engine():
+    from rapidocr_onnxruntime import RapidOCR
+
+    return RapidOCR()
+
+
+def _ocr_lines(path: Path) -> list[str]:
+    """The text lines written inside a picture (RapidOCR, models bundled in the package). Nothing is stored."""
+    found, _ = _engine()(str(path))
+    return [row[1] for row in (found or [])]
 
 
 @dataclass
@@ -65,7 +79,7 @@ def _taken(path: Path) -> tuple[str, str, str]:
     return datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(timespec="seconds"), "file", kind
 
 
-def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "") -> PhotoResult:
+def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "", text: str = "") -> PhotoResult:
     """Photos whose name contains every word of `query`, dated between `since` and `until` (ISO dates, inclusive), of file type `kind`."""
     words = query.casefold().split()
     if len(query) > MAX_QUERY_CHARS:
@@ -85,6 +99,11 @@ def search(folder: Path, query: str = "", since: str = "", until: str = "", kind
             continue
         if (since and taken[:10] < since) or (until and taken[:10] > until) or (kind and file_kind != kind.casefold()):
             continue
+        if text:
+            words_in_picture = text.casefold().split()
+            lines = _ocr_lines(path)
+            if not any(all(w in line.casefold() for w in words_in_picture) for line in lines):
+                continue
         album = str(Path(rel).parent) if Path(rel).parent != Path(".") else ""
         result.photos.append(Photo(rel, taken, source, file_kind, path.stat().st_size, album, hashlib.sha256(path.read_bytes()).hexdigest()))
     result.photos.sort(key=lambda p: (p.taken, p.file), reverse=True)

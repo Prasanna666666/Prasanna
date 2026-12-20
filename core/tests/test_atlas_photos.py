@@ -101,3 +101,16 @@ def test_thumbnails_are_small_jpegs_and_only_for_photos_inside_the_folder(tmp_pa
     for bad in ("../outside.jpg", "/etc/passwd", "missing.jpg", "big.png/../../outside.jpg"):
         with pytest.raises((ValueError, OSError)):
             thumbnail(tmp_path, bad)
+
+
+def test_text_written_inside_a_picture_is_found_and_nothing_else_is(tmp_path):
+    pytest.importorskip("rapidocr_onnxruntime")
+    from PIL import ImageDraw, ImageFont
+
+    sign = Image.new("RGB", (900, 200), "white")
+    ImageDraw.Draw(sign).text((20, 60), "Boiler service 14 March", fill="black", font=ImageFont.load_default(size=48))
+    sign.save(tmp_path / "receipt.png")
+    make_photo(tmp_path / "plain.jpg")
+    result = search(tmp_path, text="boiler service")
+    assert names(result) == ["receipt.png"]
+    assert search(tmp_path, text="dentist").photos == []

@@ -101,7 +101,7 @@ def render_photos(site, query: dict) -> bytes:
     def first(key: str) -> str:
         return query.get(key, [""])[0].strip()[:20]
 
-    result = photo_search(site.docs, first("q"), first("since"), first("until"), first("kind"))
+    result = photo_search(site.docs, first("q"), first("since"), first("until"), first("kind"), first("text"))
     sections = []
     for album, photos in photo_albums(result.photos).items():
         cards = "".join(
@@ -125,8 +125,9 @@ def render_photos(site, query: dict) -> bytes:
         "form{display:flex;flex-wrap:wrap;gap:.4rem}input,select,button{font-size:1rem;padding:.4rem}"
         ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.6rem}figure{margin:0}figcaption{font-size:.85rem;word-break:break-all}"
         "img{width:100%;height:auto;object-fit:cover}</style></head><body>"
-        "<h1>Photos</h1><p><em>Finds photos by file name and date, grouped by folder. Picture contents are not searched.</em></p>"
+        "<h1>Photos</h1><p><em>Finds photos by file name and date, and by words written inside them. Nothing a picture shows is recognised yet.</em></p>"
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name'>"
+        f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture'>"
         f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'>"
         f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'>"
         f"<select name='kind' aria-label='File type'><option value=''>Any type</option>{kinds}</select>"
