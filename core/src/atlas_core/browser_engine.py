@@ -244,7 +244,7 @@ class WorkerBrowser:
             }
         )
         try:
-            self._proc = subprocess.Popen(  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
+            self._proc = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
                 [sys.executable, "-s", "-m", "atlas_core.browser_worker"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
