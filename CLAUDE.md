@@ -7,6 +7,7 @@
 - Historical conversation, branch and package snapshots are records, not current implementation instructions. Follow their historical/superseded notices.
 
 ## How we work
+- **Absolute traceability (owner, 20 Dec 2026):** every module in `core/src`, `core/tools` and `kit/src` must trace to at least one requirement row in `docs/REQUIREMENTS.md`, and every requirement row that claims code must link real files. Code with no requirement is either mapped to a row (a new row is added with its source named) or removed. `docs/CODE_MAP.md` must show no unlinked module. Until that holds, a module without a requirement is a defect, reported in the audit file.
 - **Strict completion rule (owner, 20 Dec 2026):** do not stop after a small milestone of a requested task. Stop only when the full requested task is done, or when every remaining step is blocked by something only the owner or a Mac can do, and then name that blocker.
 - **Strict reporting rule (owner, 20 Dec 2026):** no flattery, no praise, no filler, and no repeated summaries of earlier answers. State the result, the evidence (command and counts) and what remains, then stop. Do not restate the question or re-list numbers already given unless asked.
 - **One PR only:** PR #8 on branch `genesis-stage2-foundation`. Do not open another PR.
