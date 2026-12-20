@@ -46,3 +46,14 @@ answered the question; if you want drafts in Apple Mail's own drafts folder inst
   once. A repeat does not send again. A missing draft is refused.
 - **Scanned PDFs and images:** not searched (no OCR for attachments).
 - **PDF:** searched only when `pypdf` is installed.
+
+## Mail pages on the local website
+- **Mail** (`/mail`): search with sort, date range, sender and "has attachments"; attachment hits show under each message;
+  attachments that could not be searched are listed with a reason.
+- **Drafts** (`/mail/drafts`): write, save and list drafts. Nothing is sent from here.
+- **Review and send:** shows the exact message (recipients, subject, body) and nothing is sent. **Approve and send** sends
+  that one message once; the approval cannot be used again.
+- With no mail source connected on the computer, the pages say so and nothing else happens.
+- Every page is behind the website's sign-in token and the local-address check; every value is escaped.
+- `tests/test_mail_web.py` (6): sign-in required, "not connected" state, search and escaping, a bad query shown as a refusal,
+  draft, review, approval sends exactly once, bad recipients refused.

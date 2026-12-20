@@ -24,9 +24,12 @@ def gateway():
 def test_draft_is_encrypted_owner_only_and_round_trips(tmp_path):
     store = mc.DraftStore(tmp_path / "drafts", KEY)
     store.save("d1", MSG)
-    files = list((tmp_path / "drafts").glob("*.draft"))
+    files = [p for p in (tmp_path / "drafts").glob("*.draft") if p.name != "manifest.draft"]
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
     assert b"Tuesday" not in files[0].read_bytes()
+    manifest = tmp_path / "drafts" / "manifest.draft"
+    assert stat.S_IMODE(manifest.stat().st_mode) == 0o600 and b"Tuesday" not in manifest.read_bytes()
+    assert store.ids() == ["d1"]
     assert store.load("d1") == MSG
     assert store.load("missing") is None
     assert mc.DraftStore(tmp_path / "drafts", os.urandom(32)).load("d1") is None

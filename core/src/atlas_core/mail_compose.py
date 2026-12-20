@@ -81,6 +81,9 @@ class DraftStore:
         os.chmod(self.root, 0o700)
         nonce = secrets.token_bytes(NONCE_BYTES)
         sealed = AESGCM(self._key).encrypt(nonce, json.dumps(message).encode(), self._aad(draft_id))
+        known = self.ids()
+        if draft_id not in known:
+            self._write_ids([*known, draft_id])
         fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".draft-", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as handle:
@@ -106,11 +109,45 @@ class DraftStore:
             return None
         return data if isinstance(data, dict) else None
 
+    def _manifest_path(self) -> Path:
+        return self.root / "manifest.draft"
+
+    def ids(self) -> list[str]:
+        """The ids of the saved drafts, from an encrypted list kept beside them."""
+        path = self._manifest_path()
+        if not path.is_file():
+            return []
+        blob = path.read_bytes()
+        if not blob.startswith(MAGIC):
+            return []
+        nonce = blob[len(MAGIC) : len(MAGIC) + NONCE_BYTES]
+        try:
+            data = json.loads(AESGCM(self._key).decrypt(nonce, blob[len(MAGIC) + NONCE_BYTES :], b"manifest"))
+        except (InvalidTag, ValueError):
+            return []
+        return sorted(str(x) for x in data) if isinstance(data, list) else []
+
+    def _write_ids(self, ids: list[str]) -> None:
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        nonce = secrets.token_bytes(NONCE_BYTES)
+        sealed = AESGCM(self._key).encrypt(nonce, json.dumps(sorted(ids)).encode(), b"manifest")
+        fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".manifest-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(MAGIC + nonce + sealed)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self._manifest_path())
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+
     def delete(self, draft_id: str) -> bool:
         try:
             self._path(draft_id).unlink()
         except FileNotFoundError:
             return False
+        self._write_ids([i for i in self.ids() if i != draft_id])
         return True
 
 

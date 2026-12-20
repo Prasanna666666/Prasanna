@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import atlas_mail_web as mail_web  # noqa: E402
 from atlas_index import (  # noqa: E402
     LabelError,
     ScanJob,
@@ -62,6 +63,7 @@ class Site:
         self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
+        self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
 
     def add(self, name: str, data: bytes) -> None:
         with self.lock:
@@ -313,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
     def _host_ok(self) -> bool:
         return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
 
-    def do_GET(self) -> None:
+    def do_GET(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -325,6 +327,10 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/photos", "/photos/index"):
             page = render_index(self.site, query.get("notice", [""])[0][:200]) if parts.path == "/photos/index" else render_photos(self.site, query)
             return self._send(200, page)
+        if parts.path == "/mail":
+            return self._send(200, mail_web.search_page(self.site.mail, query))
+        if parts.path == "/mail/drafts":
+            return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":
             status, body, kind = thumb_response(self.site, query)
             return self._send(status, body, kind)
@@ -341,6 +347,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path in ("/photos/scan", "/photos/stop", "/photos/label"):
             return self.photos_post(parts.path)
+        if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
+            return self.mail_post(parts.path)
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         name = safe_name(parse_qs(parts.query).get("name", [""])[0])
@@ -351,6 +359,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
         self.site.add(name, self.rfile.read(length))
         self._send(200, b"ok", "text/plain")
+
+    def mail_post(self, path: str) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if path == "/mail/propose":
+            return self._send(200, mail_web.propose_page(self.site.mail, form.get("draft", "")[:80]))
+        if path == "/mail/approve":
+            notice = mail_web.approve(self.site.mail, form.get("approval", "")[:80])
+            return self._send(200, mail_web.drafts_page(self.site.mail, notice))
+        notice = mail_web.save_draft(self.site.mail, form)
+        return self._send(200, mail_web.drafts_page(self.site.mail, notice, form.get("id", "")[:80]))
 
     def photos_post(self, path: str) -> None:
         def back(notice: str) -> None:
