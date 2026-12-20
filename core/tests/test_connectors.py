@@ -392,3 +392,15 @@ def test_energy_report_requires_the_owner_and_an_explicit_connected_read(rig):
     owner.disconnect_connector("home")
     assert owner._json("GET", path) == {"status": "not_connected", "summary": None}
     assert bridge.calls.count("/atlas/v1/read/energy") == 1
+
+
+def test_a_failed_relink_revokes_an_already_enabled_connector_at_once(rig):
+    """ATLAS-CONN-085: a re-link the service now refuses must not leave the earlier authority in force."""
+    world, service, _ = rig
+    owner = world.client()
+    assert owner.connect_connector("home", service.address, TOKEN)["state"] == "connected"
+    assert owner.act("home.control_device", {"light": "on"})["status"] == "done"
+    service.accept = False  # the service now refuses the token
+    refused = owner.connect_connector("home", service.address, TOKEN)
+    assert refused["state"] == "not_connected" and refused["problem"] == "unauthorised"
+    assert owner.act("home.control_device", {"light": "off"})["status"] == "refused"

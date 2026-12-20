@@ -260,6 +260,9 @@ class ConnectorHub:
             if self._link_revision.get(connector_id) != attempt:
                 return self._describe(entry)  # superseded link request; never replace the newer authority
             if verdict == "unauthorised" or (only_unlinked_verified and verdict != "ok"):
+                # A refused re-link must not leave an earlier authority in force (ATLAS-CONN-085).
+                self._gateway.revoke_connector(connector_id)
+                self._invalidate_reads(connector_id)
                 return self._describe(entry) | {"state": "not_connected", "problem": verdict}
             self._health[connector_id] = "unverified"
             self._gateway.revoke_connector(connector_id)
