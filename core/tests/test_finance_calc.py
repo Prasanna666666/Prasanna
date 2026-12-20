@@ -431,3 +431,12 @@ def test_typed_finance_proof_never_trusts_a_repeated_or_malformed_contributor_li
     assert not verify_summary(altered, [original])
     malformed = replace(valid, fields={**valid.fields, "note": "computed by code from a record"})
     assert not verify_summary(malformed, [original])
+
+
+def test_a_malformed_or_negative_cursor_is_reported_as_changed_not_raised():
+    # The API pattern refuses these; a direct caller must get the same answer as a stale cursor, never a raw ValueError or a slice of the wrong rows.
+    from atlas_core.finance_calc import finance_archive_page, monthly_evidence
+
+    for cursor in ("garbage", "x:y", "-25:" + "0" * 64, "25:" + "0" * 64):
+        assert monthly_evidence([], "2026-01", "EUR", "grant", cursor) == {"state": "changed"}
+        assert finance_archive_page([], "holdings", "grant", cursor) == {"state": "changed"}

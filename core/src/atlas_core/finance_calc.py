@@ -739,9 +739,12 @@ def finance_archive_page(records: Iterable[Record], archive: str, grant: str, cu
     fingerprint = hashlib.sha256(json.dumps([grant, archive, identity], ensure_ascii=True).encode()).hexdigest()
     offset = 0
     if cursor:
-        raw_offset, observed = cursor.split(":", 1)
-        offset = int(raw_offset)
-        if observed != fingerprint or offset >= len(rows) or offset % page_size:
+        try:
+            raw_offset, observed = cursor.split(":", 1)
+            offset = int(raw_offset)
+        except ValueError:  # the API pattern already refuses this; a direct caller gets the same answer as a stale cursor
+            return {"state": "changed"}
+        if observed != fingerprint or not 0 <= offset < len(rows) or offset % page_size:
             return {"state": "changed"}
     return {
         "state": "ready",
@@ -765,9 +768,12 @@ def monthly_evidence(txs: Iterable[Tx], month: str, currency: str, grant: str, c
     snapshot = hashlib.sha256(json.dumps([grant, month, currency, identity], ensure_ascii=True).encode()).hexdigest()
     offset = 0
     if cursor:
-        raw_offset, expected = cursor.split(":", 1)
-        offset = int(raw_offset)
-        if expected != snapshot or offset >= len(selected) or offset % EVIDENCE_PAGE_SIZE:
+        try:
+            raw_offset, expected = cursor.split(":", 1)
+            offset = int(raw_offset)
+        except ValueError:  # the API pattern already refuses this; a direct caller gets the same answer as a stale cursor
+            return {"state": "changed"}
+        if expected != snapshot or not 0 <= offset < len(selected) or offset % EVIDENCE_PAGE_SIZE:
             return {"state": "changed"}
     income, expense, net = cash_flow(selected, month)
     window = selected[offset : offset + EVIDENCE_PAGE_SIZE]
