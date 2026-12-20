@@ -199,4 +199,5 @@ def batting_summary(matches: list[dict[str, Any]], name: str, team: str, other: 
         "first_date": rows[-1][0]["date"].isoformat(),
         "last_date": rows[0][0]["date"].isoformat(),
         "match_ids": [row["match"] for row, _ in rows[:MAX_CITED_MATCHES]],
+        **({"match_ids_left_out": len(rows) - MAX_CITED_MATCHES} if len(rows) > MAX_CITED_MATCHES else {}),  # the list is capped; the count is stated
     }

@@ -562,3 +562,13 @@ def test_a_refused_search_page_shows_the_reason(tmp_path):
 
     body = render_results("boiler OR", folder_search(tmp_path, "boiler OR"))
     assert "Search not run" in body and "needs something after it" in body
+
+
+def test_a_saved_host_list_over_the_limit_says_how_many_were_left_out(tmp_path):
+    import json
+
+    from atlas_core.web import MAX_HOSTS, WebReader
+
+    (tmp_path / "web-hosts.json").write_text(json.dumps({"hosts": [f"h{n}.example.invalid" for n in range(MAX_HOSTS + 3)]}))
+    listed = WebReader(tmp_path, engine=None, gateway=None).hosts()
+    assert len(listed["hosts"]) == MAX_HOSTS and listed["left_out"] == 3

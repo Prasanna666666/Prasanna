@@ -81,7 +81,10 @@ class WebReader:
             return {"hosts": []}
         saved = data.get("hosts") if isinstance(data, dict) else None
         listed = [h for h in saved if isinstance(h, str) and HOST.fullmatch(h)] if isinstance(saved, list) else []
-        return {"hosts": sorted(set(listed))[:MAX_HOSTS]}
+        out: dict[str, object] = {"hosts": sorted(set(listed))[:MAX_HOSTS]}
+        if len(set(listed)) > MAX_HOSTS:
+            out["left_out"] = len(set(listed)) - MAX_HOSTS  # a list over the limit (only a damaged file can hold one): counted, never silent
+        return out
 
     def _save(self, hosts: list[str]) -> None:
         # A failed disk sync may follow replacement. Never let a stale request

@@ -105,4 +105,5 @@ def bowling_summary(matches: list[dict[str, Any]], player: str, team: str, other
         "first_date": contributions[-1][0]["date"].isoformat(),
         "last_date": contributions[0][0]["date"].isoformat(),
         "match_ids": [match["match"] for match, _ in contributions[:MAX_CITED_MATCHES]],
+        **({"match_ids_left_out": len(contributions) - MAX_CITED_MATCHES} if len(contributions) > MAX_CITED_MATCHES else {}),
     }

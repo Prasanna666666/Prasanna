@@ -156,3 +156,21 @@ def test_highest_individual_innings_does_not_add_both_innings_of_one_test(tmp_pa
         assert query_stats(target, QUERY, world.clock().date())["runs"] == 21
     finally:
         world.close()
+
+
+def test_a_batting_match_list_over_the_limit_states_how_many_were_left_out(tmp_path):
+    world = OpsWorld(tmp_path)
+    query = 'What was the batting average of "V Kohli" for India against Australia in men\'s Tests between 2020 and 2024?'
+    matches = {}
+    for n in range(1, 28):  # 27 matches; the answer lists 25 of them and says so
+        matches[str(n)] = match("V Kohli", "abcdef43", f"2021-{1 + (n - 1) // 28:02d}-{(n - 1) % 28 + 1:02d}", runs=(4, 0))  # one player id
+    core = world.build()
+    try:
+        signed = _api(world, core)
+        signed("POST", IMPORT, {"path": str(write_archive(tmp_path, "many.zip", matches))})
+        answer = signed("POST", STATS, {"question": query})
+        assert answer.get("status") == "snapshot_batting", answer
+        assert answer["batting_matches"] == 27 and len(answer["match_ids"]) == 25
+        assert answer["match_ids_left_out"] == 2
+    finally:
+        core.close() if hasattr(core, "close") else None
