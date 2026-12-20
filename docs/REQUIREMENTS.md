@@ -27,14 +27,14 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 1 | 0 | 2 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 17 | 0 | 17 | 4 | 4 |
-| Quality and reliability | 35 | 11 | 1 | 21 | 0 | 2 |
+| Quality and reliability | 35 | 12 | 1 | 20 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **117** | **1** | **69** | **18** | **6** |
+| **All** | **211** | **118** | **1** | **68** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **117** of 205.
+In scope (excluding Dropped): **205**. Built: **118** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -272,7 +272,7 @@ In scope (excluding Dropped): **205**. Built: **117** of 205.
 | UC-L03 | Quality and reliability | A large import is useful newest-first, shows coverage and a queue, and keeps interactive work responsive. | Use cases (use-case register) | Not built |  |  |
 | UC-L14 | Quality and reliability | Undo restores the prior state or runs a compensating action, and explains any irreversible limit. | Use cases (use-case register) | Built | `core/tests/test_actions.py`, `core/tests/test_bulk.py`, `core/tests/test_connectors.py`, `core/tests/test_operations_api.py` code: `core/src/atlas_core/actions.py`, `core/src/atlas_core/bulk.py` | An undo restores the prior state or runs its compensation; an action with no reliable undo is refused with the code `not_reversible`, and an unknown outcome is never repeated (test_actions.py 150 + test_bulk.py + test_connectors.py + test_operations_api.py: 108 + 32 passed). |
 | UC-L21 | Quality and reliability | Local time and daylight-saving ambiguity are resolved, and the timezone is shown for consequential scheduling. | Use cases (use-case register) | Not built |  |  |
-| UC-L24 | Quality and reliability | Under resource pressure interactive work is prioritised, background jobs are throttled and incomplete work is reported. | Use cases (use-case register) | Not built |  |  |
+| UC-L24 | Quality and reliability | Under resource pressure interactive work is prioritised, background jobs are throttled and incomplete work is reported. | Use cases (use-case register) | Built | `core/tests/test_background_priority.py`, `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`, `core/src/atlas_core/isolated.py` | Under pressure a signed interactive question finishes ahead of background work; a background inference is stopped and reported as preempted, and the degradation order is fixed (test_background_priority.py, test_intelligence.py: 37 passed). |
 | UC-040 | Quality and reliability | Restore Atlas on replacement hardware from a verified backup, re-enrol the device, restore keys safely and reconcile counts and hashes. | Use cases (use-case register) | Not built |  |  |
 | UC-044 | Quality and reliability | Show source, index and cache usage; keep originals; tier derived data; pause or rebuild caches without silent loss. | Use cases (use-case register) | Not built |`core/tests/test_folder_lock.py`, `core/tests/test_legacy_set.py`, `core/tests/test_storage.py`, `core/tests/test_storage_api.py`, `core/tests/test_state_file_module.py` code: `core/src/atlas_core/folder_lock.py`, `core/src/atlas_core/legacy_set.py`, `core/src/atlas_core/state_file.py`, `core/src/atlas_core/storage.py`|  |
 | UC-L15 | Quality and reliability | A backup is treated as valid only after its integrity, key availability and restore are verified. | Use cases (use-case register) | Built |`core/tests/test_backup.py`, `core/tests/test_backup_schedule.py`, `core/tests/test_legacy_vault.py`, `core/tests/test_maintenance.py` code: `core/src/atlas_core/access_history_backup.py`, `core/src/atlas_core/backup.py`, `core/src/atlas_core/backup_schedule.py`, `core/src/atlas_core/keyrestore.py`, `core/src/atlas_core/legacy_vault.py`, `core/src/atlas_core/maintenance.py`| A backup is verified for integrity (tampered, truncated or missing files are refused), key recovery needs the recovery passphrase, and a restore drill must pass before it counts; a hash-only check never reports a recoverable backup (test_backup.py, test_backup_schedule.py, test_legacy_vault.py, test_maintenance.py: 173 passed). |
