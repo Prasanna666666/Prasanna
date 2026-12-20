@@ -25,7 +25,8 @@
 - Tests/CI use synthetic data only; no real personal data in artifacts. Hosted macOS CI is not owner-Mac verification.
 - The current app is not owner-tryable. Owner visual/accessibility walkthrough, real TCC, real Apple Mail, signing/notarisation, self-contained installation, target-model performance and restore drill remain open.
 
-## Current known review gates (2026-11-25)
+## Review gates as recorded on 2026-11-25 (historical; not refreshed)
+The figures below are the 25 November record. Current counts must come from the live PR and the status file, not from this list.
 - PR #8: 285 changed paths; 127 review threads, 120 resolved and 7 unresolved.
 - Three sandbox least-privilege threads remain open/release-blocking.
 - Four source/test findings have patches and regression coverage but await CI: exact decimal precision, API 1.1 open-object-map boundary, reversible connector prior-state/undo, and complete Keychain test inventory.
