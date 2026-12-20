@@ -117,6 +117,7 @@ def _stored(row: Any) -> Stored:
 class RecordStore:
     def __init__(self, path: Path, key: str | None, domains: frozenset[str], clock: Callable[[], datetime] = _now) -> None:
         self._domains, self._clock, self._lock = domains, clock, threading.RLock()
+        self._path, self._key = path, key
         self._page_session = secrets.token_hex(16)  # restored or reopened stores must refuse old pagination cursors
         self._conn = connect(path, key)
         try:  # ATLAS-CORE-084: a constructor that fails after acquiring its connection closes it here, at the acquisition site
@@ -763,6 +764,27 @@ class RecordStore:
                 raise StoreError("exists")
             self._check_project_dependencies(record)
             return self._write("create", None, record, False, 1, origin)
+
+    def snapshot_before_migration(self) -> Path:
+        """Write an encrypted copy of this store beside it before a migration writes (UC-L18); verify it opens and holds the same record count."""
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        target = self._path.with_name(f"{self._path.stem}.pre-migration-{stamp}{self._path.suffix}")
+        with self._lock:
+            live = self._conn.execute("SELECT count(*) FROM records").fetchone()[0]
+            self._conn.execute("VACUUM INTO ?", (str(target),))  # same SQLCipher key; fails if the target exists
+        try:
+            copy = connect(target, self._key)
+            try:
+                copied = copy.execute("SELECT count(*) FROM records").fetchone()[0]
+            finally:
+                copy.close()
+            if copied != live:
+                raise StoreError("snapshot_verify_failed")
+            target.chmod(0o600)
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        return target
 
     def create_reviewed_projects(self, records: list[Record], authorized: Callable[[], bool]) -> list[int]:
         for record in records:

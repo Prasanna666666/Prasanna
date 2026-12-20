@@ -175,6 +175,7 @@ def prepare_checked_legacy_case(incoming: dict[str, Any], *, owner_active: Calla
 def register_legacy_project_action(gateway: ActionGateway, store: RecordStore) -> None:
     def apply(payload: dict[str, Any]) -> dict[str, Any]:
         records = [_case_project(payload)] if "case_id" in payload else _checked_project_payload(payload)
+        store.snapshot_before_migration()  # UC-L18: a verified pre-migration copy before the import writes
         return {"sequences": store.create_reviewed_projects(records, gateway.current_dispatch_authorized), "count": len(records)}
 
     def undo(_payload: dict[str, Any], result: dict[str, Any]) -> None:
