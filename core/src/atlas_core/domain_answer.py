@@ -72,11 +72,14 @@ def answer_domain_question(
     grant_id = current_grant(domain)
     if not grant_id:
         raise CoreError("source_denied")
-    kept = [line.strip() for line in lines if line.strip()][:200]
+    nonblank = [line.strip() for line in lines if line.strip()]
+    kept = nonblank[:200]
     if not kept:
         raise CoreError("not_found")
+    cut = len(nonblank) > len(kept)  # lines the answer never saw: disclosed as truncated, never silent
     text, blocks, cursor = "", [], 0
     for line in kept:
+        cut = cut or len(line) > MAX_LINE
         part = line[:MAX_LINE]
         blocks.append((cursor, cursor + len(part)))
         text += part + "\n"
@@ -108,7 +111,7 @@ def answer_domain_question(
                 [domain],
                 [],
                 retrieved=[passage["evidence"] for passage in context.passages],
-                truncated=context.truncated,
+                truncated=context.truncated or cut,
                 partial=False,
                 language=draft.language,
             ),

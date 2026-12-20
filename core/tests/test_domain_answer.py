@@ -87,3 +87,14 @@ def test_unknown_or_non_restricted_domain_is_refused_before_any_model_call():
         answer_domain_question("documents", FINANCE_LINES, "What was the rent?", {"documents": "d"}.get, model, clock)
     assert refused.value.args[0] == "invalid_request"
     assert model.calls == 0
+
+
+def test_lines_beyond_the_answer_window_are_disclosed_as_truncated_not_silently_dropped():
+    lines = [f"2026-12-{(n % 28) + 1:02d} Synthetic item {n} 1.00 EUR" for n in range(230)]
+    envelope = answer_domain_question("finance", lines, "What was the rent?", {"finance": "finance-1"}.get, Model(), clock)
+    assert "context_truncated" in envelope["limitations"]
+
+
+def test_a_very_long_line_is_disclosed_as_truncated_too():
+    envelope = answer_domain_question("finance", ["2026-12-03 " + "x" * 600], "What was the rent?", {"finance": "finance-1"}.get, Model(), clock)
+    assert "context_truncated" in envelope["limitations"]

@@ -177,4 +177,4 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
             unique.setdefault(key, row)
     shown = [r for key, r in unique.items() if key not in disputed]
     shown.sort(key=lambda r: (r["published"], r["id"]), reverse=True)
-    return {"entry_count": len(candidates), "accepted": len(shown), "headlines": shown[:MAX_DISPLAY]}
+    return {"entry_count": len(candidates), "accepted": len(shown), "headlines": shown[:MAX_DISPLAY], "omitted": max(0, len(shown) - MAX_DISPLAY)}

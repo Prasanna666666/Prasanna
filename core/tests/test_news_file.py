@@ -119,6 +119,6 @@ def test_recent_or_disputed_entries_after_one_hundred_are_checked_before_ranking
     assert len(feed.encode()) < MAX_BYTES
     result = imported_feed(feed, datetime(2026, 12, 19, 12, tzinfo=UTC))
     validate("NewsFilePreview", result, "1.1")
-    assert result["entry_count"] == 107 and result["accepted"] == 105 and len(result["headlines"]) == 25
+    assert result["entry_count"] == 107 and result["accepted"] == 105 and len(result["headlines"]) == 25 and result["omitted"] == 80
     assert result["headlines"][0]["title"] == "Most recent reported story"
     assert not any(row["source_url"].endswith("/0") for row in result["headlines"])

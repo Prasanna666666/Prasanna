@@ -10471,6 +10471,11 @@
               }
             }
           }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Headlines accepted but left out of headlines[] after the display limit; never silent."
         }
       }
     },
