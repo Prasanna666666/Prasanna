@@ -29,7 +29,7 @@ atlas_core = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 markers = ["criterion(n): the Stage 2 acceptance criterion (1 to 16) this test provides evidence for"]
 
 [tool.ruff]
