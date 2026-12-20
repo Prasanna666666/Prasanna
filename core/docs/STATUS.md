@@ -9,7 +9,7 @@ Regenerate with `python3 scripts/status_counts.py` before each commit. Commit hi
 | Designs (UI spec sections) | 14 | `docs/genesis/UI_UX_SPECIFICATION.md` |
 | Tests (test functions, whole core) | 2779 | counted, not run |
 | Tests run: website modules | 113 | 112 pass, 0 fail, 1 skip (run now) |
-| Tests run: full core suite | — | Full core suite on f73fbe0c tree (run 8 min 38 s): 4041 passed, 1 failed (tracker stale, since fixed by progress --update), 20 skipped |
+| Tests run: full core suite | — | Full core suite on tree f78cd036 (run 9 min 30 s, started before the device-guard fix in 0bb1ca9a): 4122 passed, 1 failed (tests/test_devices.py internet-binding guard, since fixed in 0bb1ca9a; test_devices.py now passes 11/11), 20 skipped. EXIT 1. |
 | Features (website) | 20 | listed below |
 
 Website features:

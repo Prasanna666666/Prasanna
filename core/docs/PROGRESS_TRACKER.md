@@ -21,30 +21,26 @@ Kept current with every change: `python3 scripts/progress.py --update` rewrites 
 not match it. A read-only commit check (`--hook`, Claude Code PreToolUse) refuses a commit while the block is stale; it never edits or stages.
 
 <!-- measure:start -->
-**Implementation readiness 19.8%** (43/217) · **Review completion 15.7%** (34/217) · register v0.3 (the file as committed) scoring software revision `3717bed` (agreed reporting baseline: confirmed by Codex in review 6093596586 (baseline decision, comment 7228002976); the v0.4 proposal was withdrawn by the owner (28 Nov) and this is the only measure)
+**Implementation readiness 18.4%** (40/217) · **Review completion 15.7%** (34/217) · register v0.3 (the file as committed) scoring software revision `71f63e2` (re-pinned 20 Dec 2026 to software revision 71f63e2 (owner direction): evidence re-run at that revision; see changes_from_previous)
 
-Mandatory criteria not yet passing: **188** of 217. Owner sign-offs recorded: 0. Excluded from both scores: 6 aggregate, 2 boundary, 1 dropped, 6 out-device.
+Mandatory criteria not yet passing: **191** of 217. Owner sign-offs recorded: 0. Excluded from both scores: 6 aggregate, 2 boundary, 1 dropped, 6 out-device.
 
-Record structure validated by the calculator: 215 of 217 scored criteria carry no flag. Human verification of the linked evidence is separate: it is Codex's recorded verdicts (34).
+Record structure validated by the calculator: 217 of 217 scored criteria carry no flag. Human verification of the linked evidence is separate: it is Codex's recorded verdicts (34).
 
 | Part of the register | Criteria | Implementation | Review |
 |---|---:|---:|---:|
-| first-mac | 15 | 12 (80%) | 14 (93%) |
-| prd | 61 | 0 (0%) | 0 (0%) |
-| roadmap | 3 | 2.5 (83%) | 1 (33%) |
-| stage3 | 20 | 8.5 (42%) | 5 (25%) |
+| first-mac | 15 | 11 (73%) | 14 (93%) |
+| prd | 61 | 0.5 (1%) | 0 (0%) |
+| roadmap | 3 | 0 (0%) | 1 (33%) |
+| stage3 | 20 | 8 (40%) | 5 (25%) |
 | stages4to8 | 34 | 19 (56%) | 10 (29%) |
-| use-case | 84 | 1 (1%) | 4 (5%) |
+| use-case | 84 | 1.5 (2%) | 4 (5%) |
 
-First Mac milestone view (criteria tagged first-mac): implementation 14/18 (77.8%), review 16/18 (88.9%).
+First Mac milestone view (criteria tagged first-mac): implementation 13/18 (72.2%), review 16/18 (88.9%).
 
 Supporting inventory (git-tracked): 616 source files, 124,045 lines, 7112 functions; 451 test files, 4228 test functions. Whole-product line and function review coverage: **unmeasured** (reviewed ranges are recorded per batch from 17 batch record(s); no defensible whole-product numerator yet).
 
 Open owner decisions (recorded separately, not criteria): DEC-PUBLIC-SEARCH.
-
-Flags (2, scored 0 and kept in the denominator):
-- PRD-4-08: evidence is for 0936463, not the scored revision 3717bed
-- UC-026: evidence is for 0936463, not the scored revision 3717bed
 <!-- measure:end -->
 
 ## Register v0.4: withdrawn

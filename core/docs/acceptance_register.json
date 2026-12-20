@@ -1,7 +1,7 @@
 {
   "version": "0.3",
-  "status": "agreed reporting baseline: confirmed by Codex in review 6093596586 (baseline decision, comment 7228002976); the v0.4 proposal was withdrawn by the owner (28 Nov) and this is the only measure",
-  "scored_revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+  "status": "re-pinned 20 Dec 2026 to software revision 71f63e2 (owner direction): evidence re-run at that revision; see changes_from_previous",
+  "scored_revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
   "rules": "PR #8 comment 7226542434 (scoring) and 7226926847 (schedule protocol)",
   "scoring": {
     "full": 1.0,
@@ -32,7 +32,9 @@
     "Scored revision moved to a3c7f7d and its PR CI run 46095345457. Verdicts at a3c7f7d (review 6095269004) mirrored: MAC-17 fail (serialize recovery with live restore, enforce ownership at startup, preserve data on an unconfirmed commit point; account-wide design accepted), MAC-08 fail (make the window key first), MAC-06 fail.",
     "Scored revision moved to 0949851 and its PR CI run 46105400530. Verdicts at 0949851 (review 6095905696) mirrored: MAC-17 fail (key layer fixed; the startup store-open window and restore copy/activation need one ordering), MAC-08 fail (choose (i): system-background comparison and a probe in the same foreground state), MAC-06 fail.",
     "Scored revision moved to d528055 and its PR CI run 46113892127. Verdicts at d528055 (review 6096381812) mirrored: MAC-17 fail (failure cleanup can unlink a held lock pathname), MAC-08 fail (proceed with the Dark bisect and a second hosted configuration for Light), MAC-06 fail.",
-    "20 Dec 2026 (owner direction: Mac app dropped): MAC-08 (hosted Mac UI accessibility audit) moved to scope \"dropped\", excluded from both scores. The other MAC rows are unchanged; MAC-06 still names all hosted jobs and will be re-read against the gates when its evidence is next refreshed."
+    "20 Dec 2026 (owner direction: Mac app dropped): MAC-08 (hosted Mac UI accessibility audit) moved to scope \"dropped\", excluded from both scores. The other MAC rows are unchanged; MAC-06 still names all hosted jobs and will be re-read against the gates when its evidence is next refreshed.",
+    "20 Dec 2026 re-pin to 71f63e2 (owner direction): every Python test cited in the register was re-run at this revision (322 cases passed, Linux, local). Evidence that passed is recorded against 71f63e2. Hosted CI evidence and document or commit evidence from older revisions is no longer credited, because it is not evidence of this revision. Criteria whose evidence did not survive were downgraded or set to none. Mac-only Swift references earn nothing.",
+    "20 Dec 2026: S2-01's carry-forward from the Stage 2 acceptance at 5821022 is not credited after the re-pin: its claim that the tests run unchanged in the candidate is not re-verified at 71f63e2. Set to none for the owner to decide whether to re-verify it."
   ],
   "decisions": [
     {
@@ -69,15 +71,8 @@
       "required_evidence": "The documents at the candidate revision; DECISIONS.md with no open owner decision the stage depends on",
       "checkpoint": "The specification documents exist at the candidate revision (owner decisions may remain open)",
       "implementation": {
-        "state": "checkpoint",
-        "evidence": [
-          {
-            "kind": "doc",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "docs/genesis/PRD.md, TARGET_ARCHITECTURE.md, USE_CASE_REGISTER.md, INTERNET_AND_NETWORK_POLICY.md, DELIVERY_PROTOCOL.md",
-            "proves": "checkpoint"
-          }
-        ]
+        "state": "none",
+        "evidence": []
       },
       "review": {
         "verdict": null
@@ -106,15 +101,8 @@
       "required_evidence": "The baseline audit document at the candidate revision",
       "checkpoint": "None defined: scored 0 or 1",
       "implementation": {
-        "state": "full",
-        "evidence": [
-          {
-            "kind": "doc",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "docs/genesis/STAGE-3-BASELINE-AUDIT.md",
-            "proves": "full"
-          }
-        ]
+        "state": "none",
+        "evidence": []
       },
       "review": {
         "verdict": null
@@ -143,33 +131,8 @@
       "required_evidence": "The historical exact-head acceptance and archived tests; candidate-head and tested merge identities, both hosted Core results, the assertion-to-evidence mapping and independent acceptance of S2-01-evidence-v1 for that candidate",
       "checkpoint": "None defined: scored 0 or 1",
       "implementation": {
-        "state": "full",
-        "evidence": [
-          {
-            "kind": "carry_forward",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "from_revision": "58210223398a5715b618d1163397104efd358d49",
-            "ref": "Stage 2 accepted at 5821022 (22/22 CI); its tests run unchanged in the candidate's core jobs",
-            "link": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7047659436",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          }
-        ]
+        "state": "none",
+        "evidence": []
       },
       "review": {
         "verdict": "pass",
@@ -243,67 +206,59 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_designation.py::test_a_fresh_install_enables_nothing_and_everything_is_denied",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_designation.py::test_no_folder_byte_is_touched_unless_consent_and_the_platform_permission_are_both_current",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_mail.py::test_with_nothing_enabled_no_adapter_call_is_made_by_any_step",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_documents.py::test_without_a_grant_nothing_is_searched_or_read",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_app.py::test_nothing_is_read_or_answered_until_the_owner_enables_a_source",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_mail.py::test_a_documents_grant_never_implies_mail_and_each_type_is_judged_on_its_own",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_consent_api.py::test_only_an_enrolled_owner_client_may_read_or_change_consent_and_any_client_may_read_index_counts",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_consent_api.py::test_a_replayed_request_changes_nothing",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -456,37 +411,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_documents.py::test_a_changed_or_deleted_file_fails_closed_and_old_citations_stop_resolving",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_mail.py::test_a_changed_or_deleted_message_fails_closed_and_old_citations_stop_resolving",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_evals.py::test_every_case_behaves_as_specified_through_the_real_pipeline",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -590,55 +532,45 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_policy.py::test_an_owner_authorised_finance_task_lets_the_local_model_read_finance_and_nothing_else",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_policy.py::test_a_restricted_domain_needs_its_own_grant_with_a_restricted_ceiling",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_policy.py::test_a_task_authorised_for_one_restricted_domain_never_reaches_the_other",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_policy.py::test_revoking_a_finance_grant_ends_the_authority_before_anything_more_is_read_or_sent",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_evals.py::test_the_set_covers_english_dutch_and_non_latin_scripts_and_every_required_category",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_no_question_or_source_content_reaches_any_log_or_output_on_normal_failure_cancel_and_revocation_paths",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -705,61 +637,52 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_macos.py::test_not_one_attachment_byte_is_read_even_when_it_lies_within_the_same_4k_window_as_the_text",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_macos.py::test_an_attachment_before_the_text_makes_the_message_unreadable_and_its_payload_is_never_read",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_macos.py::test_a_header_block_is_read_up_to_its_blank_line_and_no_prefetch_reaches_the_payload_behind_it",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_macos.py::test_listing_reads_exactly_the_count_line_and_the_headers_and_not_the_body",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_mail.py::test_attachments_and_any_extra_field_are_never_stored_listed_searched_or_counted",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_mail.py::test_the_core_never_touches_the_attachments_of_a_fixture",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_mail.py::test_a_question_is_answered_from_the_mailbox_with_a_citation_to_the_exact_body_span",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -908,61 +831,52 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_tasks.py::test_a_crash_at_every_lifecycle_boundary_recovers_to_one_completed_task",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_a_crash_at_every_boundary_of_the_real_stack_gives_the_same_answer_as_an_uninterrupted_run",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_a_crash_in_the_middle_of_indexing_resumes_to_the_same_index",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_retention.py::test_a_cancel_racing_a_run_ends_in_exactly_one_consistent_terminal_state",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_retention.py::test_concurrent_submits_with_one_idempotency_key_create_one_task",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_app.py::test_a_construction_that_fails_partway_closes_every_store_it_had_opened_and_releases_the_folder",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_app.py::test_an_index_whose_constructor_fails_after_opening_its_database_closes_it_and_the_core_restarts",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -1029,55 +943,45 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_artefact_scan.py::test_the_scanner_passes_clean_artefacts_and_fails_on_any_sentinel_without_printing_it",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_artefact_scan.py::test_the_ci_core_job_saves_its_artefacts_scans_them_and_uploads_them",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_redaction.py::test_a_normal_run_over_documents_and_mail_writes_no_content",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_no_question_or_source_content_reaches_any_log_or_output_on_normal_failure_cancel_and_revocation_paths",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_rejection_and_failure_reasons_of_the_model_layer_carry_no_path_or_content",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_random_malformed_requests_never_crash_the_api_leak_content_or_return_a_server_error",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -1144,49 +1048,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_client.py::test_every_value_of_every_closed_vocabulary_has_a_message",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_client.py::test_an_unavailable_model_is_reported_in_plain_words_without_a_trace",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_a_half_built_index_gives_an_answer_that_says_indexing_is_incomplete",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_reliability.py::test_disk_pressure_pauses_indexing_and_says_so_then_resumes",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api_v11.py::test_coverage_states_are_honest_and_tie_to_limitations",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -1510,31 +1403,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_stage3_acceptance.py::test_every_criterion_is_present_with_evidence_status_and_limitation",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_stage3_acceptance.py::test_every_test_named_in_the_stage_3_documents_exists",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -1585,31 +1464,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_tasks.py::test_no_source_file_names_an_existing_database_or_writes_outside_its_own_store",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_tasks.py::test_the_task_store_is_a_new_encrypted_file_with_its_own_key_and_nothing_else_is_touched",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -1660,31 +1525,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_review_fixes.py::test_an_answer_and_its_stream_are_withheld_once_a_source_it_cites_is_revoked",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_review_fixes.py::test_a_grant_revoked_while_another_stays_fails_closed_on_resume",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -1957,49 +1808,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_backup_verifies_holds_only_what_cannot_be_rebuilt_and_leaks_no_plaintext",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_corrupted_truncated_missing_or_tampered_backup_is_refused_with_a_code",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_the_restore_drill_a_replacement_mac_gets_its_tasks_back_but_no_grant_and_the_index_is_rebuilt",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_restore_goes_only_into_an_empty_place_and_a_failure_leaves_nothing_behind",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_damaged_backup_is_never_restored_even_partly",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2035,25 +1875,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_the_keys_come_back_only_with_the_recovery_passphrase",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2089,25 +1914,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_restore_drill_proves_a_backup_and_only_then_may_the_restricted_domains_be_designated",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2147,43 +1957,31 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_storage.py::test_usage_is_reported_by_category_and_originals_are_not_counted",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_storage.py::test_pressure_levels_follow_the_stricter_of_the_fraction_and_the_floor",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_storage.py::test_pressure_can_pause_derived_work_and_warn_but_never_delete_anything",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_storage.py::test_a_nearly_full_disk_stops_every_index_from_growing_and_says_so_and_recovery_resumes_it",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2219,31 +2017,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launchagent.py::test_the_agent_runs_only_in_the_owners_login_session_and_restarts_only_after_a_crash",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launcher.py::test_a_locked_keychain_makes_the_core_exit_with_its_own_code_and_the_launcher_says_the_mac_needs_sign_in",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2279,43 +2063,31 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_restricted_domain_answers_under_its_own_grant_with_an_exact_citation",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_no_domain_answers_for_another_domains_grant_and_nothing_crosses_over",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_domain_is_offered_for_designation_only_when_its_adapter_is_configured",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_contacts_and_calendar_are_labelled_by_the_policy_and_carry_their_fields_exactly",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2351,49 +2123,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_finance_calc.py::test_sums_are_exact_where_floats_are_not",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_code_computed_total_is_served_with_the_inputs_it_names_and_verifies",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_finance_calc.py::test_month_over_month_is_exact_and_the_percentage_is_labelled_rounded_and_absent_without_a_base",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_finance_calc.py::test_a_summary_names_its_inputs_is_a_finance_record_and_can_be_recomputed",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_finance_calc.py::test_a_tampered_or_stale_summary_is_refused",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2429,31 +2190,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_withdrawing_a_domain_purges_its_index_and_what_tasks_derived_from_it",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_health.py::test_a_permission_reset_withdraws_every_grant_and_purges_what_was_derived",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2493,25 +2240,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_task_with_a_restricted_domain_in_scope_has_no_network_even_when_live",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2547,49 +2279,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_migration.py::test_the_import_reconciles_row_for_row_and_the_original_is_byte_for_byte_unchanged",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_migrated_legacy_finance_database_answers_through_the_core_under_the_finance_grant",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_migration.py::test_a_row_that_cannot_be_carried_over_exactly_stops_the_import_before_anything_is_written",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_migration.py::test_reconciliation_catches_a_changed_a_missing_and_an_extra_record",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_migration.py::test_a_migrated_finance_database_is_durable_and_listed_newest_first",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2625,37 +2346,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_recordstore.py::test_undo_restores_exactly_and_only_the_latest_change",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_recordstore.py::test_deleting_is_soft_and_undoable_and_the_history_keeps_everything",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_own_calendar_and_notes_changes_never_prompt_and_every_one_can_be_undone",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2695,31 +2403,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_the_action_matrix_only_the_four_categories_ever_need_approval",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_own_calendar_and_notes_changes_never_prompt_and_every_one_can_be_undone",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2759,31 +2453,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_sending_an_invitation_needs_approval_bound_to_the_exact_payload_and_is_single_use",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_an_approval_expires_and_cannot_be_granted_after_use",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2823,31 +2503,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_instructions_in_content_can_neither_propose_nor_approve",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_browser_watchers.py::test_page_text_is_untrusted_data_and_whatever_it_asks_for_is_refused",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2887,43 +2553,31 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_irreversible_removal_needs_approval_and_a_retry_does_not_run_twice",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_a_stale_edit_is_a_conflict_not_an_overwrite_and_a_failing_handler_is_a_code",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_a_workflow_takes_back_what_it_did_when_a_step_fails_or_it_is_cancelled",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_a_workflow_stops_at_a_step_that_needs_approval_and_reports_a_step_that_cannot_be_taken_back",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -2959,31 +2613,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_connectors.py::test_only_a_positively_authenticated_check_lets_a_connector_act_and_any_later_failure_takes_that_authority_away",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_a_revoked_connector_refuses_every_one_of_its_actions",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3019,37 +2659,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_the_audit_is_chained_content_free_and_tampering_is_detected",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_actions.py::test_the_audit_is_written_to_disk_before_the_outcome_continues_after_a_restart_and_a_damaged_file_stops_the_actions",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_operations_api.py::test_a_damaged_audit_file_means_the_core_serves_no_actions_at_all",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3089,91 +2716,87 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_the_registry_is_sealed_and_an_agent_cannot_change_its_own_authority",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_a_plan_that_does_not_fit_the_registry_is_refused_before_anything_runs",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_dependent_tasks_wait_and_receive_only_their_declared_inputs_while_independent_ones_run_together",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_a_transient_failure_is_retried_a_bounded_number_of_times_and_a_final_failure_is_not",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_an_incomplete_workflow_is_never_reported_as_complete",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_a_high_impact_task_is_complete_only_when_independently_verified",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_cancellation_and_the_deadline_stop_the_work_and_say_so",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_restricted_domain_work_stays_inside_the_agent_registered_for_it",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_the_direct_path_comes_first_when_the_plan_is_not_trusted",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_many_tasks_run_in_bounded_time_with_bounded_workers",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_a_blocked_executor_cannot_hold_the_run_past_its_deadline_or_the_owners_cancel",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_orchestrator.py::test_an_executor_that_returns_after_its_deadline_is_expired_and_its_result_is_not_used",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3214,25 +2837,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_browser_watchers.py::test_only_allowed_public_https_hosts_are_opened_and_a_redirect_off_the_list_ends_the_workflow",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3268,37 +2876,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_browser_watchers.py::test_a_notification_carries_no_content_and_a_watcher_has_no_way_to_act",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_browser_watchers.py::test_quiet_hours_hold_normal_notifications_release_them_once_and_never_repeat_an_event",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_browser_watchers.py::test_calendar_conflicts_are_overlaps_not_touching_ends",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3365,85 +2960,80 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_a_signed_update_installs_atomically_and_keeps_the_previous_version",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_an_unsigned_wrongly_signed_or_altered_release_is_refused_before_anything_is_unpacked",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_a_malformed_manifest_is_a_code",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_never_backwards_by_accident_and_a_version_is_never_overwritten",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_an_unhealthy_new_version_rolls_back_by_itself_and_the_data_folder_is_untouched",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_a_crash_while_unpacking_leaves_the_old_version_current_and_no_half_version",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_an_artefact_that_writes_outside_its_own_folder_is_refused",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_a_symbolic_link_inside_an_artefact_is_refused",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_an_explicit_rollback_returns_to_the_previous_version_and_can_itself_be_undone",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_a_failed_or_raising_health_check_never_leaves_an_unhealthy_version_current",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_updater.py::test_a_signed_zip_bomb_or_deceptive_size_metadata_is_refused_and_the_old_version_is_untouched",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3484,37 +3074,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_health.py::test_health_names_each_check_and_reports_codes_not_content",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_health.py::test_diagnostics_hold_no_question_passage_file_name_key_or_home_path",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_health.py::test_redaction_is_a_second_line_of_defence_for_anything_that_slipped_in",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3554,25 +3131,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_health.py::test_a_permission_reset_withdraws_every_grant_and_purges_what_was_derived",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3643,43 +3205,31 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launchagent.py::test_the_agent_runs_only_in_the_owners_login_session_and_restarts_only_after_a_crash",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launchagent.py::test_nothing_secret_or_remote_is_in_the_file",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launchagent.py::test_the_agent_lives_in_the_users_launch_agents_folder_never_in_a_system_daemons_folder",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launchagent.py::test_a_relative_or_missing_program_is_refused",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3780,67 +3330,59 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_only_an_owner_client_can_open_a_pairing_offer_and_a_paired_device_is_never_an_owner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_a_code_works_once_expires_after_five_minutes_and_is_closed_by_guessing",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_the_device_can_pin_the_core_and_rejects_an_impostor",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_revocation_is_immediate_durable_and_survives_a_restart",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_a_member_cannot_revoke_anything_and_the_last_owner_cannot_be_revoked",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_no_module_of_the_core_binds_an_internet_address_or_opens_a_public_port",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_a_signed_request_used_before_a_restart_cannot_be_replayed_after_it",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_a_failed_durable_write_never_reports_a_revocation_or_pairing_as_done",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3881,31 +3423,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_devices.py::test_no_module_of_the_core_binds_an_internet_address_or_opens_a_public_port",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_relay.py::test_the_relay_will_only_listen_on_a_private_or_vpn_address",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -3945,67 +3473,59 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_an_offline_queue_is_applied_in_order_and_reported_per_operation",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_replaying_the_queue_changes_nothing_even_after_a_restart_of_the_core",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_an_edit_made_against_an_old_version_is_a_conflict_that_never_overwrites",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_a_revoked_or_unknown_device_has_its_whole_queue_rejected",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_a_device_cannot_queue_what_needs_approval_or_touch_a_restricted_domain",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_an_oversized_queue_is_refused_whole",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_a_device_cache_holds_only_own_record_domains_and_expires",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_sync.py::test_an_operation_id_is_one_operation_even_across_a_restart",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -4046,25 +3566,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_browser_watchers.py::test_a_push_payload_is_a_kind_and_an_id_and_nothing_a_push_service_or_a_lock_screen_could_read",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -5246,117 +4751,136 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_all_photos_are_listed_newest_first_with_kind_and_date_source",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_name_search_is_case_insensitive_and_needs_every_word",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_date_and_kind_filters",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_a_damaged_image_is_reported_not_listed",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_hidden_files_are_ignored_and_long_queries_refused",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_a_photo_is_never_read_back_as_text_and_nothing_is_stored",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_albums_group_by_folder_and_duplicates_by_bytes",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_thumbnails_are_small_jpegs_and_only_for_photos_inside_the_folder",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_query.py::test_matches",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_query.py::test_malformed_queries_say_what_to_fix",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_query.py::test_a_long_complex_query_within_the_limit_is_accepted",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_long_complex_name_search_is_not_cut_off_and_runs",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_grouped_and_excluding_name_search_filters",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_malformed_search_shows_the_reason",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_a_full_scan_saves_a_record_per_photo_and_a_second_scan_reuses_them",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_a_stop_keeps_the_chunks_already_finished",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_a_label_is_added_removed_and_follows_a_renamed_file",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_the_library_page_shows_status_counts_and_proposals",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_labels_show_in_search_and_can_be_filtered",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -6980,117 +6504,136 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_all_photos_are_listed_newest_first_with_kind_and_date_source",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_name_search_is_case_insensitive_and_needs_every_word",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_date_and_kind_filters",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_a_damaged_image_is_reported_not_listed",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_hidden_files_are_ignored_and_long_queries_refused",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_a_photo_is_never_read_back_as_text_and_nothing_is_stored",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_albums_group_by_folder_and_duplicates_by_bytes",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos.py::test_thumbnails_are_small_jpegs_and_only_for_photos_inside_the_folder",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_query.py::test_matches",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_query.py::test_malformed_queries_say_what_to_fix",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_query.py::test_a_long_complex_query_within_the_limit_is_accepted",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_long_complex_name_search_is_not_cut_off_and_runs",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_grouped_and_excluding_name_search_filters",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "09364634b94ccc164cee1700128094c099ace9f1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_photos_page.py::test_a_malformed_search_shows_the_reason",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_a_full_scan_saves_a_record_per_photo_and_a_second_scan_reuses_them",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_a_stop_keeps_the_chunks_already_finished",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_a_label_is_added_removed_and_follows_a_renamed_file",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_the_library_page_shows_status_counts_and_proposals",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "16dff7dc36d6ef7b1b3b496e4d6652ebe86c52a1",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_atlas_index.py::test_labels_show_in_search_and_can_be_filtered",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -8593,49 +8136,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_designation.py::test_the_platform_taking_a_granted_permission_back_revokes_the_grant_and_purges",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_withdrawing_a_domain_purges_its_index_and_what_tasks_derived_from_it",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_a_grant_withdrawn_at_the_last_read_before_delivery_still_removes_the_result",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_a_citation_text_is_not_delivered_when_the_grant_is_withdrawn_while_it_is_being_read",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_summary_is_withheld_when_its_domain_is_withdrawn_while_the_records_are_being_read",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9096,57 +8628,8 @@
       "required_evidence": "Exact-head hosted CI",
       "checkpoint": "None defined: scored 0 or 1",
       "implementation": {
-        "state": "full",
-        "evidence": [
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job: ruff, mypy, tests",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job: ruff, mypy, tests",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted kit job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118637",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted macos job: swift build and tests",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118656",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted app job: build and launch",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118796",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted ios job: simulator build",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118741",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          }
-        ]
+        "state": "none",
+        "evidence": []
       },
       "review": {
         "verdict": "pass",
@@ -9254,46 +8737,18 @@
         "state": "full",
         "evidence": [
           {
-            "kind": "commit",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": ".github/actions/core-tests/action.yml: the one definition of the core job's test, scan, gated publication and final-failure steps",
-            "proves": "full"
-          },
-          {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_artefact_scan.py::test_the_ci_failure_paths_job_runs_the_core_jobs_own_steps_and_asserts_both_gates",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_artefact_scan.py::test_the_ci_core_job_saves_its_artefacts_scans_them_and_uploads_them",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-failure-paths job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118859",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9401,31 +8856,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "app/Tests/AtlasKitTests/PhoneTests.swift::testAPhonePairsReadsOfflineSyncsHandlesAConflictAndIsWipedWhenRevoked",
-            "proves": "full"
-          },
-          {
-            "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_operations_api.py::test_a_device_pairs_over_the_socket_checks_the_core_syncs_and_is_revoked_for_good",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted macos job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118656",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9465,31 +8899,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_a_grant_withdrawn_at_the_last_read_before_delivery_still_removes_the_result",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_library_applies_the_same_device_source_ceiling_as_a_question_and_the_owner_is_unaffected",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9529,25 +8949,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_a_citation_text_is_not_delivered_when_the_grant_is_withdrawn_while_it_is_being_read",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9587,49 +8992,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_transport.py::test_an_idle_signed_stream_of_a_paired_device_closes_when_the_device_is_revoked",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_transport.py::test_an_idle_signed_stream_closes_when_the_device_source_ceiling_no_longer_covers_the_task",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_transport.py::test_no_final_payload_reaches_a_device_revoked_while_the_final_event_is_being_prepared",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_transport.py::test_a_still_entitled_device_keeps_receiving_its_stream_to_the_final_answer",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_transport.py::test_an_already_open_signed_stream_closes_when_the_core_begins_to_shut_down",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9669,37 +9063,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_a_queued_1_1_final_event_does_not_deliver_counts_of_a_source_withdrawn_after_the_batch_was_read",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_suppressed_coverage_never_reports_indexing_done_after_the_question_as_searched",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_api.py::test_coverage_counts_of_a_withdrawn_source_that_cited_nothing_are_not_delivered_in_a_1_1_answer_or_stream",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9739,31 +9120,17 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_summary_is_withheld_when_its_domain_is_withdrawn_while_the_records_are_being_read",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_domains.py::test_a_summary_is_withheld_when_its_domain_is_withdrawn_during_the_calculation",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9803,37 +9170,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launcher.py::test_concurrent_starts_across_a_keychain_refusal_never_have_two_contenders_in_the_factory",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launcher.py::test_an_unexpected_factory_failure_releases_the_folder_lock",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launcher.py::test_a_start_that_cannot_own_the_data_folder_provisions_no_keys_and_opens_no_store",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9873,49 +9227,38 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_failed_restore_never_unlinks_the_folder_lock_it_holds",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_no_core_can_start_on_a_partly_restored_folder",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_started_core_between_its_key_read_and_its_first_store_keeps_its_keys_from_any_restore",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_backup.py::test_a_commit_point_whose_write_succeeded_but_could_not_be_confirmed_keeps_the_restored_files",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_macos.py::test_first_provisioning_never_overwrites_a_key_a_competing_start_added_in_between",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -9955,43 +9298,31 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launcher.py::test_a_stop_with_a_request_still_running_exits_with_status_7_and_the_next_start_succeeds",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_launcher.py::test_a_data_folder_lock_dies_with_its_holder_so_a_crash_never_blocks_the_next_start",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_app.py::test_close_keeps_the_stores_and_the_lock_while_a_request_could_still_be_using_them",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_app.py::test_work_admitted_but_not_yet_running_is_counted_by_the_drain",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -10031,25 +9362,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_app.py::test_the_first_documents_and_mail_workflow_works_end_to_end_with_exact_evidence",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -10156,37 +9472,24 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_client.py::test_a_question_is_answered_with_progress_citations_model_identity_and_coverage",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_client.py::test_the_cited_passage_can_be_opened_exactly_and_stops_opening_when_the_source_changes_or_is_revoked",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           },
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_client.py::test_every_value_of_every_closed_vocabulary_has_a_message",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "full"
+            "proves": "full",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
@@ -10220,17 +9523,8 @@
       "required_evidence": "The hosted app build-and-launch job; a bundled model install",
       "checkpoint": "The app bundles its private Python and the Core, launches, starts its Core and stops it on quit in the hosted app job (a build-and-launch check, not an end-to-end behaviour test; the model install is not yet bundled)",
       "implementation": {
-        "state": "checkpoint",
-        "evidence": [
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted app job: build Atlas.app with its private Python, launch, start and stop the Core",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118796",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          }
-        ]
+        "state": "none",
+        "evidence": []
       },
       "review": {
         "verdict": null
@@ -10262,25 +9556,10 @@
         "evidence": [
           {
             "kind": "test",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
+            "revision": "71f63e2a113b5c8e054f23454084a502949fab6d",
             "ref": "core/tests/test_macos.py::test_not_one_attachment_byte_is_read_even_when_it_lies_within_the_same_4k_window_as_the_text",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.11 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118694",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
-          },
-          {
-            "kind": "ci",
-            "revision": "3717bedd3e41d87c2e9bfdadc72ea6ce56084e15",
-            "ref": "hosted core-3.13 job",
-            "link": "https://github.com/Prasanna666666/Prasanna/actions/runs/46158758000/job/141021118719",
-            "environment": "GitHub-hosted runner",
-            "proves": "checkpoint"
+            "proves": "checkpoint",
+            "environment": "Linux, local run 20 Dec 2026 (hosted CI for this head pending)"
           }
         ]
       },
