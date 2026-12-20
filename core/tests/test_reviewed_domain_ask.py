@@ -365,3 +365,18 @@ def test_three_explicit_sources_need_independent_checked_quotes(omit_file):
     assert [citation["quote"] for citation in answer["domain_citations"]] == ([] if omit_file else [f.record.text])
     f.grant = "re-granted"
     assert not current()
+
+
+def test_quotes_beyond_the_shown_limit_are_counted_as_left_out_not_silently_dropped():
+    from types import SimpleNamespace
+
+    from atlas_core.reviewed_domain_ask import _report
+
+    request = SimpleNamespace(domain="finance", digest="a" * 64, document=None)
+    citations = [{"quote": "file says one", "evidence": {"source_type": "documents"}}]
+    citations += [{"quote": f"finance line {n}", "evidence": {"source_type": "finance", "source_id": f"f{n}"}} for n in range(5)]
+    report = _report(request, citations, "documents")
+    assert report["status"] == "verified_quotes"
+    assert len(report["domain_citations"]) == 2 and report["left_out"] == 3
+    small = _report(request, citations[:2], "documents")
+    assert "left_out" not in small

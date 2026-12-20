@@ -221,6 +221,9 @@ def _report(request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]],
         elif quote not in picked:
             picked.append(quote)
     all_verified = bool(picked and domain and (request.document is None or document))
+    left_out = (
+        sum(max(0, len(items) - _MAX_PER_SOURCE) for items in (picked, domain, document)) if all_verified else 0
+    )  # quotes beyond the shown limit: counted, never silent
     result: dict[str, Any] = {
         "status": "verified_quotes" if all_verified else "not_verified",
         "original_sha256": request.digest,
@@ -230,4 +233,6 @@ def _report(request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]],
     }
     if request.document is not None:
         result.update(document_sha256=request.document.digest, document_quotes=document[:_MAX_PER_SOURCE] if all_verified else [])
+    if left_out:
+        result["left_out"] = left_out
     return result
