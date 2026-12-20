@@ -1,6 +1,6 @@
 """Criterion 14 over a real Unix domain socket: the folder and socket are owner-only, the peer's user id is checked, and requests are still signed.
 
-Linux (SO_PEERCRED) is exercised here. The macOS branch (LOCAL_PEERCRED) is NOT VERIFIED until it runs on a Mac.
+Linux (SO_PEERCRED) is exercised here.
 """
 
 from __future__ import annotations
