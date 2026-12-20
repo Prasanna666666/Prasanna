@@ -16,7 +16,7 @@ Rows are checked against the PR comments and reviews (read through the GitHub AP
 
 ## Stage 3: all 15 criteria (status as recorded in `STAGE3_ACCEPTANCE.md`; nothing upgraded)
 
-Stage 3 acceptance is the architect's and the owner's to give (split recorded in `STAGE-3-EXECUTION-PLAN.md` section 12.10); this document does not give it. Historical exact-head CI for `c7c3b190d4395add7e13b82fbb3bf98720e67ee0`: run 45068806791, 14/14 jobs passed (hosted CI only). **Current PR #8 head:** `7eadbae9e323f8d36257461981e34d2c2c5e4587`; run 45474020438 is queued, so there is no current-head CI conclusion yet. "Testable scope" means what Linux CI and a hosted macOS runner can show. "Deferred" means carried to the final stage by owner direction: sequencing only, no evidence, still release-blocking.
+Stage 3 acceptance is the architect's and the owner's to give (split recorded in `STAGE-3-EXECUTION-PLAN.md` section 12.10); this document does not give it. Historical exact-head CI for `c7c3b190d4395add7e13b82fbb3bf98720e67ee0`: run 45068806791, 14/14 jobs passed (hosted CI only). **PR #8 head at the 2026-11-24 snapshot:** `7eadbae9e323f8d36257461981e34d2c2c5e4587`; run 45474020438 is queued, so there is no current-head CI conclusion yet. "Testable scope" means what Linux CI and a hosted macOS runner can show. "Deferred" means carried to the final stage by owner direction: sequencing only, no evidence, still release-blocking.
 
 | # | Criterion | Status | Stage 3 testable scope (implementation; tests: see the row in `STAGE3_ACCEPTANCE.md`) | Deferred to the final stage | Owner-only action | Release-blocking |
 |---|---|---|---|---|---|---|
@@ -36,7 +36,7 @@ Stage 3 acceptance is the architect's and the owner's to give (split recorded in
 | S3-14 | Traceability | MET-L | `STAGE3_ACCEPTANCE.md`, `STAGE3_TRACEABILITY.md`; 2 tests check that every named test exists | None | None | Yes |
 | S3-15 | No destructive migration | MET-L | New stores only; 2 tests; `ROLLBACK.md` | None | None | Yes |
 
-**Current Stage 3 criterion count:** 8 MET-L, 6 PARTIAL (2, 4, 7, 8, 11, 12), 1 PENDING-M (13). The earlier 11/3/1 count is historical and was reclassified after exact-head findings ATLAS-CORE-092, ATLAS-EXACT-106, and ATLAS-CORE-083/084. The old architect reviews (6014419385 and 6014499946) remain NOT ACCEPTED for the stage; no owner-only validation is complete. At this historical 2026-11-24 snapshot, Stage 4–8 work had not yet been recorded on this PR; it was subsequently authorised and rebased onto PR #8 on 2026-11-25, as recorded in `STAGES_4_TO_8.md` and `HANDOVER.md`.
+**Stage 3 criterion count at the 2026-11-24 snapshot:** 8 MET-L, 6 PARTIAL (2, 4, 7, 8, 11, 12), 1 PENDING-M (13). The earlier 11/3/1 count is historical and was reclassified after exact-head findings ATLAS-CORE-092, ATLAS-EXACT-106, and ATLAS-CORE-083/084. The old architect reviews (6014419385 and 6014499946) remain NOT ACCEPTED for the stage; no owner-only validation is complete. At this historical 2026-11-24 snapshot, Stage 4–8 work had not yet been recorded on this PR; it was subsequently authorised and rebased onto PR #8 on 2026-11-25, as recorded in `STAGES_4_TO_8.md` and `HANDOVER.md`.
 
 ## Discrepancies for the architect (not resolved by me)
 

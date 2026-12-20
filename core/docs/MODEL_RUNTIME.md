@@ -62,7 +62,7 @@ The normal signed Ask path must produce the expected exact currency and checked 
 
 ### Optional second runtime on an owner-managed local host
 
-The packaged Mac app still uses Apple MLX only and does not set this option.
+The packaged Mac app (dropped 20 Dec 2026) used Apple MLX only and did not set this option.
 An owner managing a local Core installation can explicitly add
 `--allow-signed-gguf` to the otherwise unchanged `atlas_core.serve` command.
 Use the same owner-controlled data folder, private local socket and

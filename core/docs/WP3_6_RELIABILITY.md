@@ -43,7 +43,7 @@ Use `python bench/ingest.py --foreground-probe --json` from `core/` to also queu
 synthetic search at a real background index-item boundary for each source.
 The report records whether the slice yielded with work still pending and
 whether the query found already indexed data. This measures the local index,
-not the signed Mac UI, real Mail, model response time, or a latency target.
+not real Mail, model response time, or a latency target.
 
 On 18 December, a Linux development run processed all **26,000 synthetic
 email headers/bodies and 1,400 synthetic text files**, with no pending or
@@ -52,7 +52,7 @@ Mail lookup took 2.61 ms and document lookup took 1.76 ms; each found an
 already indexed result and yielded with work still pending. After indexing,
 the p95 lookup timings over 40 queries per source were 56.21 ms for Mail and
 11.95 ms for documents. This run does not establish sustained interactive
-latency, native Mac performance, or real-model answer quality.
+latency or real-model answer quality.
 Same machine and generator, single run, **measured while other test jobs were running on the same 4 CPUs**, so the index times are inflated by an unknown factor and must not be compared with the first run's 23.5 s and 0.7 s; the search times are less sensitive. Cost of the fix: the database is about 5.5x larger (the term table). Queries here use rare tokens; a query made only of very common words reads more, but never more than the old scan. Quality was not measured with this run (retrieval and answer quality are in `evals/harness.py`).
 
-Not measured: cold vs warm, p99, a real Mail store, real files, FileVault, concurrency under indexing load on the Mac, and any model latency.
+Not measured: cold vs warm, p99, a real Mail store, real files, FileVault, concurrency under indexing load, and any model latency.

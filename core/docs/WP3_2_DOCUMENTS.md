@@ -2,7 +2,7 @@
 
 **Current-status note (2026-11-25):** This document records the exact WP3.2 scope at its accepted commit. Coverage was not yet carried in the answer envelope at that acceptance point; WP3.4 subsequently served API 1.1 additively and added coverage to answers. Do not use the historical “not yet served” sentence below as current API status.
 
-Scope: `STAGE-3-EXECUTION-PLAN.md` WP3.2 and the architect brief on PR #8 (comment 7052484018). Code: `src/atlas_core/documents.py`; tests: `tests/test_documents.py` (synthetic files only). Evidence class: **CI-verified (Linux)**. Nothing here is Mac-verified.
+Scope: `docs/genesis/STAGE-3-EXECUTION-PLAN.md` WP3.2 and the architect brief on PR #8 (comment 7052484018). Code: `src/atlas_core/documents.py`; tests: `tests/test_documents.py` (synthetic files only). Evidence class: **CI-verified (Linux)**. Nothing here is Mac-verified.
 
 ## What it is
 
@@ -23,11 +23,11 @@ designated folder -> Scanner (descriptor-relative, no-follow, size cap) -> Extra
 * **Restart-safe.** Each document's change commits with its text in one transaction; a scan commits as one transaction after a durable `running` marker. Crash tests at six boundaries converge to the same index as a clean run, with no duplicates; re-running is idempotent and does not reprocess unchanged files.
 * **Bounded and non-starving.** `run(max_docs)` processes a bounded slice, newest first, and returns; cancellation (`index.cancelled`) and low disk (`MIN_FREE_BYTES`) pause with a reason and lose nothing.
 * **No evidence, no model.** If retrieval yields no usable passage (no match, or every item excluded by sensitivity) the service does not call the model: it records a fixed plain statement ("No usable source was found for this question, so no answer was produced.") with no citation, status `unverified`, limitation `partial_work` (plus `sensitive_items_excluded` when applicable), and the task ends `partially_completed`. No excluded content appears in it. This is a change in `service.py`/`answer.py` (not the contract: only existing enum values are used).
-* **Revocation.** The gate stops searching and reusing; `purge()` additionally deletes all indexed text and status, so a later grant starts from an empty index. The index file is encrypted (SQLCipher, key supplied by the caller; the Keychain provider for real data is WP3.6).
+* **Revocation.** The gate stops searching and reusing; `purge()` additionally deletes all indexed text and status, so a later grant starts from an empty index. The index file is encrypted (SQLCipher, key supplied by the caller; the Keychain provider for real data is not in this package (see `core/docs/MACOS_PROVIDERS.md`)).
 
 ## Supported formats (audited)
 
-Plain UTF-8 text (`.txt`) and Markdown (`.md`), stdlib only. **PDF, Office, HTML, images/OCR and encrypted documents are NOT supported in this package**: they are reported as `unsupported_format`, never skipped or guessed. Adding one needs a separately reviewed parser with OS-level isolation (a Mac / later-package item).
+Plain UTF-8 text (`.txt`) and Markdown (`.md`), stdlib only. Plain UTF-8 text and Markdown were the only formats in this accepted package. Current formats: DOC-01 and DOC-05 (`core/src/atlas_core/document_formats.py`).: they are reported as `unsupported_format`, never skipped or guessed. Adding one needs a separately reviewed parser with OS-level isolation (later package; see UC-L06 and `core/src/atlas_core/sandbox.py`).
 
 ## Legacy reuse decision (audited, nothing reused)
 
@@ -42,7 +42,7 @@ Plain UTF-8 text (`.txt`) and Markdown (`.md`), stdlib only. **PDF, Office, HTML
 * At the WP3.2 acceptance commit, the coverage record was produced and tested but not yet carried in the answer envelope. WP3.4 later added the coverage/limitation fields to served API 1.1 answers; see `CONTRACT_1_1.md` and `STAGE3_ACCEPTANCE.md`.
 * The retrieval is lexical term overlap (tier 1, model-free). Ranking quality and larger-scale performance are not measured here.
 * Source designation (how the owner chooses the folder) and the consent flow are later packages; the index takes its root and label from its constructor.
-* Mac-pending: FileVault/TCC folder access, real folder volumes, real power loss, Keychain key provider, performance on the target Mac.
+* Not run here: FileVault folder access, real folder volumes, real power loss, the Keychain key provider, and performance at scale (SRC-06).
 
 ## Rollback
 

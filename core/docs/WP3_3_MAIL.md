@@ -1,6 +1,6 @@
 # WP3.3: Mail read-only BODY path — synthetic fixture evidence record
 
-Scope: architect brief on PR #8 (comment 7069795504), `STAGE-3-EXECUTION-PLAN.md` WP3.3. Code: `src/atlas_core/mail.py`; tests: `tests/test_mail.py`. Evidence class: **CI-verified on Linux and hosted macOS, synthetic `.emlx` fixtures only**. **No real mailbox or Apple Mail store has been opened, read or copied; Mail has not been enabled on the owner's behalf; no attachment is touched.** The `macos.EmlxMailbox` reader is implemented and tested against synthetic `.emlx` files; real-store layout/behaviour and owner TCC prompts remain unverified. The Keychain provider/anchor has hosted-macOS runner evidence; owner-Mac access-control prompts remain unverified.
+Scope: architect brief on PR #8 (comment 7069795504), `docs/genesis/STAGE-3-EXECUTION-PLAN.md` WP3.3. Code: `src/atlas_core/mail.py`; tests: `tests/test_mail.py`. Evidence class: tested on Linux with synthetic `.emlx` fixtures only (`core/tests/test_mail.py`). **No real mailbox or Apple Mail store has been opened, read or copied; Mail has not been enabled on the owner's behalf; no attachment is touched.** The `macos.EmlxMailbox` reader is implemented and tested against synthetic `.emlx` files; real-store layout/behaviour and owner TCC prompts remain unverified. The Keychain provider/anchor has hosted-macOS runner evidence; owner-Mac access-control prompts remain unverified.
 
 ## What it is
 

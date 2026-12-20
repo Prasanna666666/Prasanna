@@ -1,6 +1,6 @@
 # First Mac release checks (architect snapshot at 95f67f4)
 
-Copied verbatim from PR #8 comment 7226311601 for provenance; the register (core/docs/acceptance_register.json) maps each row to MAC-01 to MAC-20.
+Copied verbatim from PR #8 comment 7226311601 for provenance; the acceptance register was deleted on 20 Dec 2026 (CLAUDE.md); this table is a historical record of MAC-01 to MAC-20, not current status.
 
 | Release check | Implementation | Review | Evidence or remaining work |
 | --- | ---: | ---: | --- |

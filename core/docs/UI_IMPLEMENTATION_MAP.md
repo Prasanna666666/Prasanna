@@ -1,5 +1,7 @@
 # UI/UX implementation map (answers `docs/genesis/UI_UX_SPECIFICATION.md` section 13, item 2)
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped and its Swift sources are no longer in this repository. This table is a historical record of the removed app, not a current implementation map. The current UI is the local website `core/tools/atlas_web.py` (127.0.0.1 only); product scope is `docs/REQUIREMENTS.md`.
+
 Specification commit: `379e730` ("index canonical UI/UX specification"; the specification itself arrived in `ef8ea18`). Evidence labels: **L** = Swift unit tests (`swift test`) on the hosted macOS runner, **R** = the app built and launched on a hosted runner, **owner** = needs the owner's Mac and eyes. No screen below has been seen running by a person, screenshotted, or checked with VoiceOver: the owner-visual, accessibility and architect-review gates are all NOT complete, and this file claims none of them.
 
 | Spec surface | Implemented by | Status | Evidence | Gap |
