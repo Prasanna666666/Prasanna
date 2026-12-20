@@ -6,6 +6,11 @@
 - The current restart point is `docs/genesis/HANDOVER.md`. Current requirement status is in `docs/REQUIREMENTS.md`; the acceptance register, the tracker, the conformance matrices and the status files were deleted as redundant (20 Dec 2026).
 - Historical conversation, branch and package snapshots are records, not current implementation instructions. Follow their historical/superseded notices.
 
+## Standing rule (owner, 20 Dec 2026): do not wait for reminders
+- Scheduled wakeups, loop ticks and reminders are a secondary trigger only. Never idle, pause or end a turn to wait for one. Keep working on the next buildable step in the same turn.
+- If a step is running in the background, start the next buildable step meanwhile; read its result when it arrives.
+- A user message that arrives mid-turn is acted on immediately, within the running turn.
+
 ## How we work
 - **TOMORROW TARGET (owner, 20 Dec 2026): finish every requirement except the Blocked rows, and deliver a ready Atlas app the owner can use.** Blocked rows stay Blocked with their named outside input. Partly built rows close when their remaining part is buildable here. Each finished row keeps its tests and counts in the same commit. The ready app is the local Atlas website and core from `core/tools/atlas_web.py`, with a run command in the README.
 - **FINISH BEFORE MORNING (owner, 20 Dec 2026): all pending work is finished before morning, and the app is deployed and ready.** Keep a 5-minute wakeup loop running; each wakeup resumes from the last recorded row without asking. Work the Not built rows one at a time under the strictest violation rule. A row stays open only with one named outside blocker. Deployment is the local 127.0.0.1 website (`core/tools/atlas_web.py`); a deployment target other than that is an outside input and is named as the blocker.
