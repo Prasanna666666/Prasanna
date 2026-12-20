@@ -48,7 +48,7 @@ class DesktopError(Exception):
 def mac_windows() -> list[dict[str, str]]:
     """The apps and window titles on this Mac, through the fixed System Events script. Raises DesktopError with a code."""
     try:
-        done = subprocess.run(["osascript", "-e", MAC_SCRIPT], capture_output=True, text=True, timeout=QUERY_TIMEOUT, check=False)
+        done = subprocess.run(["osascript", "-e", MAC_SCRIPT], capture_output=True, text=True, timeout=QUERY_TIMEOUT, check=False)  # noqa: S603, S607 - fixed script, no owner or web input
     except FileNotFoundError:
         raise DesktopError("not_on_a_mac") from None
     except subprocess.TimeoutExpired:
