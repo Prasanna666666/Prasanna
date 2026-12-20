@@ -580,7 +580,9 @@ def _recover_manifest_keys(folder: Path, manifest: dict[str, Any], passphrase: s
         plain = AESGCM(wrap_key).decrypt(blob[:12], blob[12:], KEYS_FILE.encode())
     except (OSError, ValueError, KeyError, InvalidTag):
         raise BackupError("bad_passphrase") from None
-    if not hmac.compare_digest(hmac.new(mac_key, _canonical(manifest), hashlib.sha256).hexdigest(), str(manifest.get("mac", ""))):
+    mac = manifest.get("mac")
+    # hmac.compare_digest raises TypeError on a non-ASCII str, so a tampered MAC is refused by type first.
+    if not isinstance(mac, str) or not mac.isascii() or not hmac.compare_digest(hmac.new(mac_key, _canonical(manifest), hashlib.sha256).hexdigest(), mac):
         raise BackupError("manifest_not_authentic")
     try:
         bundle = json.loads(plain)

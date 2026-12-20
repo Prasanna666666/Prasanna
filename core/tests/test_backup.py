@@ -1203,3 +1203,15 @@ def test_verified_local_restore_rehearsal_unlocks_only_the_designation_choice(tm
         assert world.sources["finance"].reads == world.sources["health"].reads == 0
     finally:
         world.close()
+
+
+def test_a_non_ascii_manifest_mac_is_refused_as_not_authentic_not_a_crash(world, tmp_path):
+    """A passphrase holder who edits the MAC to non-ASCII text is refused with a code. hmac.compare_digest raised TypeError on that input before the fix."""
+    a_core_with_a_finished_task(world)
+    folder = make_backup(world, tmp_path)
+    _rewrite_manifest(folder, lambda m: m.__setitem__("mac", "\u00e9" * 64))
+    assert verify_backup(folder, PASS).problems == ("manifest_not_authentic",)
+    with pytest.raises(BackupError) as refused:
+        restore_backup(folder, PASS, tmp_path / "restored", provision_keys=lambda keys: None)
+    assert refused.value.code == "manifest_not_authentic"
+    assert not (tmp_path / "restored").exists()
