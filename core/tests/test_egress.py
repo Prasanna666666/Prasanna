@@ -422,9 +422,9 @@ def test_encodings_do_not_hide_private_content_in_a_search_query(query):
     taint = TaintSet()
     taint.add("Alexandra Janssen owes a tax debt.")
     transport = FakeTransport()
-    with pytest.raises(Denied):
+    with pytest.raises(Denied) as e:
         gateway(transport).search(query, taint)
-    assert transport.calls == []
+    assert e.value.code in ("private_content_in_request", "identifier_in_request") and transport.calls == []
 
 
 @pytest.mark.criterion(11)
