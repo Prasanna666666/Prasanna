@@ -24,7 +24,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 10 | 0 | 2 | 1 | 0 |
-| Model and inference | 3 | 1 | 0 | 2 | 0 | 0 |
+| Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
 | Quality and reliability | 35 | 17 | 1 | 15 | 0 | 2 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **130** | **2** | **55** | **18** | **6** |
+| **All** | **211** | **131** | **2** | **54** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **130** of 205.
+In scope (excluding Dropped): **205**. Built: **131** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -300,7 +300,7 @@ In scope (excluding Dropped): **205**. Built: **130** of 205.
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | UC-042 | Model and inference | Run a frozen answer-quality, citation, safety, latency and resource regression suite before the default model changes. | Use cases (use-case register) | Not built |  |  |
-| UC-L08 | Model and inference | When the model is unavailable there is no cloud fallback; a deterministic or search-only alternative is offered where possible. | Use cases (use-case register) | Not built |`core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`|  |
+| UC-L08 | Model and inference | When the model is unavailable there is no cloud fallback; a deterministic or search-only alternative is offered where possible. | Use cases (use-case register) | Built | `core/tests/test_model_unavailable_workflow.py`, `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py` | With no model available there is no cloud fallback: the task fails as model_unavailable, no answer is written, and the permitted search results are offered instead (test_model_unavailable_workflow.py 6 passed; test_intelligence.py 35 passed). |
 | UC-L09 | Model and inference | A model switch passes the same policy gate, shows the model ID and role, and keeps context and evidence. | Use cases (use-case register) | Built | `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`| A model switch runs through the same gateway and policy gate, shows the model ID and role of the model that answered, and hands the same context to each attempt (test_intelligence.py, 35 passed). |
 
 ### Travel
