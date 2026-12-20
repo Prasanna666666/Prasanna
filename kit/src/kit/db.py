@@ -47,6 +47,9 @@ def database_key() -> str | None:
     return os.environ.get("ATLAS_DB_KEY") or None
 
 
+_KEYS: dict[str, str] = {}  # the key each encrypted file was opened with in this process, so its backup can be made with the same key
+
+
 def connect(
     path: str | Path | None = None, key: str | None = None, on_open: Callable[[sqlite3.Connection], None] | None = None, timeout: float = 5.0
 ) -> sqlite3.Connection:
@@ -74,6 +77,7 @@ def connect(
             conn.close()
             raise EncryptionError("Wrong database key (or the file is not encrypted).") from e
         conn.row_factory = cipher.Row
+        _KEYS[str(Path(path).resolve())] = key
     else:
         conn = sqlite3.connect(str(path), check_same_thread=False, timeout=timeout)
         try:
@@ -321,7 +325,8 @@ def _export(path: Path, target: Path, key: str, version: int) -> None:
     target.unlink(missing_ok=True)
     source = cipher.connect(str(path))
     try:
-        source.execute(f"ATTACH DATABASE '{target}' AS enc KEY \"x'{_hexkey(key)}'\"")
+        quoted = str(target).replace("'", "''")  # a folder name with an apostrophe must not end the SQL string early
+        source.execute(f"ATTACH DATABASE '{quoted}' AS enc KEY \"x'{_hexkey(key)}'\"")
         source.execute("SELECT sqlcipher_export('enc')")
         source.execute(f"PRAGMA enc.user_version = {int(version)}")
         source.execute("DETACH DATABASE enc")
@@ -351,7 +356,14 @@ def copy_before_upgrade(conn: sqlite3.Connection) -> Path | None:
     folder = Path(file).parent / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"before-upgrade-{datetime.now(UTC):%Y%m%dT%H%M%S}.db"
-    copy = connect(target)
+    # the copy is the same kind of connection as the original, with the same key: an encrypted database is never backed up in plain text
+    if type(conn).__module__.startswith("sqlcipher3"):
+        key = _KEYS.get(str(Path(file).resolve())) or database_key()
+        if key is None:
+            raise MigrationError("The database is encrypted but its key is not available, so it cannot be backed up before an upgrade.")
+        copy = connect(target, key=key)
+    else:
+        copy = sqlite3.connect(str(target))
     try:
         conn.backup(copy)
         copy.commit()

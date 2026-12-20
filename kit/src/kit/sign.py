@@ -1,7 +1,7 @@
 """Calls between the platform's own programs are signed, so another program on this computer cannot use a service's port.
 
 Atlas (and every app that calls another) signs `method + path + time` with a secret all of them share (kept in the macOS Keychain, handed to each
-container at start). A service that has the secret refuses a request without a fresh, valid signature. Without the secret nothing is checked (a
+service at start). A service that has the secret refuses a request without a fresh, valid signature. Without the secret nothing is checked (a
 throwaway or test run)."""
 
 from __future__ import annotations

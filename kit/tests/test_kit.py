@@ -10,6 +10,8 @@ from kit.module import Module
 def test_printed_amounts_are_read_from_the_figure_itself():
     assert money_from_printed("3.500,00") == 350000 and money_from_printed("1,234.56") == 123456
     assert money_from_printed("€ 61") == 6100 and money_from_printed("60,5") == 6050 and money_from_printed("abc") is None
+    assert money_from_printed("-3,50") == -350 and money_from_printed("(12,00)") == -1200 and money_from_printed("3,50-") == -350
+    assert money_from_printed("+3,50") == 350 and money_from_printed("-") is None
 
 
 def test_an_amount_the_model_made_up_is_dropped_because_it_is_not_in_the_document():

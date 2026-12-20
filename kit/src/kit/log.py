@@ -56,7 +56,6 @@ def failed(name: str, exc: BaseException, **fields: str | int | float | bool) ->
 def where(exc: BaseException) -> str:
     """Where in the program's own code an error happened, as "function, file.py:line" (no data: the names are code's). For showing a person what broke without showing what was being read."""
     import traceback
-    from pathlib import Path
 
     frames = [f for f in traceback.extract_tb(exc.__traceback__) if "site-packages" in f.filename or "/src/" in f.filename or f.filename.endswith(".py")]
     if not frames:
