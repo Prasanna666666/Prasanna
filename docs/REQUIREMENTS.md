@@ -29,12 +29,12 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Product and experience | 42 | 2 | 15 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 3 | 5 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 2 | 8 | 0 | 1 | 0 |
-| Search and memory | 16 | 9 | 2 | 5 | 0 | 0 |
+| Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 6 | 2 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **58** | **62** | **82** | **3** | **6** |
+| **All** | **211** | **60** | **60** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **58** of 205.
+In scope (excluding Dropped): **205**. Built: **60** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -153,14 +153,14 @@ In scope (excluding Dropped): **205**. Built: **58** of 205.
 | SRC-06 | Search and memory | Search time at scale (thousands of files) measured on the target machine | Feature requirement (built and tested here) | Not built |  | Only measured on this Linux machine |
 | UC-010 | Search and memory | When two sources disagree, show the conflict, recency and authority, and do not silently pick a value. | Use cases (use-case register) | Not built |  |  |
 | UC-L23 | Search and memory | Identity or version differences between duplicate records are detected, double counting is avoided and originals are kept. | Use cases (use-case register) | Not built |  |  |
-| UC-L26 | Search and memory | Every answer states its scope and coverage when the answer is incomplete or partial. | Use cases (use-case register) | Partly built | `core/tests/test_atlas_search.py` code: `core/tools/atlas_search.py` |  |
+| UC-L26 | Search and memory | Every answer states its scope and coverage when the answer is incomplete or partial. | Use cases (use-case register) | Built | `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Context truncation and partial work are disclosed in the answer and never silent (test_evidence_answer.py, test_context_truncation_and_partial_work_are_disclosed_never_silent). |
 | UC-005 | Search and memory | Compare current state with prior evidence on 'what changed?' and report material changes. | Use cases (use-case register) | Not built |`core/tests/test_changes.py` code: `core/src/atlas_core/changes.py`|  |
 | UC-006 | Search and memory | Correct a remembered fact, keep its provenance and change history, and apply the correction to later answers. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | A correction keeps the prior value and provenance as a version, is what a later answer uses (context preview), and a stale correction is refused (test_memory_lifecycle.py). |
 | UC-007 | Search and memory | On 'why do you believe this?', show source, timestamp, version, location and a reasoning summary. | Use cases (use-case register) | Built | `core/tests/test_memory.py`, `core/tests/test_why_atlas_believes.py` code: `core/src/atlas_core/explain.py`, `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | The why view for source-backed answers gives location, version, timestamp and a reasoning summary, checked for each source type (test_why_atlas_believes.py). Memory facts show their provenance (test_memory.py). |
 | UC-028 | Search and memory | Retain useful facts and decisions with provenance, confidence, correction, expiry and deletion controls. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | Facts carry provenance and confidence; correction keeps history; an expiry removes the fact from answers and from the store; deletion removes the fact and its versions (test_memory.py, test_memory_lifecycle.py). |
 | UC-051 | Search and memory | Keep one owner-controlled, evidence-backed view of preferences, goals, priorities and commitments; the owner can inspect, correct and expire each entry. | Use cases (use-case register) | Built | `core/tests/test_memory.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/memory.py` | The owner lists each entry with its provenance and version, corrects it, and sets its expiry (test_memory_lifecycle.py). |
 | UC-L20 | Search and memory | A privacy request finds affected memories and sources and deletes or expires them under owner policy, with an audit record. | Use cases (use-case register) | Not built |  |  |
-| SRC-07 | Search and memory | Answer a question across reviewed domain sources and show only what each source allows. | Owner inventory (20 Dec 2026); UC-001 | Partly built | `core/tests/test_reviewed_domain_ask.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/models.py`, `core/src/atlas_core/policy.py`, `core/src/atlas_core/provider_mail_connect.py`, `core/src/atlas_core/provider_mail_oauth.py`, `core/src/atlas_core/provider_mail_search.py`, `core/src/atlas_core/relay.py`, `core/src/atlas_core/reviewed_domain_ask.py`, `core/src/atlas_core/values.py` |  |
+| SRC-07 | Search and memory | Answer a question across reviewed domain sources and show only what each source allows. | Owner inventory (20 Dec 2026); UC-001 | Built | `core/tests/test_reviewed_domain_ask.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/models.py`, `core/src/atlas_core/policy.py` | Only the explicitly named domains are searched; unauthorised input never reaches retrieval or the model; a missing or uncited source withholds the answer; a forged quote withholds both originals (test_reviewed_domain_ask.py). |
 
 ### Research, web and sports
 
