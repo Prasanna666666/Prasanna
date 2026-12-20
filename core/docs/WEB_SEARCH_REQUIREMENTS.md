@@ -40,3 +40,9 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 - Words written inside pictures (RapidOCR, nothing stored): 50 photos in 20.7 s, about 0.41 s per photo. A 1,000-photo library would take about 7 minutes per text search. Options if that is too slow: store the OCR text (an index), or require a name or date filter before text search.
 - Phone width (390 px, headless Chromium): no sideways scrolling on the Photos page.
 - Not built: recognising what a picture shows (needs a model download, blocked here).
+
+## Photos: picture content (CLIP, added 20 Dec 2026)
+- Model: Qdrant CLIP ViT-B/32 (vision and text), run with fastembed and the ONNX runtime, downloaded from huggingface.co on first use. Network access to huggingface.co was approved in the environment settings for this.
+- Results are ranked guesses (cosine similarity, top 20), not exact matches. The page must say so.
+- Each photo is read again on every search; nothing is stored.
+- Test: a red picture ranks above a blue one for the query "a red picture".
