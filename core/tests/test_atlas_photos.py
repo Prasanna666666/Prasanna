@@ -73,3 +73,31 @@ def test_a_photo_is_never_read_back_as_text_and_nothing_is_stored(photos, tmp_pa
     before = sorted(p.name for p in photos.iterdir())
     search(photos, "beach")
     assert sorted(p.name for p in photos.iterdir()) == before  # no cache or index written beside the photos
+
+
+def test_albums_group_by_folder_and_duplicates_by_bytes(tmp_path):
+    from atlas_photos import albums, duplicates
+
+    Image.new("RGB", (8, 8), (10, 200, 10)).save(tmp_path / "top.jpg", "JPEG")  # a different picture
+    (tmp_path / "trip").mkdir()
+    make_photo(tmp_path / "trip" / "a.jpg")
+    (tmp_path / "trip" / "copy_of_a.jpg").write_bytes((tmp_path / "trip" / "a.jpg").read_bytes())
+    result = search(tmp_path)
+    grouped = albums(result.photos)
+    assert sorted(grouped) == ["", "trip"] and len(grouped["trip"]) == 2
+    assert duplicates(result.photos) == [["trip/a.jpg", "trip/copy_of_a.jpg"]]
+
+
+def test_thumbnails_are_small_jpegs_and_only_for_photos_inside_the_folder(tmp_path):
+    from atlas_photos import thumbnail
+
+    make_photo(tmp_path / "big.png", fmt="PNG")
+    (tmp_path / "big.png").write_bytes((tmp_path / "big.png").read_bytes())
+    data = thumbnail(tmp_path, "big.png")
+    assert data[:2] == b"\xff\xd8"  # a JPEG
+    with Image.open(__import__("io").BytesIO(data)) as thumb:
+        assert max(thumb.size) <= 240
+    (tmp_path.parent / "outside.jpg").write_bytes(b"x")
+    for bad in ("../outside.jpg", "/etc/passwd", "missing.jpg", "big.png/../../outside.jpg"):
+        with pytest.raises((ValueError, OSError)):
+            thumbnail(tmp_path, bad)

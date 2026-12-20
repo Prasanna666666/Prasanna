@@ -7,6 +7,7 @@ a file that cannot be opened as an image is reported as unreadable; results are 
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +28,8 @@ class Photo:
     source: str  # "exif" or "file"
     kind: str  # file type, e.g. "jpeg"
     size_bytes: int
+    album: str  # the folder the photo is in ("" for the top folder)
+    digest: str  # SHA-256 of the bytes: equal digests are duplicates
 
 
 @dataclass
@@ -82,10 +85,45 @@ def search(folder: Path, query: str = "", since: str = "", until: str = "", kind
             continue
         if (since and taken[:10] < since) or (until and taken[:10] > until) or (kind and file_kind != kind.casefold()):
             continue
-        result.photos.append(Photo(rel, taken, source, file_kind, path.stat().st_size))
+        album = str(Path(rel).parent) if Path(rel).parent != Path(".") else ""
+        result.photos.append(Photo(rel, taken, source, file_kind, path.stat().st_size, album, hashlib.sha256(path.read_bytes()).hexdigest()))
     result.photos.sort(key=lambda p: (p.taken, p.file), reverse=True)
     if result.photos:
         result.state = "results"
     if result.unreadable or result.skipped:
         result.state = "partial" if result.photos else "no_results"
     return result
+
+
+def albums(photos: list[Photo]) -> dict[str, list[Photo]]:
+    """Photos grouped by folder, folder names sorted; the top folder is shown as "" (no album)."""
+    grouped: dict[str, list[Photo]] = {}
+    for photo in photos:
+        grouped.setdefault(photo.album, []).append(photo)
+    return dict(sorted(grouped.items()))
+
+
+def duplicates(photos: list[Photo]) -> list[list[str]]:
+    """Groups of files with identical bytes (two or more files)."""
+    by_digest: dict[str, list[str]] = {}
+    for photo in photos:
+        by_digest.setdefault(photo.digest, []).append(photo.file)
+    return [sorted(files) for files in by_digest.values() if len(files) > 1]
+
+
+THUMB_SIZE = 240
+
+
+def thumbnail(folder: Path, relative: str) -> bytes:
+    """A JPEG thumbnail of one photo inside the folder. Refuses anything outside the folder, links, and non-images."""
+    target = (folder / relative).resolve()
+    if not target.is_relative_to(folder.resolve()) or target.is_symlink() or target.suffix.lower() not in ALLOWED:
+        raise ValueError("not a photo in this folder")
+    import io
+
+    with Image.open(target) as source:
+        picture = source.convert("RGB")
+    picture.thumbnail((THUMB_SIZE, THUMB_SIZE))
+    buffer = io.BytesIO()
+    picture.save(buffer, "JPEG", quality=80)
+    return buffer.getvalue()
