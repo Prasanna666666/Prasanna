@@ -30,7 +30,8 @@ def handler_for(token: Callable[[], str], routes: dict[str, Route]) -> type[Base
 
         def _authorised(self) -> bool:
             header = self.headers.get("Authorization", "")
-            return header.startswith("Bearer ") and hmac.compare_digest(header[7:], token())
+            # Headers arrive as latin-1 text. Compare bytes: compare_digest raises TypeError on a non-ASCII str, which must be a refusal, not a crash.
+            return header.startswith("Bearer ") and hmac.compare_digest(header[7:].encode("utf-8", "surrogatepass"), token().encode("utf-8", "surrogatepass"))
 
         def do_GET(self) -> None:
             if not self._authorised():
