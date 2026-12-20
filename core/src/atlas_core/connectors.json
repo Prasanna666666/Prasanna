@@ -202,5 +202,17 @@
     "offline": "Shows the last list, marked as old.",
     "retention": "The list is kept on this Mac only.",
     "failure": "If macOS has not allowed Atlas to see windows, Atlas says so and lists nothing."
+  },
+  "apple_mail": {
+    "title": "Apple Mail on this Mac",
+    "category": "messaging",
+    "summary": "Search, sort and filter your mail on this Mac, including the text inside attachments. It sends, moves, drafts and deletes nothing.",
+    "read_scopes": [
+      "search"
+    ],
+    "write_scopes": [],
+    "offline": "Shows the last result, marked as old.",
+    "retention": "Attachment text is kept encrypted on this Mac only. Deleting the index removes it.",
+    "failure": "If Mail or its folder is not available, or macOS has not allowed Atlas to read it, Atlas says so."
   }
 }

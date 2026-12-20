@@ -114,7 +114,7 @@ def test_the_catalogue_is_data_and_every_integration_states_its_scopes_offline_r
     assert {"home", "travel", "work", "shopping", "messaging", "cloud_storage"} <= set(entries)
     for entry in entries.values():
         assert entry.read_scopes and entry.offline and entry.retention and entry.failure
-        assert entry.writes or entry.id in {"weather", "brokerage", "sports_feed", "github_work", "local_files", "desktop"}
+        assert entry.writes or entry.id in {"weather", "brokerage", "sports_feed", "github_work", "local_files", "desktop", "apple_mail"}
         assert all(w["effect"] in ("reversible", "send", "spend", "unlock") for w in entry.writes)
 
 

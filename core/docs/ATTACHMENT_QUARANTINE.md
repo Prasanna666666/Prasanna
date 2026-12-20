@@ -1,3 +1,7 @@
+> **Change (20 Dec 2026, owner decision):** the Apple Mail connector now searches attachment text and keeps it in an encrypted,
+> owner-only index on this Mac. This reverses the "not searched" rule below for that connector only. See `docs/APPLE_MAIL_CONNECTOR.md`.
+> The one-file review path described below is unchanged.
+
 # Local Mail attachment review (G-O18)
 
 Library → **Review an exported email attachment…** is an explicit, one-file operation on the Mac. Choose one exported `.eml` file (up to 6 MB), then one named attachment. Nothing is imported into Mail, retained by Atlas, sent to a model or used by an automation. Ordinary Mail and Ask still report attachments as not searched.
