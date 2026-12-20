@@ -9,6 +9,13 @@
 - **Branch head:** the November snapshot below is historical; confirm the exact revision only when the final PR verification is authorized
 - **PR state:** open, draft, unmerged. This handover does not accept a stage or authorise release.
 
+## Current state (2026-12-20, cleanup)
+
+- The Mac app, its Swift sources, the Docker/Ollama folders (`atlas/`, `library/`, `finance/`, `images/`), the root `up.sh`/`update.sh`/`down.sh` and their tests are removed. Historical reports for them are in `docs/legacy/`.
+- The product is the finalized feature set in `docs/REQUIREMENTS.md` (the single source of truth for requirements and counts), not only the local website.
+- Requirement counts, the code map and the Stage 3 and 4–8 document test names are checked by tests; `docs/REQUIREMENTS.md` `--verify` passed 723 tests with 1 skipped on this tree.
+- Hosted CI for the latest head has not been checked in this session.
+
 ## Candidate note (2026-12-19; local implementation first)
 
 The specification baseline is consolidated in [Decisions §1A](DECISIONS.md#1a-stage-0-baseline-resolved-product-decisions-and-later-gates). This does not certify the local candidate, waive any later owner decision, establish a new PR head, or authorize release. The repo/CI facts dated 2026-11-25 below are historical. The local candidate's exact test receipt and the published PR status must be reported separately. Do not copy a historical branch or run status into a current release report.
