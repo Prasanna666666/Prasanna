@@ -227,3 +227,12 @@ Recorded from the owner's answers to three open questions. These are owner decis
 - **Frozen 1.1 contract may take additive fields.** New optional fields may be added to the 1.1 schemas when they are backward compatible. Used for the briefing section count of items left out (PRD-Q09) and the owner-facing outcome and next step (UC-016).
 - **Mail attachment text may reach the local model** for the formats in `docs/genesis/ATTACHMENT_FORMAT_SPEC.md`, through the gate, with citations and the refusal states listed there, when the owner selects the attachment. This is implemented by the selected-attachment answer path, which already lifts the G-O18 deferral within its own scope (`attachment_answer.py`). The global deferral in `policy-rules.json` stays: general Ask and search still do not read attachments (PRD §4.3a, PRD-4-04). Lifting it globally was tried and reverted because it made a general Ask search attachments (PRD-O04, DOC-05).
 - **Legacy `.ppt` is excluded from scope.** Supported presentation formats are `.pptx` and `.odp`, as listed in the spec (DOC-05).
+
+## 20 December 2026: definition of a recommendation (PRD §2.9, PRD-P09)
+
+Decided by the routine implementation owner within delegated authority, for traceability. The owner may change it.
+
+- A **recommendation** is a suggested next step, choice or conclusion that Atlas presents to the owner, and it must cite at least one evidence item (source, location and checked excerpt) or one execution record.
+- A recommendation with no citable evidence is shown as an unsupported suggestion, never as a recommendation.
+- A recommendation never performs an action by itself. An action it suggests goes through the approval rules in PRD §4.4.
+- Status: the definition is recorded; no recommendation feature exists yet, so PRD-P09 stays Partly built until one is built and tested.
