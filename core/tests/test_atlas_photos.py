@@ -133,3 +133,31 @@ def test_content_search_ranks_a_red_picture_above_a_blue_one_for_red(tmp_path):
     ranked = content_search(tmp_path, "a red picture")
     assert next(name for name, _ in ranked) == "red_square.png"
     assert all(isinstance(score, float) for _, score in ranked)
+
+
+def test_the_saved_cache_is_reused_and_pruned_when_a_photo_is_deleted(tmp_path, monkeypatch):
+    import atlas_photos as ap
+
+    for i in range(3):
+        Image.new("RGB", (8, 8), (i * 80, 10, 10)).save(tmp_path / f"c{i}.png")
+    calls = []
+
+    class Fake:
+        def embed(self, paths):
+            calls.extend(paths)
+            return [[1.0, 0.0] for _ in paths]
+
+    class FakeText:
+        def embed(self, queries):
+            return [[1.0, 0.0] for _ in queries]
+
+    monkeypatch.setattr(ap, "_clip_image", Fake)
+    monkeypatch.setattr(ap, "_clip_text", FakeText)
+    ap.fast_content_search(tmp_path, "red")
+    assert len(calls) == 3
+    ap.fast_content_search(tmp_path, "red")
+    assert len(calls) == 3  # second search reuses the saved numbers
+    (tmp_path / "c0.png").unlink()
+    ap.fast_content_search(tmp_path, "red")
+    assert len(ap.load_cache(tmp_path)) == 2  # the deleted photo's saved data is gone
+    assert not any(p.name.startswith(".") for p in tmp_path.glob("c*"))

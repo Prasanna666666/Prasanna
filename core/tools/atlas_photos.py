@@ -176,3 +176,83 @@ def content_search(folder: Path, query: str, limit: int = 20, **filters) -> list
     scores = picture_vectors @ text_vector / (np.linalg.norm(picture_vectors, axis=1) * np.linalg.norm(text_vector) + 1e-12)
     ranked = sorted(zip((p.file for p in photos), scores.tolist(), strict=True), key=lambda pair: pair[1], reverse=True)
     return [(name, round(score, 3)) for name, score in ranked[:limit]]
+
+
+CACHE_DIR = ".atlas-cache"
+CACHE_FILE = "photos.json"
+
+
+def _cache_path(folder: Path) -> Path:
+    return folder / CACHE_DIR / CACHE_FILE
+
+
+def load_cache(folder: Path) -> dict:
+    """Saved per-photo data keyed by SHA-256: {"clip": [floats], "ocr": [lines]}. Missing or damaged cache = empty (rebuilt as needed)."""
+    import json
+
+    try:
+        data = json.loads(_cache_path(folder).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(folder: Path, cache: dict, present: set[str]) -> None:
+    """Write the cache atomically, keeping only photos that are still in the folder."""
+    import json
+    import os
+
+    path = _cache_path(folder)
+    path.parent.mkdir(exist_ok=True)
+    kept = {digest: value for digest, value in cache.items() if digest in present}
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(kept), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _clip_vectors(folder: Path, photos: list[Photo], cache: dict) -> dict[str, list[float]]:
+    """CLIP vectors for photos not yet in the cache (computed in one batch). Returns the vector per digest."""
+    missing = {}
+    for photo in photos:
+        if "clip" not in cache.get(photo.digest, {}):
+            missing.setdefault(photo.digest, photo)
+    if missing:
+        paths = [str(folder / p.file) for p in missing.values()]
+        vectors = list(_clip_image().embed(paths))
+        for digest, vector in zip(missing, vectors, strict=True):
+            cache.setdefault(digest, {})["clip"] = [float(x) for x in vector]
+    return {p.digest: cache[p.digest]["clip"] for p in photos}
+
+
+def _ocr_for(folder: Path, photo: Photo, cache: dict) -> list[str]:
+    entry = cache.setdefault(photo.digest, {})
+    if "ocr" not in entry:
+        entry["ocr"] = _ocr_lines(folder / photo.file)
+    return entry["ocr"]
+
+
+def fast_content_search(folder: Path, query: str, limit: int = 20, **filters) -> list[tuple[str, float]]:
+    """Ranked CLIP matches using the saved cache: a photo is embedded once, then each search only compares saved numbers."""
+    import numpy as np
+
+    photos = search(folder, **filters).photos
+    if not photos or not query.strip():
+        return []
+    cache = load_cache(folder)
+    vectors = _clip_vectors(folder, photos, cache)
+    text = np.asarray(next(iter(_clip_text().embed([query]))), dtype=float)
+    matrix = np.asarray([vectors[p.digest] for p in photos], dtype=float)
+    scores = matrix @ text / (np.linalg.norm(matrix, axis=1) * np.linalg.norm(text) + 1e-12)
+    save_cache(folder, cache, {p.digest for p in search(folder).photos})
+    ranked = sorted(zip((p.file for p in photos), scores.tolist(), strict=True), key=lambda pair: pair[1], reverse=True)
+    return [(name, round(score, 3)) for name, score in ranked[:limit]]
+
+
+def fast_text_search(folder: Path, text: str, **filters) -> list[Photo]:
+    """Photos whose written text contains every word of `text`, using saved OCR results (each photo is read once)."""
+    photos = search(folder, **filters).photos
+    cache = load_cache(folder)
+    words = text.casefold().split()
+    matches = [p for p in photos if any(all(w in line.casefold() for w in words) for line in _ocr_for(folder, p, cache))]
+    save_cache(folder, cache, {p.digest for p in search(folder).photos})
+    return matches

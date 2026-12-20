@@ -46,3 +46,9 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 - Results are ranked guesses (cosine similarity, top 20), not exact matches. The page must say so.
 - Each photo is read again on every search; nothing is stored.
 - Test: a red picture ranks above a blue one for the query "a red picture".
+
+## Photos speed (decision 20 Dec 2026: speed is required; cache approved by owner)
+- A hidden cache, `.atlas-cache/photos.json` inside the photos folder, keeps each photo's CLIP vector and OCR text, keyed by the photo's SHA-256. Deleting that folder is safe: it is rebuilt on the next search.
+- Measured (this machine): 200 photos, first search 3.7 s (builds the cache); later searches 0.10 s. Text-in-picture OCR, first build about 0.4 s per photo.
+- Deleted photos are removed from the cache at the next search.
+- Results of CLIP search are ranked guesses, not exact matches.

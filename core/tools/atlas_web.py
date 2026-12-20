@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from atlas_photos import albums as photo_albums  # noqa: E402
 from atlas_photos import duplicates as photo_duplicates  # noqa: E402
+from atlas_photos import fast_content_search, fast_text_search  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 from atlas_search import search as folder_search  # noqa: E402
@@ -101,7 +102,14 @@ def render_photos(site, query: dict) -> bytes:
     def first(key: str) -> str:
         return query.get(key, [""])[0].strip()[:20]
 
-    result = photo_search(site.docs, first("q"), first("since"), first("until"), first("kind"), first("text"))
+    filters = {"since": first("since"), "until": first("until"), "kind": first("kind")}
+    result = photo_search(site.docs, first("q"), **filters)
+    if first("text"):
+        found = fast_text_search(site.docs, first("text"), **filters)
+        result.photos = [p for p in result.photos if p.file in {f.file for f in found}]
+    if first("what"):
+        ranked = dict(fast_content_search(site.docs, first("what"), limit=20, **filters))
+        result.photos = sorted((p for p in result.photos if p.file in ranked), key=lambda p: ranked[p.file], reverse=True)
     sections = []
     for album, photos in photo_albums(result.photos).items():
         cards = "".join(
@@ -128,6 +136,7 @@ def render_photos(site, query: dict) -> bytes:
         "<h1>Photos</h1><p><em>Finds photos by file name and date, and by words written inside them. Nothing a picture shows is recognised yet.</em></p>"
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name'>"
         f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture'>"
+        f"<input name='what' value='{html.escape(first('what'))}' aria-label='What the picture shows' placeholder='What it shows (ranked guess)'>"
         f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'>"
         f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'>"
         f"<select name='kind' aria-label='File type'><option value=''>Any type</option>{kinds}</select>"
