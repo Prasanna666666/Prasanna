@@ -25,16 +25,16 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Life domains | 8 | 0 | 6 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
-| Photos and documents | 14 | 7 | 4 | 3 | 0 | 0 |
+| Photos and documents | 14 | 8 | 3 | 3 | 0 | 0 |
 | Product and experience | 42 | 1 | 16 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 1 | 7 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 2 | 8 | 0 | 1 | 0 |
 | Search and memory | 16 | 9 | 2 | 5 | 0 | 0 |
-| Security and privacy | 11 | 4 | 4 | 3 | 0 | 0 |
+| Security and privacy | 11 | 6 | 2 | 3 | 0 | 0 |
 | Travel | 2 | 0 | 2 | 0 | 0 | 0 |
-| **All** | **211** | **52** | **68** | **82** | **3** | **6** |
+| **All** | **211** | **55** | **65** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **52** of 205.
+In scope (excluding Dropped): **205**. Built: **55** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -55,7 +55,7 @@ In scope (excluding Dropped): **205**. Built: **52** of 205.
 | DOC-05 | Photos and documents | Presentation and spreadsheet files (.ppt, .xlsx, .ods and similar) | Feature requirement (built and tested here) | Partly built | `core/tests/test_presentation_documents.py`; `core/tests/test_xlsx_search.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/attachment_review.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py` | Covers the formats with tests; other formats not built |
 | UC-039 | Photos and documents | Notice new files in owner-chosen folders, process them incrementally and report unsupported files. | Use cases (use-case register) | Not built |  |  |
 | UC-048 | Photos and documents | Treat text inside PDF, Office, image and OCR attachments as untrusted; it cannot widen access or cause actions. | Use cases (use-case register) | Partly built | `core/tests/test_attachment_review.py` code: `core/src/atlas_core/attachment_review.py`, `core/src/atlas_core/attachment_review_cli.py`, `core/src/atlas_core/rules.py` | Attachment text is reviewed as data; the hostile-format suite is not complete. |
-| UC-L04 | Photos and documents | An unsupported format is identified with its reason; it is never silently skipped or counted as complete. | Use cases (use-case register) | Partly built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` |  |
+| UC-L04 | Photos and documents | An unsupported format is identified with its reason; it is never silently skipped or counted as complete. | Use cases (use-case register) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/rules.py` | A file that cannot be read in full is an explicit outcome with its reason, never skipped or cited (test_documents.py, parameterised over the unsupported and unreadable cases). |
 | UC-L05 | Photos and documents | OCR uncertainty keeps the page and location with a confidence; a better copy is requested only when needed. | Use cases (use-case register) | Not built |  |  |
 
 ### Mail, calendar and communication
@@ -189,10 +189,10 @@ In scope (excluding Dropped): **205**. Built: **52** of 205.
 | SEC-05 | Security and privacy | Test and CI data is synthetic; no real personal data in artefacts | Feature requirement (built and tested here) | Built | `core/tests/test_redaction.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/service.py` |  |
 | UC-027 | Security and privacy | Inventory connected apps, scopes and devices, detect permission changes and support revocation. | Use cases (use-case register) | Not built |  |  |
 | UC-045 | Security and privacy | The owner writes and reviews an encrypted emergency packet for a trusted person, who reads only that snapshot; Atlas never sends it or grants live access. | Use cases (use-case register) | Partly built | `core/tests/test_emergency_packet.py` code: `core/src/atlas_core/emergency_packet.py` | The encrypted packet is built and tested here; the owner-facing flow and the recipient reader are not tested here. |
-| UC-L06 | Security and privacy | A corrupt or malicious file is parsed in a sandbox under resource limits and reported as needs-attention. | Use cases (use-case register) | Partly built | `core/tests/test_document_worker.py` code: `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/sandbox.py` |  |
+| UC-L06 | Security and privacy | A corrupt or malicious file is parsed in a sandbox under resource limits and reported as needs-attention. | Use cases (use-case register) | Built | `core/tests/test_document_worker.py`; `core/tests/test_documents.py` code: `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/sandbox.py` | The parser runs in a separate process: a stalled one is cut off, its output is capped, sockets are refused, and a page marked unreadable yields no text (test_document_worker.py). Unreadable files are reported explicitly (test_documents.py). |
 | UC-L16 | Security and privacy | On device loss, device access is revoked, local data is protected and stale remote sessions are prevented. | Use cases (use-case register) | Not built |`core/tests/test_device_backup.py`, `core/tests/test_sync.py` code: `core/src/atlas_core/device_backup.py`, `core/src/atlas_core/sync.py`|  |
 | UC-L27 | Security and privacy | Model access follows the owner's local policy; logs, caches and external disclosure are minimised. | Use cases (use-case register) | Partly built | `core/tests/test_redaction.py`, `core/tests/test_mail_selected_review.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/service.py`,, `core/src/atlas_core/attachment_answer.py`|  |
-| UC-L28 | Security and privacy | A web page is untrusted data; it cannot widen permissions, approve actions or cause sending. | Use cases (use-case register) | Partly built | `core/tests/test_web_task.py`, `core/tests/test_ask_workforce.py` code: `core/src/atlas_core/web_task.py`,, `core/src/atlas_core/ask_workforce.py`|  |
+| UC-L28 | Security and privacy | A web page is untrusted data; it cannot widen permissions, approve actions or cause sending. | Use cases (use-case register) | Built | `core/tests/test_actions.py`; `core/tests/test_browser_watchers.py`; `core/tests/test_browser_live_actions.py`; `core/tests/test_web_task.py` code: `core/src/atlas_core/web_task.py`, `core/src/atlas_core/browser.py`, `core/src/atlas_core/actions.py` | Page text is untrusted: its suggested actions are proposed as untrusted content and refused; a page that sends by itself is refused; every act needs the owner approval (test_browser_watchers, test_browser_live_actions, test_actions). |
 
 ### Product and experience
 
