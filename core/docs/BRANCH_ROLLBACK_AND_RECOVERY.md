@@ -9,8 +9,8 @@
 | Domain | Current mechanism/evidence | What it does not establish |
 |---|---|---|
 | Source code | Git history and PR #8 commits | Does not restore user databases, Keychain items, app installs, device state or queued operations |
-| Installed Mac app | Signed updater can install a version and return to its previous installed version when configured; see `updater.py`, `UPDATER.md` and `ADR_STORAGE_KEYS.md` | Does not roll back Core databases, Keychain keys, connector credentials, iOS state or external side effects |
-| Core persistent data | Backup, offline inspection, rehearsal and fresh-profile recovery; see `backup.py`, `backup.md` and `ADR_STORAGE_KEYS.md` | Not an accepted owner-Mac recovery procedure |
+| Installed Mac app | Signed updater can install a version and return to its previous installed version when configured; see `core/src/atlas_core/updater.py` and `ADR_STORAGE_KEYS.md` | Does not roll back Core databases, Keychain keys, connector credentials, iOS state or external side effects |
+| Core persistent data | Backup, offline inspection, rehearsal and fresh-profile recovery; see `core/src/atlas_core/backup.py` and `ADR_STORAGE_KEYS.md` | Not an accepted owner-Mac recovery procedure |
 | Keychain | Per-store keys, model-record key, designation anchor, app identity and connector credentials are Keychain-backed | Not all items are part of the backup inventory; owner-Mac access-control, FileVault and recovery behaviour remain unverified |
 | Derived indexes and models | Documents/Mail/native indexes are rebuilt from designated sources; model files are installed separately | Rebuild requires the source/model to remain available and permissions to be re-established |
 | Paired devices | Device directory and iOS client state are separate from the Core DB backup | Pairing/device state and iOS offline queues are not restored by the Core backup; remote-phone work remains blocked on open defects |
@@ -56,7 +56,7 @@ The local candidate records the identity of the verified restore folder and the 
 
 ## 5. Required acceptance before release
 
-A release-grade recovery plan requires: an architect-reviewed inventory of every persistent state domain; an owner-approved backup destination and retention policy; a verified backup created from a stopped Core; a restore into a clean target Mac or equivalent test environment; proof that grants remain off; successful app/Core identity recovery, source re-designation, index rebuild, device re-pairing and audit continuity checks; and documented treatment of connector/external side effects. The owner and architect must accept the observed drill. Until then, backup and restore are implemented mechanisms, not a proven recovery guarantee.
+A release-grade recovery plan requires: an owner-reviewed inventory of every persistent state domain; an owner-approved backup destination and retention policy; a verified backup created from a stopped Core; a restore into a clean target Mac or equivalent test environment; proof that grants remain off; successful app/Core identity recovery, source re-designation, index rebuild, device re-pairing and audit continuity checks; and documented treatment of connector/external side effects. The owner must accept the observed drill. Until then, backup and restore are implemented mechanisms, not a proven recovery guarantee.
 
 ## 6. Historical rollback notes
 

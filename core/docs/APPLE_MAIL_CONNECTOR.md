@@ -1,7 +1,7 @@
 # Apple Mail connector
 
 Catalogue entry `apple_mail` (read-only). Served by `atlas_core/mail_bridge.py` to the connector profile
-(`docs/CONNECTOR_PROFILE.md`): 127.0.0.1 only, bearer token, `GET /atlas/v1/ping`, `GET /atlas/v1/read/search`. Every POST
+(`core/docs/CONNECTOR_PROFILE.md`): 127.0.0.1 only, bearer token, `GET /atlas/v1/ping`, `GET /atlas/v1/read/search`. Every POST
 returns 404: nothing is sent, moved, drafted or deleted.
 
 ## What it does
@@ -14,7 +14,7 @@ returns 404: nothing is sent, moved, drafted or deleted.
   `pdf_parser_not_installed`). They are never skipped silently.
 
 ## Attachment text is kept, encrypted
-Owner decision (20 Dec 2026): attachment text is searched and kept. This **changes G-O18** (`docs/ATTACHMENT_QUARANTINE.md`),
+Owner decision (20 Dec 2026): attachment text is searched and kept. This **changes G-O18** (`core/docs/ATTACHMENT_QUARANTINE.md`),
 which said ordinary Mail does not search attachments. The change is limited to this connector's index:
 - One file per message, AES-256-GCM, bound to the message id, owner-only (0600) in an app-owned folder.
 - The key is the owner's Keychain key (the same mechanism as the sign-in passes). Without it, nothing is stored.
@@ -26,9 +26,9 @@ Apple Mail's drafts. Malformed messages are refused before anything is kept. Thi
 answered the question; if you want drafts in Apple Mail's own drafts folder instead, that is a change to make.
 
 ## Tests (synthetic messages only)
-- `tests/test_mail_search.py` (8): query grammar, whole words, attachment text, unsupported and broken attachments reported,
+- `tests/test_mail_search.py` (9): query grammar, whole words, attachment text, unsupported and broken attachments reported,
   encrypted and owner-only index, changed-message re-read, forget and clear, sort and filter.
-- `tests/test_mail_compose.py` (9): encrypted owner-only drafts, malformed messages refused, send needs approval and sends once
+- `tests/test_mail_compose.py` (11): encrypted owner-only drafts, malformed messages refused, send needs approval and sends once
   with the exact message, a changed message after approval is not sent, the Mac sender refuses off a Mac, and the message is passed
   as arguments, never in the script.
 - `tests/test_mail_bridge.py` (5): ping and token, search with sort and attachments, bad query, no actions, mailbox failure
@@ -40,7 +40,7 @@ answered the question; if you want drafts in Apple Mail's own drafts folder inst
 - **Sending is not reachable from the bridge.** `mail_compose.py` registers `mail.send` with the approval gateway (effect
   `external_send`): each send needs your approval for that exact recipient, subject and body, works once, and a changed message
   is refused. The bridge stays read-only (every POST is 404) and the catalogue entry stays read-only until a send path is
-  wired to the approval screen. Not verified on your Mac: the send itself (`osascript` with Mail).
+  wired to the approval screen. A live send through Apple Mail (`osascript`) has not been run.
 - **Propose and approve (built, tested with a fake sender):** `propose_send` takes a saved draft and returns the approval with the
   exact message to show the owner; nothing is sent. `approve_send` is the owner's approval: it grants that one approval and sends
   once. A repeat does not send again. A missing draft is refused.

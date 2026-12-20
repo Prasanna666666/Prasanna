@@ -1,5 +1,7 @@
 # Replacement document reader: local candidate, not installed
 
+> **Status (20 Dec 2026):** the Mac app is dropped. This XPC candidate is a dropped-path design record. It was never wired into product startup and is not a gate for the product (owner direction, `CLAUDE.md`).
+
 The existing launcher aborts before the interpreter on two hosted macOS
 versions. This candidate replaces its transport, not its privacy policy.
 It is **not wired into product startup**.

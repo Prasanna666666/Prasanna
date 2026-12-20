@@ -1,5 +1,7 @@
 # Atlas accessibility: exact candidate walkthrough
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped and this repository holds no Swift or iOS source. This matrix is a superseded record. The tracked accessibility row is UC-034 in `docs/REQUIREMENTS.md` (Not built).
+
 This matrix separates what the clients implement from what must be verified on
 the target devices. Do not mark Stage 8, the Mac release, or owner acceptance
 complete on the strength of source inspection or a Linux test.

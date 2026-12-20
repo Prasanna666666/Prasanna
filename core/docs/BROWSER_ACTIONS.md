@@ -57,7 +57,7 @@ Owner decision (recorded from the owner's messages on 20 Dec 2026): Atlas may si
 
 - Linking sites to stored credentials (the connector credential store is not yet used for sign-in).
 - Typed multi-step workflows that wait for page changes beyond the single press (each press is one approved action).
-- Desktop (macOS) actions. The Mac app was dropped; see WEB_SEARCH_REQUIREMENTS.md.
+- Desktop (macOS) actions. The Mac app was dropped; see DSK-02 in `docs/REQUIREMENTS.md` (Not built).
 
 ## Staying signed in (added 20 Dec 2026, owner direction)
 
@@ -69,7 +69,7 @@ sign-in pass, not the password, and stays signed in until the owner signs out.
   never on disk. Without the Keychain every operation refuses `keychain_unavailable`: there is no plain-text fallback. `sign_in_interactively`
   opens the sign-in page (only allowed hosts, only the allowed schemes), waits for the owner to close the window, then
   saves the pass. `sign_out` deletes it. `signed_in` lists site names only.
-- The engine (`PlaywrightBrowser(session_root=...)`, also passed by the worker as `session_root`) loads the passes for its
+- The engine (`PlaywrightBrowser(session_state=...)`, also passed by the worker as `session_state`) loads the passes for its
   allowed hosts when it starts. Without a pass it starts signed out.
 - Tests (`tests/test_site_sessions.py`, 11, Keychain replaced by a test key): owner-only file, one file per site, bad names refused, a full
   sign-in then reuse then sign-out cycle on a synthetic local site, the saved file never contains the password, starts

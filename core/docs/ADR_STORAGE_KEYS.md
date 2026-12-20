@@ -1,6 +1,6 @@
 # ADR: storage, encryption and key boundary (Stage 4, G-O02)
 
-**Engineering design specified; architect acceptance and target-device proof pending.** This is the technical decision and implemented inventory, not approval of an external backup destination, an owner data migration, or a shipped artifact.
+**Engineering design specified; owner acceptance and target-device proof pending.** This is the technical decision and implemented inventory, not approval of an external backup destination, an owner data migration, or a shipped artifact.
 
 ## Storage decision
 
