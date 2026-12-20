@@ -13,4 +13,6 @@ Stays draft and unmerged (CLAUDE.md).
 
 **Hosted checks on `2206ca7c`:** not started when read.
 
-**Local full core suite:** a new run was started on the current commit; its result will be recorded here when it finishes. The last complete local run before these fixes: 4,120 passed, 3 failed, 20 skipped.
+**Internet-binding guard:** `tests/test_devices.py` now has a narrow, checked exception for the three token-protected loopback bridges (`local_files_bridge`, `desktop_bridge`, `mail_bridge`). Each must bind only `127.0.0.1` on a port the Core chooses, with no hard-coded port, no `0.0.0.0`, no `AF_INET6`, no `connect`, and no `create_server`. The guard's other checks are unchanged. `tests/test_devices.py` passes locally: 11 passed.
+
+**Local full core suite:** a run started earlier on a previous tree was still running when this was written; its result is not recorded here yet. The last complete recorded local run is in `core/docs/FULL_SUITE_LAST.txt` (4,041 passed, 1 failed on a stale tracker that has since been regenerated, 20 skipped). A new full run on the current commit will be recorded when it finishes; no pass is claimed for it until then.

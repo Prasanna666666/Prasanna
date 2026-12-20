@@ -112,10 +112,24 @@ def test_a_member_cannot_revoke_anything_and_the_last_owner_cannot_be_revoked(ri
     assert e3.value.code == "unknown_device"
 
 
+LOOPBACK_BRIDGES = frozenset({"local_files_bridge", "desktop_bridge", "mail_bridge"})  # token-protected, 127.0.0.1 only, port chosen by the Core
+
+
 def test_no_module_of_the_core_binds_an_internet_address_or_opens_a_public_port():
     src = Path(__file__).resolve().parents[1] / "src" / "atlas_core"
     for path in src.glob("*.py"):
         text = path.read_text()
+        if path.stem in LOOPBACK_BRIDGES:
+            # Loopback-only connector bridges: one server bound to 127.0.0.1 on a port the Core picks (0 = anonymous), behind a token.
+            assert text.count('ThreadingHTTPServer(("127.0.0.1", port)') == 1, path.name
+            assert re.findall(r"^\s+self\._server = (.+)$", text, re.M) == [
+                'ThreadingHTTPServer(("127.0.0.1", port), _handler(self))'
+                if path.stem != "local_files_bridge"
+                else 'ThreadingHTTPServer(("127.0.0.1", port), handler)'
+            ], path.name
+            assert "0.0.0.0" not in text and "AF_INET6" not in text and not re.search(r"\.connect(?:_ex)?\(|create_server", text), path.name
+            assert not re.search(r"\bport\s*=\s*(?!0\b)\d+", text), path.name  # no hard-coded port anywhere
+            continue
         if path.stem == "provider_mail_loopback":
             # The only callback exception is an anonymous local-only port, never a request-controlled bind.
             assert re.findall(r"^HOST = (.+)$", text, re.M) == ['"127.0.0.1"']

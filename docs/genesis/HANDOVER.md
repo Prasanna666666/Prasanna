@@ -306,4 +306,5 @@ Owner directed finalisation of development throughput improvements. Follow [DELI
 - Mail, sign-in, browser and desktop work since the earlier restart point is recorded in `core/docs/WEB_SEARCH_REQUIREMENTS.md` (R21–R34), with tests and status there.
 - Live status (counts, test totals, PR and hosted CI): `core/docs/STATUS.md`, `core/docs/PROGRESS_TRACKER.md`, `core/docs/PR_AND_CI_STATUS.md`.
 - Acceptance register (`core/docs/acceptance_register.json`) and its scores are unchanged: scores stay pinned to revision `3717bed` until the baseline is agreed.
-- Open for architect review: the internet-binding guard (`tests/test_devices.py`) against the three loopback bridges; the acceptance evidence for R21–R34.
+- The internet-binding guard (`tests/test_devices.py`) now has a narrow, checked exception for the three token-protected loopback bridges. It requires each to bind only `127.0.0.1` on a Core-chosen port. The guard's other checks are unchanged. Architect review of that exception is pending.
+- Open for architect review: the acceptance evidence for R21–R34.
