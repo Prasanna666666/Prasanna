@@ -82,6 +82,7 @@ def test_finance_preview_distinguishes_rejected_rows_from_source_only_rows(tmp_p
         "unmappable_rows": 1,
         "source_only_rows": 1,
         "database_sha256": migration.sha256_file(source),
+        "unlinked_statements": 0,
         "mapping_reconciled": False,
         "migration_performed": False,
     }
@@ -1334,3 +1335,22 @@ def test_exact_archived_statement_rows_are_visible_only_under_the_signed_finance
         assert not signed("GET", "/v1/finance/summary").get("statements")
     finally:
         world.close()
+
+
+@pytest.mark.parametrize("limit_name", ["_MAX_ROWS_PER_STATEMENT", "_MAX_TOTAL_PROOF_ROWS"])
+def test_a_statement_whose_proof_hits_a_limit_is_reported_and_stops_the_preparation(tmp_path, monkeypatch, limit_name):
+    import atlas_core.legacy_statement_links as links
+
+    source, _, _, _ = _archived_statement_with_members(tmp_path)
+    monkeypatch.setattr(links, limit_name, 2)  # the statement has 4 member rows: the proof cannot be complete within the limit
+    report = migration.preview_legacy_finance(source)
+    assert report["unlinked_statements"] == 1 and report["mapping_reconciled"] is False
+    with pytest.raises(MigrationError) as refused:
+        migration.prepare_legacy_finance(source)
+    assert refused.value.args[0] == "unmappable_rows"
+
+
+def test_an_unlimited_proof_reports_no_unlinked_statement(tmp_path):
+    source, _, _, _ = _archived_statement_with_members(tmp_path)
+    report = migration.preview_legacy_finance(source)
+    assert report["unlinked_statements"] == 0

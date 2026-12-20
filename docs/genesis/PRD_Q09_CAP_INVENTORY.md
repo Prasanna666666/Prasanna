@@ -337,4 +337,6 @@ Read at each use. Refused or disclosed unless listed under open items.
 ## Open items from the read (not yet fixed)
 
 1. FIXED (20 Dec 2026): relay.py MAX_RESPONSE_BYTES. The relay now reads the whole upstream reply first. A reply over the cap is refused as 502, and one cut short by the deadline as 504; a complete reply is forwarded unchanged. test_relay.py::test_a_reply_over_the_relay_cap_is_refused_in_full_never_cut_silently.
-2. legacy_statement_links.py _MAX_STATEMENTS, _MAX_ROWS_PER_STATEMENT, _MAX_TOTAL_PROOF_ROWS: over the limit, the function returns no proofs. The owner sees no links and no reason. Fix: return a count of statements left without proofs and show it.
+2. FIXED (20 Dec 2026): legacy_statement_links.py. A statement whose proof passes a limit (_MAX_STATEMENTS, _MAX_ROWS_PER_STATEMENT, _MAX_TOTAL_PROOF_ROWS) is counted as unlinked. The dry-run report shows unlinked_statements, mapping_reconciled is false while any remain, and the preparation refuses with unmappable_rows, as it does for other rows it cannot carry over (decision: owner raises the limit or reviews the statements; recorded here as the recommended option). Tests: test_migration.py (3 new).
+
+The 138 'refuses' entries from the second pass are a heuristic (a refusal sits near each use). They are not yet confirmed one by one.

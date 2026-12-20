@@ -40,7 +40,7 @@ from zipfile import BadZipFile, ZipFile
 from kit.db import EncryptionError, connect
 
 from .backup import sha256_file
-from .legacy_statement_links import bind_statement_memberships
+from .legacy_statement_links import bind_statement_memberships_counted
 from .packing import MAX_PACKING_ITEMS, PackingItem, packing_wire
 from .records import Record, RecordError
 from .rules import load_rules
@@ -269,6 +269,7 @@ class Plan:
     income_minor: int = 0
     tables: dict[str, Totals] = field(default_factory=dict)  # per table in TABLES: counted and summed again from the mapped records
     skipped_rows: dict[str, list[int]] = field(default_factory=dict)  # per table in TABLES: the legacy row keys that cannot be carried over exactly
+    unlinked_statements: int = 0  # archived statements left without a proof of their rows because a limit was passed (reported, never silent)
 
 
 @dataclass(frozen=True)
@@ -1253,7 +1254,7 @@ def dry_run(source: Path, key: str | None = None, *, expected_hash: str | None =
                     plan.skipped_rows[table.name].append(int(row["legacy_key"]))
             plan.records.extend(mapped)
             plan.tables[table.name] = _record_totals(mapped, table)
-        plan.records = bind_statement_memberships(conn, plan.records)
+        plan.records, plan.unlinked_statements = bind_statement_memberships_counted(conn, plan.records)
     return plan
 
 
@@ -1329,7 +1330,8 @@ def preview_legacy_finance(source: Path, key: str | None = None) -> dict[str, ob
         "unmappable_rows": skipped,
         "database_sha256": before.sha256,
         "source_only_rows": result.unmigrated_document_rows + result.unmigrated_statement_file_rows + result.other_unmigrated_rows,
-        "mapping_reconciled": result.ok and skipped == 0,
+        "unlinked_statements": plan.unlinked_statements,
+        "mapping_reconciled": result.ok and skipped == 0 and plan.unlinked_statements == 0,
         "migration_performed": False,
     }
 
@@ -1342,7 +1344,7 @@ def prepare_legacy_finance(source: Path, key: str | None = None, *, reviewed_dig
     if reviewed_digest is not None and before.sha256 != reviewed_digest:
         raise MigrationError("original_changed")
     plan = dry_run(source, key, expected_hash=before.sha256)
-    if plan.skipped or any(plan.skipped_rows.values()):
+    if plan.skipped or any(plan.skipped_rows.values()) or plan.unlinked_statements:
         raise MigrationError("unmappable_rows")  # nothing is written when any row cannot be carried over exactly: the owner decides what to do with them first
     predicted = _reconcile_records(before, plan, list({record.record_id: record for record in plan.records}.values()))
     if not predicted.ok:

@@ -48,22 +48,26 @@ def _candidate_statements(db: sqlite3.Connection) -> dict[str, sqlite3.Row]:
         and row["issues"] in ("", "[]")
         and type(row["found"]) is int
         and row["added"] == row["found"]
-        and 1 <= row["found"] <= _MAX_ROWS_PER_STATEMENT
+        and 1 <= row["found"]  # over the per-statement limit is handled by _source_members (counted as unlinked), not dropped here
     }
 
 
-def _source_members(db: sqlite3.Connection, keys: set[str]) -> dict[str, list[Any]]:
+def _source_members(db: sqlite3.Connection, keys: set[str]) -> tuple[dict[str, list[Any]], set[str], bool]:
+    """(members per statement, statements whose members were over the per-statement limit, whether the scan finished within its total limit)."""
     matches: dict[str, list[Any]] = defaultdict(list)
+    overflow: set[str] = set()
     examined = 0
     for row in db.execute("SELECT id, source, account FROM transactions"):
         source = row["source"]
         if isinstance(source, str) and source in keys:
             examined += 1
             if examined > _MAX_TOTAL_PROOF_ROWS:
-                return {}  # never imply complete archived membership from a bounded partial scan
-            if len(matches[source]) <= _MAX_ROWS_PER_STATEMENT:
+                return {}, set(keys), False  # never imply complete archived membership from a bounded partial scan
+            if len(matches[source]) < _MAX_ROWS_PER_STATEMENT:
                 matches[source].append(row)
-    return dict(matches)
+            else:
+                overflow.add(source)  # counted, never silently dropped: that statement gets no proof
+    return dict(matches), overflow, True
 
 
 def _matches_statement(statement: Record, transaction: Record, currency: str) -> bool:
@@ -84,14 +88,30 @@ def statement_members_digest(rows: list[Record]) -> str:
 
 def bind_statement_memberships(db: sqlite3.Connection, records: list[Record]) -> list[Record]:
     """Bind only unambiguous exact reviewed source rows, without saving account numbers or filenames."""
+    return bind_statement_memberships_counted(db, records)[0]
+
+
+def bind_statement_memberships_counted(db: sqlite3.Connection, records: list[Record]) -> tuple[list[Record], int]:
+    """As bind_statement_memberships, and how many archived statements could not be proven because a limit was passed.
+    Those statements get no proof: the count is reported, never silent."""
     if not {"source", "account"} <= _columns(db, "transactions"):
-        return records
+        return records, 0
+    if not _columns(db, "statement_files") >= _STATEMENT_PROOF_COLUMNS:
+        return records, 0
+    total = db.execute("SELECT COUNT(*) FROM statement_files").fetchone()[0]
+    if total > _MAX_STATEMENTS:
+        return records, total  # too many statements to prove any of them within the limit
     statements = _candidate_statements(db)
     if not statements:
-        return records
+        return records, 0
+    members_by_source, overflow, complete = _source_members(db, set(statements))
+    if not complete:
+        return records, len(statements)
     by_id = {record.record_id: record for record in records}
     additions: dict[str, dict[str, str]] = {}
-    for source, members in _source_members(db, set(statements)).items():
+    for source, members in members_by_source.items():
+        if source in overflow:
+            continue
         wire = statements[source]
         identity = "legacy-stmt-" + wire["sha256"]
         statement = by_id.get(identity)
@@ -107,4 +127,5 @@ def bind_statement_memberships(db: sqlite3.Connection, records: list[Record]) ->
             "legacy_statement_members_sha256": statement_members_digest([by_id[row] for row in ids]),
         }
         additions.update((row, {"legacy_statement_ref": identity}) for row in ids)
-    return [replace(record, fields=dict(record.fields) | additions[record.record_id]) if record.record_id in additions else record for record in records]
+    bound = [replace(record, fields=dict(record.fields) | additions[record.record_id]) if record.record_id in additions else record for record in records]
+    return bound, len(overflow)
