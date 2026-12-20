@@ -3978,7 +3978,8 @@
       "additionalProperties": false,
       "required": [
         "grants",
-        "sources"
+        "sources",
+        "explanation"
       ],
       "properties": {
         "grants": {
@@ -4011,6 +4012,35 @@
               "system_revocation_id": {
                 "$ref": "#/$defs/Opaque"
               }
+            }
+          }
+        },
+        "explanation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local_processing",
+            "internet_use",
+            "source_access"
+          ],
+          "properties": {
+            "local_processing": {
+              "type": "string",
+              "enum": [
+                "on_device"
+              ]
+            },
+            "internet_use": {
+              "type": "string",
+              "enum": [
+                "only_when_asked"
+              ]
+            },
+            "source_access": {
+              "type": "string",
+              "enum": [
+                "per_source_grant"
+              ]
             }
           }
         }

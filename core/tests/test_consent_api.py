@@ -46,7 +46,11 @@ def test_only_an_enrolled_owner_client_may_read_or_change_consent_and_any_client
             action()
         assert e.value.code == "forbidden"
     assert plain.index_status()["state"] in ("idle", "building") and core.designation.latest_grants(["documents"]) == []
-    assert owner(world).consent() == {"grants": [], "sources": [{"source_type": s, "os_access": "unknown"} for s in core.designation.designable()]}
+    assert owner(world).consent() == {
+        "grants": [],
+        "sources": [{"source_type": s, "os_access": "unknown"} for s in core.designation.designable()],
+        "explanation": {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"},
+    }
 
 
 def test_a_1_0_request_cannot_reach_these_routes(world):

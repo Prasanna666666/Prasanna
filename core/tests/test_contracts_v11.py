@@ -307,9 +307,19 @@ def test_the_consent_shapes_exist_in_1_1_only_and_refuse_bad_values():
         bad("ConsentRequest", value)
     ok(
         "ConsentState",
-        {"grants": [grant_value()], "sources": [{"source_type": "documents", "os_access": "granted"}, {"source_type": "mail", "os_access": "unknown"}]},
+        {
+            "grants": [grant_value()],
+            "sources": [{"source_type": "documents", "os_access": "granted"}, {"source_type": "mail", "os_access": "unknown"}],
+            "explanation": {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"},
+        },
     )
-    for value in ({"grants": [], "sources": [{"source_type": "mail", "os_access": "denied"}]}, {"grants": [{"grant_id": "g"}], "sources": []}, {"grants": []}):
+    explained = {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"}
+    for value in (
+        {"grants": [], "sources": [{"source_type": "mail", "os_access": "denied"}], "explanation": explained},
+        {"grants": [{"grant_id": "g"}], "sources": [], "explanation": explained},
+        {"grants": [], "sources": [], "explanation": {**explained, "internet_use": "always"}},
+        {"grants": []},
+    ):
         bad("ConsentState", value)
     for name in ("ConsentRequest", "ConsentState", "IndexStatus", "ModelDescriptor", "Coverage"):
         assert name not in contracts.type_names("1.0")
