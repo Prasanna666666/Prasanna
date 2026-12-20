@@ -1,0 +1,1 @@
+Full core suite on f73fbe0c tree (run 8 min 38 s): 4041 passed, 1 failed (tracker stale, since fixed by progress --update), 20 skipped
