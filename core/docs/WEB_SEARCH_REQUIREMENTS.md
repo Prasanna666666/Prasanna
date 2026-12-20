@@ -33,4 +33,4 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 - Semantic or fuzzy matching; answering questions; PDF and Word text; ranking by relevance.
 
 ## Speed
-- R20. Search time grows with the total size of the text files. Measured and reported; no index is built.
+- R20. Search time grows with the total size of the text files. Measured (this machine, Linux, two-word query, 60-line files): 100 files / 0.3 MB: 5 ms; 1,000 files / 2.8 MB: 47 ms; 5,000 files / 14 MB: 238 ms. Not measured: other machines, PDF and Word.
