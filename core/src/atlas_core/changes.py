@@ -16,7 +16,7 @@ import secrets
 import threading
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any
 
 from .access import SourceAccess
 from .errors import CoreError
@@ -26,10 +26,6 @@ from .rules import load_rules
 OWNER = "owner"  # one owner initially (PRD); the baseline is keyed by owner so a later second owner gets their own
 MAX_ITEMS = 200
 _CURSOR_POSITION_LIMIT = 10
-
-
-class Fingerprinted(Protocol):
-    def fingerprints(self) -> dict[str, tuple[str, str | None]] | None: ...
 
 
 def _digest(snapshot: Mapping[str, list[str]]) -> str:
