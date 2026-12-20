@@ -1,5 +1,7 @@
 # Atlas Defect Register
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 **Status:** Active audit ledger; not a release-acceptance record.  
 **Snapshot reviewed:** `44756ee23a06f79510b59fa94941bb2bce16dbb7` (2026-11-23 review snapshot). Revalidate every finding against the current PR head before implementation or closure.  
 **Rule:** A change is not a fix until its regression test passes on the fixing commit and the reviewer independently inspects the changed path. Outdated GitHub threads are not presumed fixed.

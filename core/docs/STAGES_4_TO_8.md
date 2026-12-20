@@ -1,5 +1,7 @@
 # Stages 4 to 8: what was built, what is evidenced, what is not (developer report for architect review)
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 This work is on PR #8's branch (`genesis-stage2-foundation`), the one branch and the one pull request, by the owner's decision ("one branch, one PR"). It was first built on a side branch so that the head the architect was reviewing did not move; it was then rebased onto the PR branch and the side branch was deleted. Authorisation: the owner's instruction of 2026-11-23 ("Do it"). `TARGET_ARCHITECTURE.md` §11 says the roadmap is not implementation authorisation by itself and the architect's earlier brief said Stage 4 waits for a reviewed package: **these stages are therefore implemented on the owner's instruction and are NOT architect-reviewed, NOT accepted, and Stage 3 is still not accepted.** Nothing here is a release, an owner-tryable build or a claim about owner hardware. **The PR head has moved because of this: reviews of Stage 3 should name the commit they review.**
 
 **CI:** the pull-request and push runs on `366d77b` (runs 45080584230 and 45080577858) passed every job, including Core on Python 3.11 and 3.13, the hosted macOS Swift and Core jobs, the MLX sandbox job and the app packaging job (hosted-runner evidence only).

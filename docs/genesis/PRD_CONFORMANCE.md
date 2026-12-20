@@ -1,5 +1,7 @@
 # Atlas PRD conformance matrix
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 **Snapshot:** 2026-11-25. **Implementation patch snapshot:** 35d41c800046ca3042991134f66bece7611191cc; exact-snapshot CI run 45577911258 is queued. This is a source/document-based assessment, not owner acceptance. Detailed scenario mapping is in USE_CASE_CONFORMANCE.md.
 
 ## 1. Product identity and principles

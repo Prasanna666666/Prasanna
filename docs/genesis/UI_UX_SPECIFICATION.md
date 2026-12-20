@@ -1,5 +1,7 @@
 # Atlas — UI/UX Product and Design Specification
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 **Status:** Canonical design authority — specification complete; implementation is partially evidenced in `core/docs/UI_IMPLEMENTATION_MAP.md`; owner visual/accessibility acceptance remains open  
 **Owner:** Product owner  
 **Design authority / specification integrator:** ChatGPT  

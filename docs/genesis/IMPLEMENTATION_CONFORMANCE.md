@@ -1,5 +1,7 @@
 # Atlas — implementation-to-documentation conformance audit
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 **Created:** 2026-11-25  
 **Current code/test patch baseline:** PR #8, branch `genesis-stage2-foundation`, `35d41c800046ca3042991134f66bece7611191cc` (latest source/test/contract/UI-test patch snapshot; exact-head CI run 45576209883 queued)  
 **Branch head:** refresh from GitHub before resuming; this document deliberately avoids a self-referential HEAD hash  

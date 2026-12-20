@@ -1,5 +1,7 @@
 # Atlas use-case conformance matrix
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 **Snapshot:** 2026-11-25. **Code/test evidence snapshot:** 35d41c800046ca3042991134f66bece7611191cc (latest implementation/contract/UI-test/backup/sandbox-comment patch); exact-snapshot CI run 45577911258 is queued; no test pass is claimed yet.
 
 **Later annotations:** rows labeled LOCAL CANDIDATE describe staged software evidence, not the published PR, architect verdicts, or acceptance credit.

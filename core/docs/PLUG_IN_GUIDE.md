@@ -1,5 +1,7 @@
 # Plugging things in (hardware, services, accounts)
 
+> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The only product is the local website (`core/tools/atlas_web.py`, 127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+
 This guide covers the currently implemented extension seams and known dependencies; it is not a promise that every listed integration is production-ready. Configuration is sufficient only for an existing catalogue entry that supports the connector profile. A new provider adapter or catalogue entry requires a code/package change.
 
 | What | Where it plugs in | What you do | What you see |
