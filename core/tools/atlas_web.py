@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_tasks_web as tasks_web  # noqa: E402
 from atlas_index import (  # noqa: E402
     LabelError,
     ScanJob,
@@ -64,6 +65,7 @@ class Site:
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
         self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
+        self.tasks = None  # the Core's task store, or None until one is connected (--tasks)
 
     def add(self, name: str, data: bytes) -> None:
         with self.lock:
@@ -332,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/photos", "/photos/index"):
             page = render_index(self.site, query.get("notice", [""])[0][:200]) if parts.path == "/photos/index" else render_photos(self.site, query)
             return self._send(200, page)
+        if parts.path == "/tasks":
+            return self._send(200, tasks_web.tasks_page(self.site.tasks))
         if parts.path == "/mail":
             return self._send(200, mail_web.search_page(self.site.mail, query))
         if parts.path == "/mail/drafts":
@@ -400,10 +404,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
+    parser.add_argument("--tasks", help="the Core's task store file, to show finished task results at /tasks (read only)")
     options = parser.parse_args()
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index)
+    if options.tasks:
+        from atlas_core.tasks import open_task_store
+
+        site.tasks = open_task_store(options.tasks)
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")

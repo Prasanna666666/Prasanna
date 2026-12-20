@@ -27,14 +27,14 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 10 | 1 | 3 | 0 | 0 |
 | Product and experience | 42 | 10 | 7 | 21 | 0 | 4 |
-| Quality and reliability | 35 | 4 | 4 | 25 | 0 | 2 |
+| Quality and reliability | 35 | 5 | 3 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **95** | **25** | **82** | **3** | **6** |
+| **All** | **211** | **96** | **24** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **95** of 205.
+In scope (excluding Dropped): **205**. Built: **96** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -267,7 +267,7 @@ In scope (excluding Dropped): **205**. Built: **95** of 205.
 | UC-009 | Quality and reliability | Interrupt or cancel work at a safe boundary and report completed and remaining work. | Use cases (use-case register) | Not built |  |  |
 | UC-012 | Quality and reliability | A long background task shows acknowledgement, progress, a supportable ETA, cancellation and a final result. | Use cases (use-case register) | Not built |  |  |
 | UC-015 | Quality and reliability | A requested change can be undone through an undo journal or compensating action where technically possible. | Use cases (use-case register) | Not built |  |  |
-| UC-016 | Quality and reliability | Distinguish failed, partial, blocked, unavailable and completed, and state the next concrete step. | Use cases (use-case register) | Partly built | `core/tests/test_task_outcome.py`; `core/tests/test_client.py`; `core/tests/test_contracts_v11.py` code: `core/src/atlas_core/task_outcome.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/api.py`, `core/contracts/atlas-contracts.1.1.schema.json` | Built here: under contract 1.1 a finished task's TaskRecord carries outcome (completed, partial, blocked, unavailable, failed) and a closed next_step code (test_task_outcome.py, test_contracts_v11.py); each code has one owner-facing sentence (task_outcome.NEXT_STEP_TEXT). Remaining: no owner-facing surface shows a task's outcome and sentence yet: the local website (core/tools/atlas_web.py) has no task view. Row stays Partly built until one exists and is tested. |
+| UC-016 | Quality and reliability | Distinguish failed, partial, blocked, unavailable and completed, and state the next concrete step. | Use cases (use-case register) | Built | `core/tests/test_task_outcome.py`; `core/tests/test_tasks_web.py`; `core/tests/test_contracts_v11.py`; `core/tests/test_client.py` code: `core/src/atlas_core/task_outcome.py`, `core/tools/atlas_tasks_web.py`, `core/tools/atlas_web.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/api.py`, `core/contracts/atlas-contracts.1.1.schema.json` | Built within scope: a finished task shows its outcome (completed, partial, blocked, unavailable, failed) and the owner-facing sentence for its next step at /tasks on the local website, when the task store is connected with --tasks FILE (test_tasks_web.py, over real HTTP on 127.0.0.1, synthetic tasks). Under contract 1.1 the TaskRecord carries outcome and a closed next_step code. Not shown: the objective; unfinished tasks. |
 | UC-035 | Quality and reliability | Preview the scope, sample and affected count of a bulk change; reversible changes have undo. | Use cases (use-case register) | Not built |`core/tests/test_bulk.py` code: `core/src/atlas_core/bulk.py`|  |
 | UC-L03 | Quality and reliability | A large import is useful newest-first, shows coverage and a queue, and keeps interactive work responsive. | Use cases (use-case register) | Not built |  |  |
 | UC-L14 | Quality and reliability | Undo restores the prior state or runs a compensating action, and explains any irreversible limit. | Use cases (use-case register) | Not built |  |  |
