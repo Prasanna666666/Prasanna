@@ -94,5 +94,3 @@ def test_every_artefact_the_workflow_publishes_is_scanned_first_and_held_back_wh
             if not gated:
                 unscanned.append(f"{job_name}:{name}")
     assert unscanned == []
-
-
