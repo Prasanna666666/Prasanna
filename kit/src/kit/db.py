@@ -37,7 +37,7 @@ class EncryptionError(RuntimeError):
 
 
 def database_key() -> str | None:
-    """The database key: from a file (Docker secret) or an env var. Never from a config file or the database itself."""
+    """The database key: from a secret file or an env var. Never from a config file or the database itself."""
     f = os.environ.get("ATLAS_DB_KEY_FILE")
     if f:
         try:
@@ -52,7 +52,7 @@ def connect(
 ) -> sqlite3.Connection:
     """Open the database. With a key it is encrypted (SQLCipher: AES-256, whole file incl. indexes and WAL).
 
-    ATLAS_REQUIRE_ENCRYPTION=1 (set in the Docker deployment) refuses to run without a key, so a missing
+    ATLAS_REQUIRE_ENCRYPTION=1 (set by the deployment) refuses to run without a key, so a missing
     secret can never silently fall back to a plain-text database."""
     if path is None:
         home().mkdir(parents=True, exist_ok=True)

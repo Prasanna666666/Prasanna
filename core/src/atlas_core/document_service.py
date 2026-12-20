@@ -111,7 +111,7 @@ def _verify_temp_writes_denied(worker_temp: Path, service_temp: str | None) -> N
     checks: dict[str, Callable[[], object]] = {
         "worker_temp_write": lambda: confinement._try_write(str(worker_temp)),
     }
-    # The signed Swift service sets this second path itself. It is not a request
+    # A native helper, when one is configured, sets this second path itself. It is not a request
     # input, and is absent for the deliberately standalone synthetic worker.
     if service_temp is not None:
         try:

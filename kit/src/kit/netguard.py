@@ -1,9 +1,8 @@
 """Air-gap guard: this process may talk to loopback and to explicitly trusted LOCAL hosts - nothing else.
 
 Installed at start-up. DNS lookups of any other name are refused, and so is any connect() to an address that is
-not loopback or resolved from a trusted local host (e.g. the Ollama bridge inside the private Docker network).
-There is no public allowlist: Finance makes no internet requests at all. This is defence in depth next to the
-container's internal-only network, not a replacement for it.
+not loopback or resolved from a trusted local host (e.g. the model server on this machine).
+There is no public allowlist: Finance makes no internet requests at all. This is defence in depth; it is not a network boundary by itself.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ class EgressBlocked(OSError):
 
 
 def allow_local(host: str) -> None:
-    """Trust a host on the private network (e.g. the 'ollama' service in docker compose)."""
+    """Trust a host on the local network (e.g. the model server)."""
     _local_hosts.add(host)
 
 
