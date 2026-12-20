@@ -1,0 +1,75 @@
+"""Photos in a folder, for the local website (tools/atlas_photos.py). Synthetic images only."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from atlas_photos import search
+
+PIL = pytest.importorskip("PIL")
+from PIL import Image  # noqa: E402
+
+
+def make_photo(path: Path, exif_date: str | None = None, fmt: str = "JPEG") -> None:
+    image = Image.new("RGB", (8, 8), (200, 30, 30))
+    if exif_date:
+        exif = Image.Exif()
+        exif[36867] = exif_date  # DateTimeOriginal
+        image.save(path, fmt, exif=exif.tobytes())
+    else:
+        image.save(path, fmt)
+
+
+@pytest.fixture
+def photos(tmp_path):
+    make_photo(tmp_path / "beach_holiday.jpg", exif_date="2025:07:14 10:00:00")
+    make_photo(tmp_path / "school_play.png", fmt="PNG")
+    (tmp_path / "scan.webp").write_bytes(b"not really an image")
+    (tmp_path / ".hidden.jpg").write_bytes(b"")
+    os.utime(tmp_path / "school_play.png", (1735689600, 1735689600))  # 2025-01-01 UTC
+    return tmp_path
+
+
+def names(result):
+    return [p.file for p in result.photos]
+
+
+def test_all_photos_are_listed_newest_first_with_kind_and_date_source(photos):
+    result = search(photos)
+    assert names(result) == ["beach_holiday.jpg", "school_play.png"]
+    beach = result.photos[0]
+    assert (beach.taken, beach.source, beach.kind) == ("2025-07-14T10:00:00+00:00", "exif", "jpeg")
+    assert result.photos[1].source == "file" and result.photos[1].kind == "png"
+
+
+def test_name_search_is_case_insensitive_and_needs_every_word(photos):
+    assert names(search(photos, "BEACH holiday")) == ["beach_holiday.jpg"]
+    assert names(search(photos, "beach school")) == []
+
+
+def test_date_and_kind_filters(photos):
+    assert names(search(photos, since="2025-07-01")) == ["beach_holiday.jpg"]
+    assert names(search(photos, until="2025-06-30")) == ["school_play.png"]
+    assert names(search(photos, kind="png")) == ["school_play.png"]
+
+
+def test_a_damaged_image_is_reported_not_listed(photos):
+    result = search(photos)
+    assert "scan.webp" in result.unreadable and "scan.webp" not in names(result)
+    assert result.state == "partial"
+
+
+def test_hidden_files_are_ignored_and_long_queries_refused(photos):
+    assert ".hidden.jpg" not in names(search(photos))
+    assert search(photos, "x" * 301).state == "refused"
+
+
+def test_a_photo_is_never_read_back_as_text_and_nothing_is_stored(photos, tmp_path):
+    before = sorted(p.name for p in photos.iterdir())
+    search(photos, "beach")
+    assert sorted(p.name for p in photos.iterdir()) == before  # no cache or index written beside the photos

@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atlas_photos import search as photo_search  # noqa: E402
 from atlas_search import search as folder_search  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
@@ -93,6 +94,40 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
     return page.encode()
 
 
+def render_photos(site, query: dict) -> bytes:
+    def first(key: str) -> str:
+        return query.get(key, [""])[0].strip()[:20]
+
+    result = photo_search(site.docs, first("q"), first("since"), first("until"), first("kind"))
+    rows = (
+        "".join(
+            f"<tr><td>{html.escape(p.file)}</td><td>{html.escape(p.taken[:10])}</td><td>{html.escape(p.kind)}</td><td>{p.size_bytes // 1024} KB</td></tr>"
+            for p in result.photos
+        )
+        or "<tr><td colspan='4'>No photos match.</td></tr>"
+    )
+    notes = ""
+    if result.unreadable:
+        notes += "<p><small>Could not read as images: " + html.escape(", ".join(result.unreadable)) + "</small></p>"
+    if result.skipped:
+        notes += "<p><small>Too large, skipped: " + html.escape(", ".join(result.skipped)) + "</small></p>"
+    page = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Atlas photos</title><style>body{font-family:system-ui,sans-serif;max-width:48rem;margin:2rem auto;padding:0 1rem}"
+        "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.4rem;text-align:left}</style></head><body>"
+        "<h1>Photos</h1><p><em>Finds photos by file name and date. Picture contents are not searched.</em></p>"
+        f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name'> "
+        f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'> "
+        f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'> "
+        f"<select name='kind' aria-label='File type'><option value=''>Any type</option>"
+        + "".join(f"<option value='{k}'{' selected' if first('kind') == k else ''}>{k}</option>" for k in ("jpeg", "png", "gif", "webp"))
+        + "</select> <button type='submit'>Find</button></form>"
+        f"{notes}<table><tr><th>File</th><th>Date</th><th>Type</th><th>Size</th></tr>{rows}</table>"
+        "<p><a href='/'>Back to search</a></p></body></html>"
+    )
+    return page.encode()
+
+
 class Handler(BaseHTTPRequestHandler):
     site: Site
 
@@ -127,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
+        if parts.path == "/photos":
+            return self._send(200, render_photos(self.site, query))
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
         text = query.get("q", [""])[0].strip()[:300]
