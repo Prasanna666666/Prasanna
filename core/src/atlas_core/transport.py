@@ -1,7 +1,7 @@
 """Local transport: HTTP over a Unix domain socket in an owner-only folder, with the peer's user id checked on every connection.
 
 This is the local seam only. A remote iOS transport is a separate, gated design (G-O14); it would reuse the same signed requests.
-Linux (SO_PEERCRED) and macOS (LOCAL_PEERCRED) are both exercised by the CI test suites (the macOS one on a GitHub-hosted macOS runner).
+Linux (SO_PEERCRED) is exercised by the CI test suites. macOS (LOCAL_PEERCRED) has no CI runner since the Mac app was dropped (20 Dec 2026).
 """
 
 from __future__ import annotations
@@ -114,9 +114,12 @@ class LocalHandler(BaseHTTPRequestHandler):
             return
         self.send_header("connection", "close")
         self.end_headers()
-        for chunk in response.stream:
-            self.wfile.write(chunk)
-            self.wfile.flush()
+        try:
+            for chunk in response.stream:
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):  # the client left mid-stream: nothing more to send, and not an error to report
+            pass
         self.close_connection = True
 
     def _refuse(self) -> None:

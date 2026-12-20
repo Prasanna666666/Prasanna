@@ -8,7 +8,7 @@
 **Scope:** Complete target design for the single Atlas product, macOS-first with future iOS client  
 **Owner:** Product owner  
 **Architect:** ChatGPT  
-**Historical process rule:** This proposal originally required design, ADR, contract, threat-model and acceptance review before production implementation. The owner later authorised implementation on PR #8; the presence of this document does not mean PR #9 or this full design was independently accepted. Current implementation evidence and acceptance state are tracked in `core/docs/STAGE3_ACCEPTANCE.md`, `core/docs/STAGES_4_TO_8.md` and `docs/genesis/IMPLEMENTATION_CONFORMANCE.md`. This remains the target design authority where not superseded by later owner decisions or accepted contracts.
+**Historical process rule:** This proposal originally required design, ADR, contract, threat-model and acceptance review before production implementation. The owner later authorised implementation on PR #8; the presence of this document does not mean PR #9 or this full design was independently accepted. Current requirement status is in `docs/REQUIREMENTS.md`. `core/docs/STAGE3_ACCEPTANCE.md` (25 Nov evidence snapshot) and `core/docs/STAGES_4_TO_8.md` remain as records. `docs/genesis/IMPLEMENTATION_CONFORMANCE.md` was deleted in commit a997a499. This remains the target design authority where not superseded by later owner decisions or accepted contracts.
 
 ---
 
@@ -572,11 +572,11 @@ This mapping records what exists in `core/` at the Stage 2 foundation. It does n
 
 | Existing Stage 2 mechanism | Initial disposition | Conditions / rationale |
 |---|---|---|
-| OpenAPI 3.1 / JSON Schema API 1.0 contract | **Reuse as the current contract baseline** | Preserve compatibility; any later contract evolution is versioned and reviewed. |
+| OpenAPI 3.1 / JSON Schema API 1.0 and 1.1 contracts (`core/contracts/openapi.yaml`, `core/contracts/openapi-1.1.yaml`) | **Reuse as the current contract baseline** | Preserve compatibility; any later contract evolution is versioned and reviewed. |
 | Python `atlas_core` reference implementation and its module boundaries | **Reference-only pending G-O20** | Retain as executable contract/policy evidence; do not commit to Python as the long-term Core language or rewrite before benchmark and signed/notarised packaging evidence. |
 | Core policy gate and sensitivity/revocation enforcement | **Reference-only; security properties must be preserved** | Reuse or reimplement only after mapping each control to the target architecture and proving equivalent boundary tests. |
 | SQLCipher durable task store, key separation, checkpoints and atomic state/event transitions | **Reference-only pending G-O02** | Assess schema, encryption, key lifecycle, backup/restore and migration; do not assume SQLCipher or its current key handling is the final storage design. |
-| Signed-request client identity and request authentication | **Reference-only pending macOS verification** | Real Keychain custody, `LOCAL_PEERCRED` peer binding, revocation and packaging remain unverified on the target Mac. |
+| Signed-request client identity and request authentication | **Reference-only** | Implemented in `core/src/atlas_core/identity.py` and `transport.py`; no Mac app is planned (20 Dec 2026). |
 | Streaming, cancellation, API versioning and regression tests | **Reuse as behavioural/contract evidence where compatible** | Preserve tested semantics; reconcile with the target API and UI event model before implementation. |
 | Deterministic `StubModel` used by model-boundary tests and policy-overhead benchmark (`core/bench/overhead.py`); no MLX integration exists yet | **Reference-only** | Linux CI does not validate Apple MLX runtime behaviour or target-Mac performance. |
 

@@ -1,5 +1,7 @@
 # Prior conversation recovery — Atlas / Project Genesis
 
+> **Status (20 Dec 2026):** historical recovery record captured 2026-11-23. Not a current status source. Instructions and status in it are superseded where they conflict with `docs/REQUIREMENTS.md`, `CLAUDE.md` and the owner decisions in `docs/genesis/DECISIONS.md`.
+
 **Captured:** 2026-11-23  
 **Purpose:** Preserve project instructions and decisions recovered from prior ChatGPT conversations that are not necessarily represented in GitHub PR comments. This is a structured recovery summary, not a verbatim export of every historical chat. The available conversation-retrieval system returned selected records, not a complete account-wide transcript.
 
@@ -21,7 +23,7 @@
 - 2026-11-19: consolidate to one Atlas app; other apps are obsolete as standalone products; remove redundancy, but document roles, interactions, resolutions and handshakes.
 - 2026-11-19: consolidation, migration, retirement and gap analysis are developer actions; no destructive cleanup before architecture review and approval.
 - 2026-11-19: exchanges should happen on the PR; the user is only the trigger/notification.
-- Therefore, this recovery and its follow-up must remain documentation/review work. Do not modify application code, tests, build/configuration, or resolve review threads without explicit owner authorization.
+- Therefore, this recovery and its follow-up must remain documentation/review work. Do not modify application code, tests, build/configuration, or resolve review threads without explicit owner authorization. (Superseded: Stage 2 was authorised 2026-11-20 (STAGE-2-WORK-PACKAGE.md §2) and narrowly scoped source/test fixes were authorised 2026-11-25 (CLAUDE.md).)
 
 ## 3. Product and architecture direction
 
@@ -113,7 +115,7 @@ Claude must:
 
 ### 9.3 Mobile platform chronology
 - 2026-11-19 owner wording: **“Eventually I want a mobile app usable anywhere in the world”** and selected **“iOS”**.
-- Later canonical decision history records that iOS and Android were initially discussed, then Android was dropped the same day. Current authoritative PRD/DECISIONS/TARGET_ARCHITECTURE state is **macOS first, iOS only; Android out of scope**. Preserve the chronology and use the later recorded owner decision; do not revive the earlier Android interpretation.
+- Later canonical decision history records that iOS and Android were initially discussed, then Android was dropped the same day. Current authoritative PRD/DECISIONS/TARGET_ARCHITECTURE state was **macOS first, iOS only; Android out of scope** (DECISIONS.md:41). The Mac app was dropped on 20 Dec 2026 (CLAUDE.md). Preserve the chronology and use the later recorded owner decision; do not revive the earlier Android interpretation.
 - The intended always-on host is the owner's Mac mini. Worldwide iOS access must reach the owner-controlled Atlas Core through an authenticated, encrypted channel; no third-party inference, hosted Atlas brain, public database/model ports or plaintext relay storage.
 - Required mobile topics include device identity/enrolment/revocation, strong owner authentication, least-privilege scopes, lost-device handling, secure cache/credential storage, notification privacy, offline cache/sync/conflict policy, and a clear unreachable state. These remain gated by the remote-access threat model and ADR; mobile availability is not guaranteed if host/network is unavailable.
 
