@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 28 | 0 | 15 | 2 | 0 |
+| Actions, connectors and agents | 45 | 29 | 0 | 14 | 2 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
@@ -30,11 +30,11 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Quality and reliability | 35 | 11 | 1 | 21 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 12 | 0 | 4 | 0 | 0 |
-| Security and privacy | 11 | 9 | 0 | 2 | 0 | 0 |
+| Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **113** | **1** | **73** | **18** | **6** |
+| **All** | **211** | **115** | **1** | **71** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **113** of 205.
+In scope (excluding Dropped): **205**. Built: **115** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -119,7 +119,7 @@ In scope (excluding Dropped): **205**. Built: **113** of 205.
 | UC-033 | Actions, connectors and agents | Continue a durable task on iOS without duplicate actions or exposing data to an untrusted device. | Use cases (use-case register) | Not built |  | Future client (PRD-3-03). |
 | UC-037 | Actions, connectors and agents | Run a location trigger only when the owner has enabled it, with the permission and battery implications disclosed. | Use cases (use-case register) | Not built |  |  |
 | UC-038 | Actions, connectors and agents | Watch a connected source at a visible cadence and budget, deduplicate changes, and stop at once on disconnect. | Use cases (use-case register) | Built | `core/tests/test_connector_watch.py`; `core/tests/test_watch_preparation.py`; `core/tests/test_finance_watcher.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/browser.py`, `core/src/atlas_core/watchers.py` | A watch runs at its visible cadence and within its daily budget; a change is reported once; pausing, revoking or disconnecting a source stops reads at once, and a late reply after disconnect is discarded (test_connector_watch.py, test_watch_preparation.py, test_briefing_watchers.py, test_finance_watcher.py; 83 passed). |
-| UC-043 | Actions, connectors and agents | Detect a changed account or connector identity and do not silently bind a different account. | Use cases (use-case register) | Not built |  |  |
+| UC-043 | Actions, connectors and agents | Detect a changed account or connector identity and do not silently bind a different account. | Use cases (use-case register) | Built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connectors.py`| A re-link reporting a different provider account is refused with identity_changed and the earlier authority is revoked; only the stored digest of the account is kept (test_connectors.py, 16 passed; DECISIONS UC-043). |
 | UC-L02 | Actions, connectors and agents | The first Ask needs no source scan or connector; source scope is explained in plain language. | Use cases (use-case register) | Not built |  |  |
 | UC-L19 | Actions, connectors and agents | Revoked permission is enforced at the next read or model boundary and dependent caches and tasks are invalidated. | Use cases (use-case register) | Built | `core/tests/test_connectors.py`; `core/tests/test_actions.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/connector_transport.py` | Revocation is enforced at the next check or act (test_connectors.py, test_actions.py). Connectors keep no cache; dependent watchers stop before their next read and a new grant starts fresh (test_briefing_watchers.py). The Mac-only cache rule is part of the dropped Mac app (MAC-DROP-02). |
 | UC-L10 | Actions, connectors and agents | When agents disagree the coordinator checks evidence and exposes the conflict; incompatible claims are not averaged. | Use cases (use-case register) | Not built |  |  |
@@ -187,7 +187,7 @@ In scope (excluding Dropped): **205**. Built: **113** of 205.
 | SEC-03 | Security and privacy | No module binds a public address or opens a public port; the local bridges are the only listeners | Feature requirement (built and tested here) | Built | `core/tests/test_local_files_bridge.py`, `core/tests/test_desktop_bridge.py`, `core/tests/test_mail_bridge.py`, `core/tests/test_provider_mail_loopback.py`, `core/tests/test_atlas_web_security.py`, `core/tests/test_loopback_bridge.py`, `core/tests/test_transport.py`, `core/tests/test_transport_disconnect.py` code: `core/src/atlas_core/local_files_bridge.py`, `core/src/atlas_core/desktop_bridge.py`, `core/src/atlas_core/mail_bridge.py`, `core/src/atlas_core/provider_mail_loopback.py`, `core/tools/atlas_web.py`,, `core/src/atlas_core/loopback_bridge.py`, `core/src/atlas_core/transport.py`|  |
 | SEC-04 | Security and privacy | Local model worker confinement: least-privilege sandbox | Feature requirement (built and tested here) | Not built |`core/tests/test_isolated.py` code: `core/src/atlas_core/confinement.py`, `core/src/atlas_core/isolated.py`, `core/src/atlas_core/worker.py`| Not proven least-privilege (CLAUDE.md F-11) |
 | SEC-05 | Security and privacy | Test and CI data is synthetic; no real personal data in artefacts | Feature requirement (built and tested here) | Built | `core/tests/test_redaction.py` code: `core/src/atlas_core/events.py`, `core/src/atlas_core/service.py` |  |
-| UC-027 | Security and privacy | Inventory connected apps, scopes and devices, detect permission changes and support revocation. | Use cases (use-case register) | Not built |  |  |
+| UC-027 | Security and privacy | Inventory connected apps, scopes and devices, detect permission changes and support revocation. | Use cases (use-case register) | Built | `core/tests/test_connectors.py`, `core/tests/test_devices.py`, `core/tests/test_designation.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/designation.py`, `core/src/atlas_core/devices.py`| The owner can inventory connectors, scopes and devices; a permission taken back by the platform revokes its grant and purges it; revoked devices lose access at once (test_connectors.py, test_devices.py, test_designation.py: 137 passed). |
 | UC-045 | Security and privacy | The owner writes and reviews an encrypted emergency packet for a trusted person, who reads only that snapshot; Atlas never sends it or grants live access. | Use cases (use-case register) | Built | `core/tests/test_emergency_packet.py` code: `core/src/atlas_core/emergency_packet.py` | The owner writes and reviews the packet through its command-line writer and reader; the recipient reads only that encrypted snapshot, and a damaged file or wrong code shows nothing (test_emergency_packet.py). Atlas never sends the packet or grants live access. The Mac app is not part of this flow. |
 | UC-L06 | Security and privacy | A corrupt or malicious file is parsed in a sandbox under resource limits and reported as needs-attention. | Use cases (use-case register) | Built | `core/tests/test_document_worker.py`; `core/tests/test_documents.py` code: `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/sandbox.py` | The parser runs in a separate process: a stalled one is cut off, its output is capped, sockets are refused, and a page marked unreadable yields no text (test_document_worker.py). Unreadable files are reported explicitly (test_documents.py). |
 | UC-L16 | Security and privacy | On device loss, device access is revoked, local data is protected and stale remote sessions are prevented. | Use cases (use-case register) | Built |`core/tests/test_device_backup.py`, `core/tests/test_sync.py` code: `core/src/atlas_core/device_backup.py`, `core/src/atlas_core/sync.py`| A revoked or unknown device's sync queue is rejected in full, a revoke mid-sync stops later steps, and history is encrypted and restores no trust to a replacement device (test_sync.py, test_device_backup.py: 13 passed). |

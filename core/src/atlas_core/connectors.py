@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -105,6 +106,8 @@ class Adapter(Protocol):
         """Do it and say what it did. A reversible action returns `previous`, the state it replaced."""
         ...
 
+    # An adapter may also implement `account(credentials) -> str | None`: the provider account the credentials belong to (UC-043).
+
 
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
 
@@ -135,6 +138,15 @@ class RestProfileAdapter:
         if status in (401, 403):
             return "unauthorised"
         return "ok" if status == 200 else "unreachable"  # noqa: PLR2004
+
+    def account(self, credentials: Mapping[str, str]) -> str | None:
+        """The provider account named by the ping response, if it names one (UC-043)."""
+        try:
+            _, data = self._call("GET", "/atlas/v1/ping", credentials)
+        except OSError:
+            return None
+        value = data.get("account")
+        return value if isinstance(value, str) and value else None
 
     def read(self, scope: str, credentials: Mapping[str, str]) -> dict[str, Any]:
         status, data = self._call("GET", f"/atlas/v1/read/{urllib.parse.quote(scope, safe='')}", credentials)
@@ -200,6 +212,26 @@ class ConnectorHub:
             return None
         return ({name: str(data.get(name, "")) for name, _ in FIELDS}, str(data.get("_link", "")))
 
+    def _stored_account(self, connector_id: str) -> str | None:
+        """The digest of the account the current link was made for, if one was recorded (UC-043)."""
+        stored = self._secrets.get(f"connector-{connector_id}")
+        try:
+            data = json.loads(stored) if stored is not None else None
+        except ValueError:
+            return None
+        value = data.get("_account") if isinstance(data, dict) else None
+        return value if isinstance(value, str) and value else None
+
+    def _account_digest(self, connector_id: str, credentials: Mapping[str, str]) -> str | None:
+        probe = getattr(self._adapters[connector_id], "account", None)
+        if probe is None:
+            return None
+        try:
+            account = probe(credentials)
+        except Exception:  # noqa: BLE001 - an unreadable account is no identity: nothing is compared
+            return None
+        return hashlib.sha256(account.encode("utf-8")).hexdigest() if account else None
+
     def _credentials(self, connector_id: str) -> dict[str, str] | None:
         current = self._link_snapshot(connector_id)
         return current[0] if current else None
@@ -254,11 +286,18 @@ class ConnectorHub:
             attempt = self._link_revision.get(connector_id, 0) + 1
             self._link_revision[connector_id] = attempt
         verdict = self._check_verdict(connector_id, credentials)
+        account = self._account_digest(connector_id, credentials) if verdict == "ok" else None
         with self._authority_lock:
             if not owner_active():
                 raise CoreError("forbidden")
             if self._link_revision.get(connector_id) != attempt:
                 return self._describe(entry)  # superseded link request; never replace the newer authority
+            prior = self._stored_account(connector_id)
+            if verdict == "ok" and prior is not None and account is not None and account != prior:
+                # UC-043: a different provider account never takes over a link silently; the earlier authority is revoked and the owner must unlink first.
+                self._gateway.revoke_connector(connector_id)
+                self._invalidate_reads(connector_id)
+                return self._describe(entry) | {"state": "not_connected", "problem": "identity_changed"}
             if verdict == "unauthorised" or (only_unlinked_verified and verdict != "ok"):
                 # A refused re-link must not leave an earlier authority in force (ATLAS-CONN-085).
                 self._gateway.revoke_connector(connector_id)
@@ -267,7 +306,8 @@ class ConnectorHub:
             self._health[connector_id] = "unverified"
             self._gateway.revoke_connector(connector_id)
             self._invalidate_reads(connector_id)
-            self._secrets.set(f"connector-{connector_id}", json.dumps(credentials | {"_link": uuid.uuid4().hex}))
+            record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {})
+            self._secrets.set(f"connector-{connector_id}", json.dumps(record))
             self._apply(connector_id, verdict)
             return self._describe(entry)
 

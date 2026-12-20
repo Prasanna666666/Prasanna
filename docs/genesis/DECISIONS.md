@@ -257,3 +257,9 @@ Decided by the routine implementation owner within delegated authority, for trac
 ## UC-004 closed (20 Dec 2026)
 - Clarification threshold: a goal with fewer than two words of two or more letters asks one closed question (outcome_needed) and reads no source. Reason: the smallest rule that stops planning on an empty goal; existing goal tests (e.g. "Plan a project") still plan.
 - Execution of planned steps is the UC-030 path; the proposer remains the signed owner client.
+
+## UC-043 (connector account identity), 20 Dec 2026
+
+- A connector adapter may report the provider account its credentials belong to (`account()`; the REST profile reads it from the ping response). The Core stores only a SHA-256 digest of it.
+- A re-link that reports a different account is refused with `identity_changed`, and the earlier authority is revoked. The owner must unlink before linking another account. Reason: never silently bind a different account (UC-043).
+- An adapter that reports no account keeps the previous behaviour; nothing is compared.

@@ -35,6 +35,7 @@ class Service:
 
     def __init__(self):
         self.light, self.calls, self.fail, self.sent, self.accept, self.undo_mode = "off", [], False, [], True, None
+        self.account = None  # the provider account the ping names (UC-043); None: the ping names none
         service = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -53,7 +54,7 @@ class Service:
                 if not self._authorised():
                     return self._reply(401, {})
                 if self.path == "/atlas/v1/ping":
-                    return self._reply(200, {"ok": True})
+                    return self._reply(200, {"ok": True} | ({"account": service.account} if service.account else {}))
                 if self.path == "/atlas/v1/read/device_state":
                     return self._reply(200, {"light": service.light})
                 return self._reply(*_optional_read(self.path))
@@ -404,3 +405,18 @@ def test_a_failed_relink_revokes_an_already_enabled_connector_at_once(rig):
     refused = owner.connect_connector("home", service.address, TOKEN)
     assert refused["state"] == "not_connected" and refused["problem"] == "unauthorised"
     assert owner.act("home.control_device", {"light": "off"})["status"] == "refused"
+
+
+def test_a_relink_to_a_different_provider_account_is_refused_and_the_old_link_is_revoked(rig):
+    """UC-043: the same connector never silently binds a different account. The refused link leaves the old account's authority revoked; the same account can link again."""
+    world, service, _ = rig
+    owner = world.client()
+    service.account = "acct-alice"
+    assert owner.connect_connector("home", service.address, TOKEN)["state"] == "connected"
+    assert owner.act("home.control_device", {"light": "on"})["status"] == "done"
+    service.account = "acct-bob"
+    refused = owner.connect_connector("home", service.address, TOKEN)
+    assert refused["state"] == "not_connected" and refused["problem"] == "identity_changed"
+    assert owner.act("home.control_device", {"light": "off"})["status"] == "refused"
+    service.account = "acct-alice"
+    assert owner.connect_connector("home", service.address, TOKEN)["state"] == "connected"
