@@ -11,15 +11,16 @@ import argparse
 import html
 import re
 import secrets
-import shutil
 import sys
-import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atlas_search import search as folder_search  # noqa: E402
+
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -33,67 +34,39 @@ def safe_name(raw: str) -> str | None:
 
 
 class Site:
-    """The Core plus the folder of the owner's documents. One lock: the Core is used one request at a time."""
+    """The owner's document folder. Search reads the files each time (no index, no cache), so the folder is the only state."""
 
-    def __init__(self, docs: Path, samples: bool) -> None:
-        from test_app import World
-
-        self.tmp = tempfile.TemporaryDirectory()
+    def __init__(self, docs: Path) -> None:
         self.docs, self.lock = docs, threading.Lock()
-        self.world = World(Path(self.tmp.name))
-        if not samples:
-            for sample in self.world.docs.iterdir():
-                sample.unlink()
-        for existing in docs.iterdir():
-            if existing.is_file() and safe_name(existing.name):
-                shutil.copyfile(existing, self.world.docs / existing.name)
-        self.core = self.world.build()
-        self.core.start()
-        self.world.enable(self.core, "documents")
-        self.reindex()
         self.token = secrets.token_urlsafe(16)
-
-    def reindex(self) -> None:
-        index = self.core.indexes["documents"]
-        index.scan()
-        for _ in range(200):
-            if not index.run(10)["pending"]:
-                break
 
     def add(self, name: str, data: bytes) -> None:
         with self.lock:
             (self.docs / name).write_bytes(data)
-            (self.world.docs / name).write_bytes(data)
-            self.reindex()
 
     def files(self) -> list[str]:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
 
-    def search(self, query: str) -> dict:
+    def search(self, query: str):
         with self.lock:
-            return self.world.client().library_search(query, ["documents"])
+            return folder_search(self.docs, query)
 
     def close(self) -> None:
-        self.world.close()
-        self.tmp.cleanup()
+        return
 
 
-def render_results(query: str, result: dict) -> str:
-    rows = result.get("results", [])
+def render_results(query: str, result) -> str:
+    if result.state == "refused":
+        return f"<h2>Results for “{html.escape(query)}”</h2><p>Enter a shorter search (up to 300 characters).</p>"
     items = (
-        "".join(
-            f"<li><strong>{html.escape(str(r.get('title', '')))}</strong>"
-            f" <small>({html.escape(str(r.get('locator_kind', '')))})</small><br>{html.escape(str(r.get('excerpt', '')))}</li>"
-            for r in rows
-        )
-        or "<li>No matches.</li>"
+        "".join(f"<li><strong>{html.escape(h.file)}</strong>, line {h.line}<br>{html.escape(h.excerpt)}</li>" for h in result.hits) or "<li>No matches.</li>"
     )
-    note = (
-        ""
-        if result.get("state") == "results"
-        else f"<p><small>Search is {html.escape(str(result.get('state', '')))}: some files may not be fully readable yet.</small></p>"
-    )
-    return f"<h2>Results for “{html.escape(query)}”</h2>{note}<ul>{items}</ul>"
+    notes = ""
+    if result.unreadable:
+        notes += "<p><small>Could not read as text: " + html.escape(", ".join(result.unreadable)) + "</small></p>"
+    if result.skipped:
+        notes += "<p><small>Too large, skipped: " + html.escape(", ".join(result.skipped)) + "</small></p>"
+    return f"<h2>Results for “{html.escape(query)}”</h2>{notes}<ul>{items}</ul>"
 
 
 def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
@@ -183,7 +156,7 @@ def main() -> int:
     options = parser.parse_args()
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
-    site = Site(docs, options.samples)
+    site = Site(docs)
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")

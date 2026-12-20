@@ -1,0 +1,36 @@
+# Local document search website: requirements
+
+Status: working requirements for the local website (`tools/atlas_web.py`). Not product requirements in `docs/genesis/`. Synthetic data in tests only.
+
+## Scope
+- R1. Runs on this machine only, bound to 127.0.0.1. Refuses requests whose Host is not localhost.
+- R2. Requires the one-time sign-in token printed at start; a request without the cookie is refused.
+- R3. Searches the owner's own document folder. No AI model, no network access, no cloud.
+- R4. Supported files: `.txt` and `.md` (UTF-8). PDF and Word are listed as "not searched" until they are supported.
+
+## Search behaviour
+- R5. Case-insensitive; Unicode-aware (casefold), so accents and non-Latin text match their own words.
+- R6. A query matches a line when every query word appears in that line (order free).
+- R7. Each result gives: file name, line number, and the full matching line as the excerpt.
+- R8. Results are ordered by file name, then line number. Same input gives the same output.
+- R9. An empty or whitespace-only query returns nothing and says so.
+- R10. Queries longer than 300 characters are refused.
+
+## Accuracy
+- R11. Every excerpt is copied verbatim from its file. No text is invented or merged.
+- R12. For any query, the set of matching (file, line) pairs equals what a reference index-style search returns on the same documents (verified by test).
+- R13. A file that cannot be decoded as UTF-8 is reported as unreadable with its name; it is never searched partially or guessed.
+
+## Robustness
+- R14. Files over 20 MB are skipped and reported, not read.
+- R15. Hidden files and folders (leading dot) are ignored.
+- R16. Symbolic links are not followed.
+- R17. Uploads: only allowed extensions; file names are sanitised; at most 20 MB; the stored file cannot overwrite a path outside the documents folder.
+- R18. A file changed on disk between searches is read again at the next search (no stale results).
+- R19. Nothing is stored between searches except the files themselves: no index, no cache.
+
+## Non-goals (for now)
+- Semantic or fuzzy matching; answering questions; PDF and Word text; ranking by relevance.
+
+## Speed
+- R20. Search time grows with the total size of the text files. Measured and reported; no index is built.
