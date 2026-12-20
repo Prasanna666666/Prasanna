@@ -21,7 +21,7 @@ The owner explicitly authorised all of Stage 3 on 2026-11-20 (G-027). Work proce
 
 ### In scope
 
-- A coherent macOS-first Atlas workflow, using the accepted shared Swift/SwiftUI application boundary and the versioned Core API.
+- A coherent Atlas workflow through the local website (`core/tools/atlas_web.py`, 127.0.0.1 only) over the versioned Core API; the Mac app is dropped (owner direction, 20 Dec 2026).
 - A user can ask a natural-language question and receive a sourced answer over the local source types explicitly enabled for that task.
 - Local document discovery, extraction/retrieval and exact file/page/section/block citations.
 - Progressive tier-1, model-free full-text indexing, newest/recently-used first, so Atlas is useful before the entire corpus is processed; show searched/total/pending/unsupported coverage.
@@ -32,9 +32,9 @@ The owner explicitly authorised all of Stage 3 on 2026-11-20 (G-027). Work proce
 - Policy enforcement before retrieval and at every model boundary; owner-authorised Finance and Health data may enter local model context under G-021, with separate domain controls and redacted audit.
 - Durable, cancellable task progress and honest partial/failure states, using Stage 2 task/event contracts.
 - Evidence-grounded answers, deterministic checks for exact numbers/dates, redacted operational events, and synthetic adversarial tests.
-- A minimal usable macOS interaction path: conversation, progress/cancellation, citations/source inspection, and clear unavailable/permission/partial states.
+- A minimal usable local interaction path: conversation, progress/cancellation, citations/source inspection, and clear unavailable/permission/partial states.
 - Local model adapter integration consistent with Apple MLX direction, subject to target-Mac verification. Linux CI continues to use deterministic stubs.
-- Public Internet research through a separate API 1.1 research operation, behind two off-by-default gates; it returns untrusted research to the owner client and does not modify ordinary task answers or citations. Synthetic tests exist; real-Internet exercise and the privacy residuals listed in `EGRESS_GATEWAY.md` remain open.
+- Public Internet research through a separate API 1.1 research operation, behind two off-by-default gates; it returns untrusted research to the owner client and does not modify ordinary task answers or citations. Synthetic tests exist; real-Internet exercise and the privacy residuals listed in `core/docs/EGRESS_GATEWAY.md` remain open.
 - Measurement of retrieval/answer quality and performance, with developer-machine, CI and target-Mac evidence kept distinct.
 
 ### Explicitly out of scope
@@ -138,7 +138,7 @@ Work is sequential where dependencies or trust boundaries require it. Independen
 
 **Exit:** evaluation report shows source attribution, exactness, abstention and policy-boundary results; no personal content is present in CI/evaluation artefacts. Actual MLX quality/performance claims require target-Mac evidence.
 
-### WP3.5 — Minimal macOS experience and workflow integration
+### WP3.5 — Minimal local experience and workflow integration (Mac app dropped 20 Dec 2026; scope is an open item)
 
 **Owner:** Claude implementation; ChatGPT UX/architecture review.
 
@@ -287,7 +287,7 @@ Use Atlas Core as the single coordinator with on-demand specialists and a Guardi
 
 ### 12.6 Roadmap reference and Stage 3 scenario boundary
 
-There is exactly one delivery roadmap: TARGET_ARCHITECTURE.md §11. Do not create a second numbered stage sequence or wave-based roadmap in this plan. Scenario-to-stage mapping and first-tryable outcomes are defined in that canonical table. Stage 3 is the first owner-tryable Mac application; Stages 4–8 extend it in the order and with the gates recorded there.
+There is exactly one delivery roadmap: TARGET_ARCHITECTURE.md §11. Do not create a second numbered stage sequence or wave-based roadmap in this plan. Scenario-to-stage mapping and first-tryable outcomes are defined in that canonical table. Stage 3 is the first owner-tryable Atlas workflow, delivered through the local website; the Mac app is dropped (owner direction, 20 Dec 2026). Stages 4–8 extend it in the order and with the gates recorded there.
 
 ### 12.7 Updated work ownership
 ChatGPT is accountable architect/integrator: canonical requirements, scenario-to-test traceability, cross-cutting design, exact-commit independent review and release recommendation. Claude Code owns implementation, developer challenge, tests, CI diagnosis, reproducible evidence and implementation documentation. GitHub Actions provides automated checks. The owner retains product direction, reserved decisions and final acceptance and is not a messenger between engineering roles.

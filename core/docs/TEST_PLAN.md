@@ -1,6 +1,6 @@
 # Test plan, commands and expected outputs — historical Linux test snapshot
 
-**Snapshot note (2026-11-25):** This file records an earlier Linux-only test environment and run. It is not the current repository-wide CI inventory: hosted macOS Swift/Core/Keychain/sandbox/MLX jobs and the app build/launch job were added later. For current platform evidence, use `MACOS_PROVIDERS.md`, `MODEL_RUNTIME.md`, `STAGE3_ACCEPTANCE.md` and live PR workflow results. The tests described here still use synthetic data unless explicitly stated otherwise.
+**Snapshot note (2026-11-25):** This file records an earlier Linux-only test environment and run. It is not the current repository-wide CI inventory: hosted macOS Swift/Core/Keychain/sandbox/MLX jobs and the app build/launch job were added later. The Mac app is dropped (20 Dec 2026). For the historical macOS record see `MACOS_PROVIDERS.md`; current status is in `STAGE3_ACCEPTANCE.md` and live PR workflow results. The tests described here still use synthetic data unless explicitly stated otherwise.
 
 All data is synthetic (invented sentinels in `tests/conftest.py`); no test needs real owner data or network access. Environment of the recorded run: Python 3.13.18 in a Linux container, pytest 9.2.0, ruff 0.17.5, mypy 2.4.1, sqlcipher3-binary 0.6.0, jsonschema 4.26.0, openapi-spec-validator 0.9.0. NOT run: any Swift/Xcode build, anything on a Mac, anything against a real model or real mail/documents.
 
@@ -9,7 +9,7 @@ All data is synthetic (invented sentinels in `tests/conftest.py`); no test needs
 |---|---|---|
 | Install | `pip install -e ../kit[secure] -e .[dev]` | no error |
 | Lint / format / types | `ruff check . && ruff format --check . && mypy src` | `All checks passed!`, files already formatted, `Success: no issues found` |
-| All tests | `python -m pytest -q -p no:cacheprovider` | `963 passed` |
+| All tests | `python -m pytest -q -p no:cacheprovider` | a pass with no failures; count is per run (3631 collected in core, 20 Dec 2026) |
 | One criterion | `python -m pytest -q -k "policy"` etc. | per file |
 | Overhead benchmark | `python bench/overhead.py --runs 300 --json` | JSON report (see BENCHMARK.md) |
 | Legacy suites unaffected | `cd ../kit && python -m pytest -q` (and `library`, `finance`, `atlas`, `images`) | same counts as before this branch (165, 299, 701, 111, 100) |

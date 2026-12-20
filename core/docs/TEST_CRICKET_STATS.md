@@ -1,5 +1,7 @@
 # Test cricket results from a local snapshot
 
+> **Status (20 Dec 2026):** the Mac app is dropped, so the Mac UI path described below is no longer a surface. The Core modules named here exist; their behaviour was not re-tested in the 20 Dec audit. The replacement UI is an open owner item.
+
 Atlas counts wins, losses, draws and matches played from a local, owner-selected Test results snapshot. It does not download data, provide live scores, or assume Cricsheet coverage is complete. Published counts must be described as counts **in the snapshot**, not all-time or competition records. Live scores, overall standings and innings details are not included. Exact imported batter totals are described below. Individual Test results can be filtered by exact event name. Venue and city filters use exact recorded names, not aliases.
 
 1. Download a JSON Test match archive from [Cricsheet](https://cricsheet.org/downloads/).

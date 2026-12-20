@@ -1,5 +1,7 @@
 # Sports fixture preview
 
+> **Status (20 Dec 2026):** the Mac app is dropped, so the Mac UI path described below is no longer a surface. The Core modules named here exist; their behaviour was not re-tested in the 20 Dec audit. The replacement UI is an open owner item.
+
 In Mac **Interests → Fixtures**, explicitly choose one local JSON file (up to 64 KiB). The signed local Core reads only that file. Atlas does not save it, fetch its links, guess results from a start date, claim live coverage, reserve a ticket, or place an order.
 
 ```json

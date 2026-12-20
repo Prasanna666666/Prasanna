@@ -1,6 +1,6 @@
 # Atlas Stage 3 — Baseline Audit
 
-**Historical snapshot notice (2026-11-20):** This was the pre-Stage-3 repository baseline. Its statements about absent app, Mail, API 1.1, durable grants and model integration describe only audited ref `ea4e48f5665055e988d7a04ebb6f27faca95173b`; they are not current status. Current implementation and acceptance evidence are in `core/docs/STAGE3_ACCEPTANCE.md`, `core/docs/STAGES_4_TO_8.md`, `core/docs/UI_IMPLEMENTATION_MAP.md` and `docs/genesis/IMPLEMENTATION_CONFORMANCE.md`.
+**Historical snapshot notice (2026-11-20):** This was the pre-Stage-3 repository baseline. Its statements about absent app, Mail, API 1.1, durable grants and model integration describe only audited ref `ea4e48f5665055e988d7a04ebb6f27faca95173b`; they are not current status. Current implementation and acceptance evidence are in `core/docs/STAGE3_ACCEPTANCE.md`, `core/docs/STAGES_4_TO_8.md`, `core/docs/UI_IMPLEMENTATION_MAP.md` and `docs/REQUIREMENTS.md` (`docs/genesis/IMPLEMENTATION_CONFORMANCE.md` was deleted on 20 Dec 2026).
 
 **Audit status:** Architect-inspected repository snapshot; not a code review or runtime test  
 **Audited ref:** `ea4e48f5665055e988d7a04ebb6f27faca95173b`  
@@ -25,7 +25,7 @@ This is a repository inspection, not proof that no untracked code exists on a de
 | Evidence | Exact hash/version, spans, page/block/message-part locator validation | No real document parser provenance adapter; no real Mail locator adapter |
 | Model | `ModelGateway` protocol, context builder, gated model boundary | No real MLX adapter, model selection/router, answer model identity, or target-Mac measurement |
 | Tasks | Durable encrypted task store, checkpoints, idempotency, cancellation, recovery, safe events | No integrated ingestion/indexing worker or end-to-end app workflow |
-| Client | Legacy browser UI exists under `atlas/src/atlas/static` | No native Atlas macOS client in audited tree; legacy UI is not accepted as the target client |
+| Client | Legacy browser UI existed under `atlas/src/atlas/static` at ea4e48f (directory removed in commit f429f424, 20 Dec 2026 Mac-app drop) | No native Atlas macOS client in audited tree; legacy UI is not accepted as the target client |
 | Document processing | Legacy extraction and SQLite FTS/RAG helpers in `kit`; ingestion design docs | Not wired into Core; provenance/security/format behaviour needs audit before reuse |
 | Mail | Mail appears in policy and target requirements | No Core Mail connector, local Mail-store adapter or message citation integration |
 | Attachments | `mail_attachment` source type is explicitly deferred by G-O18 | No accepted attachment format matrix/parser package; content must remain unavailable |

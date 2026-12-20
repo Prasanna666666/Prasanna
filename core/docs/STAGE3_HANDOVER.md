@@ -16,7 +16,7 @@ Branch `genesis-stage2-foundation`, PR #8 (draft; never merge from here). Writte
 | WP3.7 | acceptance traceability and this handover | `STAGE3_ACCEPTANCE.md` |
 
 ## How to reproduce (from `core/`)
-`pip install -e ../kit[secure] -e .[dev]`, then `ruff check . && ruff format --check . && mypy src && pytest -q` (1169 tests on Python 3.13 and 3.11), `python evals/harness.py`, `python bench/ingest.py --json`, `python bench/overhead.py --json`. The kit suite (165 tests) includes the layer rules that `tests/test_architecture.py` also enforces.
+`pip install -e ../kit[secure] -e .[dev]`, then `ruff check . && ruff format --check . && mypy src && pytest -q` (count per run; 3631 collected in core on 20 Dec 2026), `python evals/harness.py`, `python bench/ingest.py --json`, `python bench/overhead.py --json`. The kit suite (165 tests) includes the layer rules that `tests/test_architecture.py` also enforces.
 
 ## Historical Stage 3 code rollback note
 This section records only the Stage 3 code-package perspective. It is not a current branch-wide rollback or user-data recovery instruction. PR #8 also changes `app/`, `ios/`, `kit/`, `scripts/`, workflows, multiple Core stores/keys, updater state and documentation. Reverting Git commits does not restore databases, Keychain items, installed app versions, external effects or mobile/offline state. Use `BRANCH_ROLLBACK_AND_RECOVERY.md` for the current inventory and explicit limitations; it is not yet an accepted disaster-recovery runbook. New Core stores were additive at the original Stage 3 snapshot; current backup/restore inventory and data handling are described in `ADR_STORAGE_KEYS.md`. API 1.0 behaviour and bytes remain frozen; 1.1 is opt-in per request.
