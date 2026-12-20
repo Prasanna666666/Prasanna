@@ -156,3 +156,26 @@ def test_any_secure_public_site_is_allowed_and_private_addresses_are_refused():
     assert not sp.public_secure_site("https://loop.example.invalid/", resolve)
     assert not sp.public_secure_site("https://meta.example.invalid/", resolve)
     assert not sp.public_secure_site("https://unknown.example.invalid/", resolve)  # does not resolve
+
+
+def test_an_out_of_range_port_in_the_sign_in_address_is_a_refusal_not_a_crash():
+    # A malformed port in the profile is a refusal with a code, never an uncaught ValueError (audit, site_profiles).
+    with pytest.raises(sp.ProfileError) as refused:
+        sp.profile_from(
+            {
+                "name": "bank",
+                "host": "bank.example",
+                "login_url": "https://bank.example:99999/login",
+                "login_fields": {"username": "#u", "password": "#p", "submit": "#s"},
+                "allowed_paths": ["/"],
+                "port": 443,
+            }
+        )
+    assert refused.value.code == "bad_port"
+
+
+def test_a_candidate_url_with_a_malformed_port_is_not_permitted():
+    # The permit check fails closed on a port it cannot parse, instead of raising into the caller.
+    profile = sp.any_page_on("bank.example")
+    assert profile.permits("https://bank.example:99999/account") is False
+    assert profile.refusal_for("https://bank.example:99999/account") == "destination_not_allowed"

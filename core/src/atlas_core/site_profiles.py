@@ -38,10 +38,14 @@ class SiteProfile:
     port: int | None = None  # None means the scheme's standard port
 
     def permits(self, url: str) -> bool:
-        """True only for an allowed scheme, this exact host (no port), and a path under an allowed prefix."""
-        parts = urlsplit(url)
+        """True only for an allowed scheme, this exact host (no port), and a path under an allowed prefix. A port that cannot be parsed is refused."""
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return False
         expected = self.port or _default_port(parts.scheme)
-        if parts.scheme not in self.schemes or parts.hostname != self.host or parts.port not in (None, expected):
+        if parts.scheme not in self.schemes or parts.hostname != self.host or port not in (None, expected):
             return False
         return any(parts.path == p or parts.path.startswith(p.rstrip("/") + "/") or p == "/" for p in self.allowed_paths)
 
@@ -51,6 +55,14 @@ class SiteProfile:
 
 def _default_port(scheme: str) -> int | None:
     return {"https": 443, "http": 80}.get(scheme)
+
+
+def _url_port(url: str) -> int | None:
+    """The port named in a profile's own address; a port that cannot be parsed is a refusal with a code, not an exception."""
+    try:
+        return urlsplit(url).port
+    except ValueError:
+        raise ProfileError("bad_port") from None
 
 
 def profile_from(data: dict[str, Any]) -> SiteProfile:
@@ -75,9 +87,10 @@ def profile_from(data: dict[str, Any]) -> SiteProfile:
     if not isinstance(paths, list) or not paths or len(paths) > MAX_PATHS or not all(isinstance(p, str) and p.startswith("/") for p in paths):
         raise ProfileError("bad_allowed_paths")
     port = data.get("port")
+    login_port = _url_port(login_url)
     if port is not None and (not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= MAX_PORT):
         raise ProfileError("bad_port")
-    if port is not None and urlsplit(login_url).port != port:
+    if port is not None and login_port != port:
         raise ProfileError("login_url_not_on_port")
     return SiteProfile(name, host, login_url, dict(fields), tuple(paths), schemes, port)
 
