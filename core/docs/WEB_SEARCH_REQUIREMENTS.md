@@ -90,3 +90,34 @@ Open (not built, and why):
 - Speed, measured here on 5,000 synthetic text files (200,000 lines, direct search, no index): one word 0.73 s; two words 0.80 s; OR 0.85 s; a complex query with groups, exclusion, phrase and prefix 1.03 s. These are direct reads on every search (R19). They are not measured on PDF or Word files at this scale.
 - Robustness: the page shows at most 200 matching lines and always states the total. Before this change a common word returned 112,815 lines to one page.
 - Not changed: no index and no saved text (R19). Saved text for PDF and Word files would need an owner decision, because it stores data between searches.
+
+## Requirements added 20 Dec 2026: mail, sign-in, browser and desktop
+
+Status words: **Built** = code and tests exist in this repository. **Not verified** = not run on the owner's Mac or a real service.
+Every test here uses synthetic data only.
+
+**Owner decisions in this section that change earlier rules**
+- **D-1 (changes R19 and G-O18, for the Apple Mail connector only):** attachment text is searched and kept in an encrypted,
+  owner-only index on the owner's computer. Earlier rules said nothing is stored between searches (R19) and attachments are not
+  searched in ordinary Mail (`docs/ATTACHMENT_QUARANTINE.md`). Both now carry a note pointing here.
+- **D-2 (owner, 20 Dec):** the owner types passwords in a visible browser window. The app never stores a password.
+
+| ID | Requirement | Status | Evidence |
+|---|---|---|---|
+| R21 | Mail search: words are ANDed, `"phrases"` match exactly, `-word` excludes, whole words, case-insensitive, in sender, subject and body | Built | `src/atlas_core/mail_search.py`; `tests/test_mail_search.py` |
+| R22 | Mail sort by date, sender or subject; filter by date range, sender text and attachments | Built | `tests/test_mail_search.py` (sort and filter) |
+| R23 | Attachment text search for text, CSV and Word files; PDF when the PDF reader is installed; other files and unreadable files reported with a reason, never skipped | Built (D-1) | `mail_search.extract`; `tests/test_mail_search.py` |
+| R24 | Attachment text kept only encrypted (AES-256-GCM), one file per message bound to its id, owner-only, key from the owner's Keychain; a changed message is read again; delete removes it | Built, Keychain not verified (D-1) | `mail_search.AttachmentIndex`; `tests/test_mail_search.py` |
+| R25 | Drafts are kept inside Atlas, encrypted; nothing is written into Apple Mail's drafts | Built | `mail_compose.DraftStore`; `tests/test_mail_compose.py` |
+| R26 | Sending needs the owner's approval of the exact recipients, subject and body; it sends once; a changed message is refused; a repeat does not send again | Built (fake sender only) | `mail_compose.py`, `actions.py`; `tests/test_mail_compose.py`, `tests/test_mail_web.py` |
+| R27 | The mail connector is read only: its bridge refuses every write request; it serves on 127.0.0.1 with a token | Built | `mail_bridge.py`; `tests/test_mail_bridge.py` |
+| R28 | Mail pages on the local website (search, drafts, review, approved send) sit behind the sign-in token and the local-address check, and escape all text | Built | `tools/atlas_mail_web.py`; `tests/test_mail_web.py` |
+| R29 | Desktop connector lists app names and window titles only; it never reads window contents and never clicks or types | Built (macOS query not verified) | `desktop_bridge.py`; `tests/test_desktop_bridge.py`; `docs/DESKTOP_CONNECTOR.md` |
+| R30 | Browser sign-in: the owner signs in once in the visible window; the app keeps only the site's encrypted pass; sign-out deletes it; the password is never stored | Built (visible window not verified) | `site_sessions.py`; `tests/test_site_sessions.py` |
+| R31 | The site pass key is a random 256-bit key in the Keychain; with no Keychain nothing is saved (no plain-text fallback) | Built (real Keychain not verified) | `site_sessions.default_key`; `tests/test_site_sessions.py` |
+| R32 | Site profiles: the browser visits only the profile's host, port, scheme and allowed paths; `any_page_on(host)` allows every page on a signed-in host over https (443) and nothing else | Built | `site_profiles.py`; `tests/test_site_profiles.py` |
+| R33 | Public secure sites: `public_secure_site` accepts https on 443 to names resolving only to public addresses; private, loopback and link-local addresses are refused | Built, **not enabled** (needs the owner's search service and the two public-web gates) | `site_profiles.public_secure_site`; `tests/test_site_profiles.py` |
+| R34 | Web tasks: reads run first on public https pages only; every act (buy, book, apply, submit, send, upload, cancel, delete) is shown in one list with its exact payload; each is approved once; the run stops at the first failure | Built (fake executor only) | `web_task.py`; `tests/test_web_task.py` |
+
+**Not updated by this section:** the product requirements document (`docs/genesis/PRD.md`), the UI specification, and the
+acceptance register. Those are owned by the architect and the owner and need their review before they change.
