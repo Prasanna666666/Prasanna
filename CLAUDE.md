@@ -41,3 +41,8 @@
 - **Never wait on background runs.** Do not wait for, poll, or monitor long test runs or hosted CI. Start them, keep working on something else, and report their results when they arrive. If nothing else is available, report what is blocked and continue with the next item.
 
 - **Wakeups are for implementation, not CI checks (owner, 20 Dec 2026).** Scheduled wakeups continue implementation work; do not use them to poll CI. Check CI only when a result is needed for a decision, and report it once.
+
+## Owner rule (20 Dec 2026): do not call work unverified because of the Mac
+- Never write that a feature is "not verified" because it has not run on the Mac. The Mac run is for the final app only, and the owner has said so.
+- Report only what was actually run: the tests that passed here (name them and their counts), and any real service, real website or real device check that was actually attempted and failed or is still outstanding.
+- Do not add "Mac not verified" caveats to requirements, status or docs. Remove any that exist when you touch those lines.
