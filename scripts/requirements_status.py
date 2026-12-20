@@ -100,6 +100,9 @@ SHARED = {  # shared infrastructure imported by many rows' tests for fixtures; l
     "api",
     "records",
 }
+DROPPED_PLATFORM = {  # reads the owner's Mac sources through macOS APIs; the Mac app is dropped (20 Dec 2026), so an import is not product evidence
+    "macos_sources",
+}
 EXPLICIT = {
     "TRV-01": ["core/src/atlas_core/trip_compare.py"]
 }  # reached through the API route, not imported
@@ -109,7 +112,7 @@ def code_for(test: str, include_shared: bool = False) -> set[str]:
     """Modules a test file imports from atlas_core (not SHARED unless include_shared) or from core/tools."""
     src = (ROOT / test).read_text()
     out: set[str] = set()
-    skip = set() if include_shared else SHARED
+    skip = (set() if include_shared else SHARED) | DROPPED_PLATFORM
     for stmt in re.findall(
         r"^\s*from\s+atlas_core\s+import\s+\(?([^)\n]+(?:\n[^)\n]+)*?)\)?\s*$",
         src,
