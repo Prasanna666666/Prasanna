@@ -22,15 +22,19 @@ def interpreters() -> dict[str, str]:
 
 
 def collect(package: str, python: str) -> dict[str, int]:
-    out = subprocess.run(
+    done = subprocess.run(
         [python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
         cwd=ROOT / package,
         capture_output=True,
         text=True,
         check=False,
-    ).stdout
+    )
+    if done.returncode != 0:  # a collection error must not print as zero tests
+        raise SystemExit(
+            f"Test collection failed for {package} (pytest exit {done.returncode}); no inventory was printed."
+        )
     files: collections.Counter[str] = collections.Counter()
-    for line in out.splitlines():
+    for line in done.stdout.splitlines():
         if "::" in line:
             files[line.split("::")[0]] += 1
     return dict(sorted(files.items()))

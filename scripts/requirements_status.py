@@ -175,7 +175,12 @@ def main(argv: list[str]) -> int:
         if bad:
             print("\n".join(bad))
             return 1
-        new = text.replace(current.group(0), block) if current else text
+        if not current:  # never report success for a counts block that was not written
+            print(
+                "docs/REQUIREMENTS.md has no counts block: the counts:start and counts:end markers are missing."
+            )
+            return 1
+        new = text.replace(current.group(0), block)
         DOC.write_text(new)
         print(counts_block(found))
         return 0

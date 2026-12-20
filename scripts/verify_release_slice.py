@@ -71,7 +71,11 @@ def _verify_contract_merge() -> int:
         load("atlas-contracts.schema.json"),
         load("atlas-contracts.1.1.delta.schema.json"),
     )
-    assert contracts.build_1_1(base, delta) == load("atlas-contracts.1.1.schema.json")
+    # An explicit check, not an assert: `python -O` removes asserts, and a removed check would report a pass.
+    if contracts.build_1_1(base, delta) != load("atlas-contracts.1.1.schema.json"):
+        raise RuntimeError(
+            "The contract merge does not reproduce atlas-contracts.1.1.schema.json."
+        )
     return 1
 
 
