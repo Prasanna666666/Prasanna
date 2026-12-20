@@ -109,3 +109,15 @@ def test_a_damaged_pdf_is_reported_not_guessed(tmp_path):
     (tmp_path / "broken.pdf").write_bytes(b"%PDF-1.4 boiler service but not a real file")
     result = search(tmp_path, "boiler")
     assert "broken.pdf" in result.unreadable and not result.hits
+
+
+def test_word_text_is_searched_per_paragraph_and_a_damaged_file_is_reported(tmp_path):
+    docx = pytest.importorskip("docx")
+    document = docx.Document()
+    document.add_paragraph("Quarterly agreement starts 1 April.")
+    document.add_paragraph("Boiler service visit booked for 14 March.")
+    document.save(str(tmp_path / "plan.docx"))
+    (tmp_path / "damaged.docx").write_bytes(b"not a zip archive, boiler service")
+    result = search(tmp_path, "boiler service")
+    assert [(h.file, h.line, h.where) for h in result.hits] == [("plan.docx", 2, "paragraph")]
+    assert "damaged.docx" in result.unreadable

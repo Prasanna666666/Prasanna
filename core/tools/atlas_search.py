@@ -6,7 +6,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ALLOWED = (".txt", ".md", ".pdf")
+ALLOWED = (".txt", ".md", ".pdf", ".docx")
+MAX_WORD_XML_BYTES = 50 * 1024 * 1024  # uncompressed size limit for the document text (guards against zip bombs)
+WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_QUERY_CHARS = 300
 
@@ -49,16 +51,46 @@ def _pdf_pages(path: Path) -> list[str]:
     return [page.extract_text() or "" for page in reader.pages]
 
 
+def _docx_paragraphs(path: Path) -> list[str]:
+    """The text of each paragraph of a Word document (word/document.xml). Raises if the file is not a readable .docx."""
+    import zipfile
+
+    from defusedxml import ElementTree
+
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("word/document.xml")
+        if info.file_size > MAX_WORD_XML_BYTES:
+            raise ValueError("too large")
+        root = ElementTree.fromstring(archive.read("word/document.xml"))
+    return ["".join(t.text or "" for t in para.iter(WORD_NS + "t")) for para in root.iter(WORD_NS + "p")]
+
+
+def _docx_units(path: Path) -> list[tuple[int, str, str]] | None:
+    try:
+        paragraphs = _docx_paragraphs(path)
+    except Exception:  # noqa: BLE001  (a damaged or encrypted Word file is reported, never guessed)
+        return None
+    units = [(n, text, "paragraph") for n, text in enumerate(paragraphs, start=1) if text.strip()]
+    return units or None
+
+
+def _pdf_units(path: Path) -> list[tuple[int, str, str]] | None:
+    try:
+        pages = _pdf_pages(path)
+    except Exception:  # noqa: BLE001  (an unreadable PDF is reported, never guessed)
+        return None
+    if not any(p.strip() for p in pages):
+        return None  # no text layer: a scan is not searched
+    return [(n, line, "page") for n, page in enumerate(pages, start=1) for line in page.splitlines()]
+
+
 def _text_units(path: Path) -> list[tuple[int, str, str]] | None:
     """(number, line, kind) for every line of a readable file, or None if it cannot be read as text."""
-    if path.suffix.lower() == ".pdf":
-        try:
-            pages = _pdf_pages(path)
-        except Exception:  # noqa: BLE001  (an unreadable PDF is reported, never guessed)
-            return None
-        if not any(p.strip() for p in pages):
-            return None  # no text layer: a scan is not searched
-        return [(n, line, "page") for n, page in enumerate(pages, start=1) for line in page.splitlines()]
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
+        return _docx_units(path)
+    if suffix == ".pdf":
+        return _pdf_units(path)
     try:
         text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:

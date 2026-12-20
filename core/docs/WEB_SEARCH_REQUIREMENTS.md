@@ -6,7 +6,7 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 - R1. Runs on this machine only, bound to 127.0.0.1. Refuses requests whose Host is not localhost.
 - R2. Requires the one-time sign-in token printed at start; a request without the cookie is refused.
 - R3. Searches the owner's own document folder. No AI model, no network access, no cloud.
-- R4. Supported files: `.txt` and `.md` (UTF-8), and `.pdf` with a text layer (searched per page; results give the page number). A PDF with no text layer (a scan) is reported as unreadable. Word (`.docx`) is not searched yet.
+- R4. Supported files: `.txt` and `.md` (UTF-8), and `.pdf` with a text layer (searched per page; results give the page number). A PDF with no text layer (a scan) is reported as unreadable. `.docx` (Word): searched per paragraph (results give the paragraph number); a damaged or encrypted file is reported as unreadable.
 
 ## Search behaviour
 - R5. Case-insensitive; Unicode-aware (casefold), so accents and non-Latin text match their own words.
@@ -30,7 +30,7 @@ Status: working requirements for the local website (`tools/atlas_web.py`). Not p
 - R19. Nothing is stored between searches except the files themselves: no index, no cache.
 
 ## Non-goals (for now)
-- Semantic or fuzzy matching; answering questions; scanned PDFs (OCR); Word text; ranking by relevance.
+- Semantic or fuzzy matching; answering questions; scanned PDFs (OCR); ranking by relevance.
 
 ## Speed
 - R20. Search time grows with the total size of the text files. Measured (this machine, Linux, two-word query, 60-line files): 100 files / 0.3 MB: 5 ms; 1,000 files / 2.8 MB: 47 ms; 5,000 files / 14 MB: 238 ms. Not measured: other machines, PDF and Word.
