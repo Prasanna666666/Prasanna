@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from test_first_use_workflow import _api
 from test_operations_api import OpsWorld
 
@@ -80,6 +81,10 @@ def test_a_withdrawal_during_reveal_hides_even_the_original_path(tmp_path, monke
         world.close()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="OPEN (AUDIT_2026-12-20 finding): the verifier checks figures and dates only; a status claim ('is paid') that the source contradicts is delivered",
+)
 def test_signed_ask_does_not_confirm_paid_status_from_a_same_amount_unpaid_invoice(tmp_path):
     world = OpsWorld(tmp_path)
     try:
@@ -109,5 +114,6 @@ def test_signed_ask_does_not_confirm_paid_status_from_a_same_amount_unpaid_invoi
         assert result["verification"]["status"] == "partially_verified"
         assert result["verification"]["unproven_figures"] == []
         assert result["citations"] and "partial_work" in result["limitations"]
+        assert "is paid" not in result["answer"]  # the source says 'unpaid'; this fails until the status claim is verified
     finally:
         world.close()
