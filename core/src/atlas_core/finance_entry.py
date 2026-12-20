@@ -43,5 +43,5 @@ def _record(body: dict[str, Any], today: date) -> Record:
         recorded_money(amount)  # independently refuse an unrepresentable transaction before staging anything
         fields = {"amount": body["amount"], "currency": body["currency"], "kind": body["kind"], "category": category, "merchant": merchant}
         return Record(body["id"], MONEY_DOMAIN, day.isoformat(), merchant, fields)
-    except ValueError:
+    except (KeyError, TypeError, ValueError, ArithmeticError):  # decimal.InvalidOperation ("abc", "NaN") is an ArithmeticError, not a ValueError
         raise CoreError("invalid_request") from None

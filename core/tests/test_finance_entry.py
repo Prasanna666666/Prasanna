@@ -1,12 +1,14 @@
 """Owner-entered Finance rows are exact, local, encrypted and bound to consent at commit."""
 
 import json
+from datetime import date
 
 import pytest
 from conftest import KEY
 from test_domains import DomainWorld
 
 from atlas_core.api import Request
+from atlas_core.errors import CoreError
 from atlas_core.identity import sign_request
 from atlas_core.recordstore import RecordStore, StoredRecords
 
@@ -542,3 +544,14 @@ def test_regional_civil_days_and_exact_currencies_survive_signed_local_roundtrip
     status, shown = send(world, core, "/v1/finance/summary")
     assert status == 200
     assert {(row["currency"], row["expense"]) for row in shown["cash_flow"]} == {("INR", "12.345678"), ("EUR", "12.345678")}
+
+
+def test_a_non_numeric_amount_is_refused_as_invalid_request_not_as_a_decimal_error():
+    # The API checks the amount pattern first; the core must refuse on its own too (defence in depth).
+    from atlas_core.finance_entry import owner_finance_entry
+
+    body = {"id": "x", "date": "2026-12-01", "amount": "abc", "currency": "GBP", "kind": "expense", "category": "food", "description": "shop"}
+    for amount in ("abc", "NaN", "Infinity"):
+        with pytest.raises(CoreError) as refused:
+            owner_finance_entry(None, {**body, "amount": amount}, today=date(2026, 12, 20), commit_if_permitted=lambda _: True)
+        assert refused.value.code == "invalid_request"
