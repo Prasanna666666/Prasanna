@@ -23,7 +23,9 @@ The method was introduced in the Stage 2 foundation commit `8fc495e` and was tes
 ## Stage 4: storage, keys and recovery (UC-L15, UC-L18, UC-040, UC-044, UC-046; G-O02, G-O05)
 Design: `ADR_STORAGE_KEYS.md` (proposed). Code: `backup.py`, `storage.py`, `launchagent.py` (not in repo since 20 Dec 2026), `host.KeychainLocked`, `serve.EXIT_NEEDS_SIGNIN`, `CoreLauncher.swift` (not in repo since 20 Dec 2026).
 
-| Exit evidence (roadmap §11) | Status | Tests | Not done |
+Requirement status is not the MET-L column. `docs/REQUIREMENTS.md` is the source of truth: UC-L15, UC-L18, UC-040 and UC-044 are **Not built**, and UC-046 is **Dropped** with the Mac app (20 Dec 2026). MET-L means that the listed synthetic tests pass in the 2026-11-25 snapshot; it is not an acceptance claim.
+
+| Exit evidence (roadmap §11) | Test evidence (synthetic) | Tests | Not done |
 |---|---|---|---|
 | Storage / encryption / key-boundary ADR | engineering design specified | `ADR_STORAGE_KEYS.md` and exact key/backup inventory checks | Architect and target-device acceptance still pending. No owner destination/policy is asserted. |
 | Integrity-checked backup and restore | MET-L | `test_backup.py::test_a_backup_verifies_holds_only_what_cannot_be_rebuilt_and_leaks_no_plaintext`, `::test_a_corrupted_truncated_missing_or_tampered_backup_is_refused_with_a_code`, `::test_the_restore_drill_a_replacement_mac_gets_its_tasks_back_but_no_grant_and_the_index_is_rebuilt`, `::test_a_restore_goes_only_into_an_empty_place_and_a_failure_leaves_nothing_behind`, `::test_a_damaged_backup_is_never_restored_even_partly` | a schedule, a destination choice and an in-app control (the command line `python -m atlas_core.maintenance backup|verify|drill|restore` exists, tested through its keys seam); an open-format export beyond the backup folder; the Core identity key and device list are not backed up, so devices pair again after a restore |
