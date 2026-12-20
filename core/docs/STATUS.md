@@ -1,7 +1,7 @@
 # Status counts
 
-Latest commit: `f2080b76` Status: record the photo index and label tests against 16dff7dc in the register; regenerat
-Generated: 2026-12-20 07:30 UTC by `scripts/status_counts.py` (run after every commit).
+These counts describe the tree this file is committed in (every change up to and including this commit).
+Regenerate with `python3 scripts/status_counts.py` before each commit. Commit history: `git log -- core/docs/STATUS.md`.
 
 | Count | Number | Note |
 |---|---:|---|

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,15 +82,13 @@ def full_suite_last() -> str:
 
 
 def main() -> None:
-    commit = git("rev-parse", "--short", "HEAD")
-    subject = git("log", "-1", "--format=%s")[:90]
     criteria_total, criteria_in = register()
     passed, failed, skipped = website_results()
     lines = [
         "# Status counts",
         "",
-        f"Latest commit: `{commit}` {subject}",
-        f"Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')} by `scripts/status_counts.py` (run after every commit).",
+        "These counts describe the tree this file is committed in (every change up to and including this commit).",
+        "Regenerate with `python3 scripts/status_counts.py` before each commit. Commit history: `git log -- core/docs/STATUS.md`.",
         "",
         "| Count | Number | Note |",
         "|---|---:|---|",
