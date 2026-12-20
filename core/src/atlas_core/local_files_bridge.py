@@ -9,6 +9,7 @@ Hidden files and folders, symbolic links and anything outside the folder are nev
 
 from __future__ import annotations
 
+import os
 import secrets
 import threading
 from datetime import UTC, datetime
@@ -38,23 +39,27 @@ class LocalFilesBridge:
         self._server.server_close()
 
     def listing(self) -> dict:
+        """Names, sizes and dates under the folder. os.walk does not descend into symlinked folders (Python 3.11 and 3.12
+        follow them under rglob), and hidden folders and files and symlinks are skipped, so nothing outside is listed."""
         files: list[dict[str, Any]] = []
         truncated = False
-        for path in sorted(self.folder.rglob("*")):
-            relative = path.relative_to(self.folder)
-            if any(part.startswith(".") for part in relative.parts) or path.is_symlink() or not path.is_file():
-                continue
-            if len(files) >= MAX_FILES:
-                truncated = True
-                break
-            stat = path.stat()
-            files.append(
-                {
-                    "name": relative.as_posix(),
-                    "size": stat.st_size,
-                    "modified": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(timespec="seconds"),
-                }
-            )
+        for current, folders, names in os.walk(self.folder, followlinks=False):
+            folders[:] = sorted(d for d in folders if not d.startswith(".") and not (Path(current) / d).is_symlink())
+            for name in sorted(names):
+                path = Path(current) / name
+                if name.startswith(".") or path.is_symlink() or not path.is_file():
+                    continue
+                if len(files) >= MAX_FILES:
+                    truncated = True
+                    return {"files": files, "truncated": truncated}
+                stat = path.stat()
+                files.append(
+                    {
+                        "name": path.relative_to(self.folder).as_posix(),
+                        "size": stat.st_size,
+                        "modified": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(timespec="seconds"),
+                    }
+                )
         return {"files": files, "truncated": truncated}
 
 

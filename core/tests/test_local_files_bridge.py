@@ -54,3 +54,15 @@ def test_the_bridge_listens_on_loopback_only(bridge):
 def test_the_catalogue_offers_the_chosen_folder_as_a_read_only_connector():
     entry = catalogue()["local_files"]
     assert entry.read_scopes == ("files",) and entry.writes == ()
+
+
+def test_a_symlinked_folder_pointing_outside_is_never_listed(tmp_path):
+    folder = tmp_path / "chosen"
+    outside = tmp_path / "elsewhere"
+    folder.mkdir()
+    outside.mkdir()
+    (outside / "private-name.txt").write_text("outside", encoding="utf-8")
+    (folder / "inside.txt").write_text("inside", encoding="utf-8")
+    (folder / "linked").symlink_to(outside, target_is_directory=True)
+    listed = LocalFilesBridge(folder).listing()
+    assert [f["name"] for f in listed["files"]] == ["inside.txt"]
