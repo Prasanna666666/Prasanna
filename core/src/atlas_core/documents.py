@@ -675,6 +675,7 @@ class IndexStore:
 
 
 class DocumentIndex(IndexStore):
+    result_limit = RESULT_LIMIT  # PRD-Q09: a search returns at most this many passages; the retrieval reports when it hit the limit
     """The encrypted, restart-safe index of one designated folder. Every document's state change (and its text) commits as ONE transaction, so a crash leaves each document
     either as it was or fully in its new state; re-running any step is harmless (same bytes -> same result)."""
 

@@ -163,6 +163,7 @@ class Retrieved:
     passages: list[dict[str, Any]]
     excluded_sensitive: int = 0  # items left out because they are more sensitive than the grant covers
     searched_types: tuple[str, ...] = ()
+    capped_types: tuple[str, ...] = ()  # PRD-Q09: source types whose search returned its full result limit, so more may exist and were not read
 
 
 class GatedRetrieval:
@@ -186,6 +187,7 @@ class GatedRetrieval:
         out: list[dict[str, Any]] = []
         excluded = 0
         searched: list[str] = []
+        capped: list[str] = []
         types = token.permitted if only is None else token.permitted.intersection({only})
         for source_type in sorted(types):
             if stopped is not None and stopped():
@@ -197,17 +199,22 @@ class GatedRetrieval:
                     raise PermissionRevoked(denied)
             if not token.allows(source_type, moment):
                 continue
+            returned = 0
             for passage in retriever.search(source_type, query):
                 if stopped is not None and stopped():
                     break
                 if (only is not None and passage["evidence"]["source_type"] != only) or not token.allows(passage["evidence"]["source_type"], moment):
                     raise PolicyViolation("retriever_returned_denied_source")
+                returned += 1
                 if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), moment):
                     excluded += 1
                     continue
                 out.append(passage)
+            limit = getattr(retriever, "result_limit", None)
+            if limit is not None and returned >= limit:
+                capped.append(source_type)
             searched.append(source_type)
-        return Retrieved(out, excluded, tuple(searched))
+        return Retrieved(out, excluded, tuple(searched), tuple(capped))
 
 
 class ContextBuilder:

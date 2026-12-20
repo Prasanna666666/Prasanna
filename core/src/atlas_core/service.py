@@ -784,7 +784,11 @@ class TaskService:
         binding = {
             t: list(g) for t, g in token.grants.items()
         }  # the grant (identity, ceiling) this material was retrieved under: kept with it, never overwritten
-        coverage = build_coverage(result.searched_types, {}, d.clock()) if "watched_review" in prior else self._retrieval_coverage(token, result.searched_types)
+        coverage = (
+            build_coverage(result.searched_types, {}, d.clock())
+            if "watched_review" in prior
+            else self._retrieval_coverage(token, result.searched_types, result.capped_types)
+        )
         self._commit_restricted(
             binding,
             set(result.searched_types) | {p["evidence"]["source_type"] for p in result.passages},
@@ -919,7 +923,7 @@ class TaskService:
             raise CoreError("not_found")
         return {"task_id": task_id, "state": record["state"], "specialists": rows}
 
-    def _retrieval_coverage(self, token: PermitToken, types: tuple[str, ...]) -> dict[str, Any]:
+    def _retrieval_coverage(self, token: PermitToken, types: tuple[str, ...], capped: tuple[str, ...] = ()) -> dict[str, Any]:
         d = self._d
 
         def guarded(source_type: str) -> CoverageProvider:
@@ -927,7 +931,10 @@ class TaskService:
                 permitted, denied = d.policy.revalidate(token, d.clock())
                 if source_type not in permitted or denied:
                     raise PermissionRevoked(denied)
-                return d.coverage[source_type]()
+                report = dict(d.coverage[source_type]())
+                if source_type in capped:  # PRD-Q09: this search hit its result limit, so the source is reported partial, never complete
+                    report["coverage_limited"] = True
+                return report
 
             return read
 
