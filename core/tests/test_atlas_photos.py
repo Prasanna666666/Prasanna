@@ -174,3 +174,17 @@ def test_complex_text_queries_phrases_exclusions_and_whole_words():
     assert matches('"exact phrase" -x', "exact phrase here")  # -x excludes the word x, not the letters inside "exact"
     assert matches("beach holiday", "beach_holiday.jpg")  # file names split at punctuation
     assert not matches("serv", "service")  # whole words: a fragment is not a match
+
+
+def test_place_comes_from_the_gps_tag_offline_and_can_be_searched(tmp_path):
+    pytest.importorskip("geonamescache")
+    from atlas_photos import search
+
+    exif = Image.Exif()
+    exif[0x8825] = {1: "N", 2: (52.0, 22.0, 3.6), 3: "E", 4: (4.0, 54.0, 15.6)}
+    Image.new("RGB", (8, 8), (1, 2, 3)).save(tmp_path / "canal.jpg", "JPEG", exif=exif.tobytes())
+    make_photo(tmp_path / "no_gps.jpg")
+    places = {p.file: p.place for p in search(tmp_path).photos}
+    assert places["canal.jpg"].startswith("Amsterdam") and places["no_gps.jpg"] == ""
+    assert [p.file for p in search(tmp_path, place_query="amsterdam").photos] == ["canal.jpg"]
+    assert search(tmp_path, place_query="paris").photos == []

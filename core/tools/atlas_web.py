@@ -103,7 +103,7 @@ def render_photos(site, query: dict) -> bytes:
         return query.get(key, [""])[0].strip()[:20]
 
     filters = {"since": first("since"), "until": first("until"), "kind": first("kind")}
-    result = photo_search(site.docs, first("q"), **filters)
+    result = photo_search(site.docs, first("q"), place_query=first("place"), **filters)
     if first("text"):
         found = fast_text_search(site.docs, first("text"), save=site.save_topics, **filters)
         result.photos = [p for p in result.photos if p.file in {f.file for f in found}]
@@ -114,7 +114,7 @@ def render_photos(site, query: dict) -> bytes:
     for album, photos in photo_albums(result.photos).items():
         cards = "".join(
             f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"
-            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.taken[:10])} · {html.escape(p.kind)}</small></figcaption></figure>"
+            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.taken[:10])} · {html.escape(p.kind)}{' · ' + html.escape(p.place) if p.place else ''}</small></figcaption></figure>"
             for p in photos
         )
         sections.append(f"<h2>{html.escape(album or 'Top folder')}</h2><div class='grid'>{cards}</div>")
@@ -135,6 +135,7 @@ def render_photos(site, query: dict) -> bytes:
         "img{width:100%;height:auto;object-fit:cover}</style></head><body>"
         "<h1>Photos</h1><p><em>Finds photos by file name and date, and by words written inside them. Nothing a picture shows is recognised yet.</em></p>"
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name'>"
+        f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"
         f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture'>"
         f"<input name='what' value='{html.escape(first('what'))}' aria-label='What the picture shows' placeholder='What it shows (ranked guess)'>"
         f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'>"

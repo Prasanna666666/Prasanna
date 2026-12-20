@@ -35,6 +35,54 @@ def _ocr_lines(path: Path) -> list[str]:
     return [row[1] for row in (found or [])]
 
 
+GPS_IFD = 0x8825
+GPS_LAT, GPS_LAT_REF, GPS_LON, GPS_LON_REF = 2, 1, 4, 3  # EXIF GPS tag numbers
+MAX_LAT, MAX_LON = 90, 180
+MIN_CITY_POPULATION = 1000
+
+
+def _dms(value, ref) -> float | None:
+    """Degrees, minutes, seconds (EXIF rationals) with a hemisphere letter, to signed decimal degrees."""
+    try:
+        degrees = sum(float(part) / (60**i) for i, part in enumerate(value))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return -degrees if str(ref).upper() in ("S", "W") else degrees
+
+
+def _gps(path: Path) -> tuple[float, float] | None:
+    """The GPS position stored in the photo's EXIF data, if any."""
+    with Image.open(path) as image:
+        gps = image.getexif().get_ifd(GPS_IFD)
+    if not gps or GPS_LAT not in gps or GPS_LON not in gps:
+        return None
+    lat, lon = _dms(gps[GPS_LAT], gps.get(GPS_LAT_REF)), _dms(gps[GPS_LON], gps.get(GPS_LON_REF))
+    if lat is None or lon is None or not (-MAX_LAT <= lat <= MAX_LAT and -MAX_LON <= lon <= MAX_LON):
+        return None
+    return lat, lon
+
+
+@functools.lru_cache(maxsize=1)
+def _cities():
+    import numpy as np
+    from geonamescache import GeonamesCache
+
+    cities = [c for c in GeonamesCache().get_cities().values() if c["population"] >= MIN_CITY_POPULATION]
+    names = [f"{c['name']}, {c['countrycode']}" for c in cities]
+    coords = np.radians(np.asarray([[c["latitude"], c["longitude"]] for c in cities]))
+    return names, coords
+
+
+def place_name(lat: float, lon: float) -> str:
+    """The nearest city with population of at least 1,000 (offline, from the bundled city list). Approximate, not an address."""
+    import numpy as np
+
+    names, coords = _cities()
+    target = np.radians([lat, lon])
+    a = np.sin((coords[:, 0] - target[0]) / 2) ** 2 + np.cos(target[0]) * np.cos(coords[:, 0]) * np.sin((coords[:, 1] - target[1]) / 2) ** 2
+    return names[int(np.argmin(a))]
+
+
 @dataclass
 class Photo:
     file: str
@@ -43,6 +91,7 @@ class Photo:
     kind: str  # file type, e.g. "jpeg"
     size_bytes: int
     album: str  # the folder the photo is in ("" for the top folder)
+    place: str  # nearest city from the GPS position in the photo ("" if none)
     digest: str  # SHA-256 of the bytes: equal digests are duplicates
 
 
@@ -79,7 +128,7 @@ def _taken(path: Path) -> tuple[str, str, str]:
     return datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(timespec="seconds"), "file", kind
 
 
-def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "", text: str = "") -> PhotoResult:
+def search(folder: Path, query: str = "", since: str = "", until: str = "", kind: str = "", text: str = "", place_query: str = "") -> PhotoResult:
     """Photos whose name contains every word of `query`, dated between `since` and `until` (ISO dates, inclusive), of file type `kind`."""
     if len(query) > MAX_QUERY_CHARS:
         return PhotoResult("refused", [], [], [])
@@ -104,7 +153,11 @@ def search(folder: Path, query: str = "", since: str = "", until: str = "", kind
             if not any(all(w in line.casefold() for w in words_in_picture) for line in lines):
                 continue
         album = str(Path(rel).parent) if Path(rel).parent != Path(".") else ""
-        result.photos.append(Photo(rel, taken, source, file_kind, path.stat().st_size, album, hashlib.sha256(path.read_bytes()).hexdigest()))
+        position = _gps(path)
+        place = place_name(*position) if position else ""
+        if place_query and not matches(place_query, place):
+            continue
+        result.photos.append(Photo(rel, taken, source, file_kind, path.stat().st_size, album, place, hashlib.sha256(path.read_bytes()).hexdigest()))
     result.photos.sort(key=lambda p: (p.taken, p.file), reverse=True)
     if result.photos:
         result.state = "results"
