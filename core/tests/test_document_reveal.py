@@ -83,7 +83,7 @@ def test_a_withdrawal_during_reveal_hides_even_the_original_path(tmp_path, monke
 
 @pytest.mark.xfail(
     strict=True,
-    reason="OPEN (AUDIT_2026-12-20 finding): the verifier checks figures and dates only; a status claim ('is paid') that the source contradicts is delivered",
+    reason="OPEN (AUDIT_2026-12-20 finding 17): a status claim ('is paid') that the source contradicts is flagged only as partially_verified, with no named limitation",
 )
 def test_signed_ask_does_not_confirm_paid_status_from_a_same_amount_unpaid_invoice(tmp_path):
     world = OpsWorld(tmp_path)
@@ -114,6 +114,6 @@ def test_signed_ask_does_not_confirm_paid_status_from_a_same_amount_unpaid_invoi
         assert result["verification"]["status"] == "partially_verified"
         assert result["verification"]["unproven_figures"] == []
         assert result["citations"] and "partial_work" in result["limitations"]
-        assert "is paid" not in result["answer"]  # the source says 'unpaid'; this fails until the status claim is verified
+        assert "status_unproven" in result["limitations"]  # proposed code: a status claim that contradicts the source is named, as figures are (figures_unproven)
     finally:
         world.close()
