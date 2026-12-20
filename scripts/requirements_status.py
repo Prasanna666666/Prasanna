@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "REQUIREMENTS.md"
 STATUSES = ["Built", "Partly built", "Not built", "Blocked", "Dropped"]
-ROW = re.compile(r"^\|\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*$", re.M)
+ROW = re.compile(r"^\|\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*$", re.M)
 START, END = "<!-- counts:start -->", "<!-- counts:end -->"
 EVIDENCE = re.compile(r"`(core/tests/[\w./-]+\.py)`")
 
@@ -24,8 +24,8 @@ EVIDENCE = re.compile(r"`(core/tests/[\w./-]+\.py)`")
 def rows(text: str) -> list[dict]:
     found = []
     for m in ROW.finditer(text):
-        rid, category, requirement, status, evidence, notes = m.groups()
-        found.append({"id": rid, "category": category.strip(), "status": status.strip(), "evidence": EVIDENCE.findall(evidence), "notes": notes})
+        rid, category, requirement, source, status, evidence, notes = m.groups()
+        found.append({"id": rid, "category": category.strip(), "status": status.strip(), "source": source.strip(), "evidence": EVIDENCE.findall(evidence), "notes": notes})
     return found
 
 
