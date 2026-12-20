@@ -23,7 +23,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Actions, connectors and agents | 45 | 29 | 0 | 14 | 2 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
-| Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
+| Mail, calendar and communication | 13 | 10 | 0 | 2 | 1 | 0 |
 | Model and inference | 3 | 1 | 0 | 2 | 0 | 0 |
 | Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 18 | 0 | 16 | 4 | 4 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **127** | **1** | **59** | **18** | **6** |
+| **All** | **211** | **128** | **1** | **58** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **127** of 205.
+In scope (excluding Dropped): **205**. Built: **128** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -73,7 +73,7 @@ In scope (excluding Dropped): **205**. Built: **127** of 205.
 | MAIL-09 | Mail, calendar and communication | Gmail connection | Feature requirement (built and tested here) | Blocked |  | Needs a Google OAuth client ID from the owner |
 | UC-047 | Mail, calendar and communication | Distinguish the stored sender from quoted or forwarded text; never attribute a quoted instruction to the current sender. | Use cases (use-case register) | Not built |  |  |
 | UC-024 | Mail, calendar and communication | Remember owner-approved dates and preferences, prepare messages and track commitments without sending. | Use cases (use-case register) | Not built |  |  |
-| UC-049 | Mail, calendar and communication | Treat calendar invite title, description, attendees and links as untrusted; they cannot trigger external actions or policy changes. | Use cases (use-case register) | Not built |  |  |
+| UC-049 | Mail, calendar and communication | Treat calendar invite title, description, attendees and links as untrusted; they cannot trigger external actions or policy changes. | Use cases (use-case register) | Built | `core/tests/test_calendar_injection.py` code: `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/macos_sources.py`, `core/src/atlas_core/egress.py` | Calendar invite text is fenced as untrusted data in the model prompt; a hostile invite causes no send, erase, link fetch, grant change or approval, and an approval id written into it is refused (test_calendar_injection.py, 5 passed). |
 | CAL-01 | Mail, calendar and communication | Read the owner's agenda and plan around it; create the owner's own calendar events without approval. | Owner inventory (20 Dec 2026); PRD §3.3 | Built | `core/tests/test_calendar_plan.py`; `core/tests/test_actions.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/calendar_plan.py`, `core/src/atlas_core/records.py`, `core/src/atlas_core/native_calendar_block.py`, `core/src/atlas_core/wall_time.py` | The agenda is the website's own calendar records; free windows are planned from them with no Apple source (test_calendar_plan.py: atlas_only basis, incomplete data never read as free). The owner creates their own calendar events without approval (test_actions.py). Native Apple reading is part of the dropped Mac app (MAC-DROP-02) and is not in this row. |
 
 ### Actions, connectors and agents
