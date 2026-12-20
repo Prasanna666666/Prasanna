@@ -18,12 +18,14 @@ Page text is returned as UNTRUSTED text with its provenance; any instruction in 
 "asks for" can only be proposed as untrusted content, which the gateway refuses outright. Destinations are public https hosts the owner
 has allowed; a redirect to anywhere else ends the workflow.
 
-The real engine (`browser_engine.py`, Playwright in a worker) reads pages only: its `fill` and `press` refuse with
-`interaction_not_available` until they are built and tested. `FakeBrowser` serves synthetic pages in tests. See docs/BROWSER_ACTIONS.md.
+The real engine (`browser_engine.py`, Playwright Chromium in a worker) runs fill, press and sign-in. A page's own requests can still
+only read: the one POST allowed is the navigation of an approved press, to an allowed host. `FakeBrowser` serves synthetic pages in
+unit tests. See docs/BROWSER_ACTIONS.md.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -72,13 +74,22 @@ class WorkflowResult:
     suggestions_refused: int = 0
 
 
-def _browser_host(url: str, allowed: frozenset[str], is_public: Callable[[str], bool]) -> str | None:
+def _browser_host(url: str, allowed: frozenset[str], is_public: Callable[[str], bool], schemes: frozenset[str] = frozenset({"https"})) -> str | None:
+    """The host of an allowed destination, or None. Production uses https on the default port only; a test may allow http on a
+    local address (`schemes`), and then any port."""
     if not isinstance(url, str) or not 1 <= len(url) <= MAX_BROWSER_URL_LENGTH or any(char.isspace() or not char.isprintable() for char in url):
         return None
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
-        if parts.scheme != "https" or host not in allowed or parts.port not in (None, 443) or parts.username is not None or parts.password is not None:
+        default_port = parts.scheme == "https" and parts.port in (None, 443)
+        if (
+            parts.scheme not in schemes
+            or host not in allowed
+            or not (default_port or parts.scheme != "https")
+            or parts.username is not None
+            or parts.password is not None
+        ):
             return None
     except ValueError:
         return None
@@ -89,6 +100,7 @@ def _validate_workflow(  # noqa: PLR0911 - one return per refusal
     steps: Iterable[tuple[str, ...]],
     allowed_hosts: frozenset[str],
     is_public: Callable[[str], bool],
+    schemes: frozenset[str] = frozenset({"https"}),
 ) -> tuple[list[tuple[str, str, str]], WorkflowResult | None]:
     """Checks every step before the first one runs. Steps: open, fill, press, sign_in (see module docstring)."""
     selected = list(islice(steps, MAX_STEPS + 1))
@@ -103,7 +115,7 @@ def _validate_workflow(  # noqa: PLR0911 - one return per refusal
         if kind == "open":
             if len(step) != OPEN_STEP_FIELDS or not isinstance(step[1], str):
                 return [], WorkflowResult("failed", "unknown_step")
-            if _browser_host(step[1], allowed_hosts, is_public) is None:
+            if _browser_host(step[1], allowed_hosts, is_public, schemes) is None:
                 return [], WorkflowResult("blocked", "destination_not_allowed")
             checked.append(("open", step[1], ""))
             page_open = True
@@ -135,13 +147,14 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
     checkpoint: Callable[[], None] = lambda: None,
     session: BrowserSession | None = None,
     approvals: Mapping[int, str] | None = None,
+    schemes: frozenset[str] = frozenset({"https"}),
 ) -> WorkflowResult:
     """Steps: ("open", url), ("fill", field, value), ("press", control), ("sign_in", account).
     `press` and `sign_in` are actions with an approval for the exact payload: without the approval id for that step the
     workflow stops with `needs_approval` and the pending approval to show the owner. Anything else is refused.
     Page text and its suggestions are untrusted: a suggestion is proposed as untrusted content and therefore refused."""
     checkpoint()
-    checked, refused = _validate_workflow(steps, allowed_hosts, is_public)
+    checked, refused = _validate_workflow(steps, allowed_hosts, is_public, schemes)
     if refused is not None:
         return refused
     if session is None and any(kind in ("press", "sign_in") for kind, _, _ in checked):
@@ -154,10 +167,11 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
         checkpoint()
         if kind == "open":
             count += 1
+            session.fields = {}  # what was typed belongs to the page it was typed on
             host = urlsplit(first).hostname or ""
             final, text = browser.open(first)
             checkpoint()
-            if _browser_host(final, frozenset({host}), is_public) is None:
+            if _browser_host(final, frozenset({host}), is_public, schemes) is None:
                 return WorkflowResult("blocked", "redirected_off_allow_list", result.pages, result.outcomes, result.suggestions_refused)
             session.host = urlsplit(final).hostname or ""
             page = Page(final, re.sub(r"\s+", " ", text).strip()[:200_000], instruction_like=bool(INSTRUCTION_LIKE.search(text)))
@@ -168,9 +182,10 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
                 result.suggestions_refused += outcome.status == "refused"
         elif kind == "fill":
             browser.fill(first, second)
+            session.fields[first] = second
         else:
             if kind == "press":
-                name, payload = "browser.press", {"host": session.host, "selector": first, "fields": _payload_fields(dict(getattr(browser, "typed", {})))}
+                name, payload = "browser.press", {"host": session.host, "selector": first, "fields": _payload_fields(session.fields)}
             else:
                 name, payload = "browser.sign_in", {"host": session.host, "account": first}
             outcome = gateway.propose(
@@ -192,13 +207,20 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
 class BrowserSession:
     """What approved browser actions act on: the current browser and, for sign-in, a way to get the owner's credentials when they are used."""
 
-    def __init__(self, browser: Browser, credentials: Callable[[str], tuple[str, str] | None] = lambda account: None) -> None:
+    def __init__(
+        self,
+        browser: Browser,
+        credentials: Callable[[str], tuple[str, str] | None] = lambda account: None,
+        login_fields: Mapping[str, str] | None = None,
+    ) -> None:
         self.browser = browser
         self.credentials = credentials
+        self.login_fields = dict(SIGN_IN_DEFAULTS, **(login_fields or {}))  # the page's own names for username, password and the submit control
         self.host = ""  # set by the workflow when it opens a page
+        self.fields: dict[str, str] = {}  # what the owner has typed on this page (sign-in fields are never recorded here)
 
 
-SIGN_IN_SUBMIT = "submit"
+SIGN_IN_DEFAULTS = {"username": "username", "password": "password", "submit": "submit"}
 SIGN_IN_FIELDS = ("username", "password")
 MAX_FIELD_CHARS = 500
 
@@ -208,7 +230,7 @@ def register_browser_actions(gateway: ActionGateway, session: BrowserSession) ->
     The sign-in password is read from the credential store when the action runs; it is never in a payload, an approval or a receipt."""
 
     def press(payload: dict[str, Any]) -> dict[str, Any]:
-        if payload.get("host") != session.host or payload.get("fields") != _payload_fields(dict(getattr(session.browser, "typed", {}))):
+        if payload.get("host") != session.host or payload.get("fields") != _payload_fields(session.fields):
             raise ValueError("the page or its values changed after approval")
         url, text = session.browser.press(payload["selector"])
         return {"done": True, "host": urlsplit(url).hostname or "", "text": text[:200]}
@@ -220,13 +242,38 @@ def register_browser_actions(gateway: ActionGateway, session: BrowserSession) ->
         if creds is None:
             raise ValueError("no credentials for that account")
         user, password = creds
-        session.browser.fill("username", user)
-        session.browser.fill("password", password)
-        url, text = session.browser.press(SIGN_IN_SUBMIT)
+        session.browser.fill(session.login_fields["username"], user)
+        session.browser.fill(session.login_fields["password"], password)
+        url, text = session.browser.press(session.login_fields["submit"])
         return {"done": True, "host": urlsplit(url).hostname or "", "text": text[:200]}
 
     gateway.register(ActionSpec("browser.press", frozenset({"external_send"}), press))
     gateway.register(ActionSpec("browser.sign_in", frozenset({"external_send"}), sign_in))
+
+
+ACCOUNT_NAME = re.compile(r"[a-z0-9_-]{1,40}\Z")
+
+
+def store_site_login(secrets: Any, account: str, username: str, password: str) -> None:
+    """Keep one site login in the owner's secret store under the account name. Nothing is logged or returned."""
+    if not ACCOUNT_NAME.match(account) or not username or not password or len(password) > MAX_FIELD_CHARS:
+        raise ValueError("an account name is lowercase letters, digits, - or _ (up to 40); the username and password must be given")
+    secrets.set(f"site-login-{account}", json.dumps({"username": username, "password": password}))
+
+
+def site_login_source(secrets: Any) -> Callable[[str], tuple[str, str] | None]:
+    """The credential lookup for BrowserSession: the stored login for an account, or None when there is none."""
+
+    def lookup(account: str) -> tuple[str, str] | None:
+        if not ACCOUNT_NAME.match(account):
+            return None
+        raw = secrets.get(f"site-login-{account}")
+        if not raw:
+            return None
+        data = json.loads(raw)
+        return str(data["username"]), str(data["password"])
+
+    return lookup
 
 
 class FakeBrowser:

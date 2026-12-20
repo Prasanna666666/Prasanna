@@ -15,6 +15,8 @@ def main() -> int:
     handlers: dict[str, Any] = {
         "ready": lambda: None,
         "open": lambda url: list(engine.open(url)),
+        "fill": engine.fill,
+        "press": lambda selector: list(engine.press(selector)),
         "close": lambda: None,
     }
     try:

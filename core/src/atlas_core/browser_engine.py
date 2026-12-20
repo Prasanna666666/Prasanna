@@ -51,6 +51,9 @@ class BrowserBlocked(Exception):
         self.code = code
 
 
+CONTROL_TIMEOUT_MS = 5000
+
+
 def pinned_fetch(url: str, ip: str, method: str, headers: dict[str, str], body: bytes | None) -> tuple[int, dict[str, str], bytes]:
     """One request made by THIS process to the address the Core already checked: no DNS lookup happens here, and for https the server's certificate is verified against the host's own name. The reply is
     bounded and never decoded (the browser does that); a redirect is returned as the 3xx it is."""
@@ -103,6 +106,7 @@ class PlaywrightBrowser:
         self.hosts, self.schemes = frozenset(hosts), frozenset(schemes)
         self.blocked = 0
         self.final: str | None = None
+        self._sending = False  # true only while an approved press is running
         self._page: Any = None
         self._pw = sync_playwright().start()
         args = ["--no-sandbox"] if no_sandbox else []
@@ -122,10 +126,9 @@ class PlaywrightBrowser:
     def _gate(self, route: Any) -> None:
         """Every request is judged here, and every redirect hop is followed HERE (never by the browser, which would follow it unseen): each hop must be on the allow-list before anything is requested from it."""
         url = route.request.url
-        if route.request.method not in (
-            "GET",
-            "HEAD",
-        ):  # a page can read and nothing more: no form post, no script request that changes anything, even on an allowed host
+        if route.request.method not in ("GET", "HEAD") and not self._approved_send(route.request):
+            # a page can read and nothing more: no form post, no script request that changes anything, even on an allowed host.
+            # The one exception is the page navigation that an APPROVED press starts (see `press`), still checked host by host.
             self.blocked += 1
             route.abort()
             return
@@ -157,11 +160,33 @@ class PlaywrightBrowser:
             raise BrowserBlocked("destination_not_allowed")
         return pinned_fetch(url, ip, route.request.method, dict(route.request.headers), route.request.post_data_buffer)
 
+    def _approved_send(self, request: Any) -> bool:
+        return self._sending and request.method == "POST" and request.is_navigation_request() and request.frame == self._page.main_frame
+
     def fill(self, selector: str, value: str) -> None:
-        raise BrowserBlocked("interaction_not_available")  # typing into a page is not built in the real engine yet: fails closed
+        """Type into one field of the current page. Filling sends nothing."""
+        try:
+            self._page.fill(selector, value, timeout=CONTROL_TIMEOUT_MS)
+        except Exception:  # noqa: BLE001  (a missing or unusable control is a code, never the text)
+            raise BrowserBlocked("control_not_found") from None
 
     def press(self, selector: str) -> tuple[str, str]:
-        raise BrowserBlocked("interaction_not_available")  # pressing a control is not built in the real engine yet: fails closed
+        """Press one control on the current page. Only the owner's approved action calls this. Its navigation may POST to
+        an allowed host; nothing else is allowed to send. Returns the page it ended on and its visible text."""
+        self.final = None
+        self._sending = True
+        try:
+            self._page.click(selector, timeout=CONTROL_TIMEOUT_MS)
+            with contextlib.suppress(Exception):
+                self._page.wait_for_load_state(timeout=CONTROL_TIMEOUT_MS)
+        except Exception:  # noqa: BLE001
+            raise BrowserBlocked("control_not_found") from None
+        finally:
+            self._sending = False
+        final = self.final or self._page.url
+        if not allowed(final, self.hosts, self.schemes):
+            raise BrowserBlocked("redirected_off_allow_list")
+        return final, self._page.inner_text("body")[:MAX_TEXT]
 
     def open(self, url: str) -> tuple[str, str]:
         if not allowed(url, self.hosts, self.schemes):
@@ -235,10 +260,11 @@ class WorkerBrowser:
         return reply.get("result")
 
     def fill(self, selector: str, value: str) -> None:
-        raise BrowserBlocked("interaction_not_available")  # the worker does not carry fill yet: fails closed
+        self._call("fill", selector, value)
 
     def press(self, selector: str) -> tuple[str, str]:
-        raise BrowserBlocked("interaction_not_available")  # the worker does not carry press yet: fails closed
+        final, text = self._call("press", selector)
+        return str(final), str(text)
 
     def open(self, url: str) -> tuple[str, str]:
         final, text = self._call("open", url)

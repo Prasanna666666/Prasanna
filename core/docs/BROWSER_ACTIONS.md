@@ -33,12 +33,26 @@ Owner decision (recorded from the owner's messages on 20 Dec 2026): Atlas may si
 - sign-in for an account with no credentials fails closed;
 - an approved action without its registered session is refused.
 
-`core/tests/test_browser_engine.py`: the real engine (`browser_engine.py`) reads pages, and its `fill` and `press` refuse with
-`interaction_not_available`.
+`core/tests/test_browser_engine.py`: the real engine reads pages; a page's own script or form cannot send anything.
+
+`core/tests/test_browser_live_actions.py` (real Chromium, local synthetic pages on 127.0.0.1, every request recorded by the test server):
+- a press is not sent without approval; with approval it is sent once, with the approved values, and a replay is not sent again;
+- a value changed after approval is never sent;
+- sign-in sends the owner's password only after approval, and the password is absent from the approval, the receipts and the result;
+- a press on a control that does not exist is refused and nothing is sent;
+- a page whose own script submits a form is not allowed to send (only the approved press can POST).
+
+## How a real site is set up
+
+- Sign-in needs the page's own selectors for the username field, password field and submit control. Pass them as
+  `BrowserSession(..., login_fields={"username": "#user", "password": "#pass", "submit": "#go"})`. The defaults (`username`, `password`,
+  `submit`) are only for the fake browser.
+- Only https on the default port is allowed for a real site. The http and local-port setting exists only for the live tests.
+- The credentials come from the owner's stored secrets through `BrowserSession(credentials=...)`. Linking each site to its credential
+  is a separate step (not built): until then a sign-in for an account with no credentials fails closed.
 
 ## Not built
 
-- The real engine's `fill`, `press` and sign-in. They refuse until they are built and tested against a real Playwright page.
-- Mapping real page fields and buttons. Sign-in uses the field names `username`, `password` and `submit` in the fake browser only.
-- Storing the owner's credentials for an account (the credential store exists in the connector framework; sites are not yet linked to it).
+- Linking sites to stored credentials (the connector credential store is not yet used for sign-in).
+- Typed multi-step workflows that wait for page changes beyond the single press (each press is one approved action).
 - Desktop (macOS) actions. The Mac app was dropped; see WEB_SEARCH_REQUIREMENTS.md.
