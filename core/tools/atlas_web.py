@@ -261,6 +261,13 @@ def render_photos(site, query: dict) -> bytes:
             for p in shown_here
         )
         sections.append(f"<h2>{html.escape(album or 'Top folder')}</h2><div class='grid'>{cards}</div>")
+    if first("what"):  # UC-026: a ranked guess from a picture model is labelled as inference wherever it is shown
+        sections.insert(
+            0,
+            "<p role='note'><strong>Visual guess:</strong> these pictures are ranked by a picture model's guess of “"
+            + html.escape(first("what"))
+            + "”. The ranking is an inference, not a fact about the picture.</p>",
+        )
     body = "".join(sections) or "<p>No photos match.</p>"
     dupes = photo_duplicates(result.photos)
     dupe_html = "<h2>Duplicates (same bytes)</h2><ul>" + "".join(f"<li>{html.escape(', '.join(group))}</li>" for group in dupes) + "</ul>" if dupes else ""

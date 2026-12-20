@@ -25,16 +25,16 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Life domains | 8 | 4 | 2 | 2 | 0 | 0 |
 | Mail, calendar and communication | 13 | 9 | 0 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
-| Photos and documents | 14 | 10 | 1 | 3 | 0 | 0 |
+| Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
 | Product and experience | 42 | 11 | 6 | 21 | 0 | 4 |
 | Quality and reliability | 35 | 5 | 3 | 25 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 7 | 0 | 1 | 0 |
 | Search and memory | 16 | 11 | 0 | 5 | 0 | 0 |
 | Security and privacy | 11 | 8 | 0 | 3 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **97** | **23** | **82** | **3** | **6** |
+| **All** | **211** | **98** | **22** | **82** | **3** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **97** of 205.
+In scope (excluding Dropped): **205**. Built: **98** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -47,7 +47,7 @@ In scope (excluding Dropped): **205**. Built: **97** of 205.
 | PHO-02 | Photos and documents | Search photos by file name: case-insensitive, every word must match | Feature requirement (built and tested here) | Built | `core/tests/test_atlas_photos.py` code: `core/tools/atlas_photos.py`, `core/tools/atlas_query.py` |  |
 | PHO-03 | Photos and documents | Photo timeline view | Feature requirement (built and tested here) | Built | `core/tests/test_photo_timeline.py` code: `core/src/atlas_core/photo_timeline.py` |  |
 | PHO-04 | Photos and documents | Search photos by content or by what is in them | Feature requirement (built and tested here) | Not built |  | Needs an image-understanding model; local only |
-| UC-026 | Photos and documents | Search, describe, group and retrieve media from metadata and clearly labelled visual inference. | Use cases (use-case register) | Partly built | `core/tests/test_atlas_photos.py` code: `core/tools/atlas_photos.py`, `core/tools/atlas_query.py` |  |
+| UC-026 | Photos and documents | Search, describe, group and retrieve media from metadata and clearly labelled visual inference. | Use cases (use-case register) | Built | `core/tests/test_atlas_photos.py`; `core/tests/test_photos_visual_guess.py` code: `core/tools/atlas_photos.py`, `core/tools/atlas_query.py`, `core/tools/atlas_web.py` | Built within scope: search by name, date, kind, place and words in pictures; albums, events and duplicates from metadata; a ranked picture-model guess is shown under a 'Visual guess' label that says it is an inference (test_photos_visual_guess.py). The picture-model ranking test in test_atlas_photos.py is skipped when the model is not downloaded in this environment; that skip is not counted as a pass. |
 | DOC-01 | Photos and documents | Search the owner's own documents: `.txt`, `.md` (UTF-8), `.pdf` with a text layer, `.docx` | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py`; `core/tests/test_document_formats.py`; `core/tests/test_document_worker.py`, `core/tests/test_document_service.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/policy.py`, `core/src/atlas_core/sandbox.py`, `core/src/atlas_core/service.py`,, `core/src/atlas_core/document_service.py`| Scanned PDFs are reported as unreadable |
 | DOC-02 | Photos and documents | Upload documents: allowed extensions only, names sanitised, at most 20 MB, no write outside the documents folder | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` |  |
 | DOC-03 | Photos and documents | A file changed on disk is read again at the next search; nothing is stored between searches | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` |  |
