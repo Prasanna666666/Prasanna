@@ -18,20 +18,21 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 44 | 11 | 16 | 16 | 1 | 0 |
-| Finance and health | 9 | 4 | 2 | 3 | 0 | 0 |
-| Life domains | 6 | 0 | 0 | 6 | 0 | 0 |
-| Mail, calendar and communication | 12 | 8 | 0 | 3 | 1 | 0 |
+| Actions, connectors and agents | 44 | 11 | 17 | 15 | 1 | 0 |
+| Finance and health | 11 | 4 | 5 | 2 | 0 | 0 |
+| Life domains | 8 | 0 | 6 | 2 | 0 | 0 |
+| Mail, calendar and communication | 13 | 8 | 1 | 3 | 1 | 0 |
 | Model and inference | 3 | 0 | 0 | 3 | 0 | 0 |
 | Photos and documents | 14 | 7 | 4 | 3 | 0 | 0 |
-| Product and experience | 39 | 1 | 12 | 24 | 0 | 2 |
+| Product and experience | 40 | 1 | 16 | 21 | 0 | 2 |
 | Quality and reliability | 35 | 1 | 7 | 25 | 0 | 2 |
-| Research, web and sports | 9 | 2 | 3 | 3 | 1 | 0 |
-| Search and memory | 15 | 5 | 1 | 9 | 0 | 0 |
-| Security and privacy | 11 | 4 | 3 | 4 | 0 | 0 |
-| **All** | **197** | **43** | **48** | **99** | **3** | **4** |
+| Research, web and sports | 11 | 2 | 8 | 0 | 1 | 0 |
+| Search and memory | 16 | 5 | 6 | 5 | 0 | 0 |
+| Security and privacy | 11 | 4 | 4 | 3 | 0 | 0 |
+| Travel | 2 | 0 | 2 | 0 | 0 | 0 |
+| **All** | **208** | **43** | **76** | **82** | **3** | **4** |
 
-In scope (excluding Dropped): **193**. Built: **43** of 193.
+In scope (excluding Dropped): **204**. Built: **43** of 204.
 <!-- counts:end -->
 
 ## Requirements
@@ -51,7 +52,7 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | DOC-04 | Photos and documents | Document results give the file name, the page or paragraph number and the verbatim excerpt | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py`; `core/tests/test_document_formats.py` |  |
 | DOC-05 | Photos and documents | Presentation and spreadsheet files (.ppt, .xlsx, .ods and similar) | Feature requirement (built and tested here) | Partly built | `core/tests/test_presentation_documents.py`; `core/tests/test_xlsx_search.py` | Covers the formats with tests; other formats not built |
 | UC-039 | Photos and documents | Notice new files in owner-chosen folders, process them incrementally and report unsupported files. | Use cases (use-case register) | Not built |  |  |
-| UC-048 | Photos and documents | Treat text inside PDF, Office, image and OCR attachments as untrusted; it cannot widen access or cause actions. | Use cases (use-case register) | Partly built | `core/tests/test_mail_search.py` |  |
+| UC-048 | Photos and documents | Treat text inside PDF, Office, image and OCR attachments as untrusted; it cannot widen access or cause actions. | Use cases (use-case register) | Partly built | `core/tests/test_attachment_review.py` | Attachment text is reviewed as data; the hostile-format suite is not complete. |
 | UC-L04 | Photos and documents | An unsupported format is identified with its reason; it is never silently skipped or counted as complete. | Use cases (use-case register) | Partly built | `core/tests/test_documents.py` |  |
 | UC-L05 | Photos and documents | OCR uncertainty keeps the page and location with a confidence; a better copy is requested only when needed. | Use cases (use-case register) | Not built |  |  |
 
@@ -71,6 +72,7 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | UC-047 | Mail, calendar and communication | Distinguish the stored sender from quoted or forwarded text; never attribute a quoted instruction to the current sender. | Use cases (use-case register) | Not built |  |  |
 | UC-024 | Mail, calendar and communication | Remember owner-approved dates and preferences, prepare messages and track commitments without sending. | Use cases (use-case register) | Not built |  |  |
 | UC-049 | Mail, calendar and communication | Treat calendar invite title, description, attendees and links as untrusted; they cannot trigger external actions or policy changes. | Use cases (use-case register) | Not built |  |  |
+| CAL-01 | Mail, calendar and communication | Read the owner's agenda and plan around it; create the owner's own calendar events without approval. | Owner inventory (20 Dec 2026); PRD §3.3 | Partly built | `core/tests/test_calendar_plan.py`; `core/tests/test_native_calendar_block.py` | Native calendar access is Mac-only and not verified. |
 
 ### Actions, connectors and agents
 
@@ -100,11 +102,11 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | PRD-4-15 | Actions, connectors and agents | Atlas Core is the supervisor and policy authority; specialist agents are internal workers, not separate applications. | PRD §4.5 | Not built |  |  |
 | PRD-4-16 | Actions, connectors and agents | Browser and application automation runs through the typed Action Runtime, is cancellable, auditable, verified against its expected outcome and explicit about partial failure. | PRD §4.8 | Partly built | `core/tests/test_web_task.py`; `core/tests/test_browser_live_actions.py` | Browser acts are approved and stop at the first failure (CON-06). Verification against outcome is not built. |
 | PRD-4-17 | Actions, connectors and agents | Automation workers are isolated and least-privileged. | PRD §4.8 | Not built |  | See SEC-04: confinement is not proven. |
-| UC-004 | Actions, connectors and agents | Given a broad goal, clarify only essential ambiguity, plan, delegate and execute permitted work. | Use cases (use-case register) | Not built |  |  |
+| UC-004 | Actions, connectors and agents | Given a broad goal, clarify only essential ambiguity, plan, delegate and execute permitted work. | Use cases (use-case register) | Partly built | `core/tests/test_goal_workflow.py` | A goal workflow exists; it does not yet plan, delegate and execute across domains. |
 | UC-030 | Actions, connectors and agents | Plan and complete multi-step tasks across authorised apps; only the Action Gateway executes and approval follows the closed list. | Use cases (use-case register) | Partly built | `core/tests/test_actions.py`; `core/tests/test_web_task.py` |  |
 | UC-L12 | Actions, connectors and agents | An approval is invalidated when the recipient, payload, amount, destination or action changes after preview. | Use cases (use-case register) | Partly built | `core/tests/test_mail_compose.py` |  |
 | UC-L13 | Actions, connectors and agents | An external side effect has an exact preview, an approval receipt, an idempotency key and an outcome receipt. | Use cases (use-case register) | Partly built | `core/tests/test_mail_compose.py`; `core/tests/test_web_task.py` |  |
-| UC-L29 | Actions, connectors and agents | A purchase, booking or payment shows the vendor, item or service, price, terms, date and cancellation conditions before approval. | Use cases (use-case register) | Partly built | `core/tests/test_web_task.py` |  |
+| UC-L29 | Actions, connectors and agents | A purchase, booking or payment shows the vendor, item or service, price, terms, date and cancellation conditions before approval. | Use cases (use-case register) | Partly built | `core/tests/test_purchase_quote.py`; `core/tests/test_booking_quote.py`; `core/tests/test_web_task.py` | Purchase and booking quotes and approved web acts are built; the full terms preview is not verified. |
 | PRD-4-18 | Actions, connectors and agents | Discover and fetch rather than duplicate indexes: prefer provider-native search or narrow read APIs for mail, calendar, tasks, cloud files, work systems, finance and home devices. | PRD §4.9 | Partly built | `core/tests/test_mail_search.py` | Mail search uses an encrypted local index of attachment text (owner decision D-1), which departs from this rule for attachments. |
 | PRD-4-19 | Actions, connectors and agents | Provider connections use desktop OAuth with PKCE, read-only scopes by default, secrets in the Keychain, lookups bound to the exact authorised connection, and results rejected after revocation. | PRD §4.9 | Blocked |  | Needs the owner's Google OAuth client ID for Gmail (MAIL-09). |
 | PRD-4-20 | Actions, connectors and agents | The model is local and replaceable; the approved signed MLX pack is the release baseline; no hosted model is selected automatically. | PRD §4.9 | Not built |  |  |
@@ -128,12 +130,14 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | FIN-01 | Finance and health | Exact money calculations are done by deterministic code, never by the model | Feature requirement (built and tested here) | Built | `core/tests/test_finance_calc.py`; `core/tests/test_finance_currency.py` |  |
 | FIN-02 | Finance and health | Finance entries can be recorded and watched | Feature requirement (built and tested here) | Built | `core/tests/test_finance_entry.py`; `core/tests/test_finance_watcher.py` |  |
 | FIN-03 | Finance and health | Ingest bank data beyond the legacy transactions table | Feature requirement (built and tested here) | Not built |  | Ingestion is limited to the legacy transactions table (CLAUDE.md) |
-| UC-017 | Finance and health | Explain balances, cash flow, recurring spend, bills and portfolio exposure from owner-authorised records, with deterministic cited calculations. | Use cases (use-case register) | Partly built | `core/tests/test_finance_calc.py` |  |
-| UC-054 | Finance and health | Show owner-authorised holdings, allocation, performance and exposure with as-of times; compare scenarios with deterministic calculations; never trade or move money without approval. | Use cases (use-case register) | Not built |  |  |
+| UC-017 | Finance and health | Explain balances, cash flow, recurring spend, bills and portfolio exposure from owner-authorised records, with deterministic cited calculations. | Use cases (use-case register) | Partly built | `core/tests/test_statement_reconcile.py`; `core/tests/test_finance_calc.py` | Statement reconciliation and code-checked calculations are built; cash flow and recurring spend are not verified. |
+| UC-054 | Finance and health | Show owner-authorised holdings, allocation, performance and exposure with as-of times; compare scenarios with deterministic calculations; never trade or move money without approval. | Use cases (use-case register) | Partly built | `core/tests/test_investment_preview.py`; `core/tests/test_investment_snapshot.py`; `core/tests/test_connected_portfolio.py` | Holdings, snapshot and preview are built; live prices and exposure scenarios are not verified. |
 | HLT-01 | Finance and health | Health summaries are checked against the owner's domain grant | Feature requirement (built and tested here) | Built | `core/tests/test_health.py` |  |
 | HLT-02 | Finance and health | Health import from a CSV or export file | Feature requirement (built and tested here) | Built | `core/tests/test_health_csv.py`; `core/tests/test_health_export.py` |  |
 | HLT-03 | Finance and health | HealthKit ingestion | Feature requirement (built and tested here) | Not built |  | Needs the iOS or Mac app, which is out of scope |
-| UC-018 | Finance and health | Summarise owner-authorised health records, measurements, medications and trends with dates, sources and uncertainty. | Use cases (use-case register) | Partly built | `core/tests/test_health.py` |  |
+| UC-018 | Finance and health | Summarise owner-authorised health records, measurements, medications and trends with dates, sources and uncertainty. | Use cases (use-case register) | Partly built | `core/tests/test_health_export.py`; `core/tests/test_ingredient_check.py` | Health export and nutrition checks are built; records summaries and trends are not verified. |
+| FIN-04 | Finance and health | Reconcile statement transactions against the owner's records and report differences. | Owner inventory (20 Dec 2026); PRD §3.5 | Partly built | `core/tests/test_statement_reconcile.py` |  |
+| FIN-05 | Finance and health | Track investment holdings, a snapshot of the portfolio and a preview of changes, with deterministic calculations. | Owner inventory (20 Dec 2026); UC-054 | Partly built | `core/tests/test_investment_snapshot.py`; `core/tests/test_investment_preview.py`; `core/tests/test_connected_portfolio.py` |  |
 
 ### Search and memory
 
@@ -149,11 +153,12 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | UC-L23 | Search and memory | Identity or version differences between duplicate records are detected, double counting is avoided and originals are kept. | Use cases (use-case register) | Not built |  |  |
 | UC-L26 | Search and memory | Every answer states its scope and coverage when the answer is incomplete or partial. | Use cases (use-case register) | Partly built | `core/tests/test_atlas_search.py` |  |
 | UC-005 | Search and memory | Compare current state with prior evidence on 'what changed?' and report material changes. | Use cases (use-case register) | Not built |  |  |
-| UC-006 | Search and memory | Correct a remembered fact, keep its provenance and change history, and apply the correction to later answers. | Use cases (use-case register) | Not built |  |  |
-| UC-007 | Search and memory | On 'why do you believe this?', show source, timestamp, version, location and a reasoning summary. | Use cases (use-case register) | Not built |  |  |
-| UC-028 | Search and memory | Retain useful facts and decisions with provenance, confidence, correction, expiry and deletion controls. | Use cases (use-case register) | Not built |  |  |
-| UC-051 | Search and memory | Keep one owner-controlled, evidence-backed view of preferences, goals, priorities and commitments; the owner can inspect, correct and expire each entry. | Use cases (use-case register) | Not built |  |  |
+| UC-006 | Search and memory | Correct a remembered fact, keep its provenance and change history, and apply the correction to later answers. | Use cases (use-case register) | Partly built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py` | Memory keeps facts with exact binding; correction history and application to later answers are not checked. |
+| UC-007 | Search and memory | On 'why do you believe this?', show source, timestamp, version, location and a reasoning summary. | Use cases (use-case register) | Partly built | `core/tests/test_memory.py` | Provenance is stored; the explanation view is not verified. |
+| UC-028 | Search and memory | Retain useful facts and decisions with provenance, confidence, correction, expiry and deletion controls. | Use cases (use-case register) | Partly built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py` | Facts are kept with provenance; expiry and deletion controls are not verified. |
+| UC-051 | Search and memory | Keep one owner-controlled, evidence-backed view of preferences, goals, priorities and commitments; the owner can inspect, correct and expire each entry. | Use cases (use-case register) | Partly built | `core/tests/test_memory.py` | Preferences and context are stored; owner inspection and expiry are not verified. |
 | UC-L20 | Search and memory | A privacy request finds affected memories and sources and deletes or expires them under owner policy, with an audit record. | Use cases (use-case register) | Not built |  |  |
+| SRC-07 | Search and memory | Answer a question across reviewed domain sources and show only what each source allows. | Owner inventory (20 Dec 2026); UC-001 | Partly built | `core/tests/test_reviewed_domain_ask.py` |  |
 
 ### Research, web and sports
 
@@ -165,9 +170,11 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | UC-L07 | Research, web and sports | When the internet is unavailable, local capabilities continue and web-dependent parts are marked unavailable. | Use cases (use-case register) | Partly built | `core/tests/test_egress.py` |  |
 | UC-003 | Research, web and sports | For a current fact, search the public web when useful, cite dated sources and separate web facts from personal facts. | Use cases (use-case register) | Partly built | `core/tests/test_egress.py` |  |
 | UC-022 | Research, web and sports | Search current public information, compare primary sources, and build cited learning or decision briefs. | Use cases (use-case register) | Partly built | `core/tests/test_web_task.py` |  |
-| UC-053 | Research, web and sports | A personalised, source-linked news briefing on AI, technology and science, with announcement, analysis and rumour kept apart and duplicates removed. | Use cases (use-case register) | Not built |  |  |
-| UC-050 | Research, web and sports | Answer structured sports questions from an authoritative source, separating live from historical facts, with timestamps and citations; never invent statistics. | Use cases (use-case register) | Not built |  |  |
-| UC-055 | Research, web and sports | A sports workspace for leagues, teams, players, fixtures, results and statistics, with source, coverage and last-updated time. | Use cases (use-case register) | Not built |  |  |
+| UC-053 | Research, web and sports | A personalised, source-linked news briefing on AI, technology and science, with announcement, analysis and rumour kept apart and duplicates removed. | Use cases (use-case register) | Partly built | `core/tests/test_news_desk.py` | The news desk is built; duplicate detection and attribution tests are not verified against live feeds. |
+| UC-050 | Research, web and sports | Answer structured sports questions from an authoritative source, separating live from historical facts, with timestamps and citations; never invent statistics. | Use cases (use-case register) | Partly built | `core/tests/test_sports_schedule.py`; `core/tests/test_cricket_stats.py` | Sports schedule and cricket statistics are built; source freshness is not verified for live data. |
+| UC-055 | Research, web and sports | A sports workspace for leagues, teams, players, fixtures, results and statistics, with source, coverage and last-updated time. | Use cases (use-case register) | Partly built | `core/tests/test_sports_centre.py`; `core/tests/test_sports_schedule.py`; `core/tests/test_cricket_stats.py` | The sports centre and schedules are built; live scores are not verified. |
+| SPT-01 | Research, web and sports | Sports schedules and cricket statistics with their source. | Owner inventory (20 Dec 2026); UC-050 | Partly built | `core/tests/test_sports_schedule.py`; `core/tests/test_cricket_stats.py` |  |
+| NEW-01 | Research, web and sports | A personalised news desk for topics the owner follows, with duplicate detection. | Owner inventory (20 Dec 2026); UC-053 | Partly built | `core/tests/test_news_desk.py` |  |
 
 ### Security and privacy
 
@@ -179,7 +186,7 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | SEC-04 | Security and privacy | Local model worker confinement: least-privilege sandbox | Feature requirement (built and tested here) | Not built |  | Not proven least-privilege (CLAUDE.md F-11) |
 | SEC-05 | Security and privacy | Test and CI data is synthetic; no real personal data in artefacts | Feature requirement (built and tested here) | Built | `core/tests/test_redaction.py` |  |
 | UC-027 | Security and privacy | Inventory connected apps, scopes and devices, detect permission changes and support revocation. | Use cases (use-case register) | Not built |  |  |
-| UC-045 | Security and privacy | The owner writes and reviews an encrypted emergency packet for a trusted person, who reads only that snapshot; Atlas never sends it or grants live access. | Use cases (use-case register) | Not built |  | Mac Settings based; no build yet. |
+| UC-045 | Security and privacy | The owner writes and reviews an encrypted emergency packet for a trusted person, who reads only that snapshot; Atlas never sends it or grants live access. | Use cases (use-case register) | Partly built | `core/tests/test_emergency_packet.py` | The encrypted packet is built; the Mac Settings flow and the recipient reader are not verified. |
 | UC-L06 | Security and privacy | A corrupt or malicious file is parsed in a sandbox under resource limits and reported as needs-attention. | Use cases (use-case register) | Partly built | `core/tests/test_document_worker.py` |  |
 | UC-L16 | Security and privacy | On device loss, device access is revoked, local data is protected and stale remote sessions are prevented. | Use cases (use-case register) | Not built |  |  |
 | UC-L27 | Security and privacy | Model access follows the owner's local policy; logs, caches and external disclosure are minimised. | Use cases (use-case register) | Partly built | `core/tests/test_redaction.py` |  |
@@ -218,16 +225,17 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | PRD-O03 | Product and experience | Approval categories are exhaustive; any new category needs an explicit owner decision recorded in DECISIONS.md. | PRD §10 | Partly built | `core/tests/test_actions.py` | Enforced in code (CON-04). |
 | PRD-O04 | Product and experience | All supported Mail attachment formats are in scope, subject to a separate supported-format, extraction, provenance, safety and acceptance specification. | PRD §10 | Partly built | `core/tests/test_mail_search.py` | Text, CSV, Word and PDF are searched (MAIL-03). Other formats and the full specification are not done. |
 | PRD-O05 | Product and experience | Public web search and retrieval are allowed when useful; private content, credentials, Finance and Health data and local model context never go to public search or third-party inference. | PRD §10 | Partly built | `core/tests/test_egress.py` | The gates are off by default (WEB-01); the real Internet is not exercised. |
-| UC-001 | Product and experience | Answer a question spanning several life domains using only permitted sources, reconciling conflicts and linking evidence. | Use cases (use-case register) | Not built |  |  |
+| UC-001 | Product and experience | Answer a question spanning several life domains using only permitted sources, reconciling conflicts and linking evidence. | Use cases (use-case register) | Partly built | `core/tests/test_reviewed_domain_ask.py` | A reviewed cross-domain answer is built; coverage across every domain is not verified. |
 | UC-002 | Product and experience | When evidence is insufficient, say what is missing and do not imply a search occurred when it did not. | Use cases (use-case register) | Not built |  |  |
 | UC-013 | Product and experience | Capture voice or quick input accurately; confirm an uncertain transcription only when it matters. | Use cases (use-case register) | Not built |  |  |
-| UC-014 | Product and experience | Produce a concise, prioritised scheduled briefing with links and suppress noise. | Use cases (use-case register) | Not built |  |  |
-| UC-029 | Product and experience | Produce a daily briefing of calendar, priority messages, deadlines, follow-ups, weather and travel without notification noise. | Use cases (use-case register) | Not built |  |  |
+| UC-014 | Product and experience | Produce a concise, prioritised scheduled briefing with links and suppress noise. | Use cases (use-case register) | Partly built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` | Briefing inputs and watchers exist; scheduling and quiet hours are not verified. |
+| UC-029 | Product and experience | Produce a daily briefing of calendar, priority messages, deadlines, follow-ups, weather and travel without notification noise. | Use cases (use-case register) | Partly built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` | The briefing inputs are built; noise suppression is not verified. |
 | UC-031 | Product and experience | Search, pin, archive and delete conversations on request, and explain retention. | Use cases (use-case register) | Not built |  |  |
 | UC-032 | Product and experience | On 'what can Atlas do?', show available, connected, gated and future capabilities without implying unavailable ones work. | Use cases (use-case register) | Not built |  |  |
 | UC-036 | Product and experience | Summarise what the owner is looking at only on explicit invocation; no continuous screen capture by default. | Use cases (use-case register) | Not built |  |  |
 | UC-L01 | Product and experience | One clear Get Started flow explains local processing, internet use and source access; no repeated incidental prompts; a read-only answer shows zero approval prompts after it. | Use cases (use-case register) | Not built |  |  |
 | UC-L25 | Product and experience | Notifications are material only, deduplicated, quiet-hours aware and actionable. | Use cases (use-case register) | Not built |  |  |
+| EXP-01 | Product and experience | Briefings that summarise the owner's inputs and watched sources. | Owner inventory (20 Dec 2026); UC-029 | Partly built | `core/tests/test_briefing_inputs.py`; `core/tests/test_briefing_watchers.py` |  |
 
 ### Quality and reliability
 
@@ -273,12 +281,14 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| UC-019 | Life domains | Explain device state, energy, heating and environmental patterns; propose or run reversible device control under owner policy. | Use cases (use-case register) | Not built |  |  |
-| UC-052 | Life domains | Track whole-home and per-device energy, cost, heating schedules and comfort over time, separating measured readings from estimates. | Use cases (use-case register) | Not built |  |  |
-| UC-020 | Life domains | Research routes, lodging, entry rules, costs and accessible or vegetarian options; prepare an exact booking preview. | Use cases (use-case register) | Not built |  |  |
-| UC-021 | Life domains | Track deliverables, blockers, deadlines, decisions and dependencies across authorised work sources. | Use cases (use-case register) | Not built |  |  |
+| UC-019 | Life domains | Explain device state, energy, heating and environmental patterns; propose or run reversible device control under owner policy. | Use cases (use-case register) | Partly built | `core/tests/test_home_devices.py`; `core/tests/test_heating_schedule.py` | Device state and heating schedules are built; reversible device control is not verified. |
+| UC-052 | Life domains | Track whole-home and per-device energy, cost, heating schedules and comfort over time, separating measured readings from estimates. | Use cases (use-case register) | Partly built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py` | Home energy and heating schedules are built; the whole-home meter coverage is not verified. |
+| UC-020 | Life domains | Research routes, lodging, entry rules, costs and accessible or vegetarian options; prepare an exact booking preview. | Use cases (use-case register) | Partly built | `core/tests/test_trip_compare.py`; `core/tests/test_booking_quote.py` | Trip comparison and booking quotes are built; live provider research and the exact booking preview are not. |
+| UC-021 | Life domains | Track deliverables, blockers, deadlines, decisions and dependencies across authorised work sources. | Use cases (use-case register) | Partly built | `core/tests/test_work_projects.py` | Work and project tracking is built; cross-source dependencies are not verified. |
 | UC-023 | Life domains | Compare total cost, quality, warranty, repairability and resale; track return and warranty windows. | Use cases (use-case register) | Not built |  |  |
 | UC-025 | Life domains | Explain official correspondence, track renewals and deadlines, and prepare evidence or form drafts. | Use cases (use-case register) | Not built |  |  |
+| HOM-01 | Life domains | Track energy use, heating schedules and device state for the home. | Owner inventory (20 Dec 2026); UC-052 | Partly built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py` |  |
+| WRK-01 | Life domains | Track projects and their status for the owner's work. | Owner inventory (20 Dec 2026); UC-021 | Partly built | `core/tests/test_work_projects.py` |  |
 
 ### Model and inference
 
@@ -287,4 +297,11 @@ In scope (excluding Dropped): **193**. Built: **43** of 193.
 | UC-042 | Model and inference | Run a frozen answer-quality, citation, safety, latency and resource regression suite before the default model changes. | Use cases (use-case register) | Not built |  |  |
 | UC-L08 | Model and inference | When the model is unavailable there is no cloud fallback; a deterministic or search-only alternative is offered where possible. | Use cases (use-case register) | Not built |  |  |
 | UC-L09 | Model and inference | A model switch passes the same policy gate, shows the model ID and role, and keeps context and evidence. | Use cases (use-case register) | Not built |  |  |
+
+### Travel
+
+| ID | Category | Requirement | Source | Status | Evidence | Notes |
+|---|---|---|---|---|---|---|
+| TRV-01 | Travel | Compare trips and journey costs, not only ticket prices. | Owner inventory (20 Dec 2026); PRD §3.8 | Partly built | `core/tests/test_trip_compare.py` |  |
+| TRV-02 | Travel | Prepare a booking quote with its exact selection before any booking or payment. | Owner inventory (20 Dec 2026); UC-L29 | Partly built | `core/tests/test_booking_quote.py` | No booking is placed without exact approval (CON-06). |
 
