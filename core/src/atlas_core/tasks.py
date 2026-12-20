@@ -206,8 +206,12 @@ class TaskStore:
             None  # tests: called inside a transition's transaction ('after_state', 'after_events'); an exception rolls everything back
         )
         self._conn = connect(path, key)
-        self._conn.isolation_level = None  # explicit transactions below
-        self._init_schema()
+        try:
+            self._conn.isolation_level = None  # explicit transactions below
+            self._init_schema()
+        except BaseException:
+            self._conn.close()  # a store that refuses to open must not leave its connection behind (ATLAS-CORE-084 class)
+            raise
 
     def _init_schema(self) -> None:
         with self._lock:
