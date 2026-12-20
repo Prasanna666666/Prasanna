@@ -18,6 +18,7 @@ LAYER = {
     "contracts": 1,
     "rules": 1,
     "values": 1,
+    "task_outcome": 1,  # UC-016: pure mapping of a task state to one owner-facing outcome; imports nothing
     "models": 1,
     "coverage": 1,
     "exact": 1,
