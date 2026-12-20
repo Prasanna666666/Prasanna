@@ -138,15 +138,15 @@ The canonical specification is `docs/genesis/UI_UX_SPECIFICATION.md` (421 lines;
 
 | ID | Severity | Category | Location / requirement | Gap and required evidence | First observed |
 |---|---|---|---|---|---|
-| ATLAS-UX-021 | P2 | Conversation UX | UI spec §4.2; `UI_IMPLEMENTATION_MAP.md` Ask Atlas row | No conversation list/history across restarts, despite the spec requiring accessible conversation history. Implement durable conversation history/navigation or explicitly record a scope change; test restart persistence and selection. | `44756ee` |
-| ATLAS-UX-022 | P1 | Action UX / reachability | UI spec §4.8; map Approval row | Approval sheet is implemented but no app workflow proposes an action, so an owner cannot reach or exercise the approval flow. Wire a safe typed proposal path and test exact payload, approval, expiry, cancellation and receipt end-to-end; no unmediated side effects. | `44756ee` |
-| ATLAS-UX-023 | P2 | Activity durability | UI spec §4.7; map Activity row | Activity is in memory and lost on restart. Persist the required activity/task outcomes or state the accepted retention boundary; test restart and deduplication. | `44756ee` |
-| ATLAS-UX-024 | P2 | Notification controls | UI spec §4.7; map Activity row | Only one notification switch; category/quiet-behaviour controls specified for Settings are absent. Implement or explicitly defer with truthful UI and acceptance mapping. | `44756ee` |
-| ATLAS-UX-025 | P2 | Evidence navigation | UI spec §4.4; map Evidence row | “Open in source” is not offered because Core has no such action. Define and implement safe source-opening capability with stale/revoked-source checks, or revise the spec with owner approval. | `44756ee` |
-| ATLAS-UX-026 | P2 | Shared components | UI spec §5; map Components row | Global search field, toast and inline help beyond basic `.help` are missing. Implement reusable components and verify keyboard, focus, loading and error states, or mark them explicitly deferred. | `44756ee` |
-| ATLAS-UX-027 | P1 | Accessibility | UI spec §7; map Accessibility row | Only automated contrast tests are recorded; VoiceOver, keyboard, Dynamic Type and Reduce Motion walkthrough on a real running Mac remain pending. This is a release/owner acceptance gate, not passed by unit tests. | `44756ee` |
-| ATLAS-UX-028 | P1 | Visual acceptance gate | UI spec §§12–13; map Screenshots row | No real-app screenshots, human visual review or owner visual acceptance. Capture documented window sizes in light/dark, key states and failure/empty states; architect review and explicit owner acceptance remain required. | `44756ee` |
-| ATLAS-UX-029 | P2 | Settings / operations | UI spec §4.9; map Settings row | No in-app backup control; backup/restore exists only via CLI maintenance commands. Verify the exact spec requirement and either provide the intended Settings flow or document an owner-approved deferral with a usable, safe alternative. | `44756ee` |
+| ATLAS-UX-030 | P2 | Conversation UX | UI spec §4.2; `UI_IMPLEMENTATION_MAP.md` Ask Atlas row | No conversation list/history across restarts, despite the spec requiring accessible conversation history. Implement durable conversation history/navigation or explicitly record a scope change; test restart persistence and selection. | `44756ee` |
+| ATLAS-UX-031 | P1 | Action UX / reachability | UI spec §4.8; map Approval row | Approval sheet is implemented but no app workflow proposes an action, so an owner cannot reach or exercise the approval flow. Wire a safe typed proposal path and test exact payload, approval, expiry, cancellation and receipt end-to-end; no unmediated side effects. | `44756ee` |
+| ATLAS-UX-032 | P2 | Activity durability | UI spec §4.7; map Activity row | Activity is in memory and lost on restart. Persist the required activity/task outcomes or state the accepted retention boundary; test restart and deduplication. | `44756ee` |
+| ATLAS-UX-033 | P2 | Notification controls | UI spec §4.7; map Activity row | Only one notification switch; category/quiet-behaviour controls specified for Settings are absent. Implement or explicitly defer with truthful UI and acceptance mapping. | `44756ee` |
+| ATLAS-UX-034 | P2 | Evidence navigation | UI spec §4.4; map Evidence row | “Open in source” is not offered because Core has no such action. Define and implement safe source-opening capability with stale/revoked-source checks, or revise the spec with owner approval. | `44756ee` |
+| ATLAS-UX-035 | P2 | Shared components | UI spec §5; map Components row | Global search field, toast and inline help beyond basic `.help` are missing. Implement reusable components and verify keyboard, focus, loading and error states, or mark them explicitly deferred. | `44756ee` |
+| ATLAS-UX-036 | P1 | Accessibility | UI spec §7; map Accessibility row | Only automated contrast tests are recorded; VoiceOver, keyboard, Dynamic Type and Reduce Motion walkthrough on a real running Mac remain pending. This is a release/owner acceptance gate, not passed by unit tests. | `44756ee` |
+| ATLAS-UX-037 | P1 | Visual acceptance gate | UI spec §§12–13; map Screenshots row | No real-app screenshots, human visual review or owner visual acceptance. Capture documented window sizes in light/dark, key states and failure/empty states; architect review and explicit owner acceptance remain required. | `44756ee` |
+| ATLAS-UX-038 | P2 | Settings / operations | UI spec §4.9; map Settings row | No in-app backup control; backup/restore exists only via CLI maintenance commands. Verify the exact spec requirement and either provide the intended Settings flow or document an owner-approved deferral with a usable, safe alternative. | `44756ee` |
 
 ### Low-level design conflict
 
@@ -207,6 +207,9 @@ All **37 currently unresolved** threads are indexed below. This is a pointer/ind
 
 ## Current-head revalidation and design findings
 
+Note: the IDs in this section are status records for the findings of the same IDs in the main register. They are repeated on purpose and are not new findings. The first row of each ID in the main register is canonical.
+
+
 **Revalidation target:** PR #8 head observed during this review: `d9dcb0b2f87ec6904165ac238ff4fff66154a0b9`. The exact-head CI run `45259305300` was **QUEUED** when checked; therefore the fixes below are source/test-inspected but not yet exact-head CI-verified. A new register commit will itself move the head and require a fresh CI run.
 
 ### UI/UX and LLD gaps
@@ -222,8 +225,8 @@ All **37 currently unresolved** threads are indexed below. This is a pointer/ind
 | ATLAS-UX-027 | P1 | Accessibility | BLOCKED — OWNER WALKTHROUGH | UI spec §7/§12 requires keyboard, VoiceOver, Dynamic Type and Reduce Motion. Unit/contrast tests are not a manual real-app accessibility audit. Complete a real Mac walkthrough and record evidence. |
 | ATLAS-UX-028 | P1 | Visual acceptance | BLOCKED — OWNER + ARCHITECT | UI spec §12/§13 requires real running app review, screenshots and explicit owner visual acceptance. No person has run through the UI; CI launch is not visual acceptance. |
 | ATLAS-UX-029 | P2 | Backup UX | OPEN / SCOPE DECISION | UI spec §4.9 expects understandable backup/restore controls; current backup/verify/restore exists only through CLI maintenance. Either implement safe in-app controls or document an owner-approved deferral. |
-| ATLAS-DES-020 | P2 | Design-policy contradiction | OPEN | `docs/genesis/LOW_LEVEL_DESIGN.md` §11.5 Tier 2 requires approval for calendar changes and file deletion more broadly than owner-approved PRD §4.4. Reconcile to the closed approval list: external communication, spending/purchases/paid bookings, deletion/overwrite only without reliable undo or destructive migration, and physical-access/safety unlocking. Add a policy matrix traceable to tests. |
-| ATLAS-DOC-019 | P2 | Evidence taxonomy / claim precision | OPEN — RECONCILE | `core/docs/STAGE3_ACCEPTANCE.md`: legend must define L, M and hosted macOS runner class R consistently. Distinguish separate `TaskService.research()`/API research operation from an answer-flow integrated tool: tests state the research result is untrusted and does not change the task answer. Align PR body, acceptance matrix and implementation. |
+| ATLAS-DES-021 | P2 | Design-policy contradiction | OPEN | `docs/genesis/LOW_LEVEL_DESIGN.md` §11.5 Tier 2 requires approval for calendar changes and file deletion more broadly than owner-approved PRD §4.4. Reconcile to the closed approval list: external communication, spending/purchases/paid bookings, deletion/overwrite only without reliable undo or destructive migration, and physical-access/safety unlocking. Add a policy matrix traceable to tests. |
+| ATLAS-DOC-020 | P2 | Evidence taxonomy / claim precision | OPEN — RECONCILE | `core/docs/STAGE3_ACCEPTANCE.md`: legend must define L, M and hosted macOS runner class R consistently. Distinguish separate `TaskService.research()`/API research operation from an answer-flow integrated tool: tests state the research result is untrusted and does not change the task answer. Align PR body, acceptance matrix and implementation. |
 
 ### Stage 3 acceptance gates that remain open
 
@@ -1056,3 +1059,22 @@ ATLAS-CORE-092 (read/revocation race), ATLAS-CORE-083/084 (shutdown and partial-
 - Latest observed PR head `3a366d80ef9d58bafd92e0fe12238a0f07424ba7`; behavior-bearing source/test snapshot `35d41c800046ca3042991134f66bece7611191cc`.
 - CI run 45577911258 is queued (16 jobs, none started at last inspection). The sandbox.py comment clarification is included in the source/test snapshot; the only later source-path change is the backup.py module-docstring correction (no runtime logic/tests). Later commits are documentation/PR-body only. No runtime behaviour or tests changed after the queued snapshot. No pass is claimed.
 - PR #8 remains open/draft/unmerged; 285 changed paths; 127 review threads (120 resolved, 7 unresolved). Keep the four code/test review findings open until CI completes and the exact source/tests are re-reviewed.
+
+## Revalidation 2026-12-20 (test evidence for "source fix present" rows)
+
+Run on 20 Dec 2026, HEAD of `genesis-stage2-foundation` after commit `f1afd6f3`, in `core/`: `PYTHONPATH=src python3 -m pytest -q -p no:cacheprovider tests/test_actions.py tests/test_connectors.py tests/test_connector_transport.py tests/test_connector_custody.py tests/test_connector_authority_reads.py tests/test_app.py tests/test_egress.py` → **221 passed**, 0 failed.
+
+The rows below were labelled "source fix present, test pending". The named tests already exist and pass. The status is updated here; the main-register rows keep their 2026-11 text as the historical record.
+
+| ID | Named test(s) | Result 20 Dec 2026 |
+|---|---|---|
+| ATLAS-ACT-089 (undo ignores connector revocation) | `tests/test_actions.py::test_a_revoked_connector_refuses_every_one_of_its_actions`; `::test_workflow_stop_never_compensates_through_a_revoked_connector` | passed |
+| ATLAS-CONN-084 (connector requests inherit proxy environment) | `tests/test_connector_transport.py::test_local_provider_connection_pins_the_checked_address_and_ignores_proxy_environment` | passed |
+| ATLAS-CONN-110 (reversible undo can no-op) | `tests/test_connectors.py::test_connector_undo_fails_closed_when_previous_state_or_credentials_are_unavailable` | passed |
+| ATLAS-SEC-017 (connector grants before verdict) | `tests/test_connectors.py::test_only_a_positively_authenticated_check_lets_a_connector_act_and_any_later_failure_takes_that_authority` | passed |
+| ATLAS-CORE-083 (close while a request may still run) | `tests/test_app.py::test_close_keeps_the_stores_and_the_lock_while_a_request_could_still_be_using_them` | passed |
+| ATLAS-EGRESS-079 (malformed port raises a raw error) | `tests/test_egress.py::test_malformed_destinations_are_typed_refusals_before_dns` | passed |
+| ATLAS-EGRESS-078 (truncation flag misses the cap) | `tests/test_egress.py::test_the_truncation_flag_reports_the_extracted_text_limit` | passed |
+
+Still open, with no passing test that closes them: ATLAS-SEC-016 (browser worker still passes `HOME` and `PYTHONPATH`), ATLAS-CONN-085, ATLAS-ACT-074, ATLAS-CONN-083 (`.ts.net` accepted by suffix), ATLAS-CORE-084 (partial-construction cleanup not checked), and the ATLAS-EGRESS-077 DNS deadline. ATLAS-CORE-092 is reopened (see the 2026-11-25 entry above).
+Duplicate IDs: after the 20 Dec 2026 renumbering, ATLAS-UX-030 to 038 is the first UX block and ATLAS-UX-021 to 029 the second; ATLAS-DES-021 and ATLAS-DOC-020 hold the second-block rows that duplicated DES-020 and DOC-019. The remaining repeats (ACT-015, OPS-018, SEC-014, SEC-016, SEC-017, EXACT-106) are status records of their main-register row, not new findings.
