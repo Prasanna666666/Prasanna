@@ -282,3 +282,8 @@ Decided by the routine implementation owner within delegated authority, for trac
 
 - An MCP server is an adapter installed under an existing connector catalogue entry, never a new catalogue entry or authority. Reason: the entry's scopes, writes and approval categories then stay Atlas's data and the PRD 4.4 list applies unchanged.
 - Wire form: MCP JSON-RPC 2.0 (`tools/list`, `tools/call`) over HTTP POST. Each server is approved by name, off by default.
+
+## Blocked-row re-verification (owner rule), 21 Dec 2026
+
+- Mac-dependent rows HLT-03, PRD-3-03, UC-033, SEC-04 and PRD-4-17 stay Blocked, not Dropped. Reason: the owner's 20 Dec direction drops the Mac app but does not remove these requirements from the finalized feature set; Dropped would remove them without an owner decision, and Blocked keeps every gate open. Named outside input: a Mac with Xcode and the macOS sandbox audit. Owner may later choose Dropped.
+- PRD-4-18 stays Blocked. Reason: its remaining part (provider-native search) depends on the PRD-4-05 provider connection, which is the named outside input. The "no Atlas inbox" statement is recorded here as a scope decision (DECISIONS 18 Dec 2026), not as the blocker.
