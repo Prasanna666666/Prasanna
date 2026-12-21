@@ -56,6 +56,7 @@ def test_a_removed_file_leaves_the_index_on_the_next_run(tmp_path, folder):
     idx = index(tmp_path, folder)
     idx.run()
     (folder / "b.mov").unlink()
+    idx.request_scan()
     idx.run()
     assert idx.coverage()["total"] == 1
     idx.close()
@@ -109,8 +110,11 @@ def test_the_store_is_encrypted_on_disk(tmp_path, folder):
 def test_an_unchanged_folder_writes_nothing_on_the_next_run(tmp_path, folder):
     idx = index(tmp_path, folder)
     idx.run()
-    assert idx.run() == {"indexed": 0, "removed": 0}
+    assert idx.run() == {}  # within the interval
+    idx.request_scan()
+    assert idx.run() == {"indexed": 0, "removed": 0}  # a forced scan finds nothing changed
     make(folder, "c.png", 1_700_000_300)
+    idx.request_scan()
     assert idx.run() == {"indexed": 1, "removed": 0}
     idx.close()
 
@@ -119,6 +123,18 @@ def test_a_changed_file_is_rewritten_and_its_old_row_replaced(tmp_path, folder):
     idx = index(tmp_path, folder)
     idx.run()
     make(folder, "a.jpg", 1_700_005_000)
+    idx.request_scan()
     assert idx.run() == {"indexed": 1, "removed": 0}
     assert idx.coverage()["total"] == 2
+    idx.close()
+
+
+def test_the_folder_is_not_walked_again_within_the_interval(tmp_path, folder, monkeypatch):
+
+    idx = index(tmp_path, folder)
+    idx.run()
+    make(folder, "c.png", 1_700_000_300)
+    assert idx.run() == {}  # within the interval: not walked
+    idx.request_scan()
+    assert idx.run() == {"indexed": 1, "removed": 0}  # an explicit request walks it at once
     idx.close()

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 from kit.db import connect
 
 from .photo_folder import read_folder
+
+SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
@@ -37,6 +40,8 @@ class PhotoIndex:
         self._folder = folder
         self._access = access
         self._lock = threading.RLock()
+        self._last_scan = float("-inf")
+        self._scan_requested = False
         self._conn = connect(path, key)
         self._conn.isolation_level = None  # explicit transactions only
         with self._lock:
@@ -58,6 +63,11 @@ class PhotoIndex:
         only new or changed photos are written, and photos no longer in the folder are removed. Nothing is read without a grant."""
         if not self._access.permitted(self.source_type):
             return {}
+        now = time.monotonic()
+        if not self._scan_requested and now - self._last_scan < SCAN_INTERVAL_SECONDS:
+            return {}  # walked recently: nothing to do until the interval passes or a scan is requested
+        self._scan_requested = False
+        self._last_scan = now
         current = {}
         for record in read_folder(self._folder):
             kind, taken = record.fields["kind"], record.fields["taken"]
@@ -114,6 +124,10 @@ class PhotoIndex:
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
         """Watching for changes is not used for photos: the index is rebuilt by run."""
         return None
+
+    def request_scan(self) -> None:
+        """Ask for a scan at the next round, without waiting for the interval (the owner's 'index now')."""
+        self._scan_requested = True
 
     def pause_growth(self, reason: str) -> None:
         with self._lock:
