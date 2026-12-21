@@ -1,0 +1,71 @@
+"""The Mac export of Finance and Health records to plain local files (scripts/export_local_records.py; SCR-03, SCR-04 in docs/REQUIREMENTS.md). Synthetic records and fake stores only: the Keychain is not touched."""
+
+import importlib.util
+import json
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "core" / "src"))
+spec = importlib.util.spec_from_file_location("export_local_records", ROOT / "scripts" / "export_local_records.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+class FakeRecord:
+    def __init__(self, record_id, domain, date, title, fields):
+        self.record_id, self.domain, self.date, self.title, self.fields = record_id, domain, date, title, fields
+
+
+class FakeSource:
+    def __init__(self, records):
+        self._records = records
+
+    def records(self):
+        return self._records
+
+
+def fake_stores(closed):
+    def open_stores(data_dir, keys):
+        money = FakeSource({"m1": FakeRecord("m1", "finance", "2026-12-01", "Synthetic bill", {"amount": "10.00"})})
+        health = FakeSource({"h1": FakeRecord("h1", "health", "2026-12-02", "Synthetic reading", {"value": "1"})})
+        return {module.MONEY_DOMAIN: (money, "k"), module.HEALTH_DOMAIN: (health, "k")}, (lambda: closed.append(True),)
+
+    return open_stores
+
+
+def run(tmp_path, **kwargs):
+    closed = []
+    return module.export(tmp_path, read_keys=lambda _: {}, open_stores=fake_stores(closed), **kwargs), closed
+
+
+def test_the_exports_hold_the_records_and_the_stores_are_closed(tmp_path):
+    counts, closed = run(tmp_path)
+    assert counts == {module.MONEY_DOMAIN: 1, module.HEALTH_DOMAIN: 1}
+    rows = json.loads((tmp_path / "plain-records" / "money.json").read_text(encoding="utf-8"))
+    assert rows[0]["title"] == "Synthetic bill" and rows[0]["fields"] == {"amount": "10.00"}
+    assert closed == [True]
+
+
+def test_the_export_files_are_owner_only(tmp_path):
+    run(tmp_path)
+    mode = stat.S_IMODE((tmp_path / "plain-records" / "health.json").stat().st_mode)
+    assert mode == 0o600
+
+
+def test_an_earlier_export_is_not_overwritten_without_replace(tmp_path):
+    run(tmp_path)
+    with pytest.raises(SystemExit):
+        run(tmp_path)
+    run(tmp_path, replace=True)
+
+
+def test_the_encrypted_stores_are_not_touched(tmp_path):
+    """The export only reads: it creates nothing in the data folder except plain-records/."""
+    (tmp_path / "money-records.db").write_bytes(b"synthetic encrypted bytes")
+    run(tmp_path)
+    assert (tmp_path / "money-records.db").read_bytes() == b"synthetic encrypted bytes"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["money-records.db", "plain-records"]
