@@ -21,7 +21,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
 | Actions, connectors and agents | 45 | 38 | 1 | 0 | 6 | 0 |
-| Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
+| Finance and health | 11 | 9 | 0 | 1 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **146** | **1** | **35** | **23** | **6** |
+| **All** | **211** | **147** | **1** | **34** | **23** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **146** of 205.
+In scope (excluding Dropped): **205**. Built: **147** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -131,7 +131,7 @@ In scope (excluding Dropped): **205**. Built: **146** of 205.
 |---|---|---|---|---|---|---|
 | FIN-01 | Finance and health | Exact money calculations are done by deterministic code, never by the model | Feature requirement (built and tested here) | Built | `core/tests/test_finance_calc.py`; `core/tests/test_finance_currency.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/migration.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/service.py` |  |
 | FIN-02 | Finance and health | Finance entries can be recorded and watched | Feature requirement (built and tested here) | Built | `core/tests/test_finance_entry.py`; `core/tests/test_finance_watcher.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/service.py`,, `core/src/atlas_core/finance_entry.py` |  |
-| FIN-03 | Finance and health | Ingest bank data beyond the legacy transactions table | Feature requirement (built and tested here) | Not built |  | Ingestion is limited to the legacy transactions table (CLAUDE.md) |
+| FIN-03 | Finance and health | Ingest bank data beyond the legacy transactions table | Feature requirement (built and tested here) | Built | `core/tests/test_bank_statement.py`; `core/tests/test_finance_entry.py` code: `core/src/atlas_core/bank_statement.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/finance_calc.py` | An owner-chosen bank export (CSV with amount or debit/credit columns, or OFX) becomes exact Finance expense and income records in one consent-bound store transaction: amounts are exact decimals, a slash date needs the owner's stated order, an unreadable, future or malformed row is skipped by line and code with no content echoed, re-importing adds nothing (OFX FITID or a hash of the row and its occurrence), and two identical same-day purchases are both kept. Synthetic statements only; no real bank file was read. test_bank_statement.py 11 passed (with architecture, finance_entry, store isolation and recordstore tests: 79 passed, 21 Dec 2026). |
 | UC-017 | Finance and health | Explain balances, cash flow, recurring spend, bills and portfolio exposure from owner-authorised records, with deterministic cited calculations. | Use cases (use-case register) | Built | `core/tests/test_finance_calc.py`; `core/tests/test_statement_reconcile.py`; `core/tests/test_investment_overlap_module.py`; `core/tests/test_connected_portfolio.py`; `core/tests/test_finance_currency.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/finance_calc.py` | Balances, cash flow, recurring charges, planned and confirmed bills, and portfolio exposure are exact code calculations from the owner's records, each tied to the records it used; amounts in different currencies are never added (test_finance_calc.py, test_investment_overlap_module.py, test_finance_currency.py). |
 | UC-054 | Finance and health | Show owner-authorised holdings, allocation, performance and exposure with as-of times; compare scenarios with deterministic calculations; never trade or move money without approval. | Use cases (use-case register) | Blocked | `core/tests/test_investment_preview.py`; `core/tests/test_investment_snapshot.py`; `core/tests/test_connected_portfolio.py` code: `core/src/atlas_core/connected_portfolio.py`, `core/src/atlas_core/investment_preview.py`, `core/src/atlas_core/investment_snapshot.py`, `core/src/atlas_core/investment_attribution.py`, `core/src/atlas_core/investment_fees.py`, `core/src/atlas_core/investment_fx.py`, `core/src/atlas_core/investment_overlap.py`, `core/src/atlas_core/investment_performance.py` | Blocker (outside repo): live prices. Holdings, snapshot and preview are built (FIN-05); live prices need a live provider this container cannot reach. |
 | HLT-01 | Finance and health | Health summaries are checked against the owner's domain grant | Feature requirement (built and tested here) | Built | `core/tests/test_health.py` code: `core/src/atlas_core/health.py` |  |

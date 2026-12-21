@@ -161,6 +161,7 @@ LAYER = {
     "health": 5,
     "health_entry": 5,
     "finance_entry": 5,
+    "bank_statement": 5,  # FIN-03: owner-chosen CSV/OFX bank statements into Finance records, exact and idempotent
     "devices": 2,
     "maintenance": 9,
     "sync": 5,

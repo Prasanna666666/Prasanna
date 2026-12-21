@@ -974,6 +974,12 @@ class StoredRecords:
             raise StoreError("wrong_domain")
         return self._store.import_owner_rows([record], commit_if_permitted, domain=MONEY_DOMAIN, origin="owner_finance_entry")
 
+    def import_bank_statement(self, records: list[Record], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        """FIN-03: an owner-chosen bank statement's rows, in one consent-bound transaction; exact duplicates are skipped."""
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.import_owner_rows(records, commit_if_permitted, domain=MONEY_DOMAIN, origin="bank_statement_import")
+
     def saved_portfolio(self) -> tuple[int, bytes | None]:
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
