@@ -2762,6 +2762,8 @@ class CoreApi:
             after = int(query.get("after", ["0"])[0])
         except ValueError:
             raise CoreError("invalid_request") from None
+        if after < 0:
+            raise CoreError("invalid_request")  # a sequence number is never negative (audit 21 Dec: a negative cursor was accepted)
         self._service.get(task_id)  # 404 before the stream opens
         self._log.emit("stream.opened", "stream", correlation, count=after)
         return Response(200, {"content-type": SSE, "cache-control": "no-store"}, stream=self._follow(task_id, after, version, client))

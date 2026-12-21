@@ -90,6 +90,14 @@ def test_progress_streams_as_events_in_order_and_resumes_after_a_sequence_number
     assert h.stream(created["task_id"], after=events[2]["seq"]) == events[3:]
 
 
+def test_a_negative_event_cursor_is_refused_as_an_invalid_request(h):
+    """Audit 21 Dec: `?after=-1` was accepted; a sequence number is never negative."""
+    _, created = h.json("POST", "/v1/tasks", request())
+    h.w.service.run(created["task_id"])
+    response = h.call("GET", f"/v1/tasks/{created['task_id']}/events?after=-1")
+    assert response.status == 400 and json.loads(response.body)["code"] == "invalid_request"
+
+
 @pytest.mark.criterion(13)
 def test_cancel_over_the_api_is_safe_to_repeat_and_unfinished_results_are_a_conflict(h):
     _, created = h.json("POST", "/v1/tasks", request())
