@@ -21,7 +21,7 @@ def test_the_launcher_has_valid_bash_syntax():
 def test_the_launcher_updates_the_code_before_starting_and_keeps_the_saved_folder():
     text = LAUNCHER.read_text()
     assert "git pull --ff-only" in text
-    assert text.index("git pull --ff-only") < text.index("core/tools/atlas_web.py")
+    assert text.index("git pull --ff-only") < text.index("core/tools/atlas_core_setup.py")
     assert ".atlas_docs_folder" in text
     assert "--no-index" not in text
 

@@ -87,3 +87,14 @@ def test_first_run_enrols_the_website_with_the_code_and_later_runs_do_not(tmp_pa
     second.terminate()
     second.wait()
     assert seen == []  # the key existed: nothing is enrolled again
+
+
+def test_if_the_core_cannot_start_the_website_still_runs_on_the_exported_files(tmp_path, monkeypatch, capsys):
+    launched = []
+    monkeypatch.setattr(atlas_core_setup.subprocess, "call", lambda args, **kwargs: launched.append(args) or 0)
+    failing = [sys.executable, "-c", "import sys; sys.exit(3)"]
+    monkeypatch.setattr(atlas_core_setup, "core_command", lambda python, data, sock: failing)
+    status = atlas_core_setup.run(sys.executable, tmp_path / "core", ["--docs", "x"])
+    assert status == 0
+    assert launched and "--core-socket" not in launched[0]
+    assert "exported files" in capsys.readouterr().out

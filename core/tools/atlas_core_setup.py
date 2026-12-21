@@ -14,8 +14,10 @@ from __future__ import annotations
 import os
 import secrets
 import subprocess
+import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -83,3 +85,38 @@ def setup(command: list[str], socket_path: Path, key_path: Path, client_factory:
             raise
     del code
     return process
+
+
+def core_command(python: str, data_dir: Path, socket_path: Path) -> list[str]:
+    return [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(socket_path)]
+
+
+def run(python: str, core_data: Path, website: list[str]) -> int:
+    """Start the Core (hidden setup), then the website with the Core link. The Core stops when the website stops.
+    If the Core cannot start, the website still runs on the exported files. Nothing here prints the code."""
+    core_data.mkdir(parents=True, exist_ok=True)
+    socket_path, key_path = core_data / "core.sock", core_data / "website.key"
+    core = None
+    link: list[str] = []
+    try:
+        core = setup(core_command(python, core_data, socket_path), socket_path, key_path)
+        link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
+    except (LinkError, OSError, FileExistsError):
+        print("The Core is not running; Health and Finance show from your exported files.", flush=True)
+    try:
+        return subprocess.call([python, "core/tools/atlas_web.py", *website, *link])  # noqa: S603 - the launcher's own fixed command
+    finally:
+        if core is not None:
+            core.terminate()
+            with suppress(subprocess.TimeoutExpired):
+                core.wait(timeout=10)
+
+
+if __name__ == "__main__":  # pragma: no cover - run by the launcher on the owner's Mac
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Start the Core (hidden setup) and the website together.")
+    parser.add_argument("--core-data", required=True, type=Path)
+    parser.add_argument("website", nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    raise SystemExit(run(sys.executable, options.core_data, options.website[1:] if options.website[:1] == ["--"] else options.website))
