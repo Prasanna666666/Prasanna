@@ -10,12 +10,12 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
-from atlas_shell import close_shell, open_shell
+from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]
 
-NOT_CONNECTED = "<p>Finance is not connected. Start the Core with a finance source and sign this website in as its owner.</p>"
+NOT_CONNECTED = empty_state("Finance is not connected", "Start the Core with a finance source and sign this website in as its owner.", "/home", "Back to home")
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
 _SECTIONS = (
     ("planned_bills", "Planned bills"),

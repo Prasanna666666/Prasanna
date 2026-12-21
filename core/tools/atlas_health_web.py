@@ -11,12 +11,12 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
-from atlas_shell import close_shell, open_shell
+from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 
-NOT_CONNECTED = "<p>Health is not connected. Start the Core with a health source and sign this website in as its owner.</p>"
+NOT_CONNECTED = empty_state("Health is not connected", "Start the Core with a health source and sign this website in as its owner.", "/home", "Back to home")
 _STATES = {"ready": "Ready", "empty": "No readings yet", "denied": "Not allowed by your health grant"}
 
 

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
-from atlas_shell import close_shell, open_shell
+from atlas_shell import PLUG, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
@@ -23,7 +23,7 @@ MIN_OPTIONS = 2
 DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
-NOT_CONNECTED = "<p>Travel comparison needs the Core. Start the Core and sign this website in as its owner.</p>"
+NOT_CONNECTED = empty_state("Travel comparison needs the Core", "Start the Core and sign this website in as its owner to compare trips.", "/home", "Back to home", PLUG)
 
 
 def _text(value: object) -> str:

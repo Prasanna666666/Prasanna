@@ -9,7 +9,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from atlas_shell import SECTIONS, close_shell, open_shell
+from atlas_shell import SECTIONS, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 RECENT = 8
@@ -52,7 +52,7 @@ def home_page(site: Any, notice: str = "") -> bytes:
     docs, files = site.docs, site.files()
     tiles = "".join(_tile(path, label, icon) for _key, label, path, icon in SECTIONS if _key != "home")
     recent_items = recent(docs, files)
-    added = "".join(f"<li class='card'>{_e(name)}</li>" for name in recent_items) or "<li class='empty'>Nothing added yet. Add a document from Documents.</li>"
+    added = "".join(f"<li class='card'>{_e(name)}</li>" for name in recent_items)
     alert = f"<p class='card' role='status'>{_e(notice)}</p>" if notice else ""
     count = len(files)
     page = (
@@ -61,7 +61,7 @@ def home_page(site: Any, notice: str = "") -> bytes:
         f"<div class='stat'><b>{len(recent_items)}</b><span>recently added</span></div>"
         "<div class='stat'><b>On</b><span>local only, no outside model</span></div></div>"
         f"<h2>Sections</h2><div class='tiles'>{tiles}</div>"
-        f"<h2>Recently added</h2><ul class='list'>{added}</ul>"
+        f"<h2>Recently added</h2>" + (f"<ul class='list'>{added}</ul>" if added else empty_state("Nothing added yet", "Add a document from Documents and it will show here.", "/", "Go to Documents"))
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

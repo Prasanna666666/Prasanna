@@ -23,6 +23,19 @@ def _icon(d: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="{d}"/></svg>'
 
 
+INBOX = "M4 13l2.5-7h11L20 13v6H4zM4 13h4.5l1.2 2h4.6l1.2-2H20"
+PLUG = "M9 2v5M15 2v5M7 7h10v4a5 5 0 0 1-10 0zM12 16v6"
+
+
+def empty_state(title: str, text: str, href: str = "", label: str = "", icon: str = INBOX) -> str:
+    """A designed empty state: an icon, what is missing, and the one next step. Plain text is escaped; no script."""
+    action = f"<a class='btn' href='{escape(href, quote=True)}'>{escape(label)}</a>" if href and label else ""
+    return (
+        f"<div class='empty'><span class='ic'>{_icon(icon)}</span>"
+        f"<strong>{escape(title)}</strong><p>{escape(text)}</p>{action}</div>"
+    )
+
+
 def _links(active: str) -> str:
     out = []
     for key, label, path, icon in SECTIONS:

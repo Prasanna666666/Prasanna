@@ -15,7 +15,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from atlas_shell import close_shell, open_shell
+from atlas_shell import PLUG, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core import mail_compose as mc
@@ -52,7 +52,7 @@ def _page(title: str, body: str) -> bytes:
     ).encode()
 
 
-NOT_CONNECTED = "<p>Mail is not connected on this computer, so there is nothing to search. Your drafts and approvals still work.</p>"
+NOT_CONNECTED = empty_state("Mail is not connected on this computer", "There is nothing to search yet. Your drafts and approvals still work.", "/mail/drafts", "Open drafts", PLUG)
 
 
 def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
