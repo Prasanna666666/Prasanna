@@ -366,3 +366,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Finding 9 (`sandbox.py` stale wording):** reworded. Hosted macOS CI is not a gate.
 - **Finding 13 (macOS confinement probes):** kept as a documented fail-closed stub. Nothing is reported as confined on a platform where the probes do not run.
 - **Item 14 (PRD 4.4 "outside the Mac" text):** reworded to "outside this device" in `actions.py` and `record_actions.py`. The test-classifier strings in `test_architecture.py` are unchanged.
+
+## Audit findings 6 and 17 closed, 21 Dec 2026
+- **Finding 6 (website cache plain JSON):** the cache is sealed with AES-256-GCM by `core/tools/atlas_cache_box.py` (SEC-06). The key is created in the Keychain on first start by `KeychainItems.secret`, so there is no separate manual step. SEC-06 changed from Blocked to Built. Tests: 47 passed, 2 skipped (`test_atlas_cache_box`, `test_atlas_index`, `test_atlas_photos`, `test_atlas_web_security`).
+- **Finding 17 (contradicted status claim not named):** the named limitation `status_unproven` is in `core/src/atlas_core/answer.py` (lines 714–728) and in the 1.1 contract. Tests: 348 passed (`test_document_reveal`, `test_evidence_answer`, `test_api_v11`, `test_contracts_frozen`, `test_contracts_v11`).
