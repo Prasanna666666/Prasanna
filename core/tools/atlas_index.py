@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +43,8 @@ LABELS_FILE = "labels.json"
 MIN_EVENT_PHOTOS = 3
 MIN_PLACE_PHOTOS = 3
 MIN_LABEL_PHOTOS = 2
+ETA_AFTER_PHOTOS = CHUNK  # no time estimate until a full chunk has been measured: an earlier one is a guess
+ETA_AFTER_SECONDS = 2.0
 
 
 # ---------- owner labels ----------
@@ -112,6 +116,8 @@ class ScanJob:
     started: str = ""
     finished: str = ""
     error: str = ""
+    clock: Callable[[], float] = time.monotonic
+    began_at: float = 0.0
     stop_requested: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -128,7 +134,17 @@ class ScanJob:
                 "started": self.started,
                 "finished": self.finished,
                 "error": self.error,
+                "eta_seconds": self._eta(),
             }
+
+    def _eta(self) -> int | None:
+        """Seconds left, from the rate measured so far in this run; None until enough of the run has been measured."""
+        if self.status != "running" or self.done < min(ETA_AFTER_PHOTOS, self.total) or self.done == 0:
+            return None
+        elapsed = self.clock() - self.began_at
+        if elapsed < ETA_AFTER_SECONDS:
+            return None
+        return round((self.total - self.done) * elapsed / self.done)
 
     def update(self, **values) -> None:
         with self.lock:
@@ -142,6 +158,7 @@ class ScanJob:
             self.status, self.done, self.computed, self.reused, self.error = "running", 0, 0, 0, ""
             self.finished = ""
             self.started = datetime.now(UTC).isoformat(timespec="seconds")
+            self.began_at = self.clock()
             self.stop_requested.clear()
             return True
 

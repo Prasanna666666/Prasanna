@@ -150,6 +150,16 @@ def read_form(handler) -> dict:
     return {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode("utf-8", "replace")).items()}
 
 
+def time_left(seconds: int | None) -> str:
+    """The scan's time estimate in words; no number is shown until the scan has measured enough to support one."""
+    if seconds is None:
+        return "Working out how long this will take."
+    if seconds < 60:  # noqa: PLR2004  (one minute)
+        return "Less than a minute left."
+    minutes = round(seconds / 60)
+    return f"About {minutes} minute{'s' if minutes != 1 else ''} left."
+
+
 def render_index(site, notice: str = "") -> bytes:
     """Library page: scan status and controls, saved-data counts, proposed albums, owner labels."""
     job = site.scan.snapshot()
@@ -160,6 +170,8 @@ def render_index(site, notice: str = "") -> bytes:
         f" · {job['done']} of {job['total']} photos checked · {job['computed']} worked on · {job['reused']} already saved"
         f" · unreadable {job['unreadable']} · too large {job['skipped']}</p>"
     )
+    if running:
+        status_html += f"<p role='status'>{html.escape(time_left(job['eta_seconds']))}</p>"
     if job["started"]:
         finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
         status_html += f"<p><small>Started {html.escape(job['started'])}{finished}</small></p>"
