@@ -99,7 +99,10 @@ def resolve_stored(ref: dict[str, Any], source: StoredSource) -> str:
 
 def check_citation(citation: dict[str, Any], store: SourceStore) -> str:
     """The cited span's text if the citation holds; a quote must appear verbatim inside it."""
-    text = resolve(citation["evidence"], store)
+    evidence = citation.get("evidence") if isinstance(citation, dict) else None
+    if not isinstance(evidence, dict):
+        raise CitationError("malformed")
+    text = resolve(evidence, store)
     if "quote" in citation and citation["quote"] not in text:
         raise CitationError("quote_mismatch")
     return text

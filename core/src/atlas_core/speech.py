@@ -86,8 +86,8 @@ class SpeechInput:
             heard, must_confirm = entry
             if text is None and must_confirm and not confirmed:
                 raise CoreError("conflict")
+            final = heard if text is None else _clean(text)  # a refused correction raises here and keeps the draft
             del self._drafts[draft_id]
-        final = heard if text is None else _clean(text)
         return {"text": final, "source": "speech_reviewed", "corrected": final != heard}
 
     def discard(self, draft_id: str) -> bool:

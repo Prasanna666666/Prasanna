@@ -55,3 +55,9 @@ def test_a_suggested_action_is_only_a_proposal_that_needs_approval_and_nothing_i
     assert out["proposal"] == {"action": action, "needs_approval": True}
     unsupported = build("Send the reminder.", [], Store(STORE_SOURCE), suggested_action=action)
     assert "proposal" not in unsupported
+
+
+def test_a_citation_without_an_evidence_block_is_refused_and_never_crashes_the_build():
+    out = build("Pay before the due date.", [{"quote": "Pay"}], Store(STORE_SOURCE))
+    assert out["kind"] == "unsupported_suggestion"
+    assert out["refused_citations"] == ["malformed"]

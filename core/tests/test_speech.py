@@ -120,3 +120,16 @@ def test_an_unsure_number_date_amount_or_guess_must_be_confirmed_or_corrected(se
     assert caught.value.code == "conflict" and speech.pending() == 1  # the draft is kept for the owner to confirm or fix
     fixed = speech.review(draft["draft_id"], "please pay 405 euro")
     assert fixed["corrected"] is True and speech.pending() == 0
+
+
+@pytest.mark.parametrize("correction", ["", "   ", "x" * 2001])
+def test_a_refused_correction_keeps_the_draft_so_the_owner_can_try_again(correction):
+    speech = SpeechInput(Local())
+    draft = speech.listen(AUDIO)
+    with pytest.raises(CoreError) as refused:
+        speech.review(draft["draft_id"], correction)
+    assert refused.value.code == "invalid_request"
+    assert speech.pending() == 1
+    fixed = speech.review(draft["draft_id"], "when is the dental check-up", confirmed=True)
+    assert fixed["corrected"] is True and usable(fixed) == "when is the dental check-up"
+    assert speech.pending() == 0
