@@ -343,3 +343,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - `@font-face` in `core/tools/atlas_style.py` points at those local URLs. The page Content-Security-Policy is unchanged (`default-src 'self'`), so the browser cannot load a font or stylesheet from another host.
 - Tests: `core/tests/test_atlas_web_fonts.py` (the font files, the routes, path traversal refusal, no outside URL in the stylesheet or pages).
 - Recorded under SCR-01. The row stays Built.
+
+## Website UI and launcher changes (21 Dec 2026)
+- Home page redesigned in several passes (dark hero with search, section grid in each section's colour, recent files table, static hero graphic). Recorded under SCR-02; tests listed there.
+- Empty-state cards fill the page below their heading on every screen (atlas_style.py). Recorded under SCR-01.
+- The owner starts the website with `scripts/start_atlas.command`: a double-click that pulls the latest code, then starts core/tools/atlas_web.py with the saved folder. Recorded as SCR-07 with core/tests/test_start_launcher.py.
