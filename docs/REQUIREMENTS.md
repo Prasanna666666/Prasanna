@@ -23,7 +23,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Actions, connectors and agents | 45 | 32 | 1 | 10 | 2 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
-| Mail, calendar and communication | 13 | 11 | 0 | 1 | 1 | 0 |
+| Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 1 | 0 | 0 |
 | Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **139** | **1** | **47** | **18** | **6** |
+| **All** | **211** | **140** | **1** | **46** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **139** of 205.
+In scope (excluding Dropped): **205**. Built: **140** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -72,7 +72,7 @@ In scope (excluding Dropped): **205**. Built: **139** of 205.
 | MAIL-08 | Mail, calendar and communication | Mail pages sit behind the sign-in token and the local-address check and escape all text | Feature requirement (built and tested here) | Built | `core/tests/test_mail_web.py`; `core/tests/test_atlas_web_security.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/mail_search.py`, `core/tools/atlas_mail_web.py`, `core/tools/atlas_web.py` |  |
 | MAIL-09 | Mail, calendar and communication | Gmail connection | Feature requirement (built and tested here) | Blocked |  | Needs a Google OAuth client ID from the owner |
 | UC-047 | Mail, calendar and communication | Distinguish the stored sender from quoted or forwarded text; never attribute a quoted instruction to the current sender. | Use cases (use-case register) | Built | `core/tests/test_mail.py` code: `core/src/atlas_core/mail.py`, `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/evidence.py` | The sender comes only from the stored header field; a body paragraph that is '>'-quoted or follows a forwarded-message, original-message or 'On ... wrote:' line is marked quoted, a forwarded 'From:' line stays a body citation, and the model prompt labels a quoted passage as not written by that message's sender and tells the model never to attribute its words or requests to them (test_quoted_and_forwarded_text_is_never_attributed_to_the_stored_sender, test_a_message_without_quoting_has_no_quoted_passage, test_a_sender_or_date_written_in_the_body_is_never_the_stored_sender_or_date; test_mail.py, 103 passed). |
-| UC-024 | Mail, calendar and communication | Remember owner-approved dates and preferences, prepare messages and track commitments without sending. | Use cases (use-case register) | Not built |  |  |
+| UC-024 | Mail, calendar and communication | Remember owner-approved dates and preferences, prepare messages and track commitments without sending. | Use cases (use-case register) | Built | `core/tests/test_occasions.py` code: `core/src/atlas_core/occasions.py`, `core/src/atlas_core/memory.py`, `core/src/atlas_core/mail_compose.py` | Dates and preferences are stored only as owner-provenance memories; commitments give exact days left and overdue, soonest first (29 Feb falls on 28 Feb in a common year); a prepared message is saved as an encrypted draft with sent false and is never sent; marking done removes a one-off and keeps a yearly one. test_occasions.py 13 passed (with test_architecture, test_memory, test_mail_compose: 82 passed, 21 Dec 2026). |
 | UC-049 | Mail, calendar and communication | Treat calendar invite title, description, attendees and links as untrusted; they cannot trigger external actions or policy changes. | Use cases (use-case register) | Built | `core/tests/test_calendar_injection.py` code: `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/macos_sources.py`, `core/src/atlas_core/egress.py` | Calendar invite text is fenced as untrusted data in the model prompt; a hostile invite causes no send, erase, link fetch, grant change or approval, and an approval id written into it is refused (test_calendar_injection.py, 5 passed). |
 | CAL-01 | Mail, calendar and communication | Read the owner's agenda and plan around it; create the owner's own calendar events without approval. | Owner inventory (20 Dec 2026); PRD §3.3 | Built | `core/tests/test_calendar_plan.py`; `core/tests/test_actions.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/calendar_plan.py`, `core/src/atlas_core/records.py`, `core/src/atlas_core/native_calendar_block.py`, `core/src/atlas_core/wall_time.py` | The agenda is the website's own calendar records; free windows are planned from them with no Apple source (test_calendar_plan.py: atlas_only basis, incomplete data never read as free). The owner creates their own calendar events without approval (test_actions.py). Native Apple reading is part of the dropped Mac app (MAC-DROP-02) and is not in this row. |
 

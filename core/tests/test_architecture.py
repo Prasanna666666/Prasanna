@@ -123,6 +123,7 @@ LAYER = {
     "mail_search": 1,  # search, sort, filter and encrypted attachment text over granted messages; no network
     "mail_bridge": 2,  # the mail connector bridge over mail_search; loopback with a token; no actions
     "mail_compose": 2,  # encrypted drafts and approval-gated send (through actions only)
+    "occasions": 2,  # UC-024: owner-approved dates, preferences and commitments; prepares drafts, never sends
     "web_task": 2,  # reads first, then every act waits for one approval (through actions only)
     "site_sessions": 5,  # owner-typed sign-in passes, encrypted with a Keychain key; uses the browser engine
     "site_profiles": 5,  # which hosts, ports and paths the browser may visit; public-address check through egress
