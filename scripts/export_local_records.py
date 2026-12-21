@@ -13,7 +13,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +42,36 @@ def _rows(source: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _private_folder(out: Path) -> None:
+    """Create the export folder, or refuse one that is a link or is not ours (a symlink must never redirect the records)."""
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    status = os.lstat(out)
+    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid():
+        raise SystemExit(
+            "plain-records must be a folder you own, not a link or someone else's folder."
+        )
+    os.chmod(out, 0o700)
+
+
+def _write_private(out: Path, path: Path, rows: list[dict[str, Any]]) -> int:
+    """Write one export through a new, exclusively created, owner-only temporary file, then move it into place. Nothing existing is written through."""
+    descriptor, temporary = tempfile.mkstemp(
+        dir=out, prefix=path.stem + ".", suffix=".tmp"
+    )
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(rows, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(temporary)
+        raise
+    return len(rows)
+
+
 def export(
     data_dir: Path, *, read_keys, open_stores, replace: bool = False
 ) -> dict[str, int]:
@@ -53,17 +86,9 @@ def export(
     records, closers = open_stores(data_dir, keys)
     counts: dict[str, int] = {}
     try:
-        out.mkdir(parents=True, exist_ok=True)
+        _private_folder(out)
         for domain, path in targets.items():
-            rows = _rows(records[domain][0])
-            temporary = path.with_suffix(".json.tmp")
-            descriptor = os.open(
-                temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
-            )
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(rows, handle, ensure_ascii=False, indent=2)
-            os.replace(temporary, path)
-            counts[domain] = len(rows)
+            counts[domain] = _write_private(out, path, _rows(records[domain][0]))
     finally:
         for close in closers:
             close()

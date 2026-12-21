@@ -69,3 +69,38 @@ def test_the_encrypted_stores_are_not_touched(tmp_path):
     run(tmp_path)
     assert (tmp_path / "money-records.db").read_bytes() == b"synthetic encrypted bytes"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["money-records.db", "plain-records"]
+
+
+def test_a_symlink_where_the_old_temporary_file_was_is_never_written_through(tmp_path):
+    """Synthetic sentinel: a link at the old predictable temporary path must not receive the records."""
+    out = tmp_path / "plain-records"
+    out.mkdir()
+    sentinel = tmp_path / "sentinel.txt"
+    sentinel.write_text("synthetic sentinel", encoding="utf-8")
+    (out / "money.json.tmp").symlink_to(sentinel)
+    (out / "health.json.tmp").symlink_to(sentinel)
+    run(tmp_path)
+    assert sentinel.read_text(encoding="utf-8") == "synthetic sentinel"
+    assert (out / "money.json.tmp").is_symlink()  # an unrelated node is left alone
+    assert json.loads((out / "money.json").read_text(encoding="utf-8"))[0]["title"] == "Synthetic bill"
+
+
+def test_an_existing_permissive_temporary_file_is_not_reused_and_the_export_is_owner_only(tmp_path):
+    out = tmp_path / "plain-records"
+    out.mkdir()
+    leftover = out / "money.json.tmp"
+    leftover.write_text("old synthetic leftover", encoding="utf-8")
+    leftover.chmod(0o644)
+    run(tmp_path)
+    assert stat.S_IMODE((out / "money.json").stat().st_mode) == 0o600
+    assert stat.S_IMODE((out / "health.json").stat().st_mode) == 0o600
+    assert leftover.read_text(encoding="utf-8") == "old synthetic leftover"  # not touched
+
+
+def test_a_link_in_place_of_the_export_folder_is_refused(tmp_path):
+    real = tmp_path / "elsewhere"
+    real.mkdir()
+    (tmp_path / "plain-records").symlink_to(real, target_is_directory=True)
+    with pytest.raises(SystemExit):
+        run(tmp_path)
+    assert list(real.iterdir()) == []
