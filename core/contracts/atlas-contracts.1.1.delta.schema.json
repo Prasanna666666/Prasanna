@@ -5501,6 +5501,28 @@
               "reviewed": {
                 "type": "boolean",
                 "const": true
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Recognition confidence of the excerpted line, as reported by the local OCR worker."
+              },
+              "region": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "description": "Where the excerpted line is on the page: x, y, width, height as fractions of the page."
+              },
+              "better_copy_needed": {
+                "type": "boolean",
+                "const": true,
+                "description": "Present only when the excerpted line's confidence is below the qualified recognition threshold; a clearer copy of this page would help."
               }
             }
           }

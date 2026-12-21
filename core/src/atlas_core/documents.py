@@ -359,6 +359,7 @@ OCR_SEARCH_MAX_TERMS = 12
 OCR_SEARCH_MAX_RESULTS = 12
 _OCR_POSTINGS_PAGE_LIMIT = 250
 _OCR_EXCERPT_LIMIT = 360
+OCR_BETTER_COPY_BELOW = 0.7  # UC-L05: the qualified recognition threshold (document_worker qualification); below it a clearer copy is asked for
 _OCR_POSTINGS_DDL = """
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS ocr_postings (
@@ -1260,6 +1261,9 @@ class DocumentIndex(IndexStore):
                         "page": row["page"],
                         "scan_version": item[1],
                         "excerpt": best["text"][:_OCR_EXCERPT_LIMIT],
+                        "confidence": best["confidence"],
+                        "region": best["region"],
+                        **({"better_copy_needed": True} if best["confidence"] < OCR_BETTER_COPY_BELOW else {}),
                         **({"reviewed": True} if reviewed else {}),
                     }
                 )

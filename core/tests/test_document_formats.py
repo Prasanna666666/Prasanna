@@ -648,7 +648,14 @@ def test_automatic_pdf_scan_can_be_searched_only_in_the_explicit_draft_view(tmp_
         assert not call("POST", "/v1/library/search", {"query": word, "scope": ["documents"]})["results"]
         endpoint = "/v1/library/scan-drafts"
         assert call("POST", endpoint, {"query": word, "scope": ["documents"]})["drafts"] == [
-            {"file_id": file["file_id"], "page": 2, "scan_version": request["expected_version"], "excerpt": word}
+            {
+                "file_id": file["file_id"],
+                "page": 2,
+                "scan_version": request["expected_version"],
+                "excerpt": word,
+                "confidence": 0.96,
+                "region": [0.1, 0.2, 0.4, 0.06],
+            }
         ]
         review = endpoint + "/review"
         change = request | {"draft_digest": hashlib.sha256(word.encode()).hexdigest(), "reviewed": True}
@@ -777,6 +784,26 @@ def test_automatic_ocr_preempts_before_storing_a_partial_draft(tmp_path):
     outcome = index.run()
     assert turns == ["started"] and outcome["pending"] == 1
     assert index._conn.execute("SELECT ocr_candidates FROM docs").fetchone()[0] is None
+
+
+def test_an_uncertain_scan_keeps_its_page_location_and_confidence_and_only_it_asks_for_a_better_copy(tmp_path):
+    """UC-L05: OCR uncertainty keeps the page and location with a confidence; a better copy is requested only when needed."""
+    index = make(tmp_path, {"two-scans.pdf": _mixed_text_and_graphics(scanned_pages=2)})
+    lines = {
+        2: [{"text": "clearscanline", "confidence": 0.96, "region": [0.1, 0.2, 0.5, 0.05]}],
+        3: [{"text": "faintscanline", "confidence": 0.41, "region": [0.2, 0.6, 0.4, 0.04]}],
+    }
+    index._automatic_ocr = lambda _data, page, _yield_to=None: lines[page]
+    build(index)
+    [clear] = index.search_ocr_drafts("clearscanline")
+    [faint] = index.search_ocr_drafts("faintscanline")
+    assert (clear["page"], clear["confidence"], clear["region"]) == (2, 0.96, [0.1, 0.2, 0.5, 0.05])
+    assert (faint["page"], faint["confidence"], faint["region"]) == (3, 0.41, [0.2, 0.6, 0.4, 0.04])
+    assert "better_copy_needed" not in clear  # a confident page is never sent back for a rescan
+    assert faint["better_copy_needed"] is True
+    contracts.validate("DocumentOCRDrafts", {"drafts": [clear, faint]}, "1.1")
+    with pytest.raises(Exception):  # noqa: B017 - the contract refuses a flag that is anything but true
+        contracts.validate("DocumentOCRDrafts", {"drafts": [clear | {"better_copy_needed": False}]}, "1.1")
 
 
 def test_turning_off_automatic_ocr_erases_draft_text_but_preserves_the_original_text_layer(tmp_path):
