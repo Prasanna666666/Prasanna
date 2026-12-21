@@ -18,6 +18,17 @@ The repository includes development code and tests, not a verified installer.
 See the [current checkpoint](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#current-candidate-checkpoint-19-december-2026)
 for the distinction between local evidence and a downloadable Mac app.
 
+## Run the website
+
+From the repository root:
+
+```
+python3 core/tools/atlas_web.py --docs atlas-docs
+```
+
+It serves on 127.0.0.1 only and prints a sign-in link; open it once. Pages: `/home` (portal, Spaces, recently added, discovery),
+`/` (search your documents), `/photos`, `/mail`, `/tasks` (with `--tasks FILE`). Your documents stay in the folder you name.
+
 ## Features and status
 
 The finalized features (photos, documents, finance, health, travel, and the mail and browser connectors) and their status are listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), the single source of truth.

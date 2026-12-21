@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_spaces_web as spaces_web  # noqa: E402
 import atlas_tasks_web as tasks_web  # noqa: E402
 from atlas_index import (  # noqa: E402
     LabelError,
@@ -343,6 +344,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, page)
         if parts.path == "/tasks":
             return self._send(200, tasks_web.tasks_page(self.site.tasks))
+        if parts.path == "/home":
+            return self._send(200, spaces_web.home_page(self.site, query.get("notice", [""])[0][:200]))
+        if parts.path == "/spaces/view":
+            return self._send(200, spaces_web.space_view(self.site, query.get("name", [""])[0][:40]))
         if parts.path == "/mail":
             return self._send(200, mail_web.search_page(self.site.mail, query))
         if parts.path == "/mail/drafts":
@@ -357,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
         notice = f"Added {safe_name(added) or 'your document'}." if added else ""
         self._send(200, render(self.site, text, self.site.search(text) if text else None, notice))
 
-    def do_POST(self) -> None:
+    def do_POST(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -365,6 +370,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.photos_post(parts.path)
         if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
             return self.mail_post(parts.path)
+        if parts.path in ("/spaces/add", "/spaces/remove"):
+            return self.spaces_post(parts.path)
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         name = safe_name(parse_qs(parts.query).get("name", [""])[0])
@@ -388,6 +395,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, mail_web.drafts_page(self.site.mail, notice))
         notice = mail_web.save_draft(self.site.mail, form)
         return self._send(200, mail_web.drafts_page(self.site.mail, notice, form.get("id", "")[:80]))
+
+    def spaces_post(self, path: str) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        name = form.get("name", "")[:40]
+        if path == "/spaces/remove":
+            notice = "Space removed. Its documents are kept." if spaces_web.remove_space(self.site.docs, name) else "That Space does not exist."
+        else:
+            try:
+                spaces_web.add_space(self.site.docs, name, form.get("words", "")[:330])
+                notice = "Space added."
+            except spaces_web.SpaceError as error:
+                notice = str(error)
+        return self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(notice[:200])})
 
     def photos_post(self, path: str) -> None:
         def back(notice: str) -> None:
