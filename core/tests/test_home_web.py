@@ -26,7 +26,7 @@ def test_home_links_to_the_six_screens_and_no_spaces_or_tasks(tmp_path):
     for href in ("href='/'", "href='/photos'", "href='/health'", "href='/finance'", "href='/travel'", "href='/mail'"):
         assert href in page
     assert "Spaces" not in page and "/tasks" not in page and "/spaces" not in page
-    assert "boiler.txt" in page and "1 documents" in page
+    assert "boiler.txt" in page and "documents in your folder" in page
 
 
 def test_the_spaces_and_tasks_routes_are_gone(tmp_path):

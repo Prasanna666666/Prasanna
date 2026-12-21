@@ -10,6 +10,7 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
+from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]
@@ -52,7 +53,7 @@ def finance_page(summary: dict[str, Any] | None) -> bytes:
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Finance</title><style>" + _CSS + "</style></head>"
-        f"<body><h1>Finance</h1><p><a href='/home'>Home</a></p>{body}</body></html>"
+        f"<body>{open_shell('finance')}<h1>Finance</h1>{body}{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
 

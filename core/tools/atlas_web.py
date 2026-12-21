@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,23 +119,23 @@ def render_results(query: str, result) -> str:
 
 
 def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
-    files = "".join(f"<li>{html.escape(n)}</li>" for n in site.files()) or "<li>No documents yet. Add one below.</li>"
+    files = "".join(f"<li class='card'>{html.escape(n)}</li>" for n in site.files()) or "<li class='empty'>No documents yet. Add one below.</li>"
     shown = render_results(query, result) if result is not None else ""
-    banner = f"<p><mark>{html.escape(notice)}</mark></p>" if notice else ""
+    banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas</title><style>" + _CSS + "</style></head><body><h1>Atlas</h1>"
-        "<p><em>Searches your own documents on this computer. It shows the passages that match, with where they are. No AI model is used.</em></p>"
-        f"{banner}<form method='get' action='/'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
+        "<title>Atlas</title><style>" + _CSS + "</style></head><body>" + open_shell("search")
+        + "<h1>Search</h1><p class='lead'>Find the passages in your own documents, with where each one is. No AI model is used.</p>"
+        f"{banner}<form method='get' action='/' role='search'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
         " <button type='submit'>Search</button></form>"
-        f"{shown}<h2>Your documents</h2><ul>{files}</ul>"
-        "<h2>Add a document</h2><p><small>Text, Markdown, PDF or Word, up to 20 MB.</small></p>"
-        "<input type='file' id='f' accept='.txt,.md,.pdf,.docx' aria-label='Choose a document'> <button id='u'>Add</button> <span id='s' role='status'></span>"
+        f"{shown}<h2>Your documents</h2><ul class='list'>{files}</ul>"
+        "<h2>Add a document</h2><div class='card'><p><small>Text, Markdown, PDF or Word, up to 20 MB.</small></p>"
+        "<input type='file' id='f' accept='.txt,.md,.pdf,.docx' aria-label='Choose a document'> <button id='u'>Add</button> <span id='s' role='status'></span></div>"
         "<script>document.getElementById('u').onclick=async()=>{const f=document.getElementById('f').files[0],s=document.getElementById('s');"
         "if(!f){s.textContent='Choose a file first.';return}s.textContent='Adding...';"
         "const r=await fetch('/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});"
         "if(r.ok){location.href='/?added='+encodeURIComponent(f.name)}else{s.textContent='Could not add it: '+(await r.text())}};</script>"
-        "</body></html>"
+        + close_shell() + "</body></html>"
     )
     return page.encode()
 
@@ -230,7 +231,7 @@ def render_index(site, notice: str = "") -> bytes:
     notice_html = f"<p role='status'>{html.escape(notice)}</p>" if notice else ""
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>"
+        f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
         "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a></p>"
         f"{notice_html}{status_html}{controls}"
         f"<h2>Saved data</h2>{counts_html}"
@@ -242,7 +243,7 @@ def render_index(site, notice: str = "") -> bytes:
         "<label>Label <input name='label' maxlength='40' required placeholder='holiday'></label> "
         "<button name='action' value='add' type='submit'>Add label</button> "
         "<button name='action' value='remove' type='submit'>Remove label</button></form>"
-        "</body></html>"
+        + close_shell() + "</body></html>"
     )
     return page.encode()
 
@@ -303,7 +304,7 @@ def render_photos(site, query: dict) -> bytes:
     kinds = "".join(f"<option value='{k}'{' selected' if first('kind') == k else ''}>{k}</option>" for k in ("jpeg", "png", "gif", "webp"))
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas photos</title><style>" + _CSS + "</style></head><body>"
+        "<title>Atlas photos</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
         '<h1>Photos</h1><p><a href="/photos/index">Library, scan and albums</a></p><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name, e.g. beach OR holiday -2019'>"
         f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"
@@ -314,7 +315,7 @@ def render_photos(site, query: dict) -> bytes:
         f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'>"
         f"<select name='kind' aria-label='File type'><option value=''>Any type</option>{kinds}</select>"
         "<button type='submit'>Find</button></form>"
-        f"{notes}{body}{dupe_html}<p><a href='/'>Back to search</a></p></body></html>"
+        f"{notes}{body}{dupe_html}<p><a href='/'>Back to search</a></p>" + close_shell() + "</body></html>"
     )
     return page.encode()
 

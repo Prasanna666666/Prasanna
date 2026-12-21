@@ -1,0 +1,91 @@
+"""The shared frame of every Atlas website page: a sidebar on wide screens, a bottom bar on phones, a command palette (Ctrl/Cmd+K or /),
+and a theme switch. It loads nothing from outside the page: icons are inline SVG and the one script is inline (the page's policy allows it).
+"""
+
+from __future__ import annotations
+
+from html import escape
+
+# (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid.
+SECTIONS = (
+    ("home", "Home", "/home", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
+    ("search", "Search", "/", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"),
+    ("photos", "Photos", "/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
+    ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
+    ("health", "Health", "/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
+    ("finance", "Finance", "/finance", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
+    ("travel", "Travel", "/travel", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"),
+)
+PALETTE_ITEMS = tuple((label, path) for _key, label, path, _icon in SECTIONS)
+
+
+def _icon(d: str) -> str:
+    return f'<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="{d}"/></svg>'
+
+
+def _links(active: str) -> str:
+    out = []
+    for key, label, path, icon in SECTIONS:
+        current = " aria-current='page'" if key == active else ""
+        out.append(f"<a class='navlink' href='{path}'{current}>{_icon(icon)}<span>{escape(label)}</span></a>")
+    return "".join(out)
+
+
+def open_shell(active: str) -> str:
+    """Everything before the page's own content: the sidebar, the top bar and the opening of <main>."""
+    return (
+        "<div class='app'>"
+        "<aside class='side' aria-label='Sections'>"
+        "<a class='brand' href='/home' aria-label='Atlas home'><span class='mark' aria-hidden='true'>A</span><span>Atlas</span></a>"
+        f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
+        "<div class='side-foot'>"
+        "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>"
+        "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button>"
+        "<p class='local'>Everything here stays on this computer.</p>"
+        "</div></aside>"
+        "<main class='content' id='main'>"
+    )
+
+
+def close_shell() -> str:
+    """The end of <main>, the phone bottom bar, the quick-find dialog and the script."""
+    items = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in PALETTE_ITEMS)
+    tabs = "".join(
+        f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>"
+        for _key, label, path, icon in SECTIONS[:5]
+    )
+    return (
+        "</main></div>"
+        f"<nav class='tabbar' aria-label='Main, small screens'>{tabs}</nav>"
+        "<dialog id='palette' aria-labelledby='palette-title'>"
+        "<form method='dialog' class='pal-head'><h2 id='palette-title'>Quick find</h2>"
+        "<input id='pal-input' type='search' placeholder='Go to a section…' aria-label='Go to a section' autocomplete='off'></form>"
+        f"<ul class='pal-list' id='pal-list'>{items}</ul>"
+        "<p class='pal-hint'>Enter to open · Esc to close · / also opens this</p>"
+        "</dialog>"
+        f"<script>{SCRIPT}</script>"
+    )
+
+
+SCRIPT = """
+(function(){
+  var root=document.documentElement,key='atlas-theme';
+  try{var saved=localStorage.getItem(key);if(saved)root.setAttribute('data-theme',saved);}catch(e){}
+  var theme=document.getElementById('theme');
+  if(theme)theme.onclick=function(){
+    var dark=(root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark';
+    var next=dark?'light':'dark';root.setAttribute('data-theme',next);
+    try{localStorage.setItem(key,next);}catch(e){}
+  };
+  var dlg=document.getElementById('palette'),input=document.getElementById('pal-input'),list=document.getElementById('pal-list');
+  function openPalette(){if(!dlg)return;if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');input.value='';filter();input.focus();}
+  function filter(){var q=input.value.trim().toLowerCase();Array.prototype.forEach.call(list.children,function(li){li.hidden=q!==''&&li.textContent.toLowerCase().indexOf(q)<0;});}
+  var open=document.getElementById('palette-open');if(open)open.onclick=openPalette;
+  if(input){input.oninput=filter;input.onkeydown=function(e){if(e.key==='Enter'){var first=Array.prototype.find.call(list.children,function(li){return !li.hidden;});if(first){location.href=first.firstChild.getAttribute('href');}}};}
+  document.addEventListener('keydown',function(e){
+    var typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}
+    else if(e.key==='/'&&!typing&&!(dlg&&dlg.open)){e.preventDefault();openPalette();}
+  });
+})();
+"""

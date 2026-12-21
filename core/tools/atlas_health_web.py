@@ -11,6 +11,7 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
+from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
@@ -52,7 +53,7 @@ def health_page(summary: dict[str, Any] | None) -> bytes:
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Health</title><style>" + _CSS + "</style></head>"
-        f"<body><h1>Health</h1><p><a href='/home'>Home</a></p>{body}</body></html>"
+        f"<body>{open_shell('health')}<h1>Health</h1>{body}{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
 

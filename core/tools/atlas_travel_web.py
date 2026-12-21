@@ -12,6 +12,7 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
+from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
@@ -99,7 +100,7 @@ def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Travel</title><style>" + _CSS + "</style></head>"
-        f"<body><h1>Travel</h1><p><a href='/home'>Home</a></p>{body}</body></html>"
+        f"<body>{open_shell('travel')}<h1>Travel</h1>{body}{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
 

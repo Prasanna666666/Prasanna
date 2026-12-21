@@ -15,6 +15,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core import mail_compose as mc
@@ -45,9 +46,9 @@ def _notice(text: str) -> str:
 def _page(title: str, body: str) -> bytes:
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>{_e(title)}</title><style>" + _CSS + "</style></head><body>"
-        "<nav><a href='/'>Documents</a><a href='/mail'>Mail</a><a href='/mail/drafts'>Drafts</a></nav>"
-        f"<h1>{_e(title)}</h1>{body}</body></html>"
+        f"<title>{_e(title)}</title><style>" + _CSS + "</style></head><body>" + open_shell("mail")
+        + "<nav class='pill-row' aria-label='Mail sections'><a href='/mail'>Mail</a><a href='/mail/drafts'>Drafts</a><a href='/'>Documents</a></nav>"
+        f"<h1>{_e(title)}</h1>{body}" + close_shell() + "</body></html>"
     ).encode()
 
 
