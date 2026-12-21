@@ -3,7 +3,7 @@
 Works on messages the owner has granted: each message is its stored fields (id, sender, date, subject, body) plus its raw
 RFC 822 bytes when attachment search is granted. Nothing here opens a mailbox by itself; the caller passes the bytes it
 was allowed to read. Attachment text is kept only in an encrypted index (AES-256-GCM, one file per message, bound to the
-message id), keyed by the owner's Keychain key. A changed message is read again; a removed one is dropped on the next
+message id), keyed by the owner's key from the platform key store. A changed message is read again; a removed one is dropped on the next
 index run. An attachment that cannot be read is reported as "not searched" with a reason, never silently skipped.
 
 Query: words are ANDed; "a phrase" must match exactly; -word excludes. Matching is whole-word and case-insensitive.
@@ -174,7 +174,7 @@ def extract(raw: bytes) -> list[Attachment]:
 
 
 class AttachmentIndex:
-    """Attachment text kept encrypted on the owner's Mac, one file per message. A file opens only with its own key and its own message."""
+    """Attachment text kept encrypted on the owner's machine, one file per message. A file opens only with its own key and its own message."""
 
     def __init__(self, root: Path, key: bytes) -> None:
         if not isinstance(key, bytes) or len(key) != KEY_BYTES:

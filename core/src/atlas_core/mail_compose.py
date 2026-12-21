@@ -4,8 +4,8 @@
   not written to Apple Mail until the owner sends.
 - Sending: the action "mail.send" is registered with the approval gateway (effect `external_send`). The approval binds the
   exact recipient, subject and body. It works once. A change after approval is refused by the gateway.
-- The Mac sender runs `osascript` with the message passed as arguments (never inside the script text). It is not verified on
-  the owner's Mac: on any other system it refuses with `not_on_a_mac`.
+- The Apple Mail sender runs `osascript` with the message passed as arguments (never inside the script text). On a system without
+  `osascript` it refuses with `not_on_a_mac`.
 """
 
 from __future__ import annotations
@@ -152,7 +152,7 @@ class DraftStore:
 
 
 def mac_send(to: list[str], subject: str, body: str) -> dict[str, Any]:
-    """Send through Apple Mail on the owner's Mac. The message travels as arguments, never inside the script text."""
+    """Send through Apple Mail via osascript, where that is available. The message travels as arguments, never inside the script text."""
     script = (
         "on run argv\n"
         'tell application "Mail"\n'
