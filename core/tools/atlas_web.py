@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import atlas_health_web as health_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_spaces_web as spaces_web  # noqa: E402
 import atlas_tasks_web as tasks_web  # noqa: E402
@@ -69,6 +70,7 @@ class Site:
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
         self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
+        self.core_fetch: Callable[[str], dict | None] | None = None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         self.tasks = None  # the Core's task store, or None until one is connected (--tasks)
 
     def add(self, name: str, data: bytes) -> None:
@@ -376,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, page)
         if parts.path == "/tasks":
             return self._send(200, tasks_web.tasks_page(self.site.tasks))
+        if parts.path == "/health":
+            return self._send(200, health_web.health_page(health_web.health_summary(self.site.core_fetch)))
         if parts.path == "/home":
             return self._send(200, spaces_web.home_page(self.site, query.get("notice", [""])[0][:200]))
         if parts.path == "/spaces/view":
