@@ -135,6 +135,13 @@ def test_foundation_database_open_calls_pin_connector_scope_path_and_key():
             ("_inspect", own, ("copy", "key")),
         ]
     )
+    # UC-L18: the pre-migration snapshot beside the record store is reopened with the store's own key to verify its record count.
+    expected["recordstore.py"] = sorted(
+        [
+            ("RecordStore.__init__", own, ("path", "key")),
+            ("RecordStore.snapshot_before_migration", own, ("target", "self._key")),
+        ]
+    )
     expected["migration.py"] = sorted(
         [
             ("_scratch_copy", own, ("copy", "key")),
