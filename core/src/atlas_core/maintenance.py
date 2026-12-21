@@ -488,8 +488,11 @@ def _snapshot_before_migration(destination: Path) -> None:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     snapshot = destination.with_name(f"finance-records.pre-migration-{stamp}.db")
     try:
+        fd = os.open(snapshot, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)  # refuses to reuse a name: a file already there is never touched
+    except OSError:
+        raise MigrationError("backup_failed") from None
+    try:
         digest = hashlib.sha256()
-        fd = os.open(snapshot, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as target, destination.open("rb") as source:
             for chunk in iter(lambda: source.read(1 << 20), b""):
                 digest.update(chunk)

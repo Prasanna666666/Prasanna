@@ -51,3 +51,10 @@ def test_without_a_core_the_page_says_so_and_nothing_is_sent():
     assert reply is None and "Travel comparison needs the Core" in travel_page(FORM, None, connected=False).decode()
     _, reply = compare(lambda path, body: sent.append(path) or {"status": "other"}, FORM)
     assert reply is None and sent == ["/v1/travel/compare"]  # the request is sent; a reply that is not supplied_quotes_only is refused
+
+
+def test_a_superscript_digit_in_an_amount_is_refused_not_raised():
+    # Audit finding 24 (21 Dec): str.isdigit() accepts "²", and int("²") raised ValueError inside the website's POST handler.
+    form = dict(FORM, route_minor1="²")
+    assert request_from_form(form) is None
+    assert compare(lambda path, body: {"status": "supplied_quotes_only", "options": []}, form) == (form, None)

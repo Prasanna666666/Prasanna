@@ -837,3 +837,28 @@ def test_a_finance_import_snapshots_the_existing_store_before_it_commits(tmp_pat
     assert snapshots[0].read_bytes() == existing_bytes
     assert snapshots[0].stat().st_mode & 0o777 == 0o600
     assert legacy.read_bytes() == before
+
+
+def test_a_snapshot_never_removes_a_file_it_did_not_create(tmp_path, monkeypatch):
+    # Audit finding 25 (21 Dec): a snapshot name already in use must make the copy fail, and the existing file must survive.
+    import datetime as real_datetime
+
+    from atlas_core import maintenance
+    from atlas_core.maintenance import MigrationError
+
+    destination = tmp_path / "finance-records.db"
+    destination.write_bytes(b"current store")
+    fixed = real_datetime.datetime(2026, 12, 21, 9, 0, 0, 123456, tzinfo=real_datetime.UTC)
+
+    class FixedClock(real_datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    monkeypatch.setattr(maintenance, "datetime", FixedClock)
+    taken = tmp_path / "finance-records.pre-migration-20261221T090000123456Z.db"
+    taken.write_bytes(b"someone else's file")
+    with pytest.raises(MigrationError) as refused:
+        maintenance._snapshot_before_migration(destination)
+    assert refused.value.args == ("backup_failed",)
+    assert taken.read_bytes() == b"someone else's file"

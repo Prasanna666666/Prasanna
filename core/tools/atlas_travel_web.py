@@ -7,6 +7,7 @@ No live fares, no provider lookups: the figures are only what the owner supplied
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from html import escape
 from typing import Any
@@ -15,6 +16,7 @@ Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 OPTIONS = 3  # the form offers three option rows; two or more are needed to compare
 MAX_MINOR = 999_999_999  # the Core's limit for an amount in minor units
 MIN_OPTIONS = 2
+DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
 NOT_CONNECTED = "<p>Travel comparison needs the Core. Start the Core and sign this website in as its owner.</p>"
@@ -28,7 +30,9 @@ def _minor(raw: str) -> int | None:
     raw = raw.strip()
     if raw == "":
         return None
-    return int(raw) if raw.isdigit() and int(raw) <= MAX_MINOR else -1
+    if not DIGITS.fullmatch(raw):  # ASCII digits only: str.isdigit() accepts characters such as superscripts that int() refuses
+        return -1
+    return int(raw) if int(raw) <= MAX_MINOR else -1
 
 
 def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
