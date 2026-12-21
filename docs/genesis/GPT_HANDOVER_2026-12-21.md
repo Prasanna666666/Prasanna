@@ -3,7 +3,7 @@
 Status: current. This file supersedes the audit-status statements in `docs/genesis/HANDOVER.md` for the audit, and it is the entry point for review.
 
 ## State
-- Branch `genesis-stage2-foundation`, PR #8 (draft, unmerged). Head at time of writing: `4107c5ab`.
+- Branch `genesis-stage2-foundation`, PR #8 (draft, unmerged). Code head under review: `e0296aa2` (the last source-affecting commit). This handover commit is docs-only and does not change code.
 - Do not merge, mark ready, or claim Stage 3 / Stages 4–8 acceptance. Stage 3 F-11 (sandbox least privilege) stays release-blocking.
 - Mac app dropped (20 Dec 2026). Hosted macOS CI is not a gate.
 
@@ -13,6 +13,7 @@ Status: current. This file supersedes the audit-status statements in `docs/genes
 | `python3 scripts/code_map.py --check` | exit 0 |
 | `python3 scripts/requirements_status.py --check` | exit 0; 219 rows: Built 176, Partly built 0, Not built 0, Blocked 37, Dropped 6; in scope 213, Built 176 |
 | `core/tests/test_requirements.py` | 1 passed |
+| `requirements_status.py --verify` (every Built row's evidence) | **Still running** when this handover was written (started 21 Dec 2026, about 16:19 UTC). No result yet. Not a pass. |
 | Nine test files read in this pass (`test_speech`, `test_browser_worker_env`, `test_recommendation`, `test_scale_lookups`, `test_start_launcher`, `test_undo_owner_loss`, `test_search_index`, `test_api`, `test_evidence_answer`) | 170 passed, exit 0 |
 
 ## Audit coverage
@@ -46,8 +47,8 @@ Other findings are fixed with regression tests as listed in the audit file.
 6. **Test-only nits:** listed in the audit file's batch entries (no behaviour change). Optional cleanup.
 
 ## CI
-- Hosted CI check-runs for `4107c5ab`, `60052755` and `6d2f95aa` were all **queued** when checked on 21 Dec 2026, with no conclusion recorded. No pass is claimed for any of them.
-- Next reviewer action: read the check-runs for the current head and record the result.
+- Hosted CI check-runs for `e0296aa2` (code head), and the earlier heads `4107c5ab`, `60052755` and `6d2f95aa`, were all **queued** (started 16:24 UTC on 21 Dec 2026) with no conclusion when this handover was written. **No pass is claimed for any of them.**
+- Next reviewer action: read the check-runs for `e0296aa2` and the `--verify` result, and record both. Until then the review has no CI evidence.
 
 ## Where to look
 - Requirements (source of truth): `docs/REQUIREMENTS.md`; regenerate counts with `scripts/requirements_status.py --update`.
