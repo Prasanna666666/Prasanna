@@ -403,3 +403,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Rows updated: SCR-01, SCR-03, SCR-04, SCR-05 and SCR-06 are Partly built; the direct reads are not built yet. SCR-06 is superseded as stated in its row.
 - This supersedes the line 'The website does not read those encrypted stores directly' above.
 
+## Health, Finance and Travel stores: no app-level encryption (21 Dec 2026)
+- Owner decision: the local Health, Finance and Travel records do not need app-level encryption. The Mac's disk encryption is the protection, and everything stays on this computer.
+- Effect: PRD-O02 is amended and marked Partly built. The keyed-store code is still there. Converting the existing encrypted stores to plain local files needs a run on the owner's Mac, because the keys are in the Mac's Keychain.
+
