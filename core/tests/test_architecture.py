@@ -147,6 +147,7 @@ LAYER = {
     "x_timeline": 1,  # fixed, owner-approved paid-provider read adapter; no watcher or write surface
     "booking_quote": 1,
     "purchase_quote": 1,
+    "purchase_compare": 2,  # UC-023: deterministic purchase comparison and return/warranty windows
     "relay": 2,
     "orchestrator": 5,
     "claim_reconciler": 5,  # UC-L10: pure function imported by the orchestrator; no dependency on other layers
