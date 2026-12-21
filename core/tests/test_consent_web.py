@@ -223,3 +223,26 @@ def test_the_core_index_run_asks_each_index_to_scan_and_reports_status(tmp_path)
     report = service.request_index_run()
     assert photos.requested == 1 and mail.requested == 0  # only sources the owner can still access
     assert "sources" in report
+
+
+def test_the_index_run_also_makes_each_permitted_folder_watcher_due_at_once(tmp_path):
+    from atlas_core.consent import ConsentService
+
+    looked = []
+
+    class Access:
+        def permitted(self, source_type):
+            return source_type == "documents"
+
+        def grant_id(self, source_type):
+            return None
+
+        def retain_granted(self, observed):
+            return set()
+
+        def consent_state(self):
+            return {"grants": [], "sources": [], "explanation": {}}
+
+    service = ConsentService(None, Access(), {"documents": object(), "mail": object()}, look_now=looked.append)
+    service.request_index_run()
+    assert looked == ["documents"]  # the document folder is checked now; a source the owner cannot access is not

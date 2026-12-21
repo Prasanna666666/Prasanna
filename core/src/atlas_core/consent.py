@@ -53,8 +53,16 @@ def _source_index_summary(source_type: str, report: Mapping[str, Any], failed: d
 
 
 class ConsentService:
-    def __init__(self, designation: DesignationStore, access: SourceAccess, indexes: Mapping[str, Any], requester: Callable[[str], None] | None = None) -> None:
+    def __init__(
+        self,
+        designation: DesignationStore,
+        access: SourceAccess,
+        indexes: Mapping[str, Any],
+        requester: Callable[[str], None] | None = None,
+        look_now: Callable[[str], None] | None = None,
+    ) -> None:
         self._triage_session = secrets.token_hex(16)
+        self._look_now = look_now  # makes a source's folder watcher due at once (the owner's "index now")
         self._requester = requester  # asks the operating system for a source's permission, once, when the owner turns that source on
         self._designation, self._access, self._indexes = designation, access, indexes
 
@@ -117,8 +125,12 @@ class ConsentService:
     def request_index_run(self) -> dict[str, Any]:
         """Ask every index the owner can still access to scan at the next round, then report the status. Nothing is read here."""
         for source_type, index in self._indexes.items():
-            if hasattr(index, "request_scan") and self._access.permitted(source_type):
+            if not self._access.permitted(source_type):
+                continue
+            if hasattr(index, "request_scan"):
                 index.request_scan()
+            if self._look_now is not None:
+                self._look_now(source_type)  # the document folder is checked now, not on its cadence
         return self.index_status()
 
     def index_status(self) -> dict[str, Any]:

@@ -212,6 +212,14 @@ class SourceWatchers:
     def _save(self) -> None:
         save_json_state(self._file, self._state)
 
+    def look_now(self, source_type: str) -> None:
+        """The owner asked for a look now: the watcher is due at once. Its daily budget and pause still apply."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            if entry is not None and entry["last_poll_at"] is not None:
+                entry["last_poll_at"] = None
+                self._save()
+
     def _commit_entry(self, source: str, replacement: dict[str, Any]) -> None:
         previous = self._state[source]
         self._state[source] = replacement

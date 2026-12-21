@@ -403,7 +403,7 @@ class Core:
     def _build_host_services(self, c: CoreConfig) -> None:
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it
             self.designation.register_purge(source_type, self._purger(source_type, index))
-        self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester)
+        self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester, look_now=self.source_watch.look_now)
         self.clients = c.clients or ClientRegistry(path=c.data_dir / "clients.json")
         self.operations = self._build_operations(c)
         text_egress = c.web_public_pages
