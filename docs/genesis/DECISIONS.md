@@ -291,3 +291,9 @@ Decided by the routine implementation owner within delegated authority, for trac
 ## Public web rows (UC-003, UC-022, PRD-O05), 21 Dec 2026
 
 - Stay Blocked. Reason: this container has no local DNS, so the public-address check cannot run before a connection; routing through the proxy would skip that check, which the egress gate forbids. The owner did not choose a DNS option, so the recommended option (leave Blocked, change nothing) applies. Hosts api.duckduckgo.com, en.wikipedia.org and example.com were allowed for this environment, which does not change the outcome.
+
+## Website screen set (owner direction), 21 Dec 2026
+
+- The local website shows Home, Photos, Health, Finance, Travel, Mail and Documents. The Spaces screen and the Tasks screen are removed from the website. Home stays as the portal.
+- Spaces (PRD-4-00) and the task store (UC-016) remain in the Core; only their website screens are removed. Reason: owner direction.
+- Health, Finance and Travel screens read the Core through its signed API, applying grants and redaction. The website does not read those encrypted stores directly. Reason: keeps the sensitive-data rules (owner decision, 21 Dec 2026).
