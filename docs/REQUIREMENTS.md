@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
-| Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
+| Product and experience | 42 | 20 | 0 | 14 | 4 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **147** | **1** | **31** | **26** | **6** |
+| **All** | **211** | **148** | **1** | **30** | **26** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **147** of 205.
+In scope (excluding Dropped): **205**. Built: **148** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -199,7 +199,7 @@ In scope (excluding Dropped): **205**. Built: **147** of 205.
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
 | PRD-P01 | Product and experience | Atlas is local-first: personal data and AI inference stay on the owner's devices; no cloud inference and no silent cloud fallback. | PRD §2.1 | Blocked | `core/tests/test_web.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/egress.py`, `core/src/atlas_core/web.py`, `core/tools/atlas_search.py`, `core/tools/atlas_web.py` | Local-only inference is enforced: the website has no cloud inference path (test_web.py). Outside this repository: the approved signed MLX model pack has not been supplied, so the release baseline model cannot be selected or verified. |
-| PRD-P02 | Product and experience | Ordinary interactions feel immediate; expensive work is asynchronous and does not freeze the conversation. | PRD §2.2 | Not built |  | No measured latency yet (see PRD-Q01). |
+| PRD-P02 | Product and experience | Ordinary interactions feel immediate; expensive work is asynchronous and does not freeze the conversation. | PRD §2.2 | Built | `core/tests/test_responsiveness.py` code: `core/src/atlas_core/api.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/app.py` | An ask is accepted at once (201, not answered inline) and runs on the Core's worker; while the model call is held open, consent, search, task status and index status each answer inside 0.5 s and the task still shows as working; releasing the model completes it. Synthetic measurement on this machine; the target-machine timing is PRD-Q01. test_responsiveness.py 1 passed (5 repeated runs, each 1 passed, 21 Dec 2026). |
 | PRD-P03 | Product and experience | Facts are grounded in source data or deterministic tools; uncertainty and missing evidence are explicit. | PRD §2.3 | Built | `core/tests/test_finance_calc.py`; `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Answers are checked against their cited evidence for figures, dates and claims, and uncertainty or missing evidence is stated as such (test_evidence_answer.py); exact finance arithmetic is checked by code (test_finance_calc.py). |
 | PRD-P04 | Product and experience | Chat, voice, dashboard, notifications, approvals and history share context and identity. | PRD §2.4 | Not built |  |  |
 | PRD-P05 | Product and experience | Useful context can be retained, reviewed, corrected, expired and deleted under owner control. | PRD §2.5 | Not built |  | See UC-028 and UC-051. |
