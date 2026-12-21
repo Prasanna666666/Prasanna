@@ -64,3 +64,7 @@ def test_the_run_passes_the_website_documents_folder_to_the_core(tmp_path, monke
     monkeypatch.setattr(atlas_core_setup.subprocess, "call", lambda args, **kwargs: 0)
     atlas_core_setup.run("python", tmp_path / "core", ["--docs", str(tmp_path / "Docs")])
     assert f"documents={tmp_path / 'Docs'}" in seen[0]
+
+
+def test_a_denied_core_search_falls_back_to_the_folder_search():
+    assert library_web.search(fake_post({"state": "denied", "results": [], "coverage": []})[0], "x") is None

@@ -411,3 +411,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner request: use the Core for everything. The cleanup commit 7de381ac is reverted (9253465d).
 - Effect: Health, Finance and Travel go through the Core link when the website is started with --core-socket and --core-key; the exported-file path remains the fallback. Photos, Documents, Search and Mail are not yet routed through the Core.
 - Requirement: the Core must be running on the owner's Mac for the Core-backed pages to show data.
+
+## Photos through the Core (21 Dec 2026): decision and state
+- Decision (owner: "go ahead with the full photo build", then "Never wait for me"): the recommended option A. The photos folder is a folder source like documents and mail, judged by the existing folder permission probe (`core/src/atlas_core/macos.py` FolderPermissions), so no security rule is changed.
+- State: NOT built. The Core's photo timeline needs an owner grant for `photos`, which only the Core's consent route creates (`core/src/atlas_core/api.py` CONSENT, needs a consent service and a nonce). The website has no consent step yet, so the Core answers "denied" for documents and photos until the owner grants them.
+- Fix made in this step: a denied Core search now falls back to the folder search (`core/tools/atlas_library_web.py`, test_library_web 7 passed). Before this, a denied answer was shown as an error.
+- Next build items, in order: (1) the consent step for documents and photos, through the Core's consent route, with a website page; (2) a photos folder reader producing `photos` records and `--photos-source` in the launcher; (3) timeline route and website photo search and thumbnails through the Core.

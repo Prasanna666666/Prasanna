@@ -25,8 +25,8 @@ STATES = {
 def search(post: Callable[[str, dict[str, Any]], dict[str, Any] | None], query: str) -> dict[str, Any] | None:
     """The Core's answer for the query, or None if the Core did not answer or returned something not understood."""
     reply = post(LIBRARY_PATH, {"query": query, "scope": SCOPE})
-    if not isinstance(reply, dict) or reply.get("state") not in STATES:
-        return None
+    if not isinstance(reply, dict) or reply.get("state") not in STATES or reply.get("state") == "denied":
+        return None  # a denied search (no owner grant yet) is not an answer: the caller searches the folder itself
     return reply
 
 
