@@ -54,7 +54,7 @@ def test_the_core_starts_only_when_it_reports_ready(tmp_path):
 
 def test_a_core_that_does_not_report_ready_is_refused(tmp_path):
     with pytest.raises(LinkError, match="did not start"):
-        atlas_core_setup.start_core(fake_command(tmp_path, "import sys\nsys.stdin.read()\n"), stdout_timeout=5)
+        atlas_core_setup.start_core(fake_command(tmp_path, "import sys\nsys.stdin.read()\n"), timeout=5)
 
 
 def test_the_code_is_never_written_to_disk_or_printed(tmp_path, capfd):
@@ -175,7 +175,7 @@ def test_a_silent_core_times_out_and_is_stopped(tmp_path):
     source = f"import os, sys, time\nsys.stdin.readline()\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
     started = time.monotonic()
     with pytest.raises(LinkError, match="did not start"):
-        atlas_core_setup.start_core(fake_command(tmp_path, source), stdout_timeout=1.0)
+        atlas_core_setup.start_core(fake_command(tmp_path, source), timeout=1.0)
     assert time.monotonic() - started < 10  # the deadline is enforced, not waited out
     assert not _alive(int(pid_file.read_text()))
 
@@ -184,7 +184,7 @@ def test_a_partial_line_without_a_newline_cannot_hang_the_start(tmp_path):
     source = "import sys, time\nsys.stdin.readline()\nsys.stdout.write('REA')\nsys.stdout.flush()\ntime.sleep(60)\n"
     started = time.monotonic()
     with pytest.raises(LinkError, match="did not start"):
-        atlas_core_setup.start_core(fake_command(tmp_path, source), stdout_timeout=1.0)
+        atlas_core_setup.start_core(fake_command(tmp_path, source), timeout=1.0)
     assert time.monotonic() - started < 10
 
 
