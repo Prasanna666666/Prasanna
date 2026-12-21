@@ -77,7 +77,7 @@ HOME_CSS = """
 .home .facts b{display:block;font:500 2.2rem/1 var(--serif);letter-spacing:-.02em}
 .home .facts span{display:block;margin-top:.35rem;font-size:.9rem}
 .home .block{margin:2.8rem 0 0}
-.home .head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid #23262f;padding-top:1.1rem;margin-bottom:1.1rem}
+.home .head{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-top:1px solid #23262f;padding-top:1.1rem;margin-bottom:1.1rem}
 .home .head h2{font:500 2.1rem/1.05 var(--serif);margin:0;letter-spacing:-.01em}
 .home .head span{font-size:.9rem}
 .home .bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;list-style:none;margin:0;padding:0}
@@ -94,6 +94,10 @@ HOME_CSS = """
 .home .bento .full{grid-column:1/-1}
 .home .table{display:table;width:100%;max-width:none;border-collapse:collapse;font-size:.96rem;background:transparent}
 .home .table th,.home .table td{background:transparent}
+.home .table th:nth-child(1),.home .table td:nth-child(1){width:6rem}
+.home .table th:nth-child(3),.home .table td:nth-child(3){width:14rem;text-align:right}
+.home .table td:nth-child(3) a{white-space:nowrap}
+.home .table td{vertical-align:middle}
 .home .table th{text-align:left;font:600 .75rem/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#8c94a6;padding:.6rem .7rem;border-bottom:1px solid #23262f}
 .home .table td{padding:.85rem .7rem;border-bottom:1px solid #1b1d25;color:#eceef4}
 .home .table tr:hover td{background:#15171e}
