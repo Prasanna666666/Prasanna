@@ -114,3 +114,28 @@ def test_changes_beyond_the_draft_limit_are_counted_on_the_watcher_row(tmp_path)
         assert background and len(core.tasks.checkpoint(task)[1]["watched_review"]["refs"]) == MAX_PREPARED_ITEMS
     finally:
         world.close()
+
+
+def test_only_a_material_change_is_surfaced_a_touch_or_an_unpermitted_source_is_not(tmp_path):
+    """PRD-4-03: an unchanged re-save (new time, same content) surfaces nothing; a real content change surfaces once; a source without a grant is not watched."""
+    import os
+
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        for file in world.docs.iterdir():
+            file.unlink()
+        note = world.docs / "note.txt"
+        note.write_text("The synthetic insurance renews on 2027-01-15.")
+        kind = load_rules().document_index_source
+        assert not core.source_watch.due(kind, world.clock())  # nothing is looked at before a grant
+        world.enable(core, kind)
+        assert _index(world, core) == 0  # the first look only sets the baseline
+        stat = note.stat()
+        os.utime(note, (stat.st_atime + 3600, stat.st_mtime + 3600))
+        assert _index(world, core) == 0  # touched, not changed: not material
+        note.write_text("The synthetic insurance renews on 2027-02-15.")
+        assert _index(world, core) == 1  # the content changed: surfaced once
+        assert _index(world, core) == 0  # and not again
+    finally:
+        world.close()
