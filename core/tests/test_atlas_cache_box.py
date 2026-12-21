@@ -95,3 +95,10 @@ def test_the_key_comes_from_the_keychain_store_as_32_bytes():
     assert box.key_from_keychain(FakeItems()) == bytes.fromhex("ab" * 32)
     with pytest.raises(ValueError):
         box.activate(b"short")
+
+
+def test_plain_labels_whose_text_looks_like_an_envelope_are_kept(tmp_path):
+    # Audit finding 26 (21 Dec): a byte search for "v" and "ct" took plain labels with those words for a sealed file and discarded them.
+    path = tmp_path / "labels.json"
+    path.write_text(json.dumps({"a" * 64: ["v", "ct"]}), encoding="utf-8")
+    assert box.load_json(path, "labels") == {"a" * 64: ["v", "ct"]}

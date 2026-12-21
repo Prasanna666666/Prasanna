@@ -74,21 +74,27 @@ def _open(name: str, blob: bytes) -> bytes | None:
         return None  # damaged, moved or from another key: treated as empty, and rebuilt
 
 
+def _is_envelope(parsed: Any) -> bool:
+    return isinstance(parsed, dict) and set(parsed) == {"v", "nonce", "ct"}
+
+
 def load_json(path: Path, name: str) -> Any | None:
-    """The saved value, or None when the file is missing, locked, damaged or moved. A plain-JSON file from before SEC-06 is read once (migration)."""
+    """The saved value, or None when the file is missing, locked, damaged or moved. A plain-JSON file from before SEC-06 is read once (migration).
+    A file is sealed only when its parsed keys are exactly the envelope's (audit finding 26: a byte search could mistake plain labels for a sealed file)."""
     try:
         blob = path.read_bytes()
     except OSError:
         return None
     if _box is None:
         return None
-    if blob.startswith(b"{") and b'"v"' in blob and b'"ct"' in blob:
-        opened = _open(name, blob)
-        return None if opened is None else json.loads(opened)
     try:
-        return json.loads(blob)  # legacy plain JSON: read once; the next save writes it sealed
+        parsed = json.loads(blob)
     except ValueError:
         return None
+    if _is_envelope(parsed):
+        opened = _open(name, blob)
+        return None if opened is None else json.loads(opened)
+    return parsed  # legacy plain JSON: read once; the next save writes it sealed
 
 
 def save_json(path: Path, name: str, value: Any) -> None:
