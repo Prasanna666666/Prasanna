@@ -9,6 +9,7 @@ as "not connected". The live connection needs an owner device enrolled with the 
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -19,7 +20,10 @@ from atlas_client import AtlasClient, ClientError  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 WEBSITE_CLIENT = "atlas-website"
-FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary"})
+FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/consent"})
+CONSENT_PATH = "/v1/consent"
+ENABLEABLE = frozenset({"documents"})  # photos is added once the Core has a photos reader for the owner's folder
+NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset({"/v1/travel/compare"})
 SEED_BYTES = 32
 
@@ -56,6 +60,16 @@ class CoreLink:
             return None
         try:
             value = self._client.get(path)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def enable(self, source: str, nonce: str) -> dict[str, Any] | None:
+        """Turn one source on for the owner. Only sources in ENABLEABLE, with a fresh single-use nonce."""
+        if source not in ENABLEABLE or not NONCE.fullmatch(nonce):
+            return None
+        try:
+            value = self._client.enable_sources([source], nonce)
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

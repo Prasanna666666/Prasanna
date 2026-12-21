@@ -1,0 +1,44 @@
+"""The Get Started consent for the website's sources, through the Core's consent route (API 1.1).
+
+The owner turns a source on here; the Core records the grant and decides what may be read. The page never reads a folder itself,
+and it offers only sources the link allows. When the Core is not connected it says so and offers nothing.
+"""
+
+from __future__ import annotations
+
+import html
+import secrets
+from typing import Any
+
+LABELS = {"documents": "your documents"}  # the sources this page can turn on; keep in step with atlas_core_link.ENABLEABLE
+
+
+def new_nonce() -> str:
+    return secrets.token_urlsafe(16)
+
+
+def active_sources(state: dict[str, Any] | None) -> set[str]:
+    """Sources with a grant that has not been revoked, from the Core's consent state. Anything unreadable counts as none."""
+    if not isinstance(state, dict):
+        return set()
+    return {g.get("source_type") for g in state.get("grants", []) if isinstance(g, dict) and not g.get("revoked")}
+
+
+def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str:
+    banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""
+    if not connected:
+        body = "<p>The Core is not connected, so nothing can be turned on from this page. Start Atlas with the launcher.</p>"
+    else:
+        on = active_sources(state)
+        listed = "".join(f"<li>{html.escape(LABELS[s])}: on</li>" for s in sorted(on) if s in LABELS) or "<li>Nothing is on yet.</li>"
+        forms = "".join(
+            f"<form method='post' action='/consent/enable' class='card'><input type='hidden' name='source' value='{s}'>"
+            f"<button type='submit'>Allow {html.escape(LABELS[s])}</button></form>"
+            for s in LABELS
+            if s not in on
+        )
+        body = f"<p>Atlas reads only what you turn on here. Everything stays on this computer.</p><h2>On</h2><ul>{listed}</ul>{forms}"
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Atlas consent</title></head><body><h1>What Atlas may read</h1>" + banner + body + "</body></html>"
+    )

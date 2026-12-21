@@ -25,6 +25,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_cache_box  # noqa: E402
+import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
@@ -98,6 +99,7 @@ class Site:
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
+        self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
 
     def add(self, name: str, data: bytes) -> None:
         """Store a new document. An existing file of that name is never replaced: the exclusive create raises FileExistsError and the
@@ -397,6 +399,17 @@ class Handler(BaseHTTPRequestHandler):
             return travel_web.travel_page({}, None, connected=self.site.core_post is not None)
         return finance_web.finance_page(finance_web.finance_summary(self.site.core_fetch))
 
+    def _consent_post(self) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        source = str(form.get("source", ""))
+        reply = link.enable(source, consent_web.new_nonce()) if link is not None else None
+        result = "ok" if reply is not None else "refused"
+        self._send(303, b"", "text/plain", {"Location": "/consent?notice=" + result})
+
     def _travel_post(self) -> None:
         try:
             form = read_form(self)
@@ -438,6 +451,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/thumb":
             status, body, kind = thumb_response(self.site, query)
             return self._send(status, body, kind)
+        if parts.path == "/consent":
+            link = self.site.core_link
+            state = link.fetch(atlas_core_link.CONSENT_PATH) if link is not None else None
+            notice = {"ok": "Turned on.", "refused": "The Core did not turn that on."}.get(query.get("notice", [""])[0], "")
+            return self._send(200, consent_web.page(state, link is not None, notice).encode())
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
         text = query.get("q", [""])[0].strip()[:300]
@@ -467,6 +485,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, voice_web.read_json((status, answer)), "application/json")
         if parts.path == "/travel/compare":
             return self._travel_post()
+        if parts.path == "/consent/enable":
+            return self._consent_post()
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         name = safe_name(parse_qs(parts.query).get("name", [""])[0])
@@ -566,7 +586,7 @@ def main() -> int:
             link = atlas_core_link.connect(Path(options.core_socket), Path(options.core_key))
         except atlas_core_link.LinkError as error:
             parser.error(str(error))
-        site.core_fetch, site.core_post = link.fetch, link.post
+        site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")

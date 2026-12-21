@@ -60,13 +60,15 @@ class AtlasClient:
         self._clock = clock or (lambda: datetime.now(UTC))
 
     # -- transport -------------------------------------------------------------------------------------------------------------------------
-    def _call(self, method: str, target: str, body: dict[str, Any] | None = None, *, discovery: bool = False, signed: bool = True) -> http.client.HTTPResponse:
+    def _call(
+        self, method: str, target: str, body: dict[str, Any] | None = None, *, discovery: bool = False, signed: bool = True, extra: dict[str, str] | None = None
+    ) -> http.client.HTTPResponse:
         raw = json.dumps(body).encode() if body is not None else b""
         applied = "1.0" if discovery else self.version
         headers = sign_request(self._key, self._id, method, target, raw, self._clock(), version=applied) if signed else {"x-atlas-api-version": applied}
         connection = _Unix(self._path, self._timeout)
         try:
-            connection.request(method, target, body=raw or None, headers={**headers, "content-type": "application/json"})
+            connection.request(method, target, body=raw or None, headers={**headers, **(extra or {}), "content-type": "application/json"})
             response = connection.getresponse()
         except (OSError, http.client.HTTPException):
             connection.close()
@@ -82,8 +84,10 @@ class AtlasClient:
         response.close()
         response._conn.close()  # type: ignore[attr-defined]
 
-    def _json(self, method: str, target: str, body: dict[str, Any] | None = None, *, discovery: bool = False, signed: bool = True) -> Any:
-        response = self._call(method, target, body, discovery=discovery, signed=signed)
+    def _json(
+        self, method: str, target: str, body: dict[str, Any] | None = None, *, discovery: bool = False, signed: bool = True, extra: dict[str, str] | None = None
+    ) -> Any:
+        response = self._call(method, target, body, discovery=discovery, signed=signed, extra=extra)
         try:
             status, data = response.status, response.read()
         finally:
@@ -118,6 +122,10 @@ class AtlasClient:
     def post_json(self, target: str, body: dict[str, Any]) -> Any:
         """A signed POST of one API 1.1 path with a JSON body. Same rule as `get`."""
         return self._json("POST", target, body)
+
+    def enable_sources(self, sources: list[str], nonce: str) -> Any:
+        """The owner's Get Started consent (API 1.1, POST /v1/consent): turn these source types on. The nonce makes the request single-use."""
+        return self._json("POST", "/v1/consent", {"sources": sources}, extra={"x-atlas-nonce": nonce})
 
     def passage(self, task_id: str, index: int) -> str:
         """The cited span's text, for the "show the source passage" action (API 1.1)."""

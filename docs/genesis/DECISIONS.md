@@ -417,3 +417,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - State: NOT built. The Core's photo timeline needs an owner grant for `photos`, which only the Core's consent route creates (`core/src/atlas_core/api.py` CONSENT, needs a consent service and a nonce). The website has no consent step yet, so the Core answers "denied" for documents and photos until the owner grants them.
 - Fix made in this step: a denied Core search now falls back to the folder search (`core/tools/atlas_library_web.py`, test_library_web 7 passed). Before this, a denied answer was shown as an error.
 - Next build items, in order: (1) the consent step for documents and photos, through the Core's consent route, with a website page; (2) a photos folder reader producing `photos` records and `--photos-source` in the launcher; (3) timeline route and website photo search and thumbnails through the Core.
+
+## Consent step for documents (21 Dec 2026)
+- Built: a consent page (/consent) on the website. Documents is turned on through the Core's consent route (POST /v1/consent) with a fresh single-use nonce per request. The website reads the Core's consent state to show what is on.
+- Photos consent is NOT offered yet. The Core refuses a source that needs an adapter (`designation.designable`, photos is `requires_adapter`), and the photos reader is not built. Photos consent follows the photos reader.
