@@ -493,3 +493,47 @@ def test_signed_sensitive_scope_needs_its_own_grant(
         assert world.sources[blocked_domain].reads == 0
     finally:
         world.close()
+
+
+def test_the_first_ask_needs_no_scan_or_connector_and_says_in_plain_words_why_nothing_was_searched(tmp_path):
+    """UC-L02: before any grant, scan or connector, the first Ask is answered at once: nothing is read, the model is not called, and the
+    answer names each source not searched and why, in plain words, with how to allow one."""
+    world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        public_key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": public_key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        assert call("GET", "/v1/consent")["grants"] == [] and call("GET", "/v1/index/status")["total"] == 0
+        model_calls = []
+        real_complete = world.runtime.complete
+        world.runtime.complete = lambda *a, **kw: model_calls.append(1) or real_complete(*a, **kw)
+        task = call("POST", "/v1/tasks", request(scope=["documents"], objective="What is due this week?"), status=201)
+        assert task["policy_decision"]["decision"] == "deny"
+        answer = call("GET", f"/v1/tasks/{task['task_id']}/answer")
+        assert answer["answer"] == (
+            "Nothing was searched: you have not allowed Atlas to search your documents yet. "
+            "You choose which sources Atlas may search in Get Started; nothing is scanned until you do."
+        )
+        assert answer["not_searched"] == [{"source_type": "documents", "reason_code": "no_grant"}] and answer["citations"] == []
+        assert call("GET", "/v1/index/status")["total"] == 0  # no scan was started by the Ask
+        assert model_calls == []  # the model was not called
+        assert core.connectors is None  # no connector exists, and none was needed
+    finally:
+        world.close()
+
+
+def test_the_plain_words_name_each_source_and_reason_once():
+    from atlas_core.answer import denied_text
+
+    text = denied_text(
+        [
+            {"source_type": "mail", "reason_code": "grant_revoked"},
+            {"source_type": "health", "reason_code": "restricted_domain"},
+            {"source_type": "mail", "reason_code": "grant_revoked"},
+            {"source_type": "x-unknown", "reason_code": "unknown_source_type"},
+        ]
+    )
+    assert text.startswith(
+        "Nothing was searched: your permission to search your mail was withdrawn; your health records can be searched only by a request made for that area; that is not a kind of source Atlas knows."
+    )

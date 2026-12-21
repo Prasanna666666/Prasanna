@@ -26,6 +26,43 @@ WITHHELD_TEXT = "This answer is no longer available because permission to one or
 STOPPED_TEXT = "The task was stopped because permission to one or more sources changed after it had started. No answer was delivered."
 NO_EVIDENCE_TEXT = "No usable source was found for this question, so no answer was produced."
 DENIED_TEXT = "Nothing was searched: Atlas is not allowed to search the kinds of source that were asked for."
+# UC-L02: the denied answer says in plain words which source was not searched and why, from fixed text only (never a source's content).
+_SOURCE_WORDS = {
+    "documents": "your documents",
+    "mail": "your mail",
+    "calendar": "your calendar",
+    "notes": "your notes",
+    "finance": "your finance records",
+    "health": "your health records",
+    "photos": "your photos",
+    "contacts": "your contacts",
+    "reminders": "your reminders",
+    "messages": "your messages",
+}
+_REASON_WORDS = {
+    "no_grant": "you have not allowed Atlas to search {s} yet",
+    "grant_expired": "your permission to search {s} has expired",
+    "grant_revoked": "your permission to search {s} was withdrawn",
+    "restricted_domain": "{s} can be searched only by a request made for that area",
+    "deferred_decision": "searching {s} is not offered yet",
+    "unknown_source_type": "that is not a kind of source Atlas knows",
+}
+DENIED_HINT = "You choose which sources Atlas may search in Get Started; nothing is scanned until you do."
+
+
+def denied_text(not_searched: Sequence[dict[str, str]]) -> str:
+    """The plain-language denied answer: one clause per source not searched, then how to allow one."""
+    clauses = []
+    for item in not_searched:
+        words = _SOURCE_WORDS.get(item.get("source_type", ""), "that source")
+        clause = _REASON_WORDS.get(item.get("reason_code", ""), "Atlas is not allowed to search {s}").format(s=words)
+        if clause not in clauses:
+            clauses.append(clause)
+    if not clauses:
+        return DENIED_TEXT
+    return f"Nothing was searched: {'; '.join(clauses)}. {DENIED_HINT}"
+
+
 NUMERIC_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b")
 
 
@@ -763,14 +800,15 @@ def _restore_evidence_limits(envelope: dict[str, Any], cited: list[str], sources
 
 def denied_envelope(task_id: str, requested: Sequence[str], denied: Sequence[dict[str, str]]) -> dict[str, Any]:
     """The answer for a task whose sources were all denied: nothing was searched, and it says so."""
+    not_searched = [dict(d) for d in denied] or [{"source_type": s, "reason_code": "no_grant"} for s in requested]
     envelope = {
         "task_id": task_id,
-        "answer": DENIED_TEXT,
+        "answer": denied_text(not_searched),
         "citations": [],
         "verification": {"status": "unverified", "unproven_figures": [], "unproven_dates": [], "citation_failures": []},
         "language": {"support_status": "unmeasured"},
         "limitations": ["source_type_not_searched"],
-        "not_searched": [dict(d) for d in denied] or [{"source_type": s, "reason_code": "no_grant"} for s in requested],
+        "not_searched": not_searched,
     }
     validate("AnswerEnvelope", envelope)
     return envelope
