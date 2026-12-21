@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import select
 import subprocess
 import sys
 import time
@@ -44,22 +45,49 @@ def write_owner_key(path: Path) -> bool:
     return True
 
 
-def start_core(command: list[str], stdout_timeout: float = READY_TIMEOUT_SECONDS) -> tuple[subprocess.Popen, str]:
-    """Start the Core with its one-time code on standard input. Returns (process, code). Raises if it does not report READY."""
-    code = new_code()
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)  # noqa: S603 - the launcher's own fixed command, never user text
-    assert process.stdin is not None and process.stdout is not None
-    process.stdin.write(code + "\n")
-    process.stdin.flush()
-    process.stdin.close()
-    deadline = time.monotonic() + stdout_timeout
-    line = ""
-    while time.monotonic() < deadline:
-        line = process.stdout.readline()
-        if line.strip() == "READY" or line == "" or process.poll() is not None:
-            break
-    if line.strip() != "READY":
+def _stop(process: subprocess.Popen) -> None:
+    """Stop and reap a child that is not wanted any more; never leave it running or a zombie."""
+    with suppress(OSError):
         process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        with suppress(OSError):
+            process.kill()
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=5)
+
+
+def start_core(command: list[str], stdout_timeout: float = READY_TIMEOUT_SECONDS) -> tuple[subprocess.Popen, str]:
+    """Start the Core with its one-time code on standard input. Returns (process, code). Raises if it does not report READY
+    within the deadline, however silent it is; the child is stopped and reaped in that case."""
+    code = new_code()
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)  # noqa: S603 - the launcher's own fixed command
+    assert process.stdin is not None and process.stdout is not None
+    try:
+        process.stdin.write(code + "\n")
+        process.stdin.flush()
+        process.stdin.close()
+    except OSError:
+        _stop(process)
+        raise LinkError("The Core did not start.") from None
+    deadline = time.monotonic() + stdout_timeout
+    ready = False
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        readable, _, _ = select.select([process.stdout], [], [], remaining)
+        if not readable:
+            break
+        line = process.stdout.readline()
+        if line.strip() == "READY":
+            ready = True
+            break
+        if line == "" or process.poll() is not None:  # the child closed its output or exited
+            break
+    if not ready:
+        _stop(process)
         raise LinkError("The Core did not start.")
     return process, code
 
@@ -73,15 +101,22 @@ def enrol_website(socket_path: Path, key_path: Path, code: str, client_factory: 
     client.enrol_self(bootstrap_code=code)
 
 
+ENROLLED_MARKER = "website.enrolled"
+
+
 def setup(command: list[str], socket_path: Path, key_path: Path, client_factory: Callable[..., Any] | None = None) -> subprocess.Popen | None:
-    """First run: make the key, start the Core and enrol the website. Later runs: only start the Core. Returns the Core process."""
-    fresh = write_owner_key(key_path)
+    """Make the key once, start the Core, and enrol the website until it is enrolled. Enrolment is recorded in a marker written only
+    after it succeeds, so a failed start or enrolment is retried on the next run with the same key. Returns the Core process."""
+    write_owner_key(key_path)
+    marker = key_path.with_name(ENROLLED_MARKER)
     process, code = start_core(command)
-    if fresh:
+    if not marker.exists():
         try:
             enrol_website(socket_path, key_path, code, client_factory)
+            descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            os.close(descriptor)
         except BaseException:
-            process.terminate()
+            _stop(process)
             raise
     del code
     return process

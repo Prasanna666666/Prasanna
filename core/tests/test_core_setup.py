@@ -3,6 +3,7 @@
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -98,3 +99,67 @@ def test_if_the_core_cannot_start_the_website_still_runs_on_the_exported_files(t
     assert status == 0
     assert launched and "--core-socket" not in launched[0]
     assert "exported files" in capsys.readouterr().out
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def test_a_failed_enrolment_is_retried_with_the_same_key_on_the_next_run(tmp_path):
+    key = tmp_path / "website.key"
+    socket = tmp_path / "core.sock"
+    attempts = []
+
+    class FlakyClient:
+        def __init__(self, socket_path, key_value, client_id, **kwargs):
+            pass
+
+        def enrol_self(self, role="owner", bootstrap_code=None):
+            attempts.append(bootstrap_code)
+            if len(attempts) == 1:
+                raise OSError("synthetic enrolment failure")
+            return {}
+
+    with pytest.raises(OSError):
+        atlas_core_setup.setup(fake_command(tmp_path), socket, key, client_factory=FlakyClient)
+    assert key.exists() and not (tmp_path / atlas_core_setup.ENROLLED_MARKER).exists()
+    process = atlas_core_setup.setup(fake_command(tmp_path), socket, key, client_factory=FlakyClient)
+    process.terminate()
+    process.wait()
+    assert len(attempts) == 2 and (tmp_path / atlas_core_setup.ENROLLED_MARKER).exists()
+    attempts.clear()
+    again = atlas_core_setup.setup(fake_command(tmp_path), socket, key, client_factory=FlakyClient)
+    again.terminate()
+    again.wait()
+    assert attempts == []  # enrolled once: no more enrolment
+
+
+def test_a_core_that_starts_but_cannot_be_enrolled_is_stopped_and_reaped(tmp_path):
+    pid_file = tmp_path / "pid.txt"
+    source = f"import os, sys, time\nsys.stdin.readline()\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\nprint('READY', flush=True)\ntime.sleep(60)\n"
+
+    class RefusingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def enrol_self(self, role="owner", bootstrap_code=None):
+            raise OSError("synthetic refusal")
+
+    with pytest.raises(OSError):
+        atlas_core_setup.setup(fake_command(tmp_path, source), tmp_path / "core.sock", tmp_path / "website.key", client_factory=RefusingClient)
+    pid = int(pid_file.read_text())
+    assert not _alive(pid)  # stopped and reaped, not left running
+
+
+def test_a_silent_core_times_out_and_is_stopped(tmp_path):
+    pid_file = tmp_path / "pid.txt"
+    source = f"import os, sys, time\nsys.stdin.readline()\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
+    started = time.monotonic()
+    with pytest.raises(LinkError, match="did not start"):
+        atlas_core_setup.start_core(fake_command(tmp_path, source), stdout_timeout=1.0)
+    assert time.monotonic() - started < 10  # the deadline is enforced, not waited out
+    assert not _alive(int(pid_file.read_text()))
