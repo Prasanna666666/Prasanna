@@ -1056,7 +1056,7 @@ def test_an_attention_list_over_the_briefing_cap_says_how_many_were_left_out_nev
     assert attention["omitted"] == 5  # PRD-Q09: the owner is told what the cap left out
 
 
-def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_failing_the_core(tmp_path):  # AUDIT-28
+def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_failing_the_core(tmp_path):  # AUDIT-29
     import json
 
     from atlas_core.watchers import NotificationCenter
