@@ -105,10 +105,10 @@ class Concepts:
         return resolve(conn, client, model, self.items, kinds, control) if client is not None and model else 0
 
     def refresh(self, conn, table: str, kind_column: str = "kind", concept_column: str = "concept") -> None:
+        """Every stored file gets the concept its kind means (a kind that is a concept's own name needs no decision)."""
         for name in (table, kind_column, concept_column):  # SQL identifiers are not bound parameters: only plain names are accepted
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
                 raise ValueError("invalid_identifier")
-        """Every stored file gets the concept its kind means (a kind that is a concept's own name needs no decision)."""
         for (kind,) in conn.execute(f"SELECT DISTINCT {kind_column} FROM {table}").fetchall():  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             conn.execute(f"UPDATE {table} SET {concept_column}=? WHERE {kind_column}=?", (self.of(conn, kind), kind))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         conn.commit()
