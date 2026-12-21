@@ -111,6 +111,14 @@ class AtlasClient:
         )
         return str(record["task_id"])
 
+    def get(self, target: str) -> Any:
+        """A signed GET of one API 1.1 path. The caller chooses the path; this method adds nothing to it (SCR-06 limits the paths the website may use)."""
+        return self._json("GET", target)
+
+    def post_json(self, target: str, body: dict[str, Any]) -> Any:
+        """A signed POST of one API 1.1 path with a JSON body. Same rule as `get`."""
+        return self._json("POST", target, body)
+
     def passage(self, task_id: str, index: int) -> str:
         """The cited span's text, for the "show the source passage" action (API 1.1)."""
         return str(self._json("GET", f"/v1/tasks/{task_id}/citations/{index}")["text"])
