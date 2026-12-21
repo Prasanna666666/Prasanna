@@ -29,6 +29,7 @@ import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
+import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 from atlas_index import (  # noqa: E402
@@ -55,6 +56,9 @@ from atlas_query import MAX_QUERY_CHARS, QueryError, matches  # noqa: E402
 from atlas_search import search as folder_search  # noqa: E402
 
 from atlas_core.macos import KeychainError  # noqa: E402
+from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
+from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
+from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
@@ -414,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200]))
         if parts.path == "/mail":
             return self._send(200, mail_web.search_page(self.site.mail, query))
+        if parts.path == "/mail/connect":
+            return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
         if parts.path == "/mail/drafts":
             return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":
@@ -434,6 +440,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.photos_post(parts.path)
         if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
             return self.mail_post(parts.path)
+        if parts.path == "/mail/connect":
+            return self._mail_connect_post()
         if parts.path == "/travel/compare":
             return self._travel_post()
         if parts.path != "/upload":
@@ -449,6 +457,16 @@ class Handler(BaseHTTPRequestHandler):
         except FileExistsError:
             return self._send(409, b"A document with this name is already in your folder. Nothing was changed; rename the file to add it.", "text/plain")
         self._send(200, b"ok", "text/plain")
+
+    def _mail_connect_post(self) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        url, notice = mail_connect_web.start(self.site.mail_connect, form)
+        if url:
+            return self._send(303, b"", "text/plain", {"Location": url})
+        self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice[:200])})
 
     def mail_post(self, path: str) -> None:
         try:
@@ -493,6 +511,7 @@ def main() -> int:
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index)
+    site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch()))
     try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):

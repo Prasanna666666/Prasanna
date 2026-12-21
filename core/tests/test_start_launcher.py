@@ -32,7 +32,7 @@ def test_the_launcher_uses_the_saved_folder_without_asking(tmp_path):
     home.mkdir()
     docs.mkdir()
     (home / ".atlas_docs_folder").write_text(str(docs))
-    env = {**os.environ, "HOME": str(home), "ATLAS_NO_UPDATE": "1"}  # never pull into the checkout under test
+    env = {**os.environ, "HOME": str(home), "ATLAS_NO_UPDATE": "1", "ATLAS_NO_SETUP": "1"}  # never pull or install in the checkout under test
     proc = subprocess.Popen(
         ["bash", str(LAUNCHER)],
         stdin=subprocess.DEVNULL,
@@ -43,7 +43,12 @@ def test_the_launcher_uses_the_saved_folder_without_asking(tmp_path):
         start_new_session=True,
     )
     try:
-        output = proc.stdout.readline() + proc.stdout.readline()
+        output = ""
+        for _ in range(20):  # the launcher prints a header before the folder line
+            line = proc.stdout.readline()
+            output += line
+            if not line or "Using folder:" in line:
+                break
     finally:
         os.killpg(proc.pid, signal.SIGTERM)  # stop the website process the launcher started, too
         proc.wait(timeout=10)

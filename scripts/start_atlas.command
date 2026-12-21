@@ -10,7 +10,8 @@ echo "-----"
 # ATLAS_NO_UPDATE=1 skips the update (the tests set it, so running them never changes the checkout).
 if [ -z "$ATLAS_NO_UPDATE" ] && git -C . rev-parse >/dev/null 2>&1; then git pull --ff-only --quiet 2>/dev/null || echo "Could not update (no network or no branch); starting with the copy on this computer."; fi
 # One-time set-up: a private Python environment in .venv with Atlas's packages.
-if [ ! -x ".venv/bin/python3" ] || ! .venv/bin/python3 -c "import atlas_core, kit" >/dev/null 2>&1; then
+# ATLAS_NO_SETUP=1 skips the set-up (the tests set it, so running them never installs anything).
+if [ -z "$ATLAS_NO_SETUP" ] && { [ ! -x ".venv/bin/python3" ] || ! .venv/bin/python3 -c "import atlas_core, kit" >/dev/null 2>&1; }; then
   echo "Setting up Atlas for the first time. This takes a few minutes..."
   rm -rf .venv
   if ! python3 -m venv .venv; then echo "Python 3 is needed. Install it from python.org, then double-click this file again."; read -r -p "Press Return to close."; exit 1; fi
