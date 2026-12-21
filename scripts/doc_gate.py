@@ -24,7 +24,12 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = ROOT / "docs" / "REQUIREMENTS.md"
 AUDIT = ROOT / "docs" / "AUDIT_2026-12-20.md"
 CODE_DIRS = ("core/src", "core/tools", "core/tests", "kit/src", "kit/tests", "scripts")
-EXCLUDED = ("docs/legacy/", "HISTORICAL_", "__pycache__", ".venv/")  # .venv: local third-party environment, not repository content
+EXCLUDED = (
+    "docs/legacy/",
+    "HISTORICAL_",
+    "__pycache__",
+    ".venv/",
+)  # .venv: local third-party environment, not repository content
 HISTORICAL = "**Historical record"  # banner for register-era records: exempt from checks 1 and 4, and listed in the report
 MAC_CAVEAT = re.compile(
     r"not verified on (?:the owner's |the |a )?Mac|unverified on (?:the )?Mac|not verified on the owner",
@@ -189,7 +194,9 @@ def check_dead_code() -> list[str]:
     if result.returncode == 3:
         return [line for line in result.stdout.splitlines() if line.strip()]
     detail = (result.stderr or result.stdout).strip().splitlines()
-    return [f"vulture did not run (exit {result.returncode}): {detail[-1] if detail else 'no output'}"]
+    return [
+        f"vulture did not run (exit {result.returncode}): {detail[-1] if detail else 'no output'}"
+    ]
 
 
 def historical_files() -> list[str]:
