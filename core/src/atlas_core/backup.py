@@ -6,7 +6,7 @@ Rules this module enforces:
 
 * **Integrity before trust.** A backup carries a manifest with the size and SHA-256 of every file and the row count of every table of each database. `verify_backup` checks all of it; a restore verifies
   first and refuses on any problem. Given the recovery passphrase it also authenticates the manifest (HMAC) and opens every database with its recovered key.
-* **Key recovery.** The store keys live in the Keychain on the Mac. The backup carries them in `keys.enc`, wrapped with AES-256-GCM under a key derived (scrypt) from an owner-held recovery passphrase, so a
+* **Key recovery.** The store keys live in the OS keychain. The backup carries them in `keys.enc`, wrapped with AES-256-GCM under a key derived (scrypt) from an owner-held recovery passphrase, so a
   replacement Mac can recover them. Without the passphrase nothing in the bundle is readable; a wrong passphrase reveals nothing but the fact it is wrong.
 * **Grants are never restored.** A restored copy of the designation store would be a rollback, which the store's external anchor exists to detect (a revoked permission must never come back). The backup's
   copy is restored as read-only history, NOT as the live store; the new Core starts with an empty, freshly anchored designation store, so every source is off until the owner turns it on again.
@@ -14,7 +14,7 @@ Rules this module enforces:
   created if it fails. Nothing here deletes an original or touches the live data folder (the online SQLite backup API reads it).
 * **Content-free errors.** Every failure is a short code; no path, key, passphrase or row is ever in a message or a log.
 
-The platform seam is `provision_keys`: on the Mac it writes the recovered keys into the Keychain; in CI it is a fake. The module touches no Keychain itself.
+The platform seam is `provision_keys`: the production platform writes the recovered keys into the OS keychain; in CI it is a fake. The module touches no Keychain itself.
 """
 
 from __future__ import annotations

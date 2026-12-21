@@ -1,6 +1,6 @@
 """The standard local actions over the owner's own records, registered with the Action Gateway (Stage 5 and 6).
 
-Calendar, Contacts and Notes changes are local and reversible, so they never prompt (PRD 4.4). Sending an invitation or update outside the Mac is category 1 and needs the owner's approval. Removing a
+Calendar, Contacts and Notes changes are local and reversible, so they never prompt (PRD 4.4). Sending an invitation or update outside this device is category 1 and needs the owner's approval. Removing a
 record for good is category 3 (no reliable undo) and needs approval. The `outbox` is the platform seam that would actually send something; in this stage it is a recording fake.
 """
 

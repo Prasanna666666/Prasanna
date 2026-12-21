@@ -10,7 +10,7 @@ The backup itself is `backup.create_backup` (verified before it is renamed into 
   deleted. Only folders named exactly as this module names them are ever considered, a link is never followed, and the newest verified backup is never deleted (`keep` is at least 1).
 * **Content-free state.** The settings file and the status hold codes, counts, times and the destination the owner chose; never a key, a passphrase or a row.
 
-The keys and the recovery passphrase are the `BackupEngine` seam (on the Mac, the Keychain); tests use synthetic keys.
+The keys and the recovery passphrase are the `BackupEngine` seam (the OS keychain); tests use synthetic keys.
 """
 
 from __future__ import annotations

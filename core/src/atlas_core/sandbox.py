@@ -235,7 +235,7 @@ def mac_profile(
 def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], executable: str) -> str:
     """Narrow byte-parser profile; unlike the model worker it needs no user or model data.
 
-    Allow-by-default with explicit denials, the same design as the model worker's profile, which starts on every hosted macOS image: a deny-all-reads profile followed by an allow list
+    Allow-by-default with explicit denials, the same design as the model worker's profile, which the model worker's profile used on macOS (hosted macOS CI is not a gate, 20 Dec 2026): a deny-all-reads profile followed by an allow list
     is killed by the dynamic loader before the interpreter runs on macOS 26.7.3 (exact-head CI, `startup` job), and no allow list tried there fixed it. The parser still has no network,
     no file writes (except /dev/null), no process execution except its own interpreter, no Mach lookups, and cannot read any private place (the owner's home, volumes, temporary folders, keychains,
     logs) or any of the Core's data except what it was given; it receives the document only on its standard input."""

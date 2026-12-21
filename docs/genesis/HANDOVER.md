@@ -1,5 +1,7 @@
 # Atlas — current handover
 
+> **Owner decision (21 Dec 2026):** this is a dated record. Current status is in `docs/REQUIREMENTS.md`; the live PR is #8. Entries below the first section keep their dates and head SHAs as history, not as current state (audit A-28).
+
 - **Current local checkpoint:** 2026-12-20
 - **Historical PR snapshot below:** 2026-11-25
 - **Repository:** `Prasanna666666/Prasanna`

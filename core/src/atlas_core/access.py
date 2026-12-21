@@ -22,8 +22,6 @@ from .rules import Rules, load_rules
 GRANTED, MISSING, UNKNOWN = "granted", "missing", "unknown"  # the 1.1 ConsentState.os_access values
 # UC-L01: how Atlas handles the owner's data, as closed codes the Get Started screen explains in plain language. Part of every ConsentState.
 GET_STARTED_EXPLANATION = {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"}
-# UC-L01: how Atlas handles the owner's data, as closed codes the Get Started screen explains in plain language. Part of every ConsentState.
-GET_STARTED_EXPLANATION = {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"}
 MAX_EVIDENCE_AGE = timedelta(seconds=30)
 
 

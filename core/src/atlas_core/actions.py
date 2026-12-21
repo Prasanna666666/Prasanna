@@ -1,6 +1,6 @@
 """The Action Gateway (Stage 6; PRD 4.4): the only door through which Atlas does anything with a consequence.
 
-* **The approval list is closed.** An action needs the owner's approval only if one of its declared effects is on PRD 4.4's four categories: (1) sending, publishing, sharing or uploading outside the Mac,
+* **The approval list is closed.** An action needs the owner's approval only if one of its declared effects is on PRD 4.4's four categories: (1) sending, publishing, sharing or uploading outside this device,
   (2) spending money, (3) deleting or overwriting without a reliable undo, (4) unlocking physical access or disabling a safety/security system. Nothing else ever prompts: `prompts` counts the approvals
   asked for, and a reversible local action leaves it at zero.
 * **Approval is single-use and bound.** It is bound to a hash of the action name and its whole payload (destination, recipient, attachments, amount, terms are part of the payload), expires, and is consumed

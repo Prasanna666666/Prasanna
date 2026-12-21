@@ -1,5 +1,7 @@
 # Atlas — Ingestion and Durable Processing
 
+> **Owner decision (21 Dec 2026):** this document keeps Mac-era wording as a record of its date. The Mac app is dropped (20 Dec 2026); current scope is in `docs/REQUIREMENTS.md` (audit A-29).
+
 > **Current default (18 December 2026):** The owner directed Atlas to avoid a new Documents or Mail index. Launch uses no upfront scan. Use scoped Spotlight or a selected local file, and explicit on-demand provider lookup for connected accounts. The indexing design below is preserved as opt-in compatibility/developer evidence, not the default workflow or a silent fallback. See [PRD §§4.3a and 4.9](PRD.md#43a-initial-approved-read-only-workflow).
 
 **Status:** Target pipeline; replaces neither current behaviour nor data until migration is approved

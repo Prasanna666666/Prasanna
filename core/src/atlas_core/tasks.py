@@ -28,7 +28,7 @@ from .rules import Rules, load_rules
 
 SCHEMA_VERSION = 3  # 2: tasks.creator (the client that created the task); 3: tasks.pinned, tasks.archived (the owner's conversation-history marks)
 KEY_ENV, KEY_FILE_ENV = "ATLAS_TASK_KEY", "ATLAS_TASK_KEY_FILE"
-KEYCHAIN_ITEM = "atlas-task-key"  # the dedicated Keychain item that supplies the key on the Mac (provisioning script: not part of this stage)
+KEYCHAIN_ITEM = "atlas-task-key"  # the dedicated OS keychain item that supplies the key (provisioning script: not part of this stage)
 STEPS = ("none", "policy_checked", "retrieved", "drafted", "verified")
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 CLOSING_EVENTS = frozenset({"final", "error"})  # the stream event that closes a task: its answer, or its user-safe error

@@ -198,4 +198,4 @@ dialog#palette .pal-list>li>a{display:block;padding:11px 13px;border:0;border-ra
 @media (prefers-reduced-motion:reduce){::view-transition-old(*),::view-transition-new(*),::view-transition-group(*){animation:none!important}}
 """
 
-CSS = BASE.replace("@layer base,layout,components,utilities;", "@layer base,layout,components,utilities;\n" + "/*section*/", 1) + _section_rules() + "\n"
+CSS = BASE + _section_rules() + "\n"

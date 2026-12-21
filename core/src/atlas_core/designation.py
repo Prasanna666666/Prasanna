@@ -71,7 +71,7 @@ class AnchorRecord:
 class RollbackAnchor(Protocol):
     """A small record kept OUTSIDE the designation database. A change is written in two phases: `prepare` records the intended (sequence, head) BEFORE the database commits, `commit`
     records it as done AFTER. So the database is never trusted beyond what the anchor has recorded, and a restored older database is detected (older than the anchor) or, if it is
-    exactly one change behind an unfinished one, resolved by the recorded intent. On the Mac this is a secure-storage item (Keychain; WP3.6, NOT implemented or verified here);
+    exactly one change behind an unfinished one, resolved by the recorded intent. On the production platform this is a secure-storage item (OS keychain; WP3.6, NOT implemented or verified here);
     in CI it is `InMemoryAnchor`, a deterministic fake that only models the contract."""
 
     def read(self) -> AnchorRecord | None: ...

@@ -6,7 +6,7 @@
   own adapter replaces it under the same id with `ConnectorHub.install`, and nothing else changes.
 * **The same rules for all.** Every change a connector can make is an action in the Action Gateway with the approval category its effect implies, so approval stays the closed list in PRD 4.4 and everything else is
   prompt-free; the owner connects, checks and disconnects only as the owner client; disconnecting refuses every action of that connector and deletes its credentials; credentials live in the secret store (the
-  Keychain on the Mac) and are never logged, returned or put in an audit entry.
+  OS keychain) and are never logged, returned or put in an audit entry.
 * **Nothing is assumed.** A service that does not answer is `needs_attention`, never "connected"; a command is reported as done only if the service said so.
 """
 

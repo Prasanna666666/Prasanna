@@ -353,3 +353,16 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Audit finding A-25: `core/tests/test_scale_lookups.py` asserted `warm_s <= cold_s` on wall-clock timings, which can fail under machine load with no code defect.
 - Owner rule: take the recommended option. Decision: remove that one comparison. The index-count assertion (the attachment index is built once on demand) and the absolute ceilings (`CEILING_S`) stay.
 - Tests: `core/tests/test_scale_lookups.py` 3 passed.
+
+## Open audit items closed by owner decision, 21 Dec 2026 (recommended option taken)
+- **A-27 (Mac-facing connectors):** Apple Mail (MAIL-07, PRD-4-05) and desktop (DSK-01, DSK-02) rows stay Built with their tests. They are flagged as Mac-facing; no row is dropped without an owner order.
+- **A-28 (HANDOVER.md):** a banner is added at the top pointing to `docs/REQUIREMENTS.md` and PR #8. The dated log is kept as a record, not restructured.
+- **A-29 (INGESTION_PIPELINE.md, INTELLIGENCE_AND_PERFORMANCE.md):** banners added; the Mac-era text stays as a dated record.
+- **A-31 (`access.py`):** the duplicate `GET_STARTED_EXPLANATION` definition is removed. No behaviour change. `test_access`, `test_consent_api`, `test_actions` pass (107 across the matched files).
+- **Finding 1 (`ActionSpec.category`):** already reports the most severe category (`max`), with `core/tests/test_actions.py` covering it. Audit text updated.
+- **Finding 2 (Mac bundle functions in `host.py`):** kept. The generic updater path (`host.py` lines 214, 247–259) still calls them and tests cover them. They fail closed. Revisit if the bundle path is removed.
+- **Finding 3 (Docker host names in `kit/src/kit/llm.py`):** kept. Removing them changes runtime behaviour, and the owner has not asked for that.
+- **Finding 4 (Keychain "on the Mac" wording):** the nine comments and docstrings now say "OS keychain" or "production platform". No behaviour change.
+- **Finding 9 (`sandbox.py` stale wording):** reworded. Hosted macOS CI is not a gate.
+- **Finding 13 (macOS confinement probes):** kept as a documented fail-closed stub. Nothing is reported as confined on a platform where the probes do not run.
+- **Item 14 (PRD 4.4 "outside the Mac" text):** reworded to "outside this device" in `actions.py` and `record_actions.py`. The test-classifier strings in `test_architecture.py` are unchanged.

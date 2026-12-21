@@ -149,7 +149,7 @@ class CoreConfig:
     disk_usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage  # (total, used, free) of the data folder's disk; tests inject a nearly full one
     web_engine: EngineFactory | None = None  # injected experiment, not used by the shipping host
     web_public_pages: EgressGateway | None = None  # owner-entered URLs on explicitly allowed public sites only
-    secrets: SecretStore | None = None  # where connector credentials live (the Keychain on the Mac); without it no connectors are offered
+    secrets: SecretStore | None = None  # where connector credentials live (the OS keychain); without it no connectors are offered
     mail_public_clients: Mapping[str, str] = field(default_factory=dict)  # signed desktop bundle public OAuth app IDs
     connector_adapters: Mapping[str, Adapter] | None = None  # vendor adapters that replace the bundled one, by integration id
     x_timeline: TimelineSession | None = None  # separately opted-in native setting; no startup, scheduled or implicit reads

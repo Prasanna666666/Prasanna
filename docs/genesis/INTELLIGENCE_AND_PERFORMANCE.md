@@ -1,5 +1,7 @@
 # Atlas — Intelligence, Response Quality and Performance
 
+> **Owner decision (21 Dec 2026):** this document keeps Mac-era wording as a record of its date. The Mac app is dropped (20 Dec 2026); current scope is in `docs/REQUIREMENTS.md` (audit A-29).
+
 **Status:** Target requirements and measurement plan
 
 ## 1. Quality contract

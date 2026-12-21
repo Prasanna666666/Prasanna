@@ -43,7 +43,7 @@ class DeviceError(Exception):
 
 @dataclass(frozen=True)
 class Offer:
-    code: str  # shown once to the owner (a QR code on the Mac); never stored in the clear
+    code: str  # shown once to the owner (a QR code on screen); never stored in the clear
     core_fingerprint: str
     expires_at: datetime
 
