@@ -1,0 +1,50 @@
+"""SCR-07: the owner starts the website with one double-click file. It updates the code first and remembers the documents folder.
+Checks the launcher file as it is in the repository. Synthetic folder only; the site is not started."""
+
+import os
+import signal
+import subprocess
+from pathlib import Path
+
+LAUNCHER = Path(__file__).resolve().parents[2] / "scripts" / "start_atlas.command"
+
+
+def test_the_launcher_exists_and_is_executable():
+    assert LAUNCHER.is_file()
+    assert os.access(LAUNCHER, os.X_OK)
+
+
+def test_the_launcher_has_valid_bash_syntax():
+    assert subprocess.run(["bash", "-n", str(LAUNCHER)], capture_output=True, check=False).returncode == 0
+
+
+def test_the_launcher_updates_the_code_before_starting_and_keeps_the_saved_folder():
+    text = LAUNCHER.read_text()
+    assert "git pull --ff-only" in text
+    assert text.index("git pull --ff-only") < text.index("core/tools/atlas_web.py")
+    assert ".atlas_docs_folder" in text
+    assert "--no-index" not in text
+
+
+def test_the_launcher_uses_the_saved_folder_without_asking(tmp_path):
+    home = tmp_path / "home"
+    docs = tmp_path / "docs"
+    home.mkdir()
+    docs.mkdir()
+    (home / ".atlas_docs_folder").write_text(str(docs))
+    env = {**os.environ, "HOME": str(home)}
+    proc = subprocess.Popen(
+        ["bash", str(LAUNCHER)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        output = proc.stdout.readline() + proc.stdout.readline()
+    finally:
+        os.killpg(proc.pid, signal.SIGTERM)  # stop the website process the launcher started, too
+        proc.wait(timeout=10)
+    assert f"Using folder: {docs}" in output
