@@ -20,7 +20,9 @@ for the distinction between local evidence and a downloadable Mac app.
 
 ## Run the website
 
-Verified on 21 Dec 2026 in a new virtual environment (Python 3.11 or later), from the repository root:
+**Mac, simplest:** double-click `scripts/start_atlas.command` in Finder. The first time it sets itself up (a few minutes, needs internet once) and asks for your documents folder; after that it starts the site directly. Close its Terminal window to stop.
+
+**Terminal, same app:** from the repository root:
 
 ```
 python3 -m venv .venv
