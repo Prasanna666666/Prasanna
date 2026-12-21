@@ -60,11 +60,18 @@ def _bounds(locator: dict[str, Any], source: StoredSource) -> tuple[int, int]:
     kind = locator["kind"]
     try:
         if kind == "page":
-            start = source.page_starts[locator["page"] - 1]
-            end = source.page_starts[locator["page"]] if locator["page"] < len(source.page_starts) else len(source.text)
+            # Python indexing would accept -1 (the last page) or a string-typed number would raise TypeError; only a real page number is a locator.
+            page = locator["page"]
+            if type(page) is not int or not 1 <= page <= len(source.page_starts):
+                raise CitationError("locator_mismatch")
+            start = source.page_starts[page - 1]
+            end = source.page_starts[page] if page < len(source.page_starts) else len(source.text)
             return start, end
         if kind == "block":
-            return source.blocks[locator["block"]]
+            block = locator["block"]
+            if type(block) is not int or not 0 <= block < len(source.blocks):
+                raise CitationError("locator_mismatch")
+            return source.blocks[block]
         if kind == "message_part":
             return source.parts[locator["message_part"]]
     except (IndexError, KeyError):

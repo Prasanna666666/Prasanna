@@ -34,6 +34,15 @@ def test_a_citation_resolves_to_the_exact_text_by_page_block_message_part_and_sp
 
 
 @pytest.mark.criterion(4)
+@pytest.mark.parametrize("locator", [{"kind": "page", "page": -1}, {"kind": "page", "page": 0}, {"kind": "block", "block": -1}, {"kind": "page", "page": "1"}])
+def test_a_locator_outside_the_source_never_resolves_through_python_indexing(locator):
+    # A negative index would otherwise name the last page or block, so a span inside page 1 would verify as "page -1".
+    with pytest.raises(CitationError) as error:
+        resolve(evidence(DOC, 0, len(DOC_PAGE1), locator), STORE)
+    assert error.value.reason == "locator_mismatch"
+
+
+@pytest.mark.criterion(4)
 @pytest.mark.criterion(15)
 def test_offsets_are_unicode_characters_so_any_language_resolves_the_same_in_every_client():
     start = DUTCH_TEXT.index("支払い")
