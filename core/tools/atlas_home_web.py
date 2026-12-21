@@ -134,6 +134,9 @@ def home_page(site: Any, notice: str = "") -> bytes:
     recent_items = recent(docs, files)
     rows = "".join(_row(name) for name in recent_items)
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
+    index_button = (
+        "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>" if getattr(site, "core_link", None) is not None else ""
+    )  # one indexing action for the whole app: only when the Core is connected
     page = (
         "<div class='home'><section class='hero'>"
         "<svg class='hero-art' viewBox='0 0 480 420' aria-hidden='true' focusable='false'>"
@@ -152,7 +155,7 @@ def home_page(site: Any, notice: str = "") -> bytes:
         f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
         "<input type='search' name='q' aria-label='Search your documents' placeholder='Search your documents, for example lease or boiler'>"
         "<button type='submit'>Search</button></form>"
-        f"{alert}"
+        f"{alert}{index_button}"
         f"<ul class='facts'><li><b>{len(files)}</b><span>documents in your folder</span></li>"
         f"<li><b>{len(recent_items)}</b><span>recently added</span></li>"
         "<li><b>Local</b><span>no outside model, no cloud</span></li></ul></section>"

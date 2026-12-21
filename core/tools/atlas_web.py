@@ -399,6 +399,12 @@ class Handler(BaseHTTPRequestHandler):
             return travel_web.travel_page({}, None, connected=self.site.core_post is not None)
         return finance_web.finance_page(finance_web.finance_summary(self.site.core_fetch))
 
+    def _index_run_post(self) -> None:
+        link = self.site.core_link
+        reply = link.post("/v1/index/run", {}) if link is not None else None
+        text = "Indexing started. New and changed files appear as it runs." if reply is not None else "The Core did not start indexing."
+        self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
+
     def _consent_post(self) -> None:
         try:
             form = read_form(self)
@@ -468,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
         local = self.site.search(text) if text and core_html is None else None
         self._send(200, render(self.site, text, local, notice, core_html))
 
-    def _post(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
+    def _post(self) -> None:  # noqa: PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -487,6 +493,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._travel_post()
         if parts.path == "/consent/enable":
             return self._consent_post()
+        if parts.path == "/index/run":
+            return self._index_run_post()
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         name = safe_name(parse_qs(parts.query).get("name", [""])[0])

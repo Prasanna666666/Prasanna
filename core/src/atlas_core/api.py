@@ -79,7 +79,7 @@ FOLLOW_POLL = 0.05
 HTTP_ERROR = 400  # a code whose status is below this is a task outcome, reported on the stream; as a direct reply it is a conflict
 ROUTE = re.compile(r"^/v1/(?:(version)|(tasks)|tasks/([A-Za-z0-9_-]{8,64})(?:/(cancel|answer|receipt|events)|/citations/([0-9]{1,4}))?)$")
 CONSENT = re.compile(
-    r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/status)|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?)$"
+    r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/(?:status|run))|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?)$"
 )  # API 1.1 only, and only when the Core was given a consent service
 H_NONCE_NAME = "x-atlas-nonce"
 CRICKET_STATS = "/v1/interests/test-stats"
@@ -644,7 +644,7 @@ class CoreApi:
         if port is None:
             raise CoreError("not_found")
         if match.group(3):
-            return self._index_status(client, method)
+            return self._index_status(client, method, urlsplit(request.target).path)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if match.group(5):  # UC-L04/UC-L06: the owner can list failures or identify one file
@@ -769,11 +769,15 @@ class CoreApi:
         validate("UnreadableRetryRequest", body, "1.1")
         return self._reply(200, self._consent.retry_unreadable_file(body["file_id"]), "UnreadableRetryReceipt", "1.1")
 
-    def _index_status(self, client: str, method: str) -> Response:
-        if method != "GET":
-            raise CoreError("invalid_request")
+    def _index_status(self, client: str, method: str, path: str = "/v1/index/status") -> Response:
         if not (self._consent is not None):
             raise RuntimeError("invariant violated")
+        if path == "/v1/index/run":  # the owner's "index now": asks each permitted index to scan; the background loop does the work
+            if method != "POST" or not self._registry.is_owner(client):
+                raise CoreError("forbidden" if method == "POST" else "invalid_request")
+            return self._owner_reply(client, self._consent.request_index_run(), "IndexStatus")
+        if method != "GET":
+            raise CoreError("invalid_request")
         if self._registry.is_owner(client):
             return self._owner_reply(client, self._consent.index_status(), "IndexStatus")
         empty = {"state": "idle", "indexed": 0, "total": 0, "newest_indexed": None, "failed": [], "paused": None, "sources": []}

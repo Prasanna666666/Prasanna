@@ -134,3 +134,92 @@ def test_consent_is_not_reachable_without_the_sign_in(server):
     conn = HTTPConnection("127.0.0.1", port, timeout=10)
     conn.request("GET", "/consent", headers={"Host": "127.0.0.1"})
     assert conn.getresponse().status == 403
+
+
+class IndexClient(FakeClient):
+    def __init__(self):
+        super().__init__()
+        self.posts = []
+
+    def post_json(self, target, body):
+        self.posts.append((target, body))
+        return {"state": "idle", "indexed": 0, "total": 0, "newest_indexed": None, "failed": [], "paused": None, "sources": []}
+
+
+def test_the_index_button_is_on_the_home_page_only_when_the_core_is_connected():
+    import atlas_home_web
+
+    class Site:
+        docs = None
+        core_link = None
+
+        def files(self):
+            return []
+
+    site = Site()
+    assert b"Index now" not in atlas_home_web.home_page(site)
+    site.core_link = link_with(IndexClient())
+    assert b"action='/index/run'" in atlas_home_web.home_page(site)
+
+
+def test_the_index_button_asks_the_core_to_index_and_says_so(server):
+    port, site, _ = server
+    client = IndexClient()
+    site.core_link = link_with(client)
+    status, _, location = call(port, "POST", "/index/run", site.token)
+    assert status == 303 and location.startswith("/home?notice=")
+    assert client.posts == [("/v1/index/run", {})]
+
+
+def test_the_index_button_without_the_core_says_it_did_not_start(server):
+    port, site, _ = server
+    site.core_link = None
+    status, _, location = call(port, "POST", "/index/run", site.token)
+    assert status == 303 and ("did+not+start" in location or "did%20not%20start" in location)
+
+
+def test_the_core_index_run_asks_each_index_to_scan_and_reports_status(tmp_path):
+    from atlas_core.consent import ConsentService
+
+    class Index:
+        def __init__(self):
+            self.requested = 0
+
+        def request_scan(self):
+            self.requested += 1
+
+        def coverage(self):
+            return {
+                "total": 0,
+                "searched": 0,
+                "pending": 0,
+                "unsupported": 0,
+                "failed": 0,
+                "missing_timestamps": 0,
+                "reasons": {},
+                "failed_reasons": {},
+                "scan_complete": False,
+                "paused": None,
+                "arrivals_queued": 0,
+                "newest_ts": None,
+                "complete": False,
+            }
+
+    class Access:
+        def permitted(self, source_type):
+            return source_type != "mail"
+
+        def grant_id(self, source_type):
+            return None
+
+        def retain_granted(self, observed):
+            return set()
+
+        def consent_state(self):
+            return {"grants": [], "sources": [], "explanation": {}}
+
+    photos, mail = Index(), Index()
+    service = ConsentService(None, Access(), {"photos": photos, "mail": mail})
+    report = service.request_index_run()
+    assert photos.requested == 1 and mail.requested == 0  # only sources the owner can still access
+    assert "sources" in report

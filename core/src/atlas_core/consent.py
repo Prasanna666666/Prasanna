@@ -114,6 +114,13 @@ class ConsentService:
         kept = self._access.retain_granted(grants)
         return {source: report for source, report in reports.items() if source in kept}
 
+    def request_index_run(self) -> dict[str, Any]:
+        """Ask every index the owner can still access to scan at the next round, then report the status. Nothing is read here."""
+        for source_type, index in self._indexes.items():
+            if hasattr(index, "request_scan") and self._access.permitted(source_type):
+                index.request_scan()
+        return self.index_status()
+
     def index_status(self) -> dict[str, Any]:
         """Summarize coverage from the sources the owner can still access."""
         reports = self._read_permitted(self._indexes.items(), lambda index: index.coverage())
