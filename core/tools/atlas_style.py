@@ -44,13 +44,15 @@ def _section_rules() -> str:
 
 
 BASE = """
+@font-face{font-family:"Atlas Inter";src:url(/static/fonts/inter-latin-wght.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Atlas Fraunces";src:url(/static/fonts/fraunces-latin-wght.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 @layer base,layout,components,utilities;
 @layer base{
 :root{
   --paper:#f4efe6;--bg:#f4efe6;--surface:#fffdf8;--surface-2:#f0eadf;--ink:#1b1a17;--muted:#5e5a50;--line:#ddd4c4;
   --accent:#3f4fd6;--accent-ink:#ffffff;--accent-soft:#e9ebff;--glow:#3f4fd622;--ok:#1f7a4d;--warn:#8a5a00;--danger:#b42318;
   --mark:#fde68a;--mark-ink:#1b1a17;--focus:#3f4fd6;
-  --serif:ui-serif,"Iowan Old Style","Palatino Linotype",Georgia,serif;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --serif:"Atlas Fraunces",ui-serif,"Iowan Old Style","Palatino Linotype",Georgia,serif;--sans:"Atlas Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --radius:18px;--radius-s:12px;--shadow:0 1px 2px rgba(27,26,23,.05),0 14px 34px -16px rgba(27,26,23,.22);--glass:rgba(255,253,248,.82);color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){

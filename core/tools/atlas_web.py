@@ -58,6 +58,11 @@ from atlas_core.macos import KeychainError  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
+# The only static files the site serves: the two fonts shipped in the repository. Nothing else under core/tools/static is reachable.
+FONT_FILES = {
+    "/static/fonts/inter-latin-wght.woff2": ROOT / "tools" / "static" / "fonts" / "inter-latin-wght.woff2",
+    "/static/fonts/fraunces-latin-wght.woff2": ROOT / "tools" / "static" / "fonts" / "fraunces-latin-wght.woff2",
+}
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_SHOWN_HITS = 200  # the page shows at most this many matching lines; the total is always stated
 ALLOWED = {".txt", ".md", ".pdf", ".docx"}
@@ -391,6 +396,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
+        if parts.path in FONT_FILES:
+            return self._send(200, FONT_FILES[parts.path].read_bytes(), "font/woff2")
         query = parse_qs(parts.query)
         if query.get("token", [""])[0] == self.site.token:
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})

@@ -336,3 +336,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## SEC-06 status (21 Dec 2026)
 - SEC-06 moves from Built to Blocked. Its code and synthetic-key tests are Built here, but the one missing part, creating the Keychain item `atlas-website-cache` with the real `security` tool on the owner's Mac, needs the Mac. Per the blocker rule it is Blocked with that named input.
 - Counts after this change: 218 rows, 174 Built, 38 Blocked, 6 Dropped.
+
+## Website typefaces are vendored, nothing loads from outside (21 Dec 2026)
+- Owner chose option 1 (professional typefaces) and then said "Don't send data". Decision: Inter (variable, latin) and Fraunces (variable, latin) are committed under `core/tools/static/fonts/` with their SIL Open Font License texts (`LICENSE-Inter.txt`, `LICENSE-Fraunces.txt`). The font files were taken from the `@fontsource-variable` npm packages on the build machine, not fetched at runtime.
+- The site serves only the two named font files, from `/static/fonts/`, after the 127.0.0.1 host check. No other static path is served.
+- `@font-face` in `core/tools/atlas_style.py` points at those local URLs. The page Content-Security-Policy is unchanged (`default-src 'self'`), so the browser cannot load a font or stylesheet from another host.
+- Tests: `core/tests/test_atlas_web_fonts.py` (the font files, the routes, path traversal refusal, no outside URL in the stylesheet or pages).
+- Recorded under SCR-01. The row stays Built.
