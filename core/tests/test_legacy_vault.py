@@ -989,3 +989,18 @@ def test_case_recovery_refuses_a_non_ascii_review_before_any_comparison(tmp_path
         legacy_vault.recover_vault_case_originals(archive, PHRASE, 5, (), destination, reviewed_database=digest, reviewed_files="é" * 64, as_folder=False)
     assert refused.value.code == "reviewed_recovery_changed"
     assert not destination.exists()
+
+
+def test_vault_title_search_finds_a_long_title_that_the_browse_page_shows_truncated(tmp_path):
+    """A title longer than one browse cell is still searched whole; it is never skipped while the search reports a complete result."""
+    long_title = "Synthetic long title " + "x" * 260 + " needlemarker"  # 300 characters, within the search's byte bound
+    source, archive = tmp_path / "long.sqlite", tmp_path / "long.atlasvault"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE transactions(id INTEGER PRIMARY KEY, amount_minor INTEGER)")
+        db.execute("CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
+        db.execute("INSERT INTO notes VALUES(1, 'Short', 'body')")
+        db.execute("INSERT INTO notes VALUES(2, ?, 'body')", (long_title,))
+    digest = str(legacy_vault.seal_legacy_vault(source, archive, PHRASE)["database_sha256"])
+    report = legacy_vault.search_legacy_vault_titles(archive, PHRASE, "notes", "needlemarker", reviewed_digest=digest)
+    assert report["partial"] is False
+    assert report["found"] == [{"row": 2, "offset": 0, "label": long_title}]

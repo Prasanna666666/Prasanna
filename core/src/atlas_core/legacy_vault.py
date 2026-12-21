@@ -776,7 +776,8 @@ _SEARCH_QUERY_CHARS = 100
 
 
 def _search_private_label(value: object, *, field: str) -> str | None:
-    if not isinstance(value, str) or not 1 <= len(value) <= CELL:
+    # The SQL read already refuses anything over 4 * CELL bytes; the same bound applies here, so a label is never dropped silently.
+    if not isinstance(value, str) or not 1 <= len(value) <= 4 * CELL:
         return None
     if not value.strip() or any(unicodedata.category(char).startswith("C") for char in value):
         return None
