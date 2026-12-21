@@ -210,7 +210,6 @@ def test_a_blocked_executor_cannot_hold_the_run_past_its_deadline_or_the_owners_
         total = run([task("a", seconds=60)], registry(), {"research": blocked}, RunOptions(total_seconds=0.1))
         assert time.monotonic() - begun < 2 and total.status == "expired" and total.tasks["a"].code == "deadline"
 
-        stop = threading.Timer(0.05, lambda: None)
         flag = threading.Event()
         stop = threading.Timer(0.05, flag.set)
         stop.start()

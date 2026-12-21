@@ -1057,8 +1057,6 @@ def test_an_attention_list_over_the_briefing_cap_says_how_many_were_left_out_nev
 
 
 def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_failing_the_core(tmp_path):  # AUDIT-29
-    import json
-
     from atlas_core.watchers import NotificationCenter
 
     for damaged in ({"seen": 1}, {"off": 5}, {"seen": None}, {"items": "x", "held": {"a": 1}}):
@@ -1070,9 +1068,6 @@ def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_fai
 
 
 def test_a_saved_poll_time_in_the_future_does_not_stall_the_watcher(tmp_path):  # AUDIT-30
-    import json
-    from datetime import timedelta
-
     from atlas_core.source_watch import SourceWatchers
 
     now = datetime(2026, 12, 21, 9, tzinfo=UTC)

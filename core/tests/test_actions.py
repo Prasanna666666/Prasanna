@@ -99,8 +99,6 @@ def test_sending_an_invitation_needs_approval_bound_to_the_exact_payload_and_is_
 
 
 def test_an_approval_expires_and_cannot_be_granted_after_use(rig):
-    from datetime import UTC, datetime, timedelta
-
     now = [datetime(2026, 11, 23, 3, 0, tzinfo=UTC)]
     gateway = ActionGateway(clock=lambda: now[0])
     gateway.register(ActionSpec("shop.buy", frozenset({"spend"}), lambda p: {"ok": True}))
@@ -491,7 +489,7 @@ from atlas_core.actions import ActionGateway, ActionSpec, ApprovalFile, Idempote
 folder = Path(sys.argv[1])
 def send(payload):
     with open(folder / "sent.log", "a") as handle:
-        handle.write("sent\\\\n")  # the external effect happened
+        handle.write("sent\\n")  # the external effect happened
     os._exit(9)  # and the process dies before its outcome is recorded
 g = ActionGateway(idempotency=IdempotencyFile(folder / "idem.jsonl"), approvals=ApprovalFile(folder / "approvals.jsonl"))
 g.register(ActionSpec("mail.send", frozenset({"external_send"}), send))
