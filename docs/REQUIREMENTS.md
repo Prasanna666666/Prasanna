@@ -29,10 +29,10 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
-| Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
+| Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **147** | **1** | **33** | **24** | **6** |
+| **All** | **211** | **147** | **1** | **32** | **25** | **6** |
 
 In scope (excluding Dropped): **205**. Built: **147** of 205.
 <!-- counts:end -->
@@ -150,7 +150,7 @@ In scope (excluding Dropped): **205**. Built: **147** of 205.
 | SRC-03 | Search and memory | Results are excerpts copied verbatim, in a fixed order; the same input gives the same output | Feature requirement (built and tested here) | Built | `core/tests/test_atlas_search.py`; `core/tests/test_search_only.py` code: `core/tools/atlas_search.py` |  |
 | SRC-04 | Search and memory | Unreadable files and files over 20 MB are reported, never read partially | Feature requirement (built and tested here) | Built | `core/tests/test_atlas_search.py` code: `core/tools/atlas_search.py` |  |
 | SRC-05 | Search and memory | Search index: built and kept current | Feature requirement (built and tested here) | Built | `core/tests/test_atlas_index.py`; `core/tests/test_search_index.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/mail.py`, `core/tools/atlas_index.py`, `core/tools/atlas_photos.py`, `core/tools/atlas_web.py` | The index is looser than direct search and is not ground truth |
-| SRC-06 | Search and memory | Search time at scale (thousands of files) measured on the target machine | Feature requirement (built and tested here) | Not built |  | Only measured on this Linux machine |
+| SRC-06 | Search and memory | Search time at scale (thousands of files) measured on the target machine | Feature requirement (built and tested here) | Blocked |  | Blocked: needs a timed run on the owner's target machine with its real file library; only this Linux container's synthetic timings exist. Nothing else is missing. |
 | UC-010 | Search and memory | When two sources disagree, show the conflict, recency and authority, and do not silently pick a value. | Use cases (use-case register) | Built | `core/tests/test_conflicts.py` code: `core/src/atlas_core/answer.py` | Disagreeing sources are shown together with their source and date; the authority is shown as not established rather than picked (test_conflicts.py, 31 passed). |
 | UC-L23 | Search and memory | Identity or version differences between duplicate records are detected, double counting is avoided and originals are kept. | Use cases (use-case register) | Built | `core/tests/test_finance_calc.py`, `core/tests/test_domains.py` code: `core/src/atlas_core/finance_calc.py` | A confirmed duplicate is kept and counted once; a duplicate mark that does not match its original refuses the figures; possible duplicates are reported and still counted (test_finance_calc.py, test_domains.py finance cases: 70 passed). |
 | UC-L26 | Search and memory | Every answer states its scope and coverage when the answer is incomplete or partial. | Use cases (use-case register) | Built | `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Context truncation and partial work are disclosed in the answer and never silent (test_evidence_answer.py, test_context_truncation_and_partial_work_are_disclosed_never_silent). |
