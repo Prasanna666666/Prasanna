@@ -194,6 +194,25 @@ class Parsed:
         return spans
 
 
+# UC-047: where quoted or forwarded text starts. From such a line on, a body is someone else's earlier message, never the stored sender's own words.
+_FORWARD_START = re.compile(
+    r"^[ \t]*(?:-{2,}[ \t]*(?:forwarded message|original message)[ \t]*-{2,}|begin forwarded message:|on .{1,300} wrote:)[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def quoted_from(body: str) -> int:
+    """Offset in `body` where a forwarded or replied-to message begins, or len(body) when there is none."""
+    found = _FORWARD_START.search(body)
+    return found.start() if found else len(body)
+
+
+def is_quoted(body: str, start: int, end: int, forward_at: int) -> bool:
+    """A paragraph is quoted when it lies in a forwarded or replied-to block, or when every line of it is '>'-quoted."""
+    lines = [line for line in body[start:end].splitlines() if line.strip()]
+    return start >= forward_at or (bool(lines) and all(line.lstrip().startswith(">") for line in lines))
+
+
 def _field(raw: dict[str, Any], key: str, *, multiline: bool = False, limit: int = MAX_FIELD_CHARS) -> str:
     value = raw.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -798,7 +817,10 @@ class MailIndex(IndexStore):
         parsed = Parsed(row["message_id"], row["sender"], row["date"], row["subject"], row["body"], row["sort_ts"] or 0.0)
         text, version = parsed.text(), sha256_text(parsed.text())
         body_start = parsed.parts()["body"][0]
-        spans = [("headers", a, b) for a, b in parsed.header_spans()] + [("body", body_start + a, body_start + b) for a, b in paragraph_blocks(parsed.body)]
+        forward_at = quoted_from(parsed.body)
+        spans = [("headers", a, b, False) for a, b in parsed.header_spans()] + [
+            ("body", body_start + a, body_start + b, is_quoted(parsed.body, a, b, forward_at)) for a, b in paragraph_blocks(parsed.body)
+        ]
         return [
             {
                 "evidence": {
@@ -809,10 +831,11 @@ class MailIndex(IndexStore):
                     "span": {"start": start, "end": end},
                 },
                 "text": text[start:end],
+                **({"attribution": "quoted"} if quoted else {}),  # UC-047: not the stored sender's own words
             }
-            for part, start, end in spans
+            for part, start, end, quoted in spans
             if end > start
         ]
 
 
-__all__ = ["InMemoryMailbox", "ListPage", "Listed", "MailError", "MailIndex", "Mailbox", "Parsed", "parse", "source_id_for"]
+__all__ = ["InMemoryMailbox", "ListPage", "Listed", "MailError", "MailIndex", "Mailbox", "Parsed", "is_quoted", "parse", "quoted_from", "source_id_for"]
