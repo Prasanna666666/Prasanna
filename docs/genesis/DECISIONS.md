@@ -370,3 +370,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Audit findings 6 and 17 closed, 21 Dec 2026
 - **Finding 6 (website cache plain JSON):** the cache is sealed with AES-256-GCM by `core/tools/atlas_cache_box.py` (SEC-06). The key is created in the Keychain on first start by `KeychainItems.secret`, so there is no separate manual step. SEC-06 changed from Blocked to Built. Tests: 47 passed, 2 skipped (`test_atlas_cache_box`, `test_atlas_index`, `test_atlas_photos`, `test_atlas_web_security`).
 - **Finding 17 (contradicted status claim not named):** the named limitation `status_unproven` is in `core/src/atlas_core/answer.py` (lines 714–728) and in the 1.1 contract. Tests: 348 passed (`test_document_reveal`, `test_evidence_answer`, `test_api_v11`, `test_contracts_frozen`, `test_contracts_v11`).
+
+## Open items: recommended paths taken (21 Dec 2026)
+- **Finding 6 / SEC-06 (website cache):** closed. The cache is sealed by `core/tools/atlas_cache_box.py` and the requirement row is Built. The audit file and handover previously said Blocked; both corrected. Tests: `test_atlas_cache_box.py`, `test_atlas_photos.py`, `test_atlas_index.py`: 37 passed, 2 skipped.
+- **A-27 (Mac-facing connectors):** kept Built and flagged. Recommended path taken; the owner may reverse it.
+- **Pre-migration snapshot retention:** keep all; no automatic deletion. Recommended path taken; the owner removes snapshots by hand.
+- **HANDOVER.md (A-28):** the dated log stays as the archive. `docs/genesis/GPT_HANDOVER_2026-12-21.md` is the current entry point. No restructure in this pass.
+- **A-29 (INGESTION_PIPELINE.md, INTELLIGENCE_AND_PERFORMANCE.md):** banners stay. The status review is recorded as an owner task.
+- **Test-only nits:** cleaned in `test_api.py`, `test_search_index.py` and `test_evidence_answer.py`. Behaviour unchanged. `test_api.py`, `test_evidence_answer.py`, `test_search_index.py`: 133 passed, exit 0.

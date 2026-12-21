@@ -4,6 +4,7 @@ index must follow every change (edit, delete, purge, an older database) so it ca
 from __future__ import annotations
 
 import json
+import os
 import random
 from pathlib import Path
 
@@ -119,8 +120,6 @@ def test_the_index_follows_edits_deletes_and_purge(tmp_path):
     assert ("unique1", "a.txt") in posted()
     path = tmp_path / "docs" / "a.txt"
     path.write_text("gamma unique3")
-    import os
-
     os.utime(path, (1_800_000_000, 1_800_000_000))
     index.scan()
     assert not [p for p in posted() if p[1] == "a.txt"] and index.search("documents", "unique1") == []  # pending: no old words, no old text

@@ -29,7 +29,7 @@ Status: current. This file supersedes the audit-status statements in `docs/genes
 | 2 | Kept (decided) | Mac bundle functions in `host.py`; `DECISIONS.md` |
 | 3 | Fixed | `ollama` and `host.docker.internal` removed from `kit/src/kit/llm.py` |
 | 4 | Kept (decided) | Keychain wording; `DECISIONS.md` |
-| 6 | Blocked (SEC-06) | Website cache is plain JSON; the owner must choose a key source |
+| 6 | Fixed (SEC-06 Built) | Website cache is sealed by `core/tools/atlas_cache_box.py`; tests pass (37 passed, 2 skipped) |
 | 9 | Fixed | Stale macOS wording in `sandbox.py`, `relay.py` (docstring only) |
 | 11 | Fixed | `mail_search` refuses a missing id with `bad_message` |
 | 13 | Kept (decided) | macOS confinement probes are live on the Core's platform; fail closed on Linux |
@@ -38,7 +38,7 @@ Status: current. This file supersedes the audit-status statements in `docs/genes
 Other findings are fixed with regression tests as listed in the audit file.
 
 ## Open items for review
-1. **SEC-06 (Blocked):** website cache encryption; needs an owner decision on the key source.
+1. **SEC-06:** Built (not blocked). Nothing open.
 2. **A-27 (decided, flagged):** Apple Mail (MAIL-07, PRD-4-05) and desktop (DSK-01, DSK-02) connectors remain Built with their tests, flagged as Mac-facing. No row dropped; owner may reverse.
 3. **Pre-migration snapshots:** nothing is deleted automatically. Disk use grows with each legacy import. Owner sets retention (`DECISIONS.md`).
 4. **HANDOVER.md (A-28):** long dated log; needs restructuring, not patching. This file is the current pointer until that is done.

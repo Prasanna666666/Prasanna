@@ -214,9 +214,8 @@ def test_a_device_may_ask_only_over_the_sources_the_policy_names_for_devices_and
     assert world.retriever.calls == []  # nothing was read
     for number, scope in enumerate((["documents"], ["mail"], ["documents", "mail"])):
         assert h.json("POST", "/v1/tasks", request(scope, key=f"idem-key-ok-{number}"))[0] == 201
-    owner = {"signer": owner_key, "headers": None}
     head = signed(owner_key, "POST", "/v1/tasks", json.dumps(request(["photos"], key="idem-key-owner")).encode(), world.clock(), client="owner-mac-0002")
-    assert h.api.handle(Request("POST", "/v1/tasks", head, json.dumps(request(["photos"], key="idem-key-owner")).encode())).status in (200, 201) and owner
+    assert h.api.handle(Request("POST", "/v1/tasks", head, json.dumps(request(["photos"], key="idem-key-owner")).encode())).status in (200, 201)
 
 
 @pytest.mark.criterion(13)

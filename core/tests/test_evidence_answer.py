@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from conftest import CORPUS, DOC_PAGE1, DOC_TEXT, DUTCH_TEXT, MAIL_BODY, FixtureStore, World, evidence, grant, labels, request
+from conftest import CORPUS, DOC_PAGE1, DOC_TEXT, DUTCH_TEXT, MAIL_BODY, T0, FixtureStore, World, evidence, grant, labels, request
 
 from atlas_core.answer import AnswerInput, build_envelope
 from atlas_core.contracts import validate
 from atlas_core.evidence import CitationError, StoredSource, check_citation, resolve
 from atlas_core.gate import ContextBuilder
-from atlas_core.policy import PolicyEngine
+from atlas_core.policy import InMemoryGrants, PolicyEngine
 from atlas_core.rules import Rules, load_rules
 from atlas_core.values import LanguageIn
 
@@ -85,8 +85,8 @@ def test_a_changed_source_makes_every_old_citation_stale_and_a_wrong_quote_fails
 @pytest.mark.criterion(4)
 def test_an_answer_with_a_failed_citation_is_replaced_by_a_plain_refusal(tmp_path):
     for mode in ("bad_quote", "stale", "not_retrieved"):
-        w = World(tmp_path / mode, [grant("documents")]) if (tmp_path / mode).mkdir() is None else None
-        assert w is not None
+        (tmp_path / mode).mkdir()
+        w = World(tmp_path / mode, [grant("documents")])
         w.model.mode = mode
         record = w.run_new(request())
         answer = w.service.answer(record["task_id"])
@@ -120,8 +120,8 @@ def test_numeric_dates_are_checked_too_and_an_uncited_answer_is_never_verified(t
     record = w.run_new(request())
     verification = w.service.answer(record["task_id"])["verification"]
     assert verification["unproven_dates"] == ["2026-05-05"] and verification["status"] == "partially_verified"
-    w2 = World(tmp_path / "two", [grant("documents")]) if (tmp_path / "two").mkdir() is None else None
-    assert w2 is not None
+    (tmp_path / "two").mkdir()
+    w2 = World(tmp_path / "two", [grant("documents")])
     w2.model.mode = "no_citation"
     plain = w2.service.answer(w2.run_new(request())["task_id"])
     assert plain["verification"]["status"] == "unverified" and plain["verification"]["unproven_figures"] == [1250.5]
@@ -164,8 +164,8 @@ def test_the_model_being_unavailable_is_a_plain_failure_not_a_completed_task(tmp
 def test_only_a_verified_answer_completes_and_anything_less_is_partial_or_failed(tmp_path):
     states = {}
     for mode in ("ok", "extra_figure", "no_citation", "bad_quote"):
-        w = World(tmp_path / mode, [grant("documents")]) if (tmp_path / mode).mkdir() is None else None
-        assert w is not None
+        (tmp_path / mode).mkdir()
+        w = World(tmp_path / mode, [grant("documents")])
         w.model.mode = mode
         states[mode] = w.run_new(request())["state"]
     assert states == {"ok": "completed", "extra_figure": "partially_completed", "no_citation": "partially_completed", "bad_quote": "failed"}
@@ -173,12 +173,10 @@ def test_only_a_verified_answer_completes_and_anything_less_is_partial_or_failed
 
 @pytest.mark.criterion(9)
 def test_context_truncation_and_partial_work_are_disclosed_never_silent():
-    decision, token = PolicyEngine(__import__("atlas_core.policy", fromlist=["InMemoryGrants"]).InMemoryGrants([grant("documents")])).decide(
-        ["documents"], __import__("conftest").T0
-    )
+    decision, token = PolicyEngine(InMemoryGrants([grant("documents")])).decide(["documents"], T0)
     assert token is not None and decision["decision"] == "allow"
     tiny = Rules({**load_rules().raw, "limits": {**load_rules().raw["limits"], "context_chars": 20}})
-    from conftest import T0, passage
+    from conftest import passage
 
     context = ContextBuilder(labels(), tiny).build(token, "q", [passage(DOC, 0, 10, PAGE1), passage(DOC, 0, len(DOC_PAGE1), PAGE1)], T0)
     assert context.truncated and len(context.passages) == 1
