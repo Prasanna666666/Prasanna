@@ -49,6 +49,19 @@ def names(result):
     return [p.file for p in result.photos]
 
 
+def _clip_model_present() -> bool:
+    """True only when the CLIP model files are really on disk (not a pointer, not a partial download). Tests never download a model."""
+    import glob
+
+    found = glob.glob("/tmp/fastembed_cache/models--Qdrant--clip-ViT-B-32-*/snapshots/*/model.onnx") + glob.glob(
+        os.path.join(os.environ.get("FASTEMBED_CACHE_PATH", ""), "models--Qdrant--clip-ViT-B-32-*/snapshots/*/model.onnx")
+    )
+    return any(os.path.isfile(p) and os.path.getsize(os.path.realpath(p)) > 1_000_000 for p in found)
+
+
+CLIP_SKIP = "CLIP model files are not in the local cache; these tests do not download models (their result is the same on every run)"
+
+
 def test_all_photos_are_listed_newest_first_with_kind_and_date_source(photos):
     result = search(photos)
     assert names(result) == ["beach_holiday.jpg", "school_play.png"]
@@ -133,6 +146,8 @@ def test_text_written_inside_a_picture_is_found_and_nothing_else_is(tmp_path):
 
 def test_content_search_ranks_a_red_picture_above_a_blue_one_for_red(tmp_path):
     pytest.importorskip("fastembed")
+    if not _clip_model_present():
+        pytest.skip(CLIP_SKIP)
     from atlas_photos import content_search
 
     try:

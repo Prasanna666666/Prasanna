@@ -183,6 +183,10 @@ def test_a_second_scan_cannot_start_while_one_is_running():
 
 def test_a_scan_with_the_picture_model_saves_the_visual_data_too(folder):
     pytest.importorskip("fastembed")
+    from test_atlas_photos import CLIP_SKIP, _clip_model_present
+
+    if not _clip_model_present():
+        pytest.skip(CLIP_SKIP)
     job = ScanJob()
     job.begin()
     run_scan(folder, job, use_clip=True)
