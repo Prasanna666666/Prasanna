@@ -26,15 +26,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
-| Product and experience | 42 | 21 | 0 | 13 | 4 | 4 |
+| Product and experience | 42 | 22 | 0 | 12 | 4 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **149** | **1** | **29** | **26** | **6** |
+| **All** | **211** | **150** | **1** | **28** | **26** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **149** of 205.
+In scope (excluding Dropped): **205**. Built: **150** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -202,7 +202,7 @@ In scope (excluding Dropped): **205**. Built: **149** of 205.
 | PRD-P02 | Product and experience | Ordinary interactions feel immediate; expensive work is asynchronous and does not freeze the conversation. | PRD §2.2 | Built | `core/tests/test_responsiveness.py` code: `core/src/atlas_core/api.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/app.py` | An ask is accepted at once (201, not answered inline) and runs on the Core's worker; while the model call is held open, consent, search, task status and index status each answer inside 0.5 s and the task still shows as working; releasing the model completes it. Synthetic measurement on this machine; the target-machine timing is PRD-Q01. test_responsiveness.py 1 passed (5 repeated runs, each 1 passed, 21 Dec 2026). |
 | PRD-P03 | Product and experience | Facts are grounded in source data or deterministic tools; uncertainty and missing evidence are explicit. | PRD §2.3 | Built | `core/tests/test_finance_calc.py`; `core/tests/test_evidence_answer.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | Answers are checked against their cited evidence for figures, dates and claims, and uncertainty or missing evidence is stated as such (test_evidence_answer.py); exact finance arithmetic is checked by code (test_finance_calc.py). |
 | PRD-P04 | Product and experience | Chat, voice, dashboard, notifications, approvals and history share context and identity. | PRD §2.4 | Built | `core/tests/test_shared_context.py`; `core/tests/test_speech.py` code: `core/src/atlas_core/api.py`, `core/src/atlas_core/speech.py`, `core/src/atlas_core/actions.py`, `core/src/atlas_core/identity.py` | A typed ask and a reviewed spoken ask go through the same signed task path as the same owner and both appear in the owner's one history; briefing (dashboard), notifications, consent history and conversation search answer the enrolled owner and refuse any other client; an approval is granted only on the owner's path and binds the exact action once. The voice path is tested with a fake on-device recogniser (the real model is PRD-4-21's blocker). test_shared_context.py 3 passed (with test_speech: 14 passed, 21 Dec 2026). |
-| PRD-P05 | Product and experience | Useful context can be retained, reviewed, corrected, expired and deleted under owner control. | PRD §2.5 | Not built |  | See UC-028 and UC-051. |
+| PRD-P05 | Product and experience | Useful context can be retained, reviewed, corrected, expired and deleted under owner control. | PRD §2.5 | Built | `core/tests/test_memory.py`; `core/tests/test_memory_exact_binding.py`; `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/memory.py` | The product principle is met by the memory store built for UC-028 and UC-051: entries are kept with provenance, the owner inspects each with its version and expiry, corrects it (a stale view cannot overwrite a newer fact), expires it and deletes it. test_memory.py, test_memory_exact_binding.py and test_memory_lifecycle.py: 47 passed (21 Dec 2026). |
 | PRD-P06 | Product and experience | Atlas may monitor and prepare work proactively, but consequential actions require the configured approval policy. | PRD §2.6 | Built | `core/tests/test_watch_preparation.py`; `core/tests/test_connector_watch.py`; `core/tests/test_actions.py`; `core/tests/test_action_sweep.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/watchers.py`, `core/src/atlas_core/actions.py` | Watchers monitor the owner's permitted sources and prepare the exact changed records, at most once a day (test_watch_preparation.py); pausing or revoking stops reads (test_connector_watch.py). Every consequential action still needs the owner approval of its exact payload, and the sweep confirms the closed list (test_actions.py, test_action_sweep.py). |
 | PRD-P07 | Product and experience | Domain capabilities are internal modules of one application, testable and coordinated through stable contracts. | PRD §2.7 | Built | `core/tests/test_architecture.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/api.py` | The domain modules are internal to one application (the local website and its core API), coordinated through the typed contracts, and tested as modules (test_architecture.py, test_domains.py). The Mac app is dropped, so the website is the single application. |
 | PRD-P08 | Product and experience | No single model family, runtime or vendor defines the product. | PRD §2.8 | Not built |  |  |
