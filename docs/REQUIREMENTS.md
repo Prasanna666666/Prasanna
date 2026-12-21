@@ -23,7 +23,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Actions, connectors and agents | 45 | 39 | 0 | 0 | 6 | 0 |
 | Finance and health | 11 | 9 | 0 | 0 | 2 | 0 |
 | Life domains | 8 | 6 | 0 | 0 | 2 | 0 |
-| Mail, calendar and communication | 13 | 13 | 0 | 0 | 0 | 0 |
+| Mail, calendar and communication | 13 | 12 | 0 | 0 | 0 | 1 |
 | Model and inference | 3 | 3 | 0 | 0 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
 | Product and experience | 49 | 38 | 0 | 0 | 7 | 4 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 13 | 12 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **220** | **181** | **0** | **0** | **33** | **6** |
+| **All** | **220** | **180** | **0** | **0** | **33** | **7** |
 
-In scope (excluding Dropped): **214**. Built: **181** of 214.
+In scope (excluding Dropped): **213**. Built: **180** of 213.
 <!-- counts:end -->
 
 ## Requirements
@@ -68,7 +68,7 @@ In scope (excluding Dropped): **214**. Built: **181** of 214.
 | MAIL-04 | Mail, calendar and communication | Attachment text kept only encrypted (AES-256-GCM), one file per message, key in the Keychain; a changed message is read again; delete removes it | Feature requirement (built and tested here) | Built | `core/tests/test_mail_search.py` code: `core/src/atlas_core/mail_search.py` |  |
 | MAIL-05 | Mail, calendar and communication | Drafts are kept inside Atlas, encrypted; nothing is written into Apple Mail | Feature requirement (built and tested here) | Built | `core/tests/test_mail_compose.py` code: `core/src/atlas_core/mail_compose.py` |  |
 | MAIL-06 | Mail, calendar and communication | Sending needs approval of the exact recipients, subject and body; sends once; a changed message is refused | Feature requirement (built and tested here) | Built | `core/tests/test_mail_compose.py`; `core/tests/test_mail_web.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/mail_search.py`, `core/tools/atlas_mail_web.py`, `core/tools/atlas_web.py` | Tested with a fake sender only; no real mail was sent |
-| MAIL-07 | Mail, calendar and communication | The mail bridge is read only, serves on 127.0.0.1 and requires its token | Feature requirement (built and tested here) | Built | `core/tests/test_mail_bridge.py` code: `core/src/atlas_core/mail_bridge.py`, `core/src/atlas_core/mail_search.py` |  |
+| MAIL-07 | Mail, calendar and communication | The mail bridge is read only, serves on 127.0.0.1 and requires its token | Feature requirement (built and tested here) | Dropped | `core/tests/test_mail_bridge.py` code: `core/src/atlas_core/mail_bridge.py`, `core/src/atlas_core/mail_search.py` | Dropped 21 Dec 2026 by owner decision: the owner uses Gmail only, so the read-only Apple Mail bridge is not needed. The code stays in the repository and is not started by the launcher.  |
 | MAIL-08 | Mail, calendar and communication | Mail pages sit behind the sign-in token and the local-address check and escape all text | Feature requirement (built and tested here) | Built | `core/tests/test_mail_web.py`; `core/tests/test_atlas_web_security.py` code: `core/src/atlas_core/mail_compose.py`, `core/src/atlas_core/mail_search.py`, `core/tools/atlas_mail_web.py`, `core/tools/atlas_web.py` |  |
 | MAIL-09 | Mail, calendar and communication | Gmail connection | Feature requirement (built and tested here) | Built | `core/tests/test_mail_connect_web.py` (5 passed); `core/tests/test_mail_gmail_web.py` (7 passed, fake Gmail transport). code: `core/tools/atlas_mail_connect_web.py`, `core/tools/atlas_mail_gmail_web.py`, `core/src/atlas_core/provider_mail_connect.py`, `core/src/atlas_core/provider_mail_oauth.py` | Built and tested here: the owner types the Google client ID into the website form at `/mail/connect`; the site starts the sign-in and redirects to Google; a malformed ID is refused and never shown again. The website searches the connected Gmail account at `/mail/gmail` (plain words only), lists matches, and opens each as text at `/mail/gmail/read`. Every call goes through the same connection fences as the signed API; a missing connection, an expired result or a provider error shows a plain message. The client ID is used only to start the sign-in and is not saved. The one-time real sign-in is the owner's step: they enter their own client ID on their computer with Google reachable from it; it is not run here. (Decided 21 Dec 2026, owner direction: the owner types the ID into the app; it is never given to the assistant.) |
 | UC-047 | Mail, calendar and communication | Distinguish the stored sender from quoted or forwarded text; never attribute a quoted instruction to the current sender. | Use cases (use-case register) | Built | `core/tests/test_mail.py` code: `core/src/atlas_core/mail.py`, `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/evidence.py` | The sender comes only from the stored header field; a body paragraph that is '>'-quoted or follows a forwarded-message, original-message or 'On ... wrote:' line is marked quoted, a forwarded 'From:' line stays a body citation, and the model prompt labels a quoted passage as not written by that message's sender and tells the model never to attribute its words or requests to them (test_quoted_and_forwarded_text_is_never_attributed_to_the_stored_sender, test_a_message_without_quoting_has_no_quoted_passage, test_a_sender_or_date_written_in_the_body_is_never_the_stored_sender_or_date; test_mail.py, 103 passed). |
