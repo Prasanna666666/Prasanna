@@ -407,7 +407,3 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner decision: the local Health, Finance and Travel records do not need app-level encryption. The Mac's disk encryption is the protection, and everything stays on this computer.
 - Effect: PRD-O02 is amended and marked Built (21 Dec 2026). The website reads plain local files; the one-time export of the existing encrypted stores runs on the owner's Mac, because the keys are in the Mac's Keychain. That run is the owner's step, not a gap in the feature.
 
-## Website design cleanup (21 Dec 2026)
-- Decision: the website does not connect to the Core. Health and Finance read the exported files; Travel is computed on this computer; Photos, Documents, Search and Mail run on their own modules.
-- Removed: the Core-link options, `core/tools/atlas_core_link.py` and its test. The Core is kept only for the Ask path, which is not built.
-- Reason: the Core-for-website design made the pages depend on a running Core and the owner's Mac keys without adding checks those pages need.
