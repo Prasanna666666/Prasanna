@@ -182,7 +182,14 @@ def check_dead_code() -> list[str]:
         text=True,
         check=False,
     )
-    return [line for line in result.stdout.splitlines() if line.strip()]
+    # vulture exits 0 when clean and 3 when it reports unused code; anything else
+    # (for example, vulture not installed) is a failure, never a silent pass.
+    if result.returncode == 0:
+        return []
+    if result.returncode == 3:
+        return [line for line in result.stdout.splitlines() if line.strip()]
+    detail = (result.stderr or result.stdout).strip().splitlines()
+    return [f"vulture did not run (exit {result.returncode}): {detail[-1] if detail else 'no output'}"]
 
 
 def historical_files() -> list[str]:
