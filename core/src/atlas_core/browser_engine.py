@@ -258,11 +258,18 @@ class WorkerBrowser:
             raise
         self._lock = threading.Lock()
         self._seq = 0
-        if not (self._proc.stdin is not None):
-            raise RuntimeError("invariant violated")
-        self._proc.stdin.write(config + "\n")
-        self._proc.stdin.flush()
-        self._call("ready")
+        try:
+            if not (self._proc.stdin is not None):
+                raise RuntimeError("invariant violated")
+            self._proc.stdin.write(config + "\n")
+            self._proc.stdin.flush()
+            self._call("ready")
+        except BaseException:
+            # The caller never receives this object, so nothing else can close it: stop the worker and remove its home here.
+            self._proc.kill()
+            self._proc.wait()
+            shutil.rmtree(self._home, ignore_errors=True)
+            raise
 
     def _call(self, op: str, *args: str) -> Any:
         with self._lock:

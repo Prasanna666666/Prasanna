@@ -63,3 +63,47 @@ def test_worker_still_finds_the_browsers_when_the_caller_sets_no_browser_path(mo
     with pytest.raises(_Captured):
         browser_engine.WorkerBrowser(["example.org"])
     assert seen["env"]["PLAYWRIGHT_BROWSERS_PATH"] == str(tmp_path / "owner-home" / ".cache" / "ms-playwright")
+
+
+class _SilentWorker:
+    """A started worker that never answers: stdin accepts the config, stdout closes at once."""
+
+    def __init__(self) -> None:
+        self.stdin = _Pipe()
+        self.stdout = _Pipe()
+        self.killed = False
+        self.waited = False
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self) -> None:
+        self.waited = True
+
+
+class _Pipe:
+    def write(self, _text: str) -> None:
+        return None
+
+    def flush(self) -> None:
+        return None
+
+    def readline(self) -> str:
+        return ""
+
+
+def test_a_worker_that_never_answers_is_killed_and_its_home_removed(monkeypatch, tmp_path):
+    # ready-handshake failure: the constructor raises, so nobody holds the object to close(). It must not leave the process or the home behind.
+    monkeypatch.setenv("HOME", str(tmp_path / "owner-home"))
+    seen = {}
+
+    def fake_popen(argv, **kwargs):
+        seen["proc"] = _SilentWorker()
+        seen["home"] = kwargs["env"]["HOME"]
+        return seen["proc"]
+
+    monkeypatch.setattr(browser_engine.subprocess, "Popen", fake_popen)
+    with pytest.raises(browser_engine.BrowserBlocked):
+        browser_engine.WorkerBrowser(["example.org"])
+    assert seen["proc"].killed and seen["proc"].waited
+    assert not Path(seen["home"]).exists()
