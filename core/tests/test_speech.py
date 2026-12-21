@@ -46,7 +46,7 @@ def test_an_unreviewed_draft_is_never_acted_on():
 def test_the_owner_accepts_or_corrects_and_only_then_it_is_usable():
     speech = SpeechInput(Local())
     first = speech.listen(AUDIO)
-    accepted = speech.review(first["draft_id"])
+    accepted = speech.review(first["draft_id"], confirmed=True)
     assert accepted == {"text": "when is the dentist", "source": "speech_reviewed", "corrected": False}
     assert usable(accepted) == "when is the dentist"
     second = speech.listen(AUDIO)
@@ -58,9 +58,9 @@ def test_the_owner_accepts_or_corrects_and_only_then_it_is_usable():
 def test_a_draft_is_used_once_and_a_discarded_one_is_gone():
     speech = SpeechInput(Local())
     draft = speech.listen(AUDIO)
-    speech.review(draft["draft_id"])
+    speech.review(draft["draft_id"], confirmed=True)
     with pytest.raises(CoreError):
-        speech.review(draft["draft_id"])
+        speech.review(draft["draft_id"], confirmed=True)
     other = speech.listen(AUDIO)
     assert speech.discard(other["draft_id"]) and speech.pending() == 0
 
@@ -92,3 +92,31 @@ def test_typing_is_always_usable_and_checked():
         typed("")
     with pytest.raises(CoreError):
         typed("x" * 2001)
+
+
+def test_a_clear_transcript_is_accepted_in_one_step():
+    speech = SpeechInput(Local(segments=[{"text": "remind me to call the plumber", "confidence": 0.93}]))
+    draft = speech.listen(AUDIO)
+    assert draft["uncertain"] == [] and draft["confirm"] == []
+    assert speech.review(draft["draft_id"])["text"] == "remind me to call the plumber"
+
+
+def test_a_slightly_unsure_ordinary_word_is_marked_but_needs_no_confirmation():
+    speech = SpeechInput(Local(segments=[{"text": "call the", "confidence": 0.95}, {"text": "plumber", "confidence": 0.62}]))
+    draft = speech.listen(AUDIO)
+    assert draft["uncertain"] == [1] and draft["confirm"] == []
+    assert speech.review(draft["draft_id"])["source"] == "speech_reviewed"
+
+
+@pytest.mark.parametrize(
+    "segment", [{"text": "pay 450 euro", "confidence": 0.66}, {"text": "on 12 March", "confidence": 0.6}, {"text": "Dana", "confidence": 0.3}]
+)
+def test_an_unsure_number_date_amount_or_guess_must_be_confirmed_or_corrected(segment):
+    speech = SpeechInput(Local(segments=[{"text": "please", "confidence": 0.95}, segment]))
+    draft = speech.listen(AUDIO)
+    assert draft["confirm"] == [1]
+    with pytest.raises(CoreError) as caught:
+        speech.review(draft["draft_id"])
+    assert caught.value.code == "conflict" and speech.pending() == 1  # the draft is kept for the owner to confirm or fix
+    fixed = speech.review(draft["draft_id"], "please pay 405 euro")
+    assert fixed["corrected"] is True and speech.pending() == 0

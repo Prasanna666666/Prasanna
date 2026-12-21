@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import threading
 from typing import Any, Protocol
@@ -18,6 +19,8 @@ from .errors import CoreError
 MAX_AUDIO_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 2000
 UNCERTAIN_BELOW = 0.7
+GUESS_BELOW = 0.5  # UC-013: an uncertain segment matters if it is this unsure, or holds a number, date or amount
+_MATTERS = re.compile(r"[0-9€£$₹¥%]")
 MAX_DRAFTS = 20
 
 
@@ -41,7 +44,7 @@ def _clean(text: Any) -> str:
 class SpeechInput:
     def __init__(self, recogniser: Recogniser | None = None) -> None:
         self._recogniser = recogniser
-        self._drafts: dict[str, str] = {}
+        self._drafts: dict[str, tuple[str, bool]] = {}  # draft id -> (text heard, whether an uncertain part that matters must be confirmed)
         self._lock = threading.Lock()
 
     def listen(self, audio: bytes) -> dict[str, Any]:
@@ -63,20 +66,27 @@ class SpeechInput:
         if not text:
             return {"status": "type_instead", "code": "nothing_heard"}
         text = text[:MAX_TEXT_CHARS]
+        uncertain = [i for i, s in enumerate(segments) if s["confidence"] < UNCERTAIN_BELOW]
+        confirm = [i for i in uncertain if segments[i]["confidence"] < GUESS_BELOW or _MATTERS.search(segments[i]["text"])]
         draft_id = secrets.token_urlsafe(12)
         with self._lock:
             while len(self._drafts) >= MAX_DRAFTS:
                 self._drafts.pop(next(iter(self._drafts)))
-            self._drafts[draft_id] = text
-        uncertain = [i for i, s in enumerate(segments) if s["confidence"] < UNCERTAIN_BELOW]
-        return {"status": "needs_review", "draft_id": draft_id, "text": text, "segments": segments, "uncertain": uncertain}
+            self._drafts[draft_id] = (text, bool(confirm))
+        return {"status": "needs_review", "draft_id": draft_id, "text": text, "segments": segments, "uncertain": uncertain, "confirm": confirm}
 
-    def review(self, draft_id: str, text: str | None = None) -> dict[str, Any]:
-        """The owner accepts the draft as heard (text None) or corrects it. Only this makes it usable; the draft is then removed."""
+    def review(self, draft_id: str, text: str | None = None, *, confirmed: bool = False) -> dict[str, Any]:
+        """The owner accepts the draft as heard (text None) or corrects it. Only this makes it usable; the draft is then removed.
+        UC-013: accepting as heard needs `confirmed=True` only when an uncertain part matters (a number, date or amount, or a guess);
+        otherwise the shown transcript is accepted in one step. A refused acceptance keeps the draft."""
         with self._lock:
-            heard = self._drafts.pop(draft_id, None)
-        if heard is None:
-            raise CoreError("not_found")
+            entry = self._drafts.get(draft_id)
+            if entry is None:
+                raise CoreError("not_found")
+            heard, must_confirm = entry
+            if text is None and must_confirm and not confirmed:
+                raise CoreError("conflict")
+            del self._drafts[draft_id]
         final = heard if text is None else _clean(text)
         return {"text": final, "source": "speech_reviewed", "corrected": final != heard}
 
@@ -101,4 +111,4 @@ def usable(request: dict[str, Any]) -> str:
     return _clean(request.get("text"))
 
 
-__all__ = ["MAX_AUDIO_BYTES", "MAX_TEXT_CHARS", "UNCERTAIN_BELOW", "Recogniser", "SpeechInput", "typed", "usable"]
+__all__ = ["GUESS_BELOW", "MAX_AUDIO_BYTES", "MAX_TEXT_CHARS", "UNCERTAIN_BELOW", "Recogniser", "SpeechInput", "typed", "usable"]
