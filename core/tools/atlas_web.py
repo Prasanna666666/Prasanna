@@ -1,7 +1,7 @@
 """Atlas, local website. Search your own documents with exact excerpts and page locators. No AI model is used: results are the passages that match.
 
 Serves on 127.0.0.1 only. Sign-in is a random token printed at start; open the printed link once and the browser keeps it in a cookie.
-Your documents stay in a folder on this machine (default ./atlas-docs); the search reads the files each time and keeps no index of documents (photo data is saved only in `.atlas-cache/` inside the documents folder, as plain JSON, and `--no-index` turns that off).
+Your documents stay in a folder on this machine (default ./atlas-docs); the search reads the files each time and keeps no index of documents (photo data is saved only in `.atlas-cache/` inside the documents folder, sealed with a key from the Mac's Keychain, and `--no-index` turns that off).
 Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [--save-topics]
 """
 
@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import atlas_cache_box  # noqa: E402
 import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
@@ -49,6 +50,8 @@ from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 from atlas_query import MAX_QUERY_CHARS, QueryError, matches  # noqa: E402
 from atlas_search import search as folder_search  # noqa: E402
+
+from atlas_core.macos import KeychainError  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
@@ -477,6 +480,10 @@ def main() -> int:
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index)
+    try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off
+        atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
+    except (KeychainError, OSError, ValueError):
+        print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
     if options.core_socket:
         try:
             link = atlas_core_link.connect(Path(options.core_socket), Path(options.core_key))

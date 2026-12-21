@@ -14,8 +14,6 @@ quality judgement and should not delete or hide anything.
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -23,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+import atlas_cache_box as cache_box
 from atlas_photos import (
     CACHE_DIR,
     Photo,
@@ -55,19 +54,17 @@ def _labels_path(folder: Path) -> Path:
 
 
 def load_labels(folder: Path) -> dict[str, list[str]]:
-    try:
-        data = json.loads(_labels_path(folder).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    data = cache_box.load_json(_labels_path(folder), "labels")  # SEC-06: sealed; empty when no key is active
     return {k: [str(x) for x in v] for k, v in data.items() if isinstance(v, list)} if isinstance(data, dict) else {}
 
 
 def _save_labels(folder: Path, labels: dict[str, list[str]]) -> None:
-    path = _labels_path(folder)
-    path.parent.mkdir(exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({k: v for k, v in labels.items() if v}), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        cache_box.save_json(_labels_path(folder), "labels", {k: v for k, v in labels.items() if v})
+    except cache_box.CacheLocked:
+        raise LabelError(
+            "Owner labels cannot be saved: the website's Keychain key is not available. Start the website on the Mac that holds the key."
+        ) from None
 
 
 class LabelError(ValueError):

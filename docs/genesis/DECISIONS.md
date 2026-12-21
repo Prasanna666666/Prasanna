@@ -316,3 +316,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 - **Website photo cache key (SEC-06): macOS Keychain helper.** The website reads its encryption key from the Keychain on the owner's Mac, as the Core does. The row stays Blocked: its remaining parts are the encryption build and verification of the Keychain helper on the owner's Mac. No passphrase prompt at start-up.
 - **Pre-migration snapshot retention: keep all, delete by hand.** Nothing is deleted automatically. Encrypted snapshots stay until the owner removes them; disk use grows with each legacy import. The audit nit on retention is closed as decided.
+
+## SEC-06 built (21 Dec 2026)
+
+- The website's cache is sealed with a key from the Core's Keychain store (`KeychainItems.secret("website-cache")`), per the owner's choice. Without a key the website fails closed: no label saves, no photo data written. Reason: nothing may be written in clear. Row SEC-06 is Built; the Keychain item is created on the owner's Mac by the existing store code.

@@ -15,6 +15,16 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def sealed_cache():
+    # SEC-06: the cache is sealed; these tests run with a synthetic key (never a real one).
+    import atlas_cache_box
+
+    atlas_cache_box.activate(bytes(range(32)))
+    yield
+    atlas_cache_box.deactivate()
+
+
 def make_photo(path: Path, exif_date: str | None = None, fmt: str = "JPEG") -> None:
     image = Image.new("RGB", (8, 8), (200, 30, 30))
     if exif_date:

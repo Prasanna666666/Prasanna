@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import atlas_cache_box as cache_box  # SEC-06: sealed cache
 from atlas_query import matches, parse
 from PIL import Image, UnidentifiedImageError
 
@@ -247,27 +248,18 @@ def _cache_path(folder: Path) -> Path:
 
 
 def load_cache(folder: Path) -> dict:
-    """Saved per-photo data keyed by SHA-256: {"clip": [floats], "ocr": [lines]}. Missing or damaged cache = empty (rebuilt as needed)."""
-    import json
-
-    try:
-        data = json.loads(_cache_path(folder).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """Saved per-photo data keyed by SHA-256: {"clip": [floats], "ocr": [lines]}. Sealed (SEC-06). Missing, locked or damaged = empty (rebuilt as needed)."""
+    data = cache_box.load_json(_cache_path(folder), "photos")
+    return data if isinstance(data, dict) else {}
 
 
 def save_cache(folder: Path, cache: dict, present: set[str]) -> None:
-    """Write the cache atomically, keeping only photos that are still in the folder."""
-    import json
-    import os
-
-    path = _cache_path(folder)
-    path.parent.mkdir(exist_ok=True)
+    """Write the cache sealed, keeping only photos that are still in the folder. With no key active nothing is written (fails closed; the photos are read again)."""
     kept = {digest: value for digest, value in cache.items() if digest in present}
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(kept), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        cache_box.save_json(_cache_path(folder), "photos", kept)
+    except cache_box.CacheLocked:
+        return
 
 
 def _clip_vectors(folder: Path, photos: list[Photo], cache: dict) -> dict[str, list[float]]:
