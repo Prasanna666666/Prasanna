@@ -104,3 +104,27 @@ def test_a_link_in_place_of_the_export_folder_is_refused(tmp_path):
     with pytest.raises(SystemExit):
         run(tmp_path)
     assert list(real.iterdir()) == []
+
+
+def test_a_destination_created_after_the_check_is_never_overwritten_without_replace(tmp_path):
+    """Synthetic race: the destination appears after the initial absence check and before the write."""
+    target = tmp_path / "plain-records" / "money.json"
+
+    def read_keys_creating_destination(_):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("synthetic earlier export", encoding="utf-8")
+        return {}
+
+    closed = []
+    with pytest.raises(SystemExit):
+        module.export(tmp_path, read_keys=read_keys_creating_destination, open_stores=fake_stores(closed))
+    assert target.read_text(encoding="utf-8") == "synthetic earlier export"
+    assert not [p for p in target.parent.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_replace_still_overwrites_the_destination(tmp_path):
+    target = tmp_path / "plain-records" / "money.json"
+    target.parent.mkdir(parents=True)
+    target.write_text("old synthetic export", encoding="utf-8")
+    run(tmp_path, replace=True)
+    assert json.loads(target.read_text(encoding="utf-8"))[0]["title"] == "Synthetic bill"

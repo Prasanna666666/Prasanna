@@ -53,7 +53,9 @@ def _private_folder(out: Path) -> None:
     os.chmod(out, 0o700)
 
 
-def _write_private(out: Path, path: Path, rows: list[dict[str, Any]]) -> int:
+def _write_private(
+    out: Path, path: Path, rows: list[dict[str, Any]], *, replace: bool
+) -> int:
     """Write one export through a new, exclusively created, owner-only temporary file, then move it into place. Nothing existing is written through."""
     descriptor, temporary = tempfile.mkstemp(
         dir=out, prefix=path.stem + ".", suffix=".tmp"
@@ -64,7 +66,18 @@ def _write_private(out: Path, path: Path, rows: list[dict[str, Any]]) -> int:
             json.dump(rows, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        if replace:
+            os.replace(temporary, path)
+        else:
+            # Atomic publish that never overwrites: link fails with FileExistsError if the destination appeared after the check.
+            os.link(temporary, path)
+            os.unlink(temporary)
+    except FileExistsError:
+        with suppress(OSError):
+            os.unlink(temporary)
+        raise SystemExit(
+            "An export appeared in plain-records while this ran. Nothing was overwritten; run again with --replace to overwrite it."
+        ) from None
     except BaseException:
         with suppress(OSError):
             os.unlink(temporary)
@@ -88,7 +101,9 @@ def export(
     try:
         _private_folder(out)
         for domain, path in targets.items():
-            counts[domain] = _write_private(out, path, _rows(records[domain][0]))
+            counts[domain] = _write_private(
+                out, path, _rows(records[domain][0]), replace=replace
+            )
     finally:
         for close in closers:
             close()
