@@ -311,3 +311,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Finding 9 (stale macOS CI wording in `sandbox.py`, `relay.py`): fixed** by rewording the two docstrings.
 - **Nit: snapshot created at the umask mode.** Fixed: the snapshot file is created 0600 with `O_EXCL` before `VACUUM INTO`.
 - **Nit: no retention for pre-migration snapshots.** Open, owner decision. Recommended: do not delete encrypted backups automatically; the owner chooses a retention rule. Until then each legacy import adds one snapshot.
+
+## Owner decisions (21 Dec 2026, answered in session)
+
+- **Website photo cache key (SEC-06): macOS Keychain helper.** The website reads its encryption key from the Keychain on the owner's Mac, as the Core does. The row stays Blocked: its remaining parts are the encryption build and verification of the Keychain helper on the owner's Mac. No passphrase prompt at start-up.
+- **Pre-migration snapshot retention: keep all, delete by hand.** Nothing is deleted automatically. Encrypted snapshots stay until the owner removes them; disk use grows with each legacy import. The audit nit on retention is closed as decided.
