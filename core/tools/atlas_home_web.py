@@ -51,6 +51,8 @@ HOME_CSS = """
 .home h1,.home h2,.home strong,.home b{color:#f6f7fb}
 .home p,.home small,.home span.muted{color:#aab0bf}
 .home .hero{position:relative;padding:clamp(2rem,5vw,4rem) 0 2.2rem;overflow:hidden}
+.home .hero-art{position:absolute;right:0;top:2%;width:min(30%,400px);height:auto;opacity:.5;pointer-events:none;z-index:0}
+.home .hero>*:not(.hero-art){position:relative;z-index:1}
 .home .hero::before{content:"";position:absolute;inset:-30% -10% auto 30%;height:620px;background:radial-gradient(closest-side,#4f5fe866,transparent 70%),radial-gradient(closest-side at 70% 60%,#2dd4bf33,transparent 70%);pointer-events:none;animation:drift 14s ease-in-out infinite alternate}
 @keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-4%,3%,0) scale(1.08)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -103,7 +105,7 @@ HOME_CSS = """
 .home .table tr:hover td{background:#15171e}
 .home .table .kind{font:700 .72rem/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#a9b4ff;background:#1c2033;border-radius:7px;padding:.38rem .5rem;display:inline-block}
 .home .table a{color:#a9b4ff;font-weight:600}
-@media (max-width:900px){.home .bento{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.home .bento{grid-template-columns:repeat(2,minmax(0,1fr))}.home .hero-art{display:none}}
 @media (max-width:700px){.home .table{display:block;overflow-x:auto}}
 @media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide,.home .bento .full{grid-column:auto}.home .facts{gap:1.4rem}}
 @media (prefers-reduced-motion:reduce){.home *,.home *::before,.home *::after{animation:none!important;transition:none!important}.home .bento a:hover{transform:none}}
@@ -134,6 +136,15 @@ def home_page(site: Any, notice: str = "") -> bytes:
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     page = (
         "<div class='home'><section class='hero'>"
+        "<svg class='hero-art' viewBox='0 0 480 420' aria-hidden='true' focusable='false'>"
+        "<defs><linearGradient id='g1' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#8f9bff'/><stop offset='1' stop-color='#3f4fd6'/></linearGradient>"
+        "<linearGradient id='g2' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#5eead4'/><stop offset='1' stop-color='#0f766e'/></linearGradient>"
+        "<linearGradient id='g3' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#f9a8d4'/><stop offset='1' stop-color='#be185d'/></linearGradient></defs>"
+        "<rect x='40' y='70' width='300' height='210' rx='28' fill='url(#g1)' opacity='.92' transform='rotate(-8 190 175)'/>"
+        "<rect x='150' y='120' width='290' height='200' rx='28' fill='url(#g2)' opacity='.85' transform='rotate(6 295 220)'/>"
+        "<rect x='100' y='230' width='270' height='150' rx='26' fill='url(#g3)' opacity='.8' transform='rotate(-3 235 305)'/>"
+        "<circle cx='400' cy='60' r='34' fill='#fde68a' opacity='.75'/><circle cx='70' cy='360' r='18' fill='#c4b5fd' opacity='.9'/>"
+        "<path d='M60 150 Q 160 90 260 150 T 460 150' stroke='#f6f7fb' stroke-opacity='.35' stroke-width='2' fill='none'/></svg>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Everything you keep, <em>in one place.</em></h1>"
         "<p class='lede rise d3'>Search your documents, browse photos, read mail, and check health, money and trips. Nothing leaves this computer.</p>"
