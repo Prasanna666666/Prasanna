@@ -89,8 +89,10 @@ class Site:
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
 
     def add(self, name: str, data: bytes) -> None:
-        with self.lock:
-            (self.docs / name).write_bytes(data)
+        """Store a new document. An existing file of that name is never replaced: the exclusive create raises FileExistsError and the
+        original bytes stay as they were (DOC-02)."""
+        with self.lock, open(self.docs / name, "xb") as handle:
+            handle.write(data)
 
     def files(self) -> list[str]:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
@@ -442,7 +444,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length <= 0 or length > MAX_UPLOAD:
             return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
-        self.site.add(name, self.rfile.read(length))
+        try:
+            self.site.add(name, self.rfile.read(length))
+        except FileExistsError:
+            return self._send(409, b"A document with this name is already in your folder. Nothing was changed; rename the file to add it.", "text/plain")
         self._send(200, b"ok", "text/plain")
 
     def mail_post(self, path: str) -> None:

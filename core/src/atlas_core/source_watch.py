@@ -170,7 +170,8 @@ class SourceWatchers:
                 entry[key] = _iso(parsed)
             else:
                 valid = False
-        if entry["last_poll_at"] is not None and _parse(entry["last_poll_at"]) > now:
+        polled = _parse(entry["last_poll_at"])
+        if polled is not None and polled > now:
             entry["last_poll_at"] = None  # a poll cannot be in the future: a clock that was ahead must not freeze the watch until it catches up
         if not SourceWatchers._restore_dates_and_baseline(entry, raw, external=external):
             valid = False

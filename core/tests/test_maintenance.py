@@ -875,8 +875,19 @@ def test_every_command_the_dispatcher_accepts_is_listed_in_the_usage_text():
     dispatched = set(maintenance.PACK_CHECK_COMMANDS) | set(maintenance._VAULT_ARGS) | set(maintenance._VAULT_ORIGINAL_RECOVERY)
     dispatched |= set(maintenance._CATALOGUE_SET_COMMANDS) | set(maintenance._FINANCE_PREVIEWS) | set(maintenance._ORIGINAL_RECOVERY_COMMANDS)
     dispatched |= {
-        "backup", "verify", "rehearse", "drill", "restore", "restore-replacement", "import-finance", "inspect-legacy-migration",
-        "install-model-pack", "replace-model-pack", "switch-model-generation", "import-model", "configure-backup-phrase",
+        "backup",
+        "verify",
+        "rehearse",
+        "drill",
+        "restore",
+        "restore-replacement",
+        "import-finance",
+        "inspect-legacy-migration",
+        "install-model-pack",
+        "replace-model-pack",
+        "switch-model-generation",
+        "import-model",
+        "configure-backup-phrase",
     }
     missing = sorted(dispatched - listed)
     assert missing == [], f"not in the usage text: {missing}"

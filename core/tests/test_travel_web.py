@@ -58,3 +58,25 @@ def test_a_superscript_digit_in_an_amount_is_refused_not_raised():
     form = dict(FORM, route_minor1="²")
     assert request_from_form(form) is None
     assert compare(lambda path, body: {"status": "supplied_quotes_only", "options": []}, form) == (form, None)
+
+
+def test_an_ordinary_completed_form_with_blank_checks_is_a_contract_valid_request():
+    """Review finding 2 (SCR-05, TRV-01): blank Entry, Diet and Access are 'not_checked', never the 'none' the Core refuses."""
+    from atlas_core.contracts import validate
+
+    request = request_from_form(FORM)
+    assert request is not None
+    assert [(o["entry"], o["diet"], o["access"]) for o in request["options"]] == [("not_checked",) * 3] * 2
+    validate("TripCompareRequest", request, version="1.1")
+
+
+def test_a_check_value_outside_the_contract_is_refused_before_the_core_is_asked():
+    assert request_from_form({**FORM, "entry1": "none"}) is None
+    assert request_from_form({**FORM, "diet2": "maybe"}) is None
+
+
+def test_the_form_offers_the_core_check_values_as_labeled_selects():
+    page = travel_page({}, None, connected=True).decode()
+    for name in ("entry1", "diet2", "access2"):
+        assert f"<select name='{name}'>" in page
+    assert page.count("<option value='not_checked' selected>") == 9

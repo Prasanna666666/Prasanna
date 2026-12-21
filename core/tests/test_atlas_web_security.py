@@ -87,6 +87,17 @@ def test_a_refused_upload_type_and_an_empty_upload_store_nothing(server):
     assert not any((tmp / "docs").iterdir())
 
 
+def test_an_upload_of_a_name_already_in_the_folder_is_refused_and_the_original_is_kept(server):
+    """Review finding 1 (DOC-02): a second upload with the same name must not replace the owner's file. The refusal says why."""
+    port, site, tmp = server
+    original = b"owner lease: signed copy"
+    assert request(port, "POST", "/upload?name=lease.txt", cookie=site.token, body=original)[0] == 200
+    status, reply = request(port, "POST", "/upload?name=lease.txt", cookie=site.token, body=b"a different synthetic lease")
+    assert status == 409 and b"already in your folder" in reply and b"Nothing was changed" in reply
+    assert (tmp / "docs" / "lease.txt").read_bytes() == original
+    assert sorted(p.name for p in (tmp / "docs").iterdir()) == ["lease.txt"]
+
+
 def test_an_upload_without_the_cookie_is_refused_and_stores_nothing(server):
     port, _, tmp = server
     assert request(port, "POST", "/upload?name=note.txt", body=b"x")[0] == 403

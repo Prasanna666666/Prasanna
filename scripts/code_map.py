@@ -94,8 +94,14 @@ def build() -> str:
 
 def main(argv: list[str]) -> int:
     text = build()
-    unlinked = [m.name for m in modules() if not requirements_by_path().get(f"core/src/atlas_core/{m.name}")]
-    if unlinked:  # absolute traceability: a module without a requirement row is a defect
+    unlinked = [
+        m.name
+        for m in modules()
+        if not requirements_by_path().get(f"core/src/atlas_core/{m.name}")
+    ]
+    if (
+        unlinked
+    ):  # absolute traceability: a module without a requirement row is a defect
         print("UNLINKED modules (no requirement row):", ", ".join(unlinked))
         return 1
     if "--check" in argv:

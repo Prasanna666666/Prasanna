@@ -61,6 +61,8 @@ def close_shell() -> str:
     """The end of <main>, the phone bottom bar, the quick-find dialog and the script."""
     items = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in PALETTE_ITEMS)
     tabs = "".join(f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in SECTIONS[:5])
+    # Review finding 6: on phones the side panel is hidden, so this button opens the same quick-find list of every destination.
+    tabs += "<button type='button' id='palette-open-small' aria-label='More sections and quick find' aria-haspopup='dialog'><span aria-hidden='true'>&#8943;</span><span>More</span></button>"
     return (
         "</main></div>"
         f"<nav class='tabbar' aria-label='Main, small screens'>{tabs}</nav>"
@@ -88,6 +90,7 @@ SCRIPT = """
   function openPalette(){if(!dlg)return;if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');input.value='';filter();input.focus();}
   function filter(){var q=input.value.trim().toLowerCase();Array.prototype.forEach.call(list.children,function(li){li.hidden=q!==''&&li.textContent.toLowerCase().indexOf(q)<0;});}
   var open=document.getElementById('palette-open');if(open)open.onclick=openPalette;
+  var more=document.getElementById('palette-open-small');if(more)more.onclick=openPalette;
   if(input){input.oninput=filter;input.onkeydown=function(e){if(e.key==='Enter'){var first=Array.prototype.find.call(list.children,function(li){return !li.hidden;});if(first){location.href=first.firstChild.getAttribute('href');}}};}
   document.addEventListener('keydown',function(e){
     var typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);

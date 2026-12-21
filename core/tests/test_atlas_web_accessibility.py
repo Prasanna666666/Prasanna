@@ -104,3 +104,29 @@ def test_the_audit_itself_catches_each_kind_of_problem(served):
             assert expected in problems, (expected, problems)
     finally:
         page.close()
+
+
+def test_on_a_phone_every_destination_opens_from_the_bottom_bar(served):
+    """Review finding 6 (SCR-01, PRD-Q06): at 390 px the side panel is hidden. The bottom bar's More button must open the quick-find list,
+    which must name every destination, and it must be the element that receives focus, not a count of focus events."""
+    context, base = served
+    page = context.new_page()
+    try:
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.goto(base + "/home").status == 200
+        assert not page.locator("#palette-open").is_visible()  # the side panel is hidden at this width
+        more = page.locator("#palette-open-small")
+        assert more.is_visible()
+        page.keyboard.press("Tab")
+        for _ in range(60):
+            if page.evaluate("() => document.activeElement && document.activeElement.id === 'palette-open-small'"):
+                break
+            page.keyboard.press("Tab")
+        assert page.evaluate("() => document.activeElement.id") == "palette-open-small"
+        more.click()
+        assert page.locator("#palette").evaluate("d => d.open")
+        labels = page.locator("#pal-list a").all_inner_texts()
+        for name in ("Home", "Search", "Photos", "Mail", "Health", "Finance", "Travel"):
+            assert any(label.strip() == name for label in labels), (name, labels)
+    finally:
+        page.close()

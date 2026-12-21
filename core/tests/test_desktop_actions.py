@@ -108,13 +108,40 @@ def test_the_mac_scripts_are_fixed_and_values_go_as_arguments(monkeypatch):
     text = '" & do shell script "rm -rf ~" & "'
     MacDriver().type("Notes", "Shopping", text)
     MacDriver().click("Calculator", "Calculator", "7")
-    assert seen == [["osascript", "-e", TYPE_SCRIPT, "Notes", text], ["osascript", "-e", CLICK_SCRIPT, "Calculator", "Calculator", "7"]]
+    assert seen == [["osascript", "-e", TYPE_SCRIPT, "Notes", "Shopping", text], ["osascript", "-e", CLICK_SCRIPT, "Calculator", "Calculator", "7"]]
     assert text not in TYPE_SCRIPT
+
+
+def test_typing_is_bound_to_the_approved_window_not_whatever_has_focus(monkeypatch):
+    """Review addendum (DSK-02): the approved window travels to the native typing call and is checked as the front window.
+    A second window that takes focus makes the call refuse, so nothing is typed into it."""
+    seen = []
+
+    class FocusedElsewhere:
+        returncode = 1
+        stderr = "execution error: window_not_focused (-2700)"
+
+    def fake_run(args, **kwargs):
+        seen.append(args)
+        return FocusedElsewhere()
+
+    monkeypatch.setattr("atlas_core.desktop_actions.subprocess.run", fake_run)
+    with pytest.raises(DesktopError) as caught:
+        MacDriver().type("Notes", "Shopping", "milk")
+    assert caught.value.code == "window_not_focused"
+    assert seen[0][3:] == ["Notes", "Shopping", "milk"]  # the approved window is part of the call, never dropped
+
+
+def test_the_typing_script_checks_the_approved_window_before_it_types():
+    lines = [line.strip() for line in TYPE_SCRIPT.splitlines()]
+    assert "set winName to item 2 of argv" in lines and "set theText to item 3 of argv" in lines
+    assert lines.index('if name of front window is not winName then error "window_not_focused"') < lines.index("keystroke theText")
 
 
 def test_a_missing_permission_is_reported_and_nothing_is_typed(monkeypatch):
     class Denied:
         returncode = 1
+        stderr = "execution error: Not authorized to send Apple events (-1743)"
 
     monkeypatch.setattr("atlas_core.desktop_actions.subprocess.run", lambda args, **kw: Denied())
     with pytest.raises(DesktopError) as caught:

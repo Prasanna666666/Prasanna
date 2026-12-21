@@ -378,3 +378,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **HANDOVER.md (A-28):** the dated log stays as the archive. `docs/genesis/GPT_HANDOVER_2026-12-21.md` is the current entry point. No restructure in this pass.
 - **A-29 (INGESTION_PIPELINE.md, INTELLIGENCE_AND_PERFORMANCE.md):** banners stay. The status review is recorded as an owner task.
 - **Test-only nits:** cleaned in `test_api.py`, `test_search_index.py` and `test_evidence_answer.py`. Behaviour unchanged. `test_api.py`, `test_evidence_answer.py`, `test_search_index.py`: 133 passed, exit 0.
+
+## Review of d43a072: owner decision required on launch scope (21 Dec 2026)
+- **Finding 3 (launch path does not connect the Core or Mail):** the launcher and README start document search, photos and the portal. Health, Finance and Travel need the signed Core link (`core/tools/atlas_core_link.py`); Mail needs a connected source. Neither is set up by the launch.
+- **Recommended path, taken:** state the narrower scope accurately in the README and keep the launch unchanged. Record the decision needed here.
+- **Owner decision needed:** should the launcher also enroll and link the Core (and set up Mail), so that a cited answer, a denied-source result and a restart can be shown end to end from the documented launch? If yes, that is a new deliverable with its own browser walkthrough. Until the owner decides, requirements PRD-4-01, PRD-4-02 and PRD-4-04 are not claimed as end-to-end from the launch.

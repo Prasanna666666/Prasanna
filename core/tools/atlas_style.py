@@ -186,6 +186,8 @@ dialog#palette .pal-list>li>a{display:block;padding:11px 13px;border:0;border-ra
   .tabbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:10;justify-content:space-around;gap:4px;padding:8px;border:1px solid var(--line);border-radius:24px;background:var(--glass);backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);box-shadow:var(--shadow)}
   .tabbar a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.7rem;color:var(--muted);padding:6px 8px;border-radius:16px;min-width:56px;text-decoration:none;font-weight:650}
   .tabbar a:hover{color:var(--ink)}
+  .tabbar button{display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:.7rem;color:var(--muted);padding:6px 8px;border:0;border-radius:16px;min-width:56px;min-height:0;background:none;box-shadow:none;font-weight:650;cursor:pointer}
+  .tabbar button:hover{color:var(--ink)}
   .tabbar a[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
   input[type=search]{flex-basis:100%}
   button{flex:1 1 auto}

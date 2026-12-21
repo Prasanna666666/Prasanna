@@ -91,8 +91,12 @@ def problems(found: list[dict]) -> list[str]:
     return out
 
 
-SHARED: set[str] = set()  # no exemptions: every core module links to at least one requirement row (CLAUDE.md, absolute traceability)
-DROPPED_PLATFORM: set[str] = set()  # Mac-only modules were removed (MAC-DROP-01, MAC-DROP-02; 21 Dec 2026)
+SHARED: set[str] = (
+    set()
+)  # no exemptions: every core module links to at least one requirement row (CLAUDE.md, absolute traceability)
+DROPPED_PLATFORM: set[str] = (
+    set()
+)  # Mac-only modules were removed (MAC-DROP-01, MAC-DROP-02; 21 Dec 2026)
 EXPLICIT = {
     "TRV-01": ["core/src/atlas_core/trip_compare.py"]
 }  # reached through the API route, not imported

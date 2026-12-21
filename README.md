@@ -20,14 +20,22 @@ for the distinction between local evidence and a downloadable Mac app.
 
 ## Run the website
 
-From the repository root:
+Verified on 21 Dec 2026 in a new virtual environment (Python 3.11 or later), from the repository root:
 
 ```
-python3 core/tools/atlas_web.py --docs atlas-docs
+python3 -m venv .venv
+.venv/bin/pip install -e ./kit[secure] -e ./core[dev]
+.venv/bin/python3 core/tools/atlas_web.py --docs /path/to/your/documents
 ```
 
-It serves on 127.0.0.1 only and prints a sign-in link; open it once. Pages: `/home` (portal, Spaces, recently added, discovery),
-`/` (search your documents), `/photos`, `/mail`, `/tasks` (with `--tasks FILE`). Your documents stay in the folder you name.
+It serves on 127.0.0.1 only and prints a sign-in link; open it once. The portal (`/home`) links Documents (search your files, `/`),
+Photos (`/photos`), Mail (`/mail`), Health, Finance and Travel. Your documents stay in the folder you name; the site never uploads them.
+The launch above starts document search, photos and the portal only. Health, Finance and Travel read the Core through its signed link
+(`core/tools/atlas_core_link.py`) and show a not-connected screen until it is set up; Mail needs a connected mail source. The launch does
+not set up either link yet (see `docs/genesis/DECISIONS.md`, finding 3, 21 Dec 2026).
+
+On a Mac the site also keeps owner labels and saved photo data encrypted with a key in the Keychain. Elsewhere it prints that these are
+off and runs without them. The Tasks and Spaces screens were removed by owner decision (21 Dec 2026).
 
 ## Features and status
 

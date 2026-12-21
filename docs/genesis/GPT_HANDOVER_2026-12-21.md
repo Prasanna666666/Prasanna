@@ -58,3 +58,19 @@ Other findings are fixed with regression tests as listed in the audit file.
 
 ## Attribution
 Commits in this pass end with the required `Co-Authored-By` and `Claude-Session` lines.
+
+## Review close-out (on d43a072, 21 Dec 2026)
+
+Responding to the consolidated review and the DSK-02 addendum. Each item lists the change and its regression.
+
+| Review item | Change | Regression / check |
+|---|---|---|
+| 1 Upload can overwrite a file (P1) | `Site.add` creates the file exclusively; a name already in the folder gets 409 and the original bytes stay | `test_an_upload_of_a_name_already_in_the_folder_is_refused_and_the_original_is_kept` (`test_atlas_web_security.py`); fails on the old code, passes on the fix |
+| 2 Travel form rejects a completed form (P1) | Blank Entry, Diet and Access are `not_checked`; they are labeled selects; any other value is refused before the Core is asked | `test_an_ordinary_completed_form_with_blank_checks_is_a_contract_valid_request` (validated against the 1.1 `TripCompareRequest`), plus two more in `test_travel_web.py` |
+| 3 Launch path does not connect the Core (P1) | Scope stated accurately in README; owner decision recorded | `DECISIONS.md` (21 Dec 2026, finding 3). Not built end to end. Open for the owner |
+| 4 CI gates fail (P1) | `ruff format` applied to `test_maintenance.py`, `atlas_travel_web.py`, `scripts/code_map.py`, `scripts/requirements_status.py`; SIM117 fixed in `atlas_web.py`; mypy fixed in `source_watch.py` | Local with the repo's pinned tools: `ruff check .` passes, `ruff format --check .` 517 files already formatted, `mypy src` no issues in 170 files |
+| 5 README and scope claims are stale (P2) | README lists the screens that exist, with a verified install and launch (new virtualenv, 21 Dec 2026); PRD-4-00 row no longer cites the deleted Spaces test | README procedure run; `requirements_status.py --check` exit 0 |
+| 6 Phone navigation hides Quick Find (P2) | A "More" button in the phone bottom bar opens the quick-find list of every destination | `test_on_a_phone_every_destination_opens_from_the_bottom_bar` (browser, 390 px, focus identity asserted) |
+| Addendum: DSK-02 window binding | Typing passes the approved window to the native call, which raises it and refuses with `window_not_focused` unless it is the front window | `test_typing_is_bound_to_the_approved_window_not_whatever_has_focus`, `test_the_typing_script_checks_the_approved_window_before_it_types` (mocked `osascript`; **not run on a Mac**). Residual: a focus change between the check and the keystroke is not excluded |
+
+Not done here: the review's request for a browser-to-signed-Core walkthrough (item 3), and the skill file attached to the review comment, which was not applied.

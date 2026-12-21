@@ -23,6 +23,7 @@ MIN_OPTIONS = 2
 DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
+CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
 NOT_CONNECTED = empty_state(
     "Travel comparison needs the Core", "Start the Core and sign this website in as its owner to compare trips.", "/home", "Back to home", PLUG
 )
@@ -41,6 +42,12 @@ def _minor(raw: str) -> int | None:
     return int(raw) if int(raw) <= MAX_MINOR else -1
 
 
+def _check(raw: str) -> str | None:
+    """A form value must be one of the Core's check values; a blank one means not checked (review finding 2)."""
+    value = raw.strip() or "not_checked"
+    return value if value in CHECKS else None
+
+
 def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
     """The Core's TripCompareRequest, or None when the form is not a valid comparison (fewer than two options, or a bad amount)."""
     currency = form.get("currency", "").strip().upper()
@@ -51,15 +58,18 @@ def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
         if not option_id:
             continue
         values = {field: _minor(form.get(f"{field}{index}", "")) for field in FIELDS}
-        if any(v == -1 for v in values.values()):
+        checks = {
+            "entry": _check(form.get(f"entry{index}", "")),
+            "diet": _check(form.get(f"diet{index}", "")),
+            "access": _check(form.get(f"access{index}", "")),
+        }
+        if any(v == -1 for v in values.values()) or any(value is None for value in checks.values()):
             return None
         options.append(
             {
                 "id": option_id,
                 **values,
-                "entry": form.get(f"entry{index}", "").strip()[:40] or "none",
-                "diet": form.get(f"diet{index}", "").strip()[:40] or "none",
-                "access": form.get(f"access{index}", "").strip()[:40] or "none",
+                **checks,
             }
         )
     if len(currency) != CURRENCY_LENGTH or not currency.isalpha() or budget == -1 or len(options) < MIN_OPTIONS:
@@ -72,7 +82,15 @@ def _form(values: dict[str, str]) -> str:
     for index in range(1, OPTIONS + 1):
         cells = "".join(
             f"<label>{_text(name)} <input name='{name}{index}' value='{_text(values.get(name + str(index), ''))}' maxlength='32'></label> "
-            for name in ("id", "route_minor", "stay_minor", "other_minor", "entry", "diet", "access")
+            for name in ("id", "route_minor", "stay_minor", "other_minor")
+        ) + "".join(
+            f"<label>{label} <select name='{name}{index}'>"
+            + "".join(
+                f"<option value='{choice}'{' selected' if values.get(name + str(index), 'not_checked') == choice else ''}>{choice.replace('_', ' ')}</option>"
+                for choice in CHECKS
+            )
+            + "</select></label> "
+            for name, label in (("entry", "Entry"), ("diet", "Diet"), ("access", "Access"))
         )
         rows.append(f"<fieldset><legend>Option {index}</legend>{cells}</fieldset>")
     return (
@@ -88,7 +106,12 @@ def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected
     if not connected:
         body = NOT_CONNECTED
     elif result is None:
-        body = "<p>Enter at least two options with whole amounts in minor units (cents), then compare.</p>" + _form(values)
+        body = (
+            "<p>Enter at least two options with whole amounts in minor units (cents), then compare. "
+            "Each Entry, Diet and Access must be not checked, reviewed or concern.</p>"
+            if result is None and values.get("id1") is not None and values.get("route_minor1") is not None
+            else "<p>Enter at least two options with whole amounts in minor units (cents), then compare.</p>"
+        ) + _form(values)
     else:
         lowest = ", ".join(_text(i) for i in result.get("lowest_cost_ids", [])) or "none"
         rows = "".join(

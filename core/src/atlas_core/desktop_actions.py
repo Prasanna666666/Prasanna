@@ -37,11 +37,20 @@ end run
 TYPE_SCRIPT = """
 on run argv
   set appName to item 1 of argv
-  set theText to item 2 of argv
+  set winName to item 2 of argv
+  set theText to item 3 of argv
   tell application appName to activate
-  tell application "System Events" to keystroke theText
+  tell application "System Events"
+    tell process appName
+      set frontmost to true
+      if name of front window is not winName then error "window_not_focused"
+      keystroke theText
+    end tell
+  end tell
 end run
 """
+# The keystroke goes to the process's focused window, so the approved window is raised and checked as the front window first.
+# A check made just before the keystroke still leaves a small race if focus moves in between; that residual is recorded in the audit file.
 
 
 class DesktopDriver(Protocol):
@@ -61,13 +70,15 @@ class MacDriver:
         except subprocess.TimeoutExpired:
             raise DesktopError("query_timed_out") from None
         if done.returncode != 0:
+            if "window_not_focused" in (done.stderr or ""):
+                raise DesktopError("window_not_focused")
             raise DesktopError("permission_needed")
 
     def click(self, app: str, window: str, button: str) -> None:
         self._run(CLICK_SCRIPT, app, window, button)
 
     def type(self, app: str, window: str, text: str) -> None:
-        self._run(TYPE_SCRIPT, app, text)
+        self._run(TYPE_SCRIPT, app, window, text)
 
 
 def _name(payload: dict[str, Any], key: str, limit: int = MAX_NAME_CHARS) -> str:
