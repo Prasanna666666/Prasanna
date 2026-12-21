@@ -22,7 +22,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 |---|---:|---:|---:|---:|---:|---:|
 | Actions, connectors and agents | 45 | 38 | 1 | 0 | 6 | 0 |
 | Finance and health | 11 | 9 | 0 | 0 | 2 | 0 |
-| Life domains | 8 | 5 | 0 | 1 | 2 | 0 |
+| Life domains | 8 | 6 | 0 | 0 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **166** | **1** | **2** | **36** | **6** |
+| **All** | **211** | **167** | **1** | **1** | **36** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **166** of 205.
+In scope (excluding Dropped): **205**. Built: **167** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -291,7 +291,7 @@ In scope (excluding Dropped): **205**. Built: **166** of 205.
 | UC-020 | Life domains | Research routes, lodging, entry rules, costs and accessible or vegetarian options; prepare an exact booking preview. | Use cases (use-case register) | Blocked | `core/tests/test_trip_compare.py`; `core/tests/test_booking_quote.py` code: `core/src/atlas_core/booking_quote.py` | Blocker (outside repo): live providers. Trip comparison and booking quotes are built (TRV-02); live route, lodging and rules research needs provider connections this container cannot reach. |
 | UC-021 | Life domains | Track deliverables, blockers, deadlines, decisions and dependencies across authorised work sources. | Use cases (use-case register) | Blocked | `core/tests/test_work_projects.py` code: `core/src/atlas_core/work_projects.py` | Built here: work projects with dependencies within one connected work service (core/src/atlas_core/work_projects.py). Cross-source dependencies are resolved over several authorised sources in one merged graph (`project_snapshots`, test_work_projects.py); a missing, cyclic or unfinished project in any source is never ready. Blocker (outside repo): the route reads one live work connector; a second live work service must be connected to show it, and that needs a real provider account. |
 | UC-023 | Life domains | Compare total cost, quality, warranty, repairability and resale; track return and warranty windows. | Use cases (use-case register) | Built | `core/tests/test_purchase_compare.py`; `core/tests/test_briefing_watchers.py` code: `core/src/atlas_core/purchase_compare.py`, `core/src/atlas_core/briefing.py` | purchase_compare.py compares options on total cost of ownership (price plus running cost for the years of use, less expected resale) in exact minor units of one currency, and separately on warranty, repairability and quality, naming ties and the source of each figure; an unknown figure is reported, never guessed, and an option without a full cost is listed unranked. windows() gives exact return_by and warranty_until dates (clamped month ends say so) and due() lists windows ending soon; the briefing reminds the owner of inventory return_by and warranty_until and stops once an item is returned. test_purchase_compare.py 21 passed; with test_briefing_watchers.py -k 'compare or window or warranty or return or inventory or purchase or bad or total or cheaper or unknown or sources or clamped': 27 passed. |
-| UC-025 | Life domains | Explain official correspondence, track renewals and deadlines, and prepare evidence or form drafts. | Use cases (use-case register) | Not built |  |  |
+| UC-025 | Life domains | Explain official correspondence, track renewals and deadlines, and prepare evidence or form drafts. | Use cases (use-case register) | Built | `core/tests/test_official_letter.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_operations_api.py` code: `core/src/atlas_core/official_letter.py`, `core/src/atlas_core/briefing.py`, `core/src/atlas_core/operations.py` | official_letter.py reads a letter deterministically: references, dates, amounts (exact minor units) and requests, each with the exact line it came from, so an explanation quotes the letter and no number or date comes from the model; a date that reads two ways is reported as ambiguous and never used as a deadline. It proposes an admin record (issuer, reference, due_on, letter_notes) for the owner to confirm, works out the next renewal on or after today with missed cycles, and fills a form draft from the owner's records naming each value's source and listing what is missing; nothing is sent or submitted. Open admin deadlines are counted and appear in the briefing. test_official_letter.py 18 passed; with test_briefing_watchers.py and test_operations_api.py -k 'letter or renewal or form or admin or paperwork or deadline or reference or amount or ambiguous or impossible or request': 23 passed. |
 | HOM-01 | Life domains | Track energy use, heating schedules and device state for the home. | Owner inventory (20 Dec 2026); UC-052 | Built | `core/tests/test_home_energy.py`; `core/tests/test_heating_schedule.py`; `core/tests/test_home_devices_bridge.py` code: `core/src/atlas_core/heating_schedule.py`, `core/src/atlas_core/home_energy.py`, `core/src/atlas_core/home_devices.py` | Energy use, heating schedules and device state are tracked from the connected home bridge and reported with their measurement state (test_home_energy.py, test_heating_schedule.py, test_home_devices_bridge.py). |
 | WRK-01 | Life domains | Track projects and their status for the owner's work. | Owner inventory (20 Dec 2026); UC-021 | Built | `core/tests/test_work_projects.py` code: `core/src/atlas_core/work_projects.py` | Project status is reported from the owner's exact authorised link; transitive missing items and cycles never look ready (test_work_projects.py). |
 

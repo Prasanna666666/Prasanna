@@ -147,6 +147,7 @@ LAYER = {
     "x_timeline": 1,  # fixed, owner-approved paid-provider read adapter; no watcher or write surface
     "booking_quote": 1,
     "purchase_quote": 1,
+    "official_letter": 2,  # UC-025: deterministic reading of official letters, renewals and form drafts
     "purchase_compare": 2,  # UC-023: deterministic purchase comparison and return/warranty windows
     "relay": 2,
     "orchestrator": 5,
