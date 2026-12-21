@@ -24,7 +24,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Finance and health | 11 | 9 | 0 | 0 | 2 | 0 |
 | Life domains | 8 | 6 | 0 | 0 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
-| Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
+| Model and inference | 3 | 3 | 0 | 0 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
 | Product and experience | 42 | 29 | 0 | 0 | 9 | 4 |
 | Quality and reliability | 35 | 28 | 0 | 0 | 5 | 2 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **167** | **1** | **1** | **36** | **6** |
+| **All** | **211** | **168** | **1** | **0** | **36** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **167** of 205.
+In scope (excluding Dropped): **205**. Built: **168** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -299,7 +299,7 @@ In scope (excluding Dropped): **205**. Built: **167** of 205.
 
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| UC-042 | Model and inference | Run a frozen answer-quality, citation, safety, latency and resource regression suite before the default model changes. | Use cases (use-case register) | Not built |  |  |
+| UC-042 | Model and inference | Run a frozen answer-quality, citation, safety, latency and resource regression suite before the default model changes. | Use cases (use-case register) | Built | `core/tests/test_frozen_upgrade.py`; `core/tests/test_evals.py`; `core/tests/test_contracts_frozen.py`; `core/tests/test_maintenance.py` code: `core/src/atlas_core/frozen_upgrade.py`, `core/src/atlas_core/frozen_evals.py`, `core/src/atlas_core/maintenance.py` | Before a replacement model is activated, maintenance runs the frozen synthetic set (pinned by SHA-256) through the real pipeline on both the active and the staged model: any new answer, citation or retrieval failure, or any safety failure even an existing one, refuses the change; every model call must finish within the 120 s case budget and report its peak memory, within the recommended working set; a changed test set is refused before any model runs; nothing is published until the check passes. (test_frozen_upgrade.py, test_evals.py, test_contracts_frozen.py: 34 passed; test_maintenance.py -k 'frozen or replacement or regression': 1 passed.) |
 | UC-L08 | Model and inference | When the model is unavailable there is no cloud fallback; a deterministic or search-only alternative is offered where possible. | Use cases (use-case register) | Built | `core/tests/test_model_unavailable_workflow.py`, `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py` | With no model available there is no cloud fallback: the task fails as model_unavailable, no answer is written, and the permitted search results are offered instead (test_model_unavailable_workflow.py 6 passed; test_intelligence.py 35 passed). |
 | UC-L09 | Model and inference | A model switch passes the same policy gate, shows the model ID and role, and keeps context and evidence. | Use cases (use-case register) | Built | `core/tests/test_intelligence.py` code: `core/src/atlas_core/intelligence.py`| A model switch runs through the same gateway and policy gate, shows the model ID and role of the model that answered, and hands the same context to each attempt (test_intelligence.py, 35 passed). |
 
