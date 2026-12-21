@@ -71,7 +71,9 @@ def _launcher_copy(tmp_path):
 
 def _run_launcher(root, home, path):
     env = {**os.environ, "HOME": str(home), "ATLAS_NO_UPDATE": "1", "PATH": path}
-    return subprocess.run(["bash", str(root / "scripts" / "start_atlas.command")], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=60)
+    return subprocess.run(
+        ["bash", str(root / "scripts" / "start_atlas.command")], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=60, check=False
+    )
 
 
 def test_an_unmarked_env_folder_is_never_deleted(tmp_path):
