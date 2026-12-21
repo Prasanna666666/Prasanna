@@ -26,13 +26,13 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
-| Product and experience | 42 | 24 | 0 | 10 | 4 | 4 |
+| Product and experience | 42 | 24 | 0 | 9 | 5 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **152** | **1** | **26** | **26** | **6** |
+| **All** | **211** | **152** | **1** | **25** | **27** | **6** |
 
 In scope (excluding Dropped): **205**. Built: **152** of 205.
 <!-- counts:end -->
@@ -213,7 +213,7 @@ In scope (excluding Dropped): **205**. Built: **152** of 205.
 | MAC-DROP-01 | Product and experience | Mac-only Apple account review: a reversible, device-wide source hold during an Apple account review. | Owner direction, 20 Dec 2026 (Mac app dropped) | Dropped | `core/tests/test_account_review.py` code: `core/src/atlas_core/account_review.py` | Dropped with the Mac app. The code is still reached from `api.py` and `app.py` and is kept until those references are removed. |
 | MAC-DROP-02 | Product and experience | Read-only macOS Calendar, Contacts, Notes and Photos sources. | Owner direction, 20 Dec 2026 (Mac app and Mac Photos library dropped) | Dropped | `core/tests/test_calendar_injection.py`, `core/tests/test_photo_timeline.py` code: `core/src/atlas_core/macos_sources.py` | Dropped. The code is still reached from `host.py` and is kept until that reference is removed. |
 | GH-01 | Actions, connectors and agents | One owner-selected repository's issue metadata, read only: no bodies, comments, writes or URL delegation. | Feature requirement (built and tested here) | Built | `core/tests/test_github_issues.py` code: `core/src/atlas_core/github_issues.py` | Tested on synthetic issue metadata. Added by the 20 Dec traceability audit; the owner may reject it. |
-| PRD-3-03 | Product and experience | Native iOS client with secure access when travelling. | PRD §3 | Not built |  | Future platform; needs a threat model and an ADR first (PRD §9). |
+| PRD-3-03 | Product and experience | Native iOS client with secure access when travelling. | PRD §3 | Blocked |  | Blocked: a native iOS client can only be built and signed on a Mac with Xcode (the Mac app is dropped, 20 Dec 2026). Nothing else is missing. |
 | PRD-3-04 | Product and experience | The Core host is an always-on Mac mini that starts automatically after a normal reboot or update. | PRD §3 | Dropped |  | Depends on the Mac app; dropped with it (owner direction, 20 Dec 2026). |
 | PRD-3-05 | Product and experience | Remote access to the Core uses device enrolment and revocation, authenticated encrypted access and no public database or model ports. | PRD §3 | Not built | `core/tests/test_devices.py`, `core/tests/test_device_reply_proof.py` code: `core/src/atlas_core/devices.py`,, `core/src/atlas_core/reply_proof.py`| The only listeners are loopback bridges (SEC-03). Remote access itself is not built. |
 | PRD-3-06 | Product and experience | No multi-user operation, no third-party hosted Atlas service and no cloud inference. | PRD §3, §7 | Built | `core/tests/test_app.py`; `core/tests/test_intelligence.py`; `core/tests/test_api.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/api.py`, `core/src/atlas_core/intelligence.py` | Only the owner-only socket serves, and a stopped core listens on nothing (test_app.py); routes are signed for the owner only (test_api.py, test_briefing_watchers.py); the model gateway opens no network connection (test_intelligence.py). There is no multi-user, hosted or cloud-inference path. |
