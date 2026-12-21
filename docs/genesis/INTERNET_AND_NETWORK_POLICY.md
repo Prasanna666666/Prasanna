@@ -63,7 +63,7 @@ Before a network request, Core determines purpose, destination, data class, mini
 
 Routine public search and read-only connector queries do not require approval once the owner has completed the single first-run Get Started consent and OS-level access grants.
 
-Approval is required only for the closed list in PRD §4.4: sending/sharing/publishing/uploading outside the Mac; spending/paying/trading/purchasing/paid bookings; deletion/overwrite without reliable undo or destructive migration; and unlocking external physical access or disabling safety/security systems. Everything else never triggers an Atlas approval prompt.
+Approval is required only for the closed list in PRD §4.4: sending/sharing/publishing/uploading outside this device; spending/paying/trading/purchasing/paid bookings; deletion/overwrite without reliable undo or destructive migration; and unlocking external physical access or disabling safety/security systems. Everything else never triggers an Atlas approval prompt.
 
 The approval screen shows the exact destination, recipients, payload/attachments, amount, selected item/service, date and material terms. Approval expires and is invalidated if any material field changes. No repeated prompts for ordinary reading, searching, summarising, analysis or drafting.
 

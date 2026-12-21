@@ -82,7 +82,7 @@ A scenario is not complete until its happy path, ambiguity, denial, partial-data
 ### 3.3 Calendar, time and tasks
 - Read agenda, identify conflicts, travel buffers and preparation time.
 - Find candidate meeting slots across availability and constraints.
-- Create, move and cancel the owner's own calendar events without approval. Sending an invitation or update outside the Mac requires approval under PRD §4.4.
+- Create, move and cancel the owner's own calendar events without approval. Sending an invitation or update outside this device requires approval under PRD §4.4.
 - Turn messages and documents into tasks with source links, owner, due date and confidence.
 - Maintain projects, dependencies, recurring tasks and waiting-for lists.
 - Detect schedule overload and propose realistic rescheduling.
@@ -174,7 +174,7 @@ A scenario is not complete until its happy path, ambiguity, denial, partial-data
 - Prepare forms and evidence packs; preserve source documents.
 - Research current official procedures and cite the relevant authority.
 - Flag when professional legal/tax advice is needed.
-- Submitting a form or declaration to an external recipient requires approval because information is sent outside the Mac. Paying a fee requires approval because it spends money. A local draft or signature preparation is prompt-free; a signature alone is not an additional approval category unless the operation also matches PRD §4.4.
+- Submitting a form or declaration to an external recipient requires approval because information is sent outside this device. Paying a fee requires approval because it spends money. A local draft or signature preparation is prompt-free; a signature alone is not an additional approval category unless the operation also matches PRD §4.4.
 
 ### 3.14 Photos, media and personal archive
 - Search and organise photos by date, place, event and owner-provided labels.
@@ -245,16 +245,16 @@ The integration catalogue is capability-led, not a promise that every app is alr
 | Stage 3 | Apple Calendar | Read agenda, conflicts, availability only | Event creation/movement is Stage 5; own events are prompt-free, while sending invitations/updates follows PRD §4.4 |
 | Stage 5 | Reminders/tasks | Read, create, complete and reprioritise with undo | Delete without reliable undo requires approval |
 | Stage 3 | Public Internet | Search/fetch public pages, compare, cite, freshness checks | Downloads only to controlled staging; no arbitrary executable launch |
-| Stage 5 | Contacts | Resolve, create and edit local contacts with undo | Sharing/exporting contact data outside the Mac requires approval |
+| Stage 5 | Contacts | Resolve, create and edit local contacts with undo | Sharing/exporting contact data outside this device requires approval |
 | Stage 6 | Browser | Research, compare and fill forms to preview | Submit/send/upload, purchase or book only under the closed approval list |
-| Stage 5 | Notes | Search/read/create/edit notes with version history and undo | Delete without reliable undo or share outside the Mac requires approval |
-| Stage 6 | Photos/media | Search, describe, organise and deduplicate proposals | Upload/share outside the Mac requires approval; deletion with reliable undo is reversible |
+| Stage 5 | Notes | Search/read/create/edit notes with version history and undo | Delete without reliable undo or share outside this device requires approval |
+| Stage 6 | Photos/media | Search, describe, organise and deduplicate proposals | Upload/share outside this device requires approval; deletion with reliable undo is reversible |
 | Stage 5 | Finance sources | Read owner-authorised statements, transactions, invoices and investment data; local-model interpretation plus code-checked analysis | Spend, pay, trade, purchase or book only with exact approval |
-| Stage 5 | Health sources | Read owner-authorised records and activity; local-model summaries/trends | No diagnosis claims; upload/share outside the Mac requires approval |
+| Stage 5 | Health sources | Read owner-authorised records and activity; local-model summaries/trends | No diagnosis claims; upload/share outside this device requires approval |
 | Stage 6 | Home/IoT | Device state, energy and environmental readings; reversible device control | Physical access unlock or disabling a safety/security system requires approval; paid changes require approval |
 | Stage 6 | Work platforms | Project/task/mail/document context; local drafts and reversible task updates | External posts/sends/uploads require approval |
 | Stage 6 | Travel providers | Research and itinerary context | Paid booking/payment requires exact approval; cancellation without external message or disclosure is prompt-free |
-| Stage 6 | Messaging/social | Read/summarise/draft where supported and explicitly connected | Send/post/share outside the Mac requires exact approval |
+| Stage 6 | Messaging/social | Read/summarise/draft where supported and explicitly connected | Send/post/share outside this device requires exact approval |
 | Stage 6 | Cloud storage and work files | User-owned connector, least privilege, provider search plus bounded on-demand reads | No default bulk sync or cloud inference; external upload/share follows PRD §4.4 |
 | Stage 8 | iOS client | Secure access to owner-controlled Mac Core | Offline cache/sync and remote threat model must be accepted first |
 
@@ -289,11 +289,11 @@ The closed approval list is defined canonically in PRD §4.4 and is intentionall
 |---|---|---|
 | Read/search/summarise/analyse/draft/compute | No | Routine work |
 | Create/move own calendar event | No | Local reversible change |
-| Send calendar invitation/update | Yes | Sends outside the Mac |
+| Send calendar invitation/update | Yes | Sends outside this device |
 | Create/edit/rename/organise files or notes with undo | No | Reversible local change |
 | Delete/overwrite with reliable undo | No | Reversible local change |
 | Delete/overwrite without reliable undo; destructive migration | Yes | Irreversible data loss |
-| Send/share/publish/upload outside the Mac | Yes | External disclosure |
+| Send/share/publish/upload outside this device | Yes | External disclosure |
 | Spend/pay/trade/purchase/paid booking | Yes | Financial commitment |
 | Unlock external door/disarm alarm/disable safety system | Yes | Physical safety/security boundary |
 | Ordinary device control, reminders, task updates, local settings | No | Not on the closed list |

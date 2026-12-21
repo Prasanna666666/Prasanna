@@ -16,7 +16,7 @@ Rules:
 - Replies are limited to 1 MB; Atlas waits 15 seconds.
 - The token is stored in the Mac's Keychain and is never shown, logged or put in an audit entry again.
 
-What needs your approval is not decided by the service. It comes from the catalogue entry's effect for each action, which is the closed list in PRD 4.4: sending or publishing outside the Mac, spending money, an irreversible delete or overwrite, physical access or safety systems. Other actions do not prompt unless they fall within the exhaustive PRD §4.4 approval categories. Prompt-free does not itself prove that an action has a working undo; the connector's `previous` state and undo result must be validated.
+What needs your approval is not decided by the service. It comes from the catalogue entry's effect for each action, which is the closed list in PRD 4.4: sending or publishing outside this device, spending money, an irreversible delete or overwrite, physical access or safety systems. Other actions do not prompt unless they fall within the exhaustive PRD §4.4 approval categories. Prompt-free does not itself prove that an action has a working undo; the connector's `previous` state and undo result must be validated.
 
 After restart, existing links must pass a fresh authenticated check before they can act. For an older link with credentials but no undo binding, Atlas first stores a new binding in the same secret entry. If it cannot write the binding, the connector stays unverified and no action is sent.
 

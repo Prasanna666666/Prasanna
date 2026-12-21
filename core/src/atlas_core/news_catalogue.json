@@ -1,5 +1,7 @@
 {
   "through": "2026-12-12",
+  "sources_checked": false,
+  "sources_note": "Publisher URLs were not checked against the publishers in this environment (outside its network allowlist). Check each source and set this to true with a date before the stories are shown as current.",
   "stories": [
     {
       "key": "openai-astra-6-3",

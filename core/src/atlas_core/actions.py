@@ -96,7 +96,7 @@ class ActionSpec:
 
     @property
     def category(self) -> int | None:
-        """The approval category it falls under, or None if it never prompts. An action with several effects reports its most severe category (audit finding 1)."""
+        """The approval category it falls under, or None if it never prompts. An action with several effects reports its highest-numbered category (audit finding 1). The numbers are PRD 4.4 list positions, not a severity order; see docs/genesis/DECISIONS.md."""
         found = [CATEGORY[e] for e in self.effects if e in CATEGORY]
         return max(found) if found else None
 

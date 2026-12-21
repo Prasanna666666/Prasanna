@@ -6,7 +6,7 @@
 
 Atlas Core continues to listen only on its owner-only Unix socket. Remote access
 is optional. The relay starts only on an explicitly configured numeric private
-address. For access outside the Mac, use a private protected network under the
+address. For access outside this device, use a private protected network under the
 owner's control. Choose either an independently encrypted overlay or the relay's
 optional HTTPS mode on a private routed network. HTTP on an ordinary private
 LAN is not encryption. The Core cannot attest a VPN or a router's firewall and must not

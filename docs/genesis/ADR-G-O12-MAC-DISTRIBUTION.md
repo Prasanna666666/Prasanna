@@ -2,7 +2,7 @@
 
 > **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only).
 
-**Status** Proposed for owner decision. This draft records the packaging and lifecycle choices for review under G-O12. [Decision register](DECISIONS.md)
+**Status** Superseded (21 Dec 2026): the Mac app is dropped. This draft is kept only as a record of the dropped packaging path. Earlier text: it recorded the packaging and lifecycle choices for review under G-O12. [Decision register](DECISIONS.md)
 
 ## Proposed distribution
 
