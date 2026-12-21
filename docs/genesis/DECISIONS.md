@@ -277,3 +277,8 @@ Decided by the routine implementation owner within delegated authority, for trac
 ## PRD-4-13 (automation levels), 21 Dec 2026
 
 - The levels (automation_levels.py) only narrow what the Action Gateway runs; they never grant an approval. A delegated run is bounded by a step limit (default 20) and a deadline checked before every step; reaching the deadline stops the run like a cancel, and completed reversible steps are taken back. Reason: the safest reading of PRD §4.6 that keeps every gateway gate.
+
+## PRD-4-22 (MCP servers), 21 Dec 2026
+
+- An MCP server is an adapter installed under an existing connector catalogue entry, never a new catalogue entry or authority. Reason: the entry's scopes, writes and approval categories then stay Atlas's data and the PRD 4.4 list applies unchanged.
+- Wire form: MCP JSON-RPC 2.0 (`tools/list`, `tools/call`) over HTTP POST. Each server is approved by name, off by default.

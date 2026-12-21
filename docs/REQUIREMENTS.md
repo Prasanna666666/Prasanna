@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 35 | 1 | 4 | 5 | 0 |
+| Actions, connectors and agents | 45 | 36 | 1 | 3 | 5 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **143** | **1** | **39** | **22** | **6** |
+| **All** | **211** | **144** | **1** | **38** | **22** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **143** of 205.
+In scope (excluding Dropped): **205**. Built: **144** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -113,7 +113,7 @@ In scope (excluding Dropped): **205**. Built: **143** of 205.
 | PRD-4-19 | Actions, connectors and agents | Provider connections use desktop OAuth with PKCE, read-only scopes by default, secrets in the Keychain, lookups bound to the exact authorised connection, and results rejected after revocation. | PRD §4.9 | Blocked |  | Needs the owner's Google OAuth client ID for Gmail (MAIL-09). |
 | PRD-4-20 | Actions, connectors and agents | The model is local and replaceable; the approved signed MLX pack is the release baseline; no hosted model is selected automatically. | PRD §4.9 | Partly built | `core/tests/test_frozen_upgrade.py`, `core/tests/test_gguf_runtime.py`, `core/tests/test_mlx_runtime.py`, `core/tests/test_model_pack.py`, `core/tests/test_model_pack_offline.py` code: `core/src/atlas_core/frozen_upgrade.py`, `core/src/atlas_core/gguf_runtime.py`, `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/model_pack.py` | Built: the model runs locally, is verified before load and is replaceable; no hosted model is used by the gateway (77 passed). Blocker (outside repo): the approved signed MLX pack that is the release baseline has not been supplied, so it cannot be selected or verified here. |
 | PRD-4-21 | Actions, connectors and agents | Speech uses an on-device recogniser with a reviewed transcript and a typed fallback. | PRD §4.9 | Blocked | `core/tests/test_speech.py` code: `core/src/atlas_core/speech.py` | Built and tested with a fake recogniser: only a recogniser declared on-device is used; its transcript is a draft with uncertain words marked and is never acted on until the owner accepts or corrects it; any failure, missing recogniser or oversized audio falls back to typing; audio is never kept. test_speech.py 11 passed (with test_architecture: 28 passed, 21 Dec 2026). Blocked: needs an on-device speech recognition model installed on the owner's machine; nothing else is missing. |
-| PRD-4-22 | Actions, connectors and agents | MCP servers are optional connectors, named and separately approved; the tool allowlist, destinations, scopes and approvals are still enforced by Atlas. | PRD §4.9 | Not built |  |  |
+| PRD-4-22 | Actions, connectors and agents | MCP servers are optional connectors, named and separately approved; the tool allowlist, destinations, scopes and approvals are still enforced by Atlas. | PRD §4.9 | Built | `core/tests/test_mcp_connector.py`; `core/tests/test_connectors.py` code: `core/src/atlas_core/mcp_connector.py`, `core/src/atlas_core/connectors.py` | An MCP server is declared by name under an existing catalogue entry and is off until the owner approves that server by name; approving one approves no other. It cannot add a scope or an action the entry lacks; only tools on Atlas's map are called (a server-offered extra tool never is); an address off its destination hosts gets no request; reads go through the hub's scope check; a send still needs the owner's approval through the Action Gateway; a tool error is never reported as done; revoking a server disconnects its connector. Tested with a fake MCP JSON-RPC server; no real MCP server was used. test_mcp_connector.py 13 passed (with test_architecture and test_connectors: 46 passed, 21 Dec 2026). |
 | PRD-4-23 | Actions, connectors and agents | Provider tokens are never passed through to another service. | PRD §4.9 | Built | `core/tests/test_connector_custody.py`; `core/tests/test_connectors.py` code: `core/src/atlas_core/connector_custody.py`, `core/src/atlas_core/connectors.py` | A connector token goes only to the address the owner set for that connector, and an export never carries a wire token (test_connectors.py, test_connector_custody.py). |
 | UC-011 | Actions, connectors and agents | When a source is unavailable or revoked, stop using it at once, clear dependent cache and context, and explain the limit. | Use cases (use-case register) | Built | `core/tests/test_connectors.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_connector_watch.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/connector_transport.py` | A revoked or failed connector stops acting at once (test_connectors.py). Connectors hold no read cache, so there is no connector cache to clear; the watchers and briefings that depend on a source stop at once and do not restore it on reconnect (test_briefing_watchers.py, test_connector_watch.py). |
 | UC-033 | Actions, connectors and agents | Continue a durable task on iOS without duplicate actions or exposing data to an untrusted device. | Use cases (use-case register) | Not built |  | Future client (PRD-3-03). |

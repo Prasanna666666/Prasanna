@@ -134,6 +134,7 @@ LAYER = {
     "native_calendar_block": 4,  # narrow reversible local-calendar action
     "bulk": 5,  # UC-035: bulk changes over the Action Gateway and the edits store
     "connectors": 5,
+    "mcp_connector": 5,  # PRD-4-22: named, owner-approved MCP servers as adapters under the connector hub
     "connector_transport": 1,
     "connector_custody": 4,  # offline encryption only; it cannot re-authorize a connection
     "provider_mail_search": 3,  # fixed read-only provider requests; no account or user-selected URL
