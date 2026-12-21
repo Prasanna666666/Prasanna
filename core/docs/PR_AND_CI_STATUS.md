@@ -1,5 +1,7 @@
 # PR and hosted CI status
 
+> **Superseded snapshot (21 Dec 2026):** this file is a dated record of hosted CI and PR state read on 20 Dec 2026. It is not current. Counts come from `docs/REQUIREMENTS.md` (`python3 scripts/requirements_status.py`); PR and CI state comes from the live PR and the workflow run list, not from this file.
+
 Source: the GitHub API, read on 20 Dec 2026. Each row is for the commit named; a later commit has its own checks.
 
 **Pull request #8** (`genesis-stage2-foundation`, draft, open, not merged): 907 changed files, 238 review comments, head `2206ca7c` at the 2026-11 read. The live head is whatever `gh api repos/Prasanna666666/Prasanna/pulls/8` returns; it was `43f026f3` when the 20 Dec 2026 audit read it.
