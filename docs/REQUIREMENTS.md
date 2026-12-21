@@ -20,19 +20,19 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 32 | 1 | 10 | 2 | 0 |
+| Actions, connectors and agents | 45 | 32 | 1 | 9 | 3 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
-| Photos and documents | 14 | 13 | 0 | 1 | 0 | 0 |
+| Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
 | Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **140** | **1** | **46** | **18** | **6** |
+| **All** | **211** | **140** | **1** | **44** | **20** | **6** |
 
 In scope (excluding Dropped): **205**. Built: **140** of 205.
 <!-- counts:end -->
@@ -46,7 +46,7 @@ In scope (excluding Dropped): **205**. Built: **140** of 205.
 | PHO-01 | Photos and documents | List all photos, newest first, with the kind and date source of each | Feature requirement (built and tested here) | Built | `core/tests/test_atlas_photos.py`; `core/tests/test_atlas_photos_page.py` code: `core/tools/atlas_photos.py`, `core/tools/atlas_query.py`, `core/tools/atlas_web.py` |  |
 | PHO-02 | Photos and documents | Search photos by file name: case-insensitive, every word must match | Feature requirement (built and tested here) | Built | `core/tests/test_atlas_photos.py` code: `core/tools/atlas_photos.py`, `core/tools/atlas_query.py` |  |
 | PHO-03 | Photos and documents | Photo timeline view | Feature requirement (built and tested here) | Built | `core/tests/test_photo_timeline.py` code: `core/src/atlas_core/photo_timeline.py` |  |
-| PHO-04 | Photos and documents | Search photos by content or by what is in them | Feature requirement (built and tested here) | Not built |  | Needs an image-understanding model; local only |
+| PHO-04 | Photos and documents | Search photos by content or by what is in them | Feature requirement (built and tested here) | Blocked |  | Blocked: needs a local image-understanding model installed on the owner's machine (no cloud inference); nothing else is missing. |
 | UC-026 | Photos and documents | Search, describe, group and retrieve media from metadata and clearly labelled visual inference. | Use cases (use-case register) | Built | `core/tests/test_atlas_photos.py`; `core/tests/test_photos_visual_guess.py` code: `core/tools/atlas_photos.py`, `core/tools/atlas_query.py`, `core/tools/atlas_web.py` | Built within scope: search by name, date, kind, place and words in pictures; albums, events and duplicates from metadata; a ranked picture-model guess is shown under a 'Visual guess' label that says it is an inference (test_photos_visual_guess.py). The picture-model ranking test in test_atlas_photos.py is skipped when the model is not downloaded in this environment; that skip is not counted as a pass. |
 | DOC-01 | Photos and documents | Search the owner's own documents: `.txt`, `.md` (UTF-8), `.pdf` with a text layer, `.docx` | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py`; `core/tests/test_document_formats.py`; `core/tests/test_document_worker.py`, `core/tests/test_document_service.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/policy.py`, `core/src/atlas_core/sandbox.py`, `core/src/atlas_core/service.py`,, `core/src/atlas_core/document_service.py`| Scanned PDFs are reported as unreadable |
 | DOC-02 | Photos and documents | Upload documents: allowed extensions only, names sanitised, at most 20 MB, no write outside the documents folder | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` |  |
@@ -85,7 +85,7 @@ In scope (excluding Dropped): **205**. Built: **140** of 205.
 | BRW-03 | Actions, connectors and agents | Site profiles: the browser visits only the profile's host, port, scheme and allowed paths | Feature requirement (built and tested here) | Built | `core/tests/test_site_profiles.py`, `core/tests/test_url_policy.py` code: `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/site_profiles.py`, `core/src/atlas_core/site_sessions.py`,, `core/src/atlas_core/url_policy.py`|  |
 | BRW-04 | Actions, connectors and agents | "Any page on this site" for a signed-in host over https on 443 and nothing else | Feature requirement (built and tested here) | Built | `core/tests/test_site_profiles.py` code: `core/src/atlas_core/browser_engine.py`, `core/src/atlas_core/site_profiles.py`, `core/src/atlas_core/site_sessions.py` |  |
 | BRW-05 | Actions, connectors and agents | Browser watchers: only allowed public https hosts are opened; a redirect off the list ends the workflow | Feature requirement (built and tested here) | Built | `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/watchers.py` |  |
-| BRW-06 | Actions, connectors and agents | Browser automation against a real site | Feature requirement (built and tested here) | Not built |  | No real site has been tried; owner to name the first site |
+| BRW-06 | Actions, connectors and agents | Browser automation against a real site | Feature requirement (built and tested here) | Blocked |  | Blocked: needs the owner to name the first real site (and enable the off-by-default browser gate); nothing else is missing. |
 | DSK-01 | Actions, connectors and agents | Desktop connector lists app names and window titles only; never reads window contents, never clicks or types | Feature requirement (built and tested here) | Built | `core/tests/test_desktop_bridge.py` code: `core/src/atlas_core/desktop_bridge.py` | Tested with a fixed fake lister; no real window list was read |
 | DSK-02 | Actions, connectors and agents | Click and type in desktop apps | Feature requirement (built and tested here) | Not built |  |  |
 | CON-01 | Actions, connectors and agents | Connector catalogue is fixed; a new connector needs a code change | Feature requirement (built and tested here) | Built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/connector_transport.py` |  |
