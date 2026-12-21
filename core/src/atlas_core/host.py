@@ -37,8 +37,6 @@ from .health_calc import HEALTH_DOMAIN
 from .intelligence import ModelRuntime
 from .isolated import IsolatedEngine
 from .macos import EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError, KeychainItems, KeychainSecrets, Runner, connector_installation_scope
-from .macos_sources import DOMAINS as NATIVE_DOMAINS
-from .macos_sources import MacPermissions, NativeRecords, ObjcPlatform, Platform
 from .maintenance import BACKUP_PHRASE_ITEM, BUNDLE_ITEMS, KEY_ITEMS
 from .mlx_runtime import MlxRuntime
 from .models import Manifest, ModelRejected
@@ -90,7 +88,6 @@ class HostEnv:
     runner: Runner = field(default=subprocess.run)
     account: str | None = None
     runtime: ModelRuntime | None = None  # None: the MLX engine in the isolated worker
-    native: Platform | None = None  # None: the real platform when its frameworks can be loaded, else no native sources
     restore_lock: Path | None = None  # None: the account-wide key-restore lock (keyrestore.ACCOUNT_LOCK)
 
 
@@ -277,21 +274,7 @@ KEY_NAMES = (
     "finance-index",
     "health-records",
     "health-index",
-    *(f"{domain}-index" for domain in NATIVE_DOMAINS),
 )
-
-
-def _native(env: HostEnv, keys: dict[str, str], folders: Any, own: frozenset[str]) -> tuple[Any, dict[str, Any], Callable[[str], None] | None]:
-    """The owner's Calendar, Contacts, Notes and Photos, when the platform's frameworks can be loaded: their permission provider, their sources (each with its own index key) and the request made when the owner turns one on."""
-    inner = OwnStorePermissions(own, FolderPermissions(folders))
-    platform = env.native
-    if platform is None:
-        try:
-            platform = ObjcPlatform()
-        except ImportError:
-            return inner, {}, None  # no frameworks (an unsupported system): these sources are simply not offered
-    sources = {domain: (NativeRecords(platform, domain), keys[f"{domain}-index"]) for domain in NATIVE_DOMAINS}
-    return MacPermissions(platform, inner), sources, platform.request
 
 
 def _backups(data_dir: Path, keys: dict[str, str], record_key: bytes, items: KeychainItems) -> KeyedBackups:
@@ -449,13 +432,9 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     anchor_scope = _replacement_anchor_scope(data_dir, keys["designation-store"])
     records, closers = _restricted_stores(data_dir, keys)
-    permissions, native_sources, requester = _native(env, keys, folders, frozenset({MONEY_DOMAIN, HEALTH_DOMAIN}))
-    records.update(native_sources)
-    calendar = native_sources.get("calendar")
-    native_calendar = calendar[0].local_calendar_port() if calendar is not None and isinstance(calendar[0], NativeRecords) else None
+    permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN}), FolderPermissions(folders))
     return CoreConfig(
         **_configured_desktop_connectors(options),
-        native_calendar=native_calendar,
         data_dir=data_dir,
         socket_path=socket_path,
         task_key=keys["task-store"],
@@ -464,7 +443,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         mail_key=keys["mail-index"],
         anchor=KeychainAnchor(items, anchor_scope),
         os_permissions=permissions,
-        os_requester=requester,
+        os_requester=None,  # no OS permission prompts on this build (the Mac sources were dropped)
         secrets=_connector_secrets(data_dir, items),
         records=records,
         closers=closers,

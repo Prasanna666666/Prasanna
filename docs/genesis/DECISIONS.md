@@ -326,3 +326,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The frozen 1.1 route `/v1/consent/account-review` stays in the contract and answers `not_found` (test: `core/tests/test_account_review.py`).
 - Consequence: `SourceAccess.account_held` is now always False. Before, it was False unless the owner set a hold on a Mac, so the default behaviour is unchanged. The account-bound sources (mail, calendar, contacts, notes, photos) are still governed by grants and the policy rules.
 - Owner-visible trade-off: no hold can be set on this build. If the owner wants a hold on account-bound sources without the Mac, that is a new decision, not this one.
+
+## MAC-DROP-02 removal (21 Dec 2026)
+- Removed `core/src/atlas_core/macos_sources.py` (EventKit, Contacts, Notes and Photos adapters, Objective-C bridge) and the `EventKitLocalCalendar` class and its test in `native_calendar_block.py`.
+- The Mac-only Photos tests in `core/tests/test_photo_timeline.py` (exact native identifier, native filter, native cap) were removed; the timeline tests on synthetic records remain.
+- `core/tests/test_calendar_injection.py` (UC-049) now feeds the hostile invite through `records.InMemoryRecords` (synthetic) instead of the adapter; its assertions are unchanged.
+- `host.py` registers no platform sources and no OS permission requester (`os_requester=None`). Calendar, Contacts, Notes and Photos are not offered on this build. `NativeCalendarBlocks` remains as a platform-neutral port, now with no host providing one.

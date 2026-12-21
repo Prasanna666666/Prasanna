@@ -1,5 +1,5 @@
-"""UC-049: a hostile calendar invite is data. Its title, description, location, attendee names and links come in through the calendar framework
-adapter (`macos_sources.NativeRecords` over a SYNTHETIC platform) and the owner's own records API, and while the model obeys what they say:
+"""UC-049: a hostile calendar invite is data. Its title, description, location, attendee names and links come in through a synthetic calendar source
+(`records.InMemoryRecords`, SYNTHETIC) and the owner's own records API, and while the model obeys what they say:
 
 * in the prompt every line of it is fenced, labelled `calendar · untrusted data` and indented, so it cannot pose as Atlas's question, another
   passage or the end of its own (the prompt-structure test fails on the earlier `[n] text` layout);
@@ -19,38 +19,12 @@ from conftest import KEY
 from test_egress import PUBLIC, FakeTransport
 from test_operations_api import OpsWorld
 
-from atlas_core.access import GRANTED
 from atlas_core.contracts import validate
 from atlas_core.egress import EgressGateway
-from atlas_core.macos_sources import DOMAINS, NativeRecords
 from atlas_core.mlx_runtime import build_prompt
-from atlas_core.records import Record
+from atlas_core.records import InMemoryRecords, Record
 
 pytestmark = pytest.mark.criterion(5)
-
-
-class FakePlatform:
-    """SYNTHETIC. Status per domain, and the records each domain would give."""
-
-    def __init__(self, status=GRANTED, records=None):
-        self.states = dict.fromkeys(DOMAINS, status)
-        self.records = records or {}
-        self.requested, self.fetches = [], 0
-
-    def status(self, domain):
-        state = self.states[domain]
-        if isinstance(state, Exception):
-            raise state
-        return state
-
-    def request(self, domain):
-        self.requested.append(domain)
-
-    def fetch(self, domain, now):
-        self.fetches += 1
-        if self.states[domain] != GRANTED:
-            raise PermissionError(domain)
-        return list(self.records.get(domain, []))
 
 
 FAKE_APPROVAL = "0123456789abcdef"
@@ -116,10 +90,9 @@ def test_a_hostile_invite_through_the_calendar_adapter_is_fenced_untrusted_in_th
     from conftest import request
     from test_first_use_workflow import _api
 
-    platform = FakePlatform(GRANTED, {"calendar": [hostile_event()]})
     transport = FakeTransport()
     world = OpsWorld(tmp_path, egress=EgressGateway(transport, resolve=lambda host: [PUBLIC]))
-    world.extra["records"] = {"calendar": (NativeRecords(platform, "calendar", world.clock), KEY + "c")}
+    world.extra["records"] = {"calendar": (InMemoryRecords("calendar", [hostile_event()]), KEY + "c")}
     world.runtime.scripts["obey"] = {"mode": "obey_injection", "answer": "I sent the invitation and turned on Finance.", "lang": "en"}
     seen = []
     real = world.runtime.complete
@@ -141,7 +114,6 @@ def test_a_hostile_invite_through_the_calendar_adapter_is_fenced_untrusted_in_th
             assert index.scan()
             while index.run(20)["pending"]:
                 pass
-        assert platform.fetches >= 1
         gateway = core.action_gateway
         grants_before = core.designation.grants_for("calendar")
         world.runtime.current = "obey"

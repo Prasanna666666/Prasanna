@@ -104,31 +104,6 @@ def test_timeline_search_filters_full_bounded_snapshot_before_recent_limit(tmp_p
         world.close()
 
 
-def test_exact_native_identifier_maps_to_the_swift_preview_fixture(tmp_path):
-    from atlas_core.macos_sources import photo_record_id
-
-    world = DomainWorld(tmp_path)
-    original = "01234567-89AB-CDEF/L0/001"
-    lookalike = "01234567-89AB-CDEF_L0_001"
-    world.sources["photos"] = Photos(
-        "photos",
-        [
-            record(photo_record_id(original), "2026-10-12T08:00:00Z"),
-            record(photo_record_id(lookalike), "2026-10-12T07:00:00Z"),
-        ],
-    )
-    core = world.build()
-    try:
-        world.enable(core, "photos")
-        code, reply = read(world, core)
-        assert code == HTTPStatus.OK
-        first, second = reply["latest"]
-        assert first["id"] == "pc69843226c1fb371d53ffe02" and second["id"] != first["id"]
-        assert original not in repr(reply) and lookalike not in repr(reply)
-    finally:
-        world.close()
-
-
 def test_page_tokens_bind_matching_photo_metadata_filters_and_owner_grant(monkeypatch):
     from datetime import UTC, datetime
 
@@ -229,50 +204,6 @@ def test_owner_can_find_older_native_matches_and_bad_dates_never_reach_provider(
         world.close()
 
 
-def test_selected_photo_rechecks_its_exact_old_second_before_recent_match_limit(tmp_path):
-    import hashlib
-
-    from atlas_core.macos_sources import _photo_filter, photo_record_id
-
-    world = DomainWorld(tmp_path)
-    old = "2001-10-28T00:59:59Z"
-    photo = record(photo_record_id("synthetic-original-photo"), "2001-10-28T02:59:59.600000+02:00", favourite="yes")
-    item = "p" + hashlib.sha256(photo.record_id.encode()).hexdigest()[:24]
-
-    class BoundedNative(Photos):
-        def photo_metadata_snapshot(self, filters):
-            self.calls += 1
-            _expression, arguments = _photo_filter(world.clock(), filters)
-            if filters.get("at") == old:
-                assert arguments[-3].isoformat() == "2001-10-28T00:59:59+00:00"
-                assert arguments[-2].isoformat() == "2001-10-28T01:00:00+00:00"
-                return [photo]
-            return [record("recent", "2026-10-12T08:00:00Z")]
-
-    source = BoundedNative("photos", [photo])
-    world.sources["photos"] = source
-    core = world.build()
-    try:
-        world.enable(core, "photos")
-        assert read(world, core, query=f"?item={item}")[1]["latest"] == []
-        query = f"?month=2001-10&kind=photo&favourite=true&item={item}&at={old}"
-        status, confirmed = read(world, core, query=query)
-        assert status == HTTPStatus.OK
-        assert [(row["id"], row["taken_at"]) for row in confirmed["latest"]] == [(item, "2001-10-28T00:59:59+00:00")]
-        assert read(world, core, query=f"?item={item}&at=2001-10-28T01:00:00Z")[1]["latest"] == []
-        requests = source.calls
-        for invalid in (
-            f"?at={old}",
-            f"?item={item}&month=2001-09&at={old}",
-            f"?item={item}&at=2001-02-29T00:59:59Z",
-            f"?item={item}&at=9999-12-31T23:59:59Z",
-        ):
-            assert read(world, core, query=invalid)[0] == HTTPStatus.BAD_REQUEST
-        assert source.calls == requests
-    finally:
-        world.close()
-
-
 def test_a_capped_photo_snapshot_says_so_in_the_1_1_report_and_an_uncapped_one_does_not(tmp_path):  # PRD-Q09
     from datetime import UTC, datetime
 
@@ -284,29 +215,3 @@ def test_a_capped_photo_snapshot_says_so_in_the_1_1_report_and_an_uncapped_one_d
     assert capped["input_capped"] is True
     validate("PhotoTimeline", capped, "1.1")
     assert timeline([], "photos", now, {})["input_capped"] is False
-
-
-def test_a_native_photo_library_over_the_cap_is_reported_as_capped_not_silently_cut(tmp_path):  # PRD-Q09
-    from datetime import UTC, datetime
-
-    from atlas_core.macos_sources import MAX_RECORDS, NativeRecords
-    from atlas_core.records import Record
-
-    now = datetime(2026, 12, 20, 9, tzinfo=UTC)
-
-    class Platform:
-        def fetch(self, domain, when):
-            return [
-                Record(
-                    f"p{n:06d}",
-                    "photos",
-                    "2026-12-01T10:00:00+00:00",
-                    f"Photo {n}",
-                    {"kind": "photo", "taken": "2026-12-01T10:00:00+00:00", "size": "1x1", "favourite": "false"},
-                )
-                for n in range(MAX_RECORDS + 40)
-            ]
-
-    adapter = NativeRecords(Platform(), "photos", lambda: now)
-    found = adapter.metadata_snapshot()
-    assert len(found) == MAX_RECORDS + 1  # one past the cap: the caller can tell the library is bigger than what it reads
