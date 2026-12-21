@@ -27,12 +27,12 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
 | Product and experience | 42 | 29 | 0 | 0 | 9 | 4 |
-| Quality and reliability | 35 | 22 | 0 | 9 | 2 | 2 |
+| Quality and reliability | 35 | 22 | 0 | 8 | 3 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **159** | **1** | **12** | **33** | **6** |
+| **All** | **211** | **159** | **1** | **11** | **34** | **6** |
 
 In scope (excluding Dropped): **205**. Built: **159** of 205.
 <!-- counts:end -->
@@ -262,7 +262,7 @@ In scope (excluding Dropped): **205**. Built: **159** of 205.
 | PRD-Q14 | Quality and reliability | Design for about 26,000 email items and 1,400 documents; benchmark on-demand lookups cold and warm, with no up-front scan. | PRD §6.1 | Not built |  | Only measured on synthetic data here (SRC-06). |
 | PRD-Q15 | Quality and reliability | Voice latency and quality are measured on the target hardware before voice becomes a foundation gate. | PRD §6.1 | Not built |  |  |
 | UC-034 | Quality and reliability | VoiceOver, keyboard-only, dictation, large text, contrast and reduced-motion paths stay usable. | Use cases (use-case register) | Not built |  |  |
-| UC-L22 | Quality and reliability | The original language, names and units are kept, and retrieval and answer quality are measured per language. | Use cases (use-case register) | Not built |  |  |
+| UC-L22 | Quality and reliability | The original language, names and units are kept, and retrieval and answer quality are measured per language. | Use cases (use-case register) | Blocked | `core/tests/test_evals.py`; `core/tests/test_evidence_answer.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/frozen_evals.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | The original language, names and units are kept: offsets are Unicode characters in every language, a Dutch-English document is found and cited from either language, decimal-comma figures are checked exactly, and health units are never converted; retrieval quality is measured per language on the frozen synthetic set. 14 passed (21 Dec 2026, same run as PRD-Q07). Blocked: answer quality per language needs the chosen local model run through the frozen set on the owner's machine; nothing else is missing. |
 | UC-008 | Quality and reliability | Continue a prior task by restoring durable state and resuming without duplicate side effects. | Use cases (use-case register) | Not built |  |  |
 | UC-009 | Quality and reliability | Interrupt or cancel work at a safe boundary and report completed and remaining work. | Use cases (use-case register) | Built |`core/tests/test_orchestrator.py` code: `core/src/atlas_core/orchestrator.py`| Cancel is honoured while an executor runs and before a dependent starts: `test_cancellation_and_the_deadline_stop_the_work_and_say_so`, `test_a_blocked_executor_cannot_hold_the_run_past_its_deadline_or_the_owners_cancel`. The report gives each task's state (completed, cancelled, skipped). Runs: test_orchestrator.py 32 passed; `pytest tests -k cancel` 53 passed. |
 | UC-012 | Quality and reliability | A long background task shows acknowledgement, progress, a supportable ETA, cancellation and a final result. | Use cases (use-case register) | Not built |  |  |
