@@ -29,7 +29,7 @@ class MacSpeechUnavailable(RuntimeError):
 
 def _framework() -> ModuleType:  # pragma: no cover - imports Apple's framework; only on a Mac with pyobjc installed
     try:
-        import Speech  # type: ignore[import-not-found]
+        import Speech
     except ImportError as error:
         raise MacSpeechUnavailable("speech_framework_missing") from error
     return Speech
@@ -45,7 +45,7 @@ class MacSpeechRecogniser:
     def _make_recogniser(self, locale: str) -> Any:
         cls = self._framework.SFSpeechRecognizer
         try:
-            from Foundation import NSLocale  # type: ignore[import-not-found]
+            from Foundation import NSLocale
         except ImportError as error:
             raise MacSpeechUnavailable("speech_framework_missing") from error
         return cls.alloc().initWithLocale_(NSLocale.localeWithLocaleIdentifier_(locale))
@@ -81,7 +81,7 @@ class MacSpeechRecogniser:
                 path.unlink()
 
     def _recognise(self, path: Path) -> list[dict[str, Any]]:
-        from Foundation import NSURL  # type: ignore[import-not-found]
+        from Foundation import NSURL
 
         request = self._framework.SFSpeechURLRecognitionRequest.alloc().initWithURL_(NSURL.fileURLWithPath_(str(path)))
         request.setRequiresOnDeviceRecognition_(True)

@@ -28,7 +28,7 @@ class ScreenTextUnavailable(RuntimeError):
 
 def _vision() -> ModuleType:  # pragma: no cover - imports Apple's framework; only on a Mac with pyobjc installed
     try:
-        import Vision  # type: ignore[import-not-found]
+        import Vision
     except ImportError as error:
         raise ScreenTextUnavailable("vision_framework_missing") from error
     return Vision
@@ -76,6 +76,6 @@ class MacScreenText:
 
 
 def _file_url(path: Path) -> Any:  # pragma: no cover - Foundation bridge; only on a Mac
-    from Foundation import NSURL  # type: ignore[import-not-found]
+    from Foundation import NSURL
 
     return NSURL.fileURLWithPath_(str(path))
