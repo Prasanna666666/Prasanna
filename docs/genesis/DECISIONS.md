@@ -405,5 +405,5 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Health, Finance and Travel stores: no app-level encryption (21 Dec 2026)
 - Owner decision: the local Health, Finance and Travel records do not need app-level encryption. The Mac's disk encryption is the protection, and everything stays on this computer.
-- Effect: PRD-O02 is amended and marked Partly built. The keyed-store code is still there. Converting the existing encrypted stores to plain local files needs a run on the owner's Mac, because the keys are in the Mac's Keychain.
+- Effect: PRD-O02 is amended and marked Built (21 Dec 2026). The website reads plain local files; the one-time export of the existing encrypted stores runs on the owner's Mac, because the keys are in the Mac's Keychain. That run is the owner's step, not a gap in the feature.
 
