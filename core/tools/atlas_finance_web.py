@@ -15,7 +15,12 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]
 
-NOT_CONNECTED = empty_state("Finance is not connected", "Start the Core with a finance source and sign this website in as its owner.", "/home", "Back to home")
+NOT_CONNECTED = empty_state(
+    "Finance is not connected",
+    "Export your finance records on your Mac, then start the site with the records folder (see the README).",
+    "/home",
+    "Back to home",
+)
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
 _SECTIONS = (
     ("planned_bills", "Planned bills"),
@@ -43,7 +48,7 @@ def finance_page(summary: dict[str, Any] | None) -> bytes:
     else:
         state = _STATES.get(summary.get("state", ""), "Unknown")
         parts = [
-            f"<p>{_text(state)}. Currency: {_text(summary.get('currency', ''))}. Transactions: {_text(summary.get('transaction_count', 0))}. Figures are computed by the Core.</p>"
+            f"<p>{_text(state)}. Currency: {_text(summary.get('currency', ''))}. Transactions: {_text(summary.get('transaction_count', 0))}. Figures are computed by code on this computer.</p>"
         ]
         for key, title in _SECTIONS:
             items = summary.get(key)

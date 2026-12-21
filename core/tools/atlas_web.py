@@ -504,6 +504,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
+    parser.add_argument("--records", help="the folder of exported Health and Finance files (plain-records, from scripts/export_local_records.py)")
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
     options = parser.parse_args()
@@ -517,10 +518,8 @@ def main() -> int:
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
-    local_service = atlas_local_records.open_service(docs)  # None until the owner's store can be opened on this computer
-    if local_service is not None:
-        local = atlas_local_records.LocalRecords(local_service)
-        site.core_fetch, site.core_post = local.fetch, local.post
+    local = atlas_local_records.open_exports(Path(options.records).resolve() if options.records else None)
+    site.core_fetch, site.core_post = local.fetch, local.post  # Health and Finance: from the exported files; Travel: always
     if options.core_socket:
         try:
             link = atlas_core_link.connect(Path(options.core_socket), Path(options.core_key))

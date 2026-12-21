@@ -47,4 +47,6 @@ else
 fi
 echo "Using folder: $DOCS"
 echo "Starting Atlas. Open the link it prints once. Close this window to stop."
-"$ENV/bin/python3" core/tools/atlas_web.py --docs "$DOCS"
+RECORDS_ARG=""
+if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARG="--records $ATLAS_RECORDS_DIR"; fi
+"$ENV/bin/python3" core/tools/atlas_web.py --docs "$DOCS" $RECORDS_ARG

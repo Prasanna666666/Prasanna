@@ -18,8 +18,8 @@ ICON_SEARCH = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"
 DESCRIPTIONS = {
     "/": "Search the passages in your own files",
     "/photos": "Browse, group and find pictures",
-    "/health": "Your owner summary, from the Core",
-    "/finance": "Your summary, from the Core",
+    "/health": "Your owner summary, from your local files",
+    "/finance": "Your summary, from your local files",
     "/travel": "Compare trips and costs",
     "/mail": "Read, search and draft mail",
 }

@@ -16,7 +16,9 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 
-NOT_CONNECTED = empty_state("Health is not connected", "Start the Core with a health source and sign this website in as its owner.", "/home", "Back to home")
+NOT_CONNECTED = empty_state(
+    "Health is not connected", "Export your health records on your Mac, then start the site with the records folder (see the README).", "/home", "Back to home"
+)
 _STATES = {"ready": "Ready", "empty": "No readings yet", "denied": "Not allowed by your health grant"}
 
 
@@ -49,7 +51,7 @@ def health_page(summary: dict[str, Any] | None) -> bytes:
             if rows
             else ""
         )
-        body = f"<p>{_text(state)}. Readings: {_text(summary.get('reading_count', 0))}. Figures are computed by the Core.</p>{table}"
+        body = f"<p>{_text(state)}. Readings: {_text(summary.get('reading_count', 0))}. Figures are computed by code on this computer.</p>{table}"
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Health</title><style>" + _CSS + "</style></head>"

@@ -48,7 +48,7 @@ def test_the_page_shows_the_core_totals_and_escapes_option_names():
 def test_without_a_core_the_page_says_so_and_nothing_is_sent():
     sent = []
     _, reply = compare(None, FORM)
-    assert reply is None and "Travel comparison needs the Core" in travel_page(FORM, None, connected=False).decode()
+    assert reply is None and "Travel comparison is not available" in travel_page(FORM, None, connected=False).decode()
     _, reply = compare(lambda path, body: sent.append(path) or {"status": "other"}, FORM)
     assert reply is None and sent == ["/v1/travel/compare"]  # the request is sent; a reply that is not supplied_quotes_only is refused
 

@@ -24,9 +24,7 @@ DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
 CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
-NOT_CONNECTED = empty_state(
-    "Travel comparison needs the Core", "Start the Core and sign this website in as its owner to compare trips.", "/home", "Back to home", PLUG
-)
+NOT_CONNECTED = empty_state("Travel comparison is not available", "The comparison runs on this computer; it could not start.", "/home", "Back to home", PLUG)
 
 
 def _text(value: object) -> str:
@@ -119,7 +117,7 @@ def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected
             for o in result.get("options", [])
         )
         body = (
-            f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by the Core from the amounts you entered.</p>"
+            f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by code on this computer from the amounts you entered.</p>"
             f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>" + _form(values)
         )
     html = (
