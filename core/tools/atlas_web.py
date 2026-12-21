@@ -34,6 +34,7 @@ import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
+import atlas_voice_web as voice_web  # noqa: E402
 from atlas_index import (  # noqa: E402
     LabelError,
     ScanJob,
@@ -61,6 +62,8 @@ from atlas_core.macos import KeychainError  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
 from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
 from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
+from atlas_core.speech import SpeechInput  # noqa: E402
+from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
@@ -88,6 +91,7 @@ class Site:
         self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
+        self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
@@ -400,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
         values, result = travel_web.compare(self.site.core_post, {key: str(value) for key, value in form.items()})
         self._send(200, travel_web.travel_page(values, result, connected=self.site.core_post is not None))
 
-    def _get(self) -> None:  # noqa: PLR0911, PLR0912  (one return per route; each is a refusal or a page)
+    def _get(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -422,6 +426,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, mail_web.search_page(self.site.mail, query))
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
+        if parts.path == "/voice":
+            return self._send(200, voice_web.voice_page(self.site.speech))
         if parts.path == "/mail/gmail":
             return self._send(200, mail_gmail_web.search_page(self.site.mail_connect, query))
         if parts.path == "/mail/gmail/read":
@@ -448,6 +454,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.mail_post(parts.path)
         if parts.path == "/mail/connect":
             return self._mail_connect_post()
+        if parts.path == "/voice/listen":
+            return self._voice_listen()
+        if parts.path == "/voice/review":
+            status, answer = voice_web.review(self.site.speech, read_form(self))
+            return self._send(status, voice_web.read_json((status, answer)), "application/json")
         if parts.path == "/travel/compare":
             return self._travel_post()
         if parts.path != "/upload":
@@ -463,6 +474,13 @@ class Handler(BaseHTTPRequestHandler):
         except FileExistsError:
             return self._send(409, b"A document with this name is already in your folder. Nothing was changed; rename the file to add it.", "text/plain")
         self._send(200, b"ok", "text/plain")
+
+    def _voice_listen(self) -> None:
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length <= 0 or length > voice_web.MAX_AUDIO_BYTES:
+            return self._send(413, voice_web.read_json((413, {"status": "type_instead", "code": "audio_too_long"})), "application/json")
+        status, answer = voice_web.listen(self.site.speech, self.rfile.read(length))
+        self._send(status, voice_web.read_json((status, answer)), "application/json")
 
     def _mail_connect_post(self) -> None:
         try:
@@ -505,6 +523,17 @@ class Handler(BaseHTTPRequestHandler):
         back("Label saved." if form.get("action") == "add" else "Label removed.")
 
 
+def _mac_speech() -> SpeechInput | None:
+    """The Mac's on-device recogniser when this computer has one and the owner has allowed speech recognition; otherwise None (typing only)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        recogniser = MacSpeechRecogniser()
+    except Exception:  # noqa: BLE001 - no framework or no permission means typing only; nothing is shown
+        return None
+    return SpeechInput(recogniser) if recogniser.on_device else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
@@ -518,6 +547,7 @@ def main() -> int:
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index)
+    site.speech = _mac_speech()
     site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch()))
     try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
