@@ -104,3 +104,21 @@ def test_the_store_is_encrypted_on_disk(tmp_path, folder):
     idx.run()
     idx.close()
     assert b"CREATE TABLE" not in (tmp_path / "photos.db").read_bytes()
+
+
+def test_an_unchanged_folder_writes_nothing_on_the_next_run(tmp_path, folder):
+    idx = index(tmp_path, folder)
+    idx.run()
+    assert idx.run() == {"indexed": 0, "removed": 0}
+    make(folder, "c.png", 1_700_000_300)
+    assert idx.run() == {"indexed": 1, "removed": 0}
+    idx.close()
+
+
+def test_a_changed_file_is_rewritten_and_its_old_row_replaced(tmp_path, folder):
+    idx = index(tmp_path, folder)
+    idx.run()
+    make(folder, "a.jpg", 1_700_005_000)
+    assert idx.run() == {"indexed": 1, "removed": 0}
+    assert idx.coverage()["total"] == 2
+    idx.close()

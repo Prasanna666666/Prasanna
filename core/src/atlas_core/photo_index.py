@@ -54,25 +54,32 @@ class PhotoIndex:
         self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
     def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
-        """Rebuild the rows from the folder, if the owner's grant is current. Nothing is read without it."""
+        """Bring the rows up to date with the folder, if the owner's grant is current. Unchanged photos are kept as they are;
+        only new or changed photos are written, and photos no longer in the folder are removed. Nothing is read without a grant."""
         if not self._access.permitted(self.source_type):
             return {}
-        rows = []
+        current = {}
         for record in read_folder(self._folder):
             kind, taken = record.fields["kind"], record.fields["taken"]
             version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
-            rows.append((record.record_id, kind, taken, version, _epoch(taken)))
+            current[record.record_id] = (kind, taken, version, _epoch(taken))
         with self._lock:
+            known = dict(self._conn.execute("SELECT id, version FROM photos").fetchall())
+            changed = [(i, *v) for i, v in current.items() if known.get(i) != v[2]]
+            gone = [(i,) for i in known if i not in current]
+            if not changed and not gone:
+                self._set_meta("scan_state", "done")
+                return {"indexed": 0, "removed": 0}
             self._conn.execute("BEGIN")
             try:
-                self._conn.execute("DELETE FROM photos")
-                self._conn.executemany("INSERT INTO photos (id, kind, taken, version, epoch) VALUES (?, ?, ?, ?, ?)", rows)
+                self._conn.executemany("INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch) VALUES (?, ?, ?, ?, ?)", changed)
+                self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
                 self._set_meta("scan_state", "done")
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
-        return {"indexed": len(rows)}
+        return {"indexed": len(changed), "removed": len(gone)}
 
     def coverage(self) -> dict[str, Any]:
         with self._lock:
