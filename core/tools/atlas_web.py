@@ -124,7 +124,10 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
     banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas</title><style>" + _CSS + "</style></head><body>" + open_shell("search")
+        "<title>Atlas</title><style>"
+        + _CSS
+        + "</style></head><body>"
+        + open_shell("search")
         + "<h1>Search</h1><p class='lead'>Find the passages in your own documents, with where each one is. No AI model is used.</p>"
         f"{banner}<form method='get' action='/' role='search'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
         " <button type='submit'>Search</button></form>"
@@ -135,7 +138,8 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
         "if(!f){s.textContent='Choose a file first.';return}s.textContent='Adding...';"
         "const r=await fetch('/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});"
         "if(r.ok){location.href='/?added='+encodeURIComponent(f.name)}else{s.textContent='Could not add it: '+(await r.text())}};</script>"
-        + close_shell() + "</body></html>"
+        + close_shell()
+        + "</body></html>"
     )
     return page.encode()
 
@@ -242,8 +246,7 @@ def render_index(site, notice: str = "") -> bytes:
         "<label>File name <input name='file' required placeholder='holiday/beach.jpg'></label> "
         "<label>Label <input name='label' maxlength='40' required placeholder='holiday'></label> "
         "<button name='action' value='add' type='submit'>Add label</button> "
-        "<button name='action' value='remove' type='submit'>Remove label</button></form>"
-        + close_shell() + "</body></html>"
+        "<button name='action' value='remove' type='submit'>Remove label</button></form>" + close_shell() + "</body></html>"
     )
     return page.encode()
 

@@ -30,10 +30,7 @@ PLUG = "M9 2v5M15 2v5M7 7h10v4a5 5 0 0 1-10 0zM12 16v6"
 def empty_state(title: str, text: str, href: str = "", label: str = "", icon: str = INBOX) -> str:
     """A designed empty state: an icon, what is missing, and the one next step. Plain text is escaped; no script."""
     action = f"<a class='btn' href='{escape(href, quote=True)}'>{escape(label)}</a>" if href and label else ""
-    return (
-        f"<div class='empty'><span class='ic'>{_icon(icon)}</span>"
-        f"<strong>{escape(title)}</strong><p>{escape(text)}</p>{action}</div>"
-    )
+    return f"<div class='empty'><span class='ic'>{_icon(icon)}</span><strong>{escape(title)}</strong><p>{escape(text)}</p>{action}</div>"
 
 
 def _links(active: str) -> str:
@@ -63,10 +60,7 @@ def open_shell(active: str) -> str:
 def close_shell() -> str:
     """The end of <main>, the phone bottom bar, the quick-find dialog and the script."""
     items = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in PALETTE_ITEMS)
-    tabs = "".join(
-        f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>"
-        for _key, label, path, icon in SECTIONS[:5]
-    )
+    tabs = "".join(f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in SECTIONS[:5])
     return (
         "</main></div>"
         f"<nav class='tabbar' aria-label='Main, small screens'>{tabs}</nav>"

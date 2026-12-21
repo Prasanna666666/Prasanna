@@ -61,7 +61,12 @@ def home_page(site: Any, notice: str = "") -> bytes:
         f"<div class='stat'><b>{len(recent_items)}</b><span>recently added</span></div>"
         "<div class='stat'><b>On</b><span>local only, no outside model</span></div></div>"
         f"<h2>Sections</h2><div class='tiles'>{tiles}</div>"
-        f"<h2>Recently added</h2>" + (f"<ul class='list'>{added}</ul>" if added else empty_state("Nothing added yet", "Add a document from Documents and it will show here.", "/", "Go to Documents"))
+        f"<h2>Recently added</h2>"
+        + (
+            f"<ul class='list'>{added}</ul>"
+            if added
+            else empty_state("Nothing added yet", "Add a document from Documents and it will show here.", "/", "Go to Documents")
+        )
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

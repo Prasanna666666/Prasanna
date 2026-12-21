@@ -23,7 +23,9 @@ MIN_OPTIONS = 2
 DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
-NOT_CONNECTED = empty_state("Travel comparison needs the Core", "Start the Core and sign this website in as its owner to compare trips.", "/home", "Back to home", PLUG)
+NOT_CONNECTED = empty_state(
+    "Travel comparison needs the Core", "Start the Core and sign this website in as its owner to compare trips.", "/home", "Back to home", PLUG
+)
 
 
 def _text(value: object) -> str:
