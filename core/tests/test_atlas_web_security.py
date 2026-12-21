@@ -1,4 +1,4 @@
-"""Document website security rules (R1, R2, R17 in core/docs/WEB_SEARCH_REQUIREMENTS.md), tested against a real server
+"""Document website security rules (SEC-01 Host, SEC-02 sign-in cookie, DOC-02 safe upload names in docs/REQUIREMENTS.md), tested against a real server
 on 127.0.0.1 with synthetic files only."""
 
 import sys

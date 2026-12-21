@@ -580,8 +580,6 @@ def test_malformed_schedule_storage_cannot_enable_briefings_or_crash_startup(tmp
 
 
 def test_inventory_deadlines_are_distinct_local_dates_and_do_not_guess_a_clock_time():
-    from zoneinfo import ZoneInfo
-
     from atlas_core.briefing import upcoming_sections
 
     zone = ZoneInfo("Europe/Amsterdam")
@@ -802,8 +800,6 @@ def test_an_owner_pause_blocks_late_local_notifications(tmp_path):
     ],
 )
 def test_invalid_saved_watch_configuration_pauses_and_discloses_no_next_run(tmp_path, setting):
-    import json
-
     state = {"documents": {"paused": False, "cadence_minutes": 30, "daily_budget": 4} | setting}
     (tmp_path / "watchers.json").write_text(json.dumps(state), encoding="utf-8")
     clock, access, offered = Clock(), Access(), []
@@ -1057,8 +1053,6 @@ def test_an_attention_list_over_the_briefing_cap_says_how_many_were_left_out_nev
 
 
 def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_failing_the_core(tmp_path):  # AUDIT-29
-    from atlas_core.watchers import NotificationCenter
-
     for damaged in ({"seen": 1}, {"off": 5}, {"seen": None}, {"items": "x", "held": {"a": 1}}):
         path = tmp_path / "notifications.json"
         path.write_text(json.dumps(damaged))
@@ -1068,8 +1062,6 @@ def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_fai
 
 
 def test_a_saved_poll_time_in_the_future_does_not_stall_the_watcher(tmp_path):  # AUDIT-30
-    from atlas_core.source_watch import SourceWatchers
-
     now = datetime(2026, 12, 21, 9, tzinfo=UTC)
     (tmp_path / "watchers.json").write_text(
         json.dumps({"documents": {"paused": False, "last_poll_at": (now + timedelta(days=200)).isoformat(), "day": now.date().isoformat(), "polls_today": 1}})

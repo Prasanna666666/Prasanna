@@ -1183,8 +1183,6 @@ def test_permission_or_approval_expiry_during_intent_write_never_starts_the_acti
 
 
 def test_automatic_workflow_compensation_cannot_act_after_owner_is_revoked(monkeypatch):
-    from atlas_core.actions import ActionGateway, ActionSpec, run_workflow
-
     gateway = ActionGateway()
     committed, reversed_calls = [], []
     active = True
@@ -1229,8 +1227,6 @@ def test_any_change_after_preview_invalidates_the_approval_not_only_the_recipien
 
 def test_an_action_with_several_effects_reports_its_most_severe_category():
     # Audit finding 1 (21 Dec): the category was the lowest of the action's categories, so spend plus irreversible reported as 2.
-    from atlas_core.actions import ActionSpec
-
     spec = ActionSpec("shop.clear_and_buy", frozenset({"spend", "local_irreversible"}), lambda p: {"ok": True})
     assert spec.category == 3
     assert ActionSpec("shop.buy", frozenset({"spend"}), lambda p: {"ok": True}).category == 2

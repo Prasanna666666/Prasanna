@@ -1,4 +1,4 @@
-"""Direct folder search (docs/WEB_SEARCH_REQUIREMENTS.md). Synthetic data only."""
+"""Direct folder search (docs/REQUIREMENTS.md rows SRC-01, SRC-03, SRC-04). Synthetic data only."""
 
 from __future__ import annotations
 

@@ -189,8 +189,6 @@ def test_many_tasks_run_in_bounded_time_with_bounded_workers():
 
 def test_a_blocked_executor_cannot_hold_the_run_past_its_deadline_or_the_owners_cancel():
     """ATLAS-ORCH-021: per-task and total budgets and cancellation are enforced while an executor is running, not only before it starts; a dependent never starts after expiry or cancel."""
-    import time
-
     release, started = threading.Event(), []
 
     def blocked(ctx):

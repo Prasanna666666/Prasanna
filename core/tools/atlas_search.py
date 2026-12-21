@@ -1,4 +1,4 @@
-"""Direct search of a folder of text files. No index, no cache: each search reads the files (requirements: docs/WEB_SEARCH_REQUIREMENTS.md)."""
+"""Direct search of a folder of text files. No index, no cache: each search reads the files (requirements: docs/REQUIREMENTS.md rows SRC-01, SRC-03, SRC-04)."""
 
 from __future__ import annotations
 
