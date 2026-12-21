@@ -1354,3 +1354,32 @@ def test_an_unlimited_proof_reports_no_unlinked_statement(tmp_path):
     source, _, _, _ = _archived_statement_with_members(tmp_path)
     report = migration.preview_legacy_finance(source)
     assert report["unlinked_statements"] == 0
+
+
+def test_a_rejected_refund_does_not_count_against_a_later_valid_refund(tmp_path):
+    """Refunds 1200 (accepted), 900 (over the 2000 purchase, rejected), 700 (accepted: 1200 + 700 = 1900). The rejected 900 must not be added to the total."""
+    source = legacy(
+        tmp_path / "finance.db",
+        [
+            (1, "2026-10-12", 2000, "expense", "shopping", ""),
+            (2, "2026-10-15", 1200, "income", "refund", ""),
+            (3, "2026-10-16", 900, "income", "refund", ""),
+            (4, "2026-10-17", 700, "income", "refund", ""),
+        ],
+    )
+    with sqlite3.connect(source) as conn:
+        conn.execute("ALTER TABLE transactions ADD COLUMN refund_of INTEGER")
+        conn.execute("UPDATE transactions SET refund_of=1 WHERE id in (2,3,4)")
+    assert dry_run(source).skipped == [(3, "unconfirmed_refund")]
+
+
+def test_a_holding_table_without_the_optional_unit_price_column_still_inventories(tmp_path):
+    """The mapper treats price_minor and cost_minor as optional; the SQL route must do the same instead of refusing the whole export."""
+    source = legacy(tmp_path / "finance.db", [(1, "2026-10-12", 500, "expense", "shopping", "")])
+    with sqlite3.connect(source) as conn:
+        conn.execute("CREATE TABLE holdings(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, value_minor INTEGER, units REAL, currency TEXT, as_of TEXT)")
+        conn.execute("INSERT INTO holdings VALUES(1,'Index fund','investment',123456,2.0,'EUR','2026-01-01')")
+    before = inventory(source)
+    assert before.mapped["holdings"].rows == 1 and before.mapped["holdings"].sums[0] == 123456
+    plan = dry_run(source)
+    assert plan.tables["holdings"].sums[0] == 123456

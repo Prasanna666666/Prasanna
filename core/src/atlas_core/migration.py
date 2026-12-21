@@ -1132,7 +1132,9 @@ def _sql_totals(conn: sqlite3.Connection, table: Table) -> Totals:
     """The first route: SQLite's own count and integer SUM over the original rows (never TOTAL, which is a float)."""
     present = {row[1] for row in conn.execute(f'PRAGMA table_info("{table.name}")')}
     # A missing optional legacy column contributes nothing instead of being interpreted as a literal string by SQLite.
-    columns = ", ".join("NULL" if c in ("cost_minor", "vat_minor") and c not in present else f'SUM("{c}")' for c, _ in table.sums)
+    # The mapper treats these columns as optional; a missing one must contribute nothing, as it does in the mapped records.
+    optional = ("cost_minor", "vat_minor", "price_minor")
+    columns = ", ".join("NULL" if c in optional and c not in present else f'SUM("{c}")' for c, _ in table.sums)
     try:
         row = conn.execute(
             f'SELECT count(*), {columns} FROM "{table.name}" WHERE {table.where}'  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
@@ -1217,16 +1219,19 @@ def _check_refund_links(plan: Plan) -> None:
             continue
         target_id = refund.fields["legacy_refund_of"]
         purchase = by_id.get(target_id)
-        amounts[target_id] = amounts.get(target_id, 0) + _field_minor(refund, "amount")
+        amount = _field_minor(refund, "amount")
+        total = amounts.get(target_id, 0) + amount  # only accepted refunds count toward the purchase; a rejected one never does
         if (
             purchase is None
             or purchase.fields["kind"] != "expense"
             or purchase.date > refund.date
             or purchase.fields["currency"] != refund.fields["currency"]
-            or amounts[target_id] > _field_minor(purchase, "amount")
-            or _field_minor(refund, "amount") <= 0
+            or total > _field_minor(purchase, "amount")
+            or amount <= 0
         ):
             plan.skipped.append((int(refund.record_id.removeprefix(ID_PREFIX)), "unconfirmed_refund"))
+        else:
+            amounts[target_id] = total
 
 
 def dry_run(source: Path, key: str | None = None, *, expected_hash: str | None = None) -> Plan:
