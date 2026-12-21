@@ -7,7 +7,7 @@ Status: current. This file supersedes the audit-status statements in `docs/genes
 - Do not merge, mark ready, or claim Stage 3 / Stages 4–8 acceptance. Stage 3 F-11 (sandbox least privilege) stays release-blocking.
 - Mac app dropped (20 Dec 2026). Hosted macOS CI is not a gate.
 
-## Gates (run 21 Dec 2026, on this head)
+## Gates (run 21 Dec 2026, on head `fb93102f`)
 | Gate | Result |
 |---|---|
 | `python3 scripts/code_map.py --check` | exit 0 |
@@ -75,3 +75,34 @@ Responding to the consolidated review and the DSK-02 addendum. Each item lists t
 | Addendum: DSK-02 window binding | Typing passes the approved window to the native call, which raises it and refuses with `window_not_focused` unless it is the front window | `test_typing_is_bound_to_the_approved_window_not_whatever_has_focus`, `test_the_typing_script_checks_the_approved_window_before_it_types` (mocked `osascript`). Residual: a focus change between the check and the keystroke is not excluded |
 
 Not done here: the review's request for a browser-to-signed-Core walkthrough (item 3), and the skill file attached to the review comment, which was not applied.
+
+## Completion report (DELIVERY_PROTOCOL section 4.C)
+
+1. **Summary and rationale.** Documentation and traceability gate added (`scripts/doc_gate.py`, five checks, run in the core and kit CI jobs). Recommended paths taken for the open items (decisions in `DECISIONS.md`, section "Recommended paths applied"). Two gate defects found and fixed: the Mac check matched its own pattern (`f8a67c09`), and a missing vulture was reported as a pass (`fb93102f`). No product behaviour changed in this pass except the approval-category docstring, which states the existing rule.
+2. **Branch, commit, PR, changed paths.** Branch `genesis-stage2-foundation`; head `fb93102f`; PR #8, draft, unmerged, `mergeable_state` unstable. Commits since `7ae1c410`: `306a9461`, `117ade9b`, `6b753d48`, `f8a67c09`, `e5acbfec`, `afe4585d`, `fb93102f`. 45 files changed since `7ae1c410` (348 insertions, 81 deletions).
+3. **Requirement IDs satisfied and deviations.** DSK-02, DOC-02, PRD-Q06, CORE-01 (new row, Built, 59 passed). Legacy IDs cited in code were remapped to current rows (UC-040, UC-L19, SRC-07, SEC-05). Deviation: none recorded. Open decisions are in section 3 of the audit file, not decided here.
+4. **Exact commands, environment, results** (container, Python 3.11 venv, run 21 Dec 2026):
+   - `python3 scripts/doc_gate.py --check`: exit 0; all five checks 0.
+   - `python3 scripts/code_map.py --check`: exit 0.
+   - `python3 scripts/requirements_status.py --check`: exit 0.
+   - `core/tests/test_requirements.py`: 1 passed.
+   - `test_requirements.py`, `test_actions.py`, `test_architecture.py`: 84 passed.
+   - 11 touched test files plus `test_requirements.py`: 355 passed.
+   - `ruff check .`, `ruff format --check .`: pass.
+   - `mypy src` (core): pass.
+   - `requirements_status.py --verify`: see the gates table; result pending at the time of writing.
+5. **CI links and status.** Head `fb93102f`: core (3.11, 3.13), core-failure-paths, security and kit runs queued at the time of writing. Earlier run `6b753d48` failed in `kit` on the Mac self-match; fixed in `f8a67c09`. No pass is claimed for any head in this pass.
+6. **Benchmarks.** None in this pass.
+7. **Security, privacy, migration.** No new data paths. The news catalogue is marked `sources_checked: false`: its publisher URLs were not checked, because the environment's network policy refuses those hosts. Migration: none.
+8. **Known limitations and residual risks.**
+   - Sandbox F-11 (least privilege) stays release-blocking; needs a macOS run outside this repo.
+   - Browser-worker OS confinement open (a legacy ID from the deleted acceptance register; the current row is SEC-04 in `docs/REQUIREMENTS.md`, Blocked. It needs a sandbox profile proven on the platform that runs it.
+   - News stories are not verified against publishers.
+   - CI for `fb93102f` not yet complete.
+9. **Rollback.** Revert the commits listed in item 2 in reverse order. The gate is additive; reverting `6b753d48` removes it from CI.
+10. **Documentation updated.** `docs/REQUIREMENTS.md` (DSK-02, DOC-02, PRD-Q06, CORE-01, and "outside this device" wording), `docs/AUDIT_2026-12-20.md` (hash records and batch entries), `docs/genesis/DECISIONS.md`, `docs/genesis/TARGET_ARCHITECTURE.md` section 11 (stages 3 and 7), `docs/genesis/ADR-G-O12-MAC-DISTRIBUTION.md` (superseded), `CLAUDE.md` (enforcement section and recommended-path rule).
+
+## Readiness to hand over
+
+Ready for review of the documentation and gate work. Not ready for acceptance: CI for the head is queued, `--verify` is pending (see gates table), and F-11 and the browser-worker confinement item (SEC-04) remain open. Do not treat this as Stage 3 acceptance.
+
