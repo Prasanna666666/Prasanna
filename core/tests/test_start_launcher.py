@@ -59,3 +59,52 @@ def test_a_failed_update_prints_one_plain_line_and_the_tests_can_skip_it():
     text = LAUNCHER.read_text()
     assert "git pull --ff-only --quiet 2>/dev/null ||" in text  # git's own error lines are not shown
     assert '[ -z "$ATLAS_NO_UPDATE" ]' in text
+
+
+def _launcher_copy(tmp_path):
+    """A copy of the launcher inside a throwaway repository root, so set-up can never touch the real checkout."""
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "start_atlas.command").write_text(LAUNCHER.read_text(encoding="utf-8"), encoding="utf-8")
+    return root
+
+
+def _run_launcher(root, home, path):
+    env = {**os.environ, "HOME": str(home), "ATLAS_NO_UPDATE": "1", "PATH": path}
+    return subprocess.run(["bash", str(root / "scripts" / "start_atlas.command")], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_an_unmarked_env_folder_is_never_deleted(tmp_path):
+    """Review finding (21 Dec 2026): the set-up must not delete a folder that is not Atlas's."""
+    root = _launcher_copy(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    sentinel = root / ".atlas-venv" / "owner-file.txt"
+    sentinel.parent.mkdir(parents=True)
+    sentinel.write_text("synthetic sentinel", encoding="utf-8")
+    result = _run_launcher(root, home, os.environ["PATH"])
+    assert sentinel.read_text(encoding="utf-8") == "synthetic sentinel"
+    assert "is not Atlas's" in result.stdout
+    assert not (root / ".atlas-venv" / ".atlas-owned").exists()
+
+
+def test_a_broken_marked_env_is_moved_aside_not_deleted_and_nothing_is_switched_over(tmp_path):
+    """A marked but broken set-up is kept under a new name; a failed install never replaces it."""
+    root = _launcher_copy(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    env = root / ".atlas-venv"
+    (env / "bin").mkdir(parents=True)
+    (env / ".atlas-owned").write_text("", encoding="utf-8")
+    (env / "bin" / "python3").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    (env / "bin" / "python3").chmod(0o755)
+    (env / "owner-note.txt").write_text("synthetic sentinel", encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "python3").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    (fake_bin / "python3").chmod(0o755)
+    result = _run_launcher(root, home, f"{fake_bin}:/usr/bin:/bin")
+    kept = list(root.glob(".atlas-venv.broken-*"))
+    assert len(kept) == 1 and (kept[0] / "owner-note.txt").read_text(encoding="utf-8") == "synthetic sentinel"
+    assert not env.exists()
+    assert "Python 3 is needed" in result.stdout
