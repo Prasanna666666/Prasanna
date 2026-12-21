@@ -27,12 +27,12 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
 | Product and experience | 42 | 29 | 0 | 0 | 9 | 4 |
-| Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
+| Quality and reliability | 35 | 20 | 0 | 12 | 1 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **157** | **1** | **16** | **31** | **6** |
+| **All** | **211** | **157** | **1** | **15** | **32** | **6** |
 
 In scope (excluding Dropped): **205**. Built: **157** of 205.
 <!-- counts:end -->
@@ -246,7 +246,7 @@ In scope (excluding Dropped): **205**. Built: **157** of 205.
 
 | ID | Category | Requirement | Source | Status | Evidence | Notes |
 |---|---|---|---|---|---|---|
-| PRD-Q01 | Quality and reliability | Simple questions reach a first useful output in under 2 seconds and a typical answer in under 5 seconds, measured on the target machine. | PRD §6 | Not built |  | Target only; not measured on the target machine. |
+| PRD-Q01 | Quality and reliability | Simple questions reach a first useful output in under 2 seconds and a typical answer in under 5 seconds, measured on the target machine. | PRD §6 | Blocked |  | The ask path is asynchronous and ordinary requests answer inside 0.5 s here (PRD-P02, synthetic). Blocked: the 2 s first-output and 5 s answer targets must be timed on the owner's target machine with the chosen local model; nothing else is missing. |
 | PRD-Q02 | Quality and reliability | No fabricated facts, figures, source references or action outcomes; high-impact answers need deterministic validation or direct evidence. | PRD §6 | Built | `core/tests/test_evidence_answer.py`; `core/tests/test_finance_calc.py`; `core/tests/test_browser_outcome.py` code: `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/evidence.py` | A figure, date or citation that the cited text does not hold is not emitted as verified; a failed citation becomes a plain refusal; an uncited answer is never verified; a browser act whose outcome is not on its page is reported as not verified (test_evidence_answer.py, test_browser_outcome.py). |
 | PRD-Q03 | Quality and reliability | No cloud inference, no silent egress of personal data, explicit connector permissions and data minimisation. | PRD §6 | Built | `core/tests/test_egress.py`, `core/tests/test_designation.py`, `core/tests/test_space_work.py`, `core/tests/test_connectors.py`, `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/egress.py`, `core/src/atlas_core/designation.py`, `core/src/atlas_core/workspace.py` | Egress goes through one gateway and no cloud inference path exists; connector traffic goes only to the owner's address; the public web gates are off by default (WEB-01), so nothing is sent by default. The real Internet is not exercised (WEB-01). |
 | PRD-Q04 | Quality and reliability | Restart-safe jobs, durable state, idempotent retries, explicit partial and failure states, and recoverable migrations. | PRD §6 | Not built |  |  |
