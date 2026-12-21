@@ -121,8 +121,8 @@ def setup(command: list[str], socket_path: Path, key_path: Path, client_factory:
 
 def core_command(python: str, data_dir: Path, socket_path: Path, documents: Path | None = None) -> list[str]:
     command = [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(socket_path)]
-    if documents is not None:  # the Core searches only this folder, as its documents source
-        command += ["--documents-source", f"documents={documents}"]
+    if documents is not None:  # the Core searches and indexes only this folder, as its documents and photos sources
+        command += ["--documents-source", f"documents={documents}", "--photos-source", f"photos={documents}"]
     return command
 
 

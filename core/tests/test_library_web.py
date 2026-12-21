@@ -54,7 +54,8 @@ def test_partial_coverage_is_labelled_and_never_shown_as_complete():
 
 def test_the_launcher_gives_the_core_the_documents_folder(tmp_path):
     command = atlas_core_setup.core_command("python", tmp_path, tmp_path / "core.sock", tmp_path / "Docs")
-    assert command[-2:] == ["--documents-source", f"documents={tmp_path / 'Docs'}"]
+    assert ["--documents-source", f"documents={tmp_path / 'Docs'}"] == command[-4:-2]
+    assert ["--photos-source", f"photos={tmp_path / 'Docs'}"] == command[-2:]
     assert "--documents-source" not in atlas_core_setup.core_command("python", tmp_path, tmp_path / "core.sock")
 
 

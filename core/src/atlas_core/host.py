@@ -9,6 +9,8 @@ Source type names (which folder is "documents", which is "mail") come from the c
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import importlib.util
 import os
 import plistlib
@@ -80,6 +82,7 @@ class HostOptions:
     gmail_desktop_client: str | None = None
     outlook_desktop_client: str | None = None
     allow_metered_x_reads: bool = False
+    photos: tuple[str, Path] | None = None  # (source type name, the photos folder)
 
 
 @dataclass
@@ -427,7 +430,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     manifest, runtime = _model_configuration(data_dir, options, env)
     items = KeychainItems(env.account, env.runner)
     keys, record_key = _read_installed_keys(items, data_dir, env.restore_lock)
-    folders = dict(entry for entry in (options.documents, options.mail) if entry is not None)
+    folders = dict(entry for entry in (options.documents, options.mail, options.photos) if entry is not None)
     web_budget = PublicRequestBudget()
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     anchor_scope = _replacement_anchor_scope(data_dir, keys["designation-store"])
@@ -440,6 +443,9 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         task_key=keys["task-store"],
         designation_key=keys["designation-store"],
         documents_key=keys["documents-index"],
+        photos=options.photos,
+        # the photos key is derived from the documents key, with its own label: no new Keychain item, no restore change
+        photos_key=hmac.new(keys["documents-index"].encode(), b"atlas photos index v1", hashlib.sha256).hexdigest() if options.photos else None,
         mail_key=keys["mail-index"],
         anchor=KeychainAnchor(items, anchor_scope),
         os_permissions=permissions,

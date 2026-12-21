@@ -68,6 +68,7 @@ from .memory import MemoryStore
 from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore
 from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
+from .photo_index import PhotoIndex
 from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
 from .photo_timeline import PhotoPageChanged
 from .photo_timeline import timeline as photos_timeline
@@ -131,6 +132,8 @@ class CoreConfig:
     open_bootstrap: bool = False  # DEVELOPMENT ONLY: accept the first owner with no code (what the first version did); never set it in a real run
     clients: ClientRegistry | None = None  # None: a durable registry in the data folder (the normal case); tests inject one
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, folder)
+    photos: tuple[str, Path] | None = None  # (source type name, the photos folder: metadata index only)
+    photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
     automatic_document_ocr: OCRWorker | None = None  # optional qualified native adapter
     qualified_mail_attachment_review: bool = False  # independently qualified G-O18 package only
@@ -303,6 +306,9 @@ class Core:
                 indexes[name] = DocumentIndex(
                     c.data_dir / "documents.db", c.documents_key, root, name, access=self.access, automatic_ocr=c.automatic_document_ocr
                 )
+            if c.photos is not None and c.photos_key is not None:
+                name, folder = c.photos
+                indexes[name] = PhotoIndex(c.data_dir / "photos.db", c.photos_key, folder, name, access=self.access)
             if c.mailbox is not None:
                 name, adapter = c.mailbox
                 authority = self.mail_attachment_authority
@@ -1382,7 +1388,8 @@ class Core:
         c = self.config
         rules = load_rules()
         held_back = c.require_restore_drill and not drill_passed(c.data_dir, c.clock)
-        self.designation.allow_adapter_types(name for name in c.records if not (held_back and rules.is_restricted(name)))
+        adapters = [*c.records, *([c.photos[0]] if c.photos is not None else [])]
+        self.designation.allow_adapter_types(name for name in adapters if not (held_back and rules.is_restricted(name)))
 
     def _disk_pressure(self, path: Path) -> str:
         total, _used, free = self.config.disk_usage(path)

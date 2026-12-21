@@ -76,6 +76,7 @@ def _options(args: argparse.Namespace) -> HostOptions:
         allow_metered_x_reads=args.allow_metered_x_reads,
         gmail_desktop_client=args.gmail_desktop_client,
         outlook_desktop_client=args.outlook_desktop_client,
+        photos=_source(args.photos_source),
     )
 
 
@@ -176,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         "--documents-source", help="NAME=FOLDER: the folder designated for the documents source type (NAME is a source type of the policy rules)"
     )
     parser.add_argument("--mail-source", help="NAME=FOLDER: the Apple Mail folder for the mail source type")
+    parser.add_argument("--photos-source", help="NAME=FOLDER: the photos folder (metadata index only)")
     parser.add_argument("--manifest-pubkey", help="the installed public key (32 raw bytes) that signed the model manifest")
     parser.add_argument("--update-root", help="the folder that holds the app's own versions (versions/, current, previous)")
     parser.add_argument("--update-pubkey", help="the installed public key (32 raw bytes) that signs releases")

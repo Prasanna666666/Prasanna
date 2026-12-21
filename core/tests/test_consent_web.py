@@ -49,14 +49,14 @@ def test_a_revoked_grant_is_not_counted_as_on():
     assert consent_web.active_sources(None) == set()
 
 
-def test_only_documents_finance_and_health_can_be_turned_on_through_the_link():
+def test_only_documents_finance_health_and_photos_can_be_turned_on_through_the_link():
     client = FakeClient()
     link = link_with(client)
-    assert link.enable("photos", "abcdefgh12345678") is None
     assert link.enable("mail", "abcdefgh12345678") is None
+    assert link.enable("contacts", "abcdefgh12345678") is None
     assert client.calls == []
-    assert link.enable("finance", "abcdefgh12345678") is not None
-    assert link.enable("health", "abcdefgh12345678") is not None
+    for source in ("finance", "health", "photos"):
+        assert link.enable(source, "abcdefgh12345678") is not None
 
 
 def test_a_bad_nonce_is_refused_before_anything_is_sent():

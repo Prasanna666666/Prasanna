@@ -1,0 +1,134 @@
+"""The photos index: the owner's photos folder, metadata only (kind and time), in an encrypted store.
+
+It has the same shape the Core expects from an index (coverage, get, search, fingerprints, run, purge, pause_growth, rebuild_state,
+close), so the shared loops and the revocation purge work on it. Each run rebuilds the rows from the folder in one transaction, so an
+unchanged folder gives the same index and a removed file leaves it. Photo content search is not part of this index (PHO-04 is Blocked).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from kit.db import connect
+
+from .photo_folder import read_folder
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, taken TEXT NOT NULL, version TEXT NOT NULL, epoch REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+@dataclass(frozen=True)
+class PhotoRef:
+    source_id: str
+    version_sha256: str
+
+
+class PhotoIndex:
+    def __init__(self, path: Path, key: str, folder: Path, source_type: str, *, access: Any) -> None:
+        self.source_type = source_type
+        self._folder = folder
+        self._access = access
+        self._lock = threading.RLock()
+        self._conn = connect(path, key)
+        self._conn.isolation_level = None  # explicit transactions only
+        with self._lock:
+            self._conn.executescript(SCHEMA)
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def _meta(self, key: str, default: str = "") -> str:
+        row = self._conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def _set_meta(self, key: str, value: str) -> None:
+        self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+    def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
+        """Rebuild the rows from the folder, if the owner's grant is current. Nothing is read without it."""
+        if not self._access.permitted(self.source_type):
+            return {}
+        rows = []
+        for record in read_folder(self._folder):
+            kind, taken = record.fields["kind"], record.fields["taken"]
+            version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
+            rows.append((record.record_id, kind, taken, version, _epoch(taken)))
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute("DELETE FROM photos")
+                self._conn.executemany("INSERT INTO photos (id, kind, taken, version, epoch) VALUES (?, ?, ?, ?, ?)", rows)
+                self._set_meta("scan_state", "done")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+        return {"indexed": len(rows)}
+
+    def coverage(self) -> dict[str, Any]:
+        with self._lock:
+            total, newest = self._conn.execute("SELECT count(*), max(epoch) FROM photos").fetchone()
+            done = self._meta("scan_state") == "done"
+            paused = self._meta("paused") or None
+        return {
+            "total": total,
+            "searched": total,
+            "pending": 0,
+            "unsupported": 0,
+            "failed": 0,
+            "missing_timestamps": 0,
+            "reasons": {},
+            "failed_reasons": {},
+            "scan_complete": done,
+            "paused": paused,
+            "arrivals_queued": 0,
+            "newest_ts": None if newest is None else float(newest),
+            "complete": done and paused is None,
+        }
+
+    def get(self, source_id: str) -> PhotoRef | None:
+        with self._lock:
+            row = self._conn.execute("SELECT id, version FROM photos WHERE id=?", (source_id,)).fetchone()
+        return None if row is None else PhotoRef(row[0], row[1])
+
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
+        """Photo content search is not part of this index: nothing is returned."""
+        return []
+
+    def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
+        """Watching for changes is not used for photos: the index is rebuilt by run."""
+        return None
+
+    def pause_growth(self, reason: str) -> None:
+        with self._lock:
+            self._set_meta("paused", reason)
+
+    def rebuild_state(self) -> str:
+        return "idle"
+
+    def purge(self) -> None:
+        """Remove everything derived from the folder (on revocation)."""
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute("DELETE FROM photos")
+                self._conn.execute("DELETE FROM meta")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+
+def _epoch(stamp: str) -> float:
+    from datetime import datetime
+
+    return datetime.fromisoformat(stamp).timestamp()
