@@ -42,11 +42,12 @@ def recent(docs: Path, files: list[str]) -> list[str]:
 def _section_css() -> str:
     """Each section's colour sets --c (text and edge) and --glow (a faint wash) on its card. Dark theme values are used on dark surfaces."""
     # The home page is always dark, so it always uses the bright (dark-theme) accents.
-    return "".join(f".home [data-s={k}]{{--c:{dk};--glow:{dk}26}}" for k, (_lt, dk) in SECTION_ACCENTS.items())
+    return "".join(f".home [data-s={k}]{{--c:{dk};--glow:{dk}3a}}" for k, (_lt, dk) in SECTION_ACCENTS.items())
 
 
 HOME_CSS = """
-.home{background:#0d0e12;color:#eceef4;min-height:100dvh;border-radius:0}
+.content:has(.home){background:#0d0e12}
+.home{background:transparent;color:#eceef4;min-height:100dvh}
 .home h1,.home h2,.home strong,.home b{color:#f6f7fb}
 .home p,.home small,.home span.muted{color:#aab0bf}
 .home .hero{position:relative;padding:clamp(2rem,5vw,4rem) 0 2.2rem;overflow:hidden}
@@ -81,7 +82,7 @@ HOME_CSS = """
 .home .head span{font-size:.9rem}
 .home .bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;list-style:none;margin:0;padding:0}
 .home .bento li{display:contents}
-.home .bento a{position:relative;display:flex;flex-direction:column;gap:.75rem;min-height:11.5rem;padding:1.35rem;border-radius:20px;background:#15171e;border:1px solid #23262f;color:#f6f7fb;text-decoration:none;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s ease,background .25s ease}
+.home .bento a{position:relative;display:flex;flex-direction:column;gap:.75rem;min-height:11.5rem;padding:1.35rem;border-radius:20px;background:linear-gradient(165deg,var(--glow) 0%,#15171e 62%);border:1px solid #23262f;color:#f6f7fb;text-decoration:none;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s ease,background .25s ease}
 .home .bento a::before{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:radial-gradient(closest-side,var(--glow),transparent);pointer-events:none}
 .home .bento a:hover,.home .bento a:focus-visible{transform:translateY(-3px);border-color:var(--c);background:#191c25}
 .home .bento .ico{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#0d0e12;border:1px solid #2a2e3a;color:var(--c);position:relative;z-index:1}
