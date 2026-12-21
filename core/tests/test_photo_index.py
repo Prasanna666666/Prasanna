@@ -138,3 +138,33 @@ def test_the_folder_is_not_walked_again_within_the_interval(tmp_path, folder, mo
     idx.request_scan()
     assert idx.run() == {"indexed": 1, "removed": 0}  # an explicit request walks it at once
     idx.close()
+
+
+class RevokedDuringRead:
+    """The grant is current when the run starts, and revoked before the run writes anything."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def permitted(self, source_type):
+        self.calls += 1
+        return self.calls == 1
+
+
+def test_a_revocation_during_the_folder_read_leaves_no_derived_rows(tmp_path, folder):
+    idx = PhotoIndex(tmp_path / "photos.db", KEY, folder, "photos", access=RevokedDuringRead())
+    assert idx.run() == {}
+    assert idx.coverage()["total"] == 0
+    idx.close()
+
+
+def test_purge_after_a_revoked_run_keeps_the_index_empty(tmp_path, folder):
+    access = Access()
+    idx = index(tmp_path, folder, access)
+    idx.run()
+    access.allowed = False
+    idx.purge()
+    idx.request_scan()
+    assert idx.run() == {}  # a later run does not repopulate it
+    assert idx.coverage()["total"] == 0
+    idx.close()

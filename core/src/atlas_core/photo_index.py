@@ -60,20 +60,23 @@ class PhotoIndex:
 
     def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
         """Bring the rows up to date with the folder, if the owner's grant is current. Unchanged photos are kept as they are;
-        only new or changed photos are written, and photos no longer in the folder are removed. Nothing is read without a grant."""
+        only new or changed photos are written, and photos no longer in the folder are removed. The whole run holds the index
+        lock, and the grant is checked again just before anything is written, so a revocation and purge cannot be undone by a run in flight."""
         if not self._access.permitted(self.source_type):
             return {}
         now = time.monotonic()
         if not self._scan_requested and now - self._last_scan < SCAN_INTERVAL_SECONDS:
             return {}  # walked recently: nothing to do until the interval passes or a scan is requested
-        self._scan_requested = False
-        self._last_scan = now
-        current = {}
-        for record in read_folder(self._folder):
-            kind, taken = record.fields["kind"], record.fields["taken"]
-            version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
-            current[record.record_id] = (kind, taken, version, _epoch(taken))
         with self._lock:
+            self._scan_requested = False
+            self._last_scan = now
+            current = {}
+            for record in read_folder(self._folder):
+                kind, taken = record.fields["kind"], record.fields["taken"]
+                version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
+                current[record.record_id] = (kind, taken, version, _epoch(taken))
+            if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
+                return {}
             known = dict(self._conn.execute("SELECT id, version FROM photos").fetchall())
             changed = [(i, *v) for i, v in current.items() if known.get(i) != v[2]]
             gone = [(i,) for i in known if i not in current]
