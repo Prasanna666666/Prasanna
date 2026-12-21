@@ -283,6 +283,8 @@ def run(
         raise MailSearchError("bad_sort")
     parsed = parse_query(query)
     rows = [m for m in messages if _passes(m, filters)]
+    if any(not str(m.get("id") or "").strip() for m in rows):
+        raise MailSearchError("bad_message")  # every message needs an id: the attachment index is keyed by it
     hits: list[dict[str, Any]] = []
     not_searched: list[dict[str, str]] = []
     for message in rows:

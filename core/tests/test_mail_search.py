@@ -153,3 +153,11 @@ def test_an_attachment_cut_at_the_line_cap_is_reported_as_first_lines_only(tmp_p
     out = ms.run(box, "needle", ms.AttachmentIndex(tmp_path / "idx", KEY))
     assert out["hits"] == []  # the cut part is not searched
     assert {"message": "big", "attachment": "long.txt", "reason": "first_lines_only"} in out["not_searched"]
+
+
+def test_a_message_without_an_id_is_refused_with_a_code_not_a_key_error(mailbox):
+    broken = [dict(m) for m in mailbox]
+    del broken[0]["id"]
+    with pytest.raises(ms.MailSearchError) as refused:
+        ms.run(broken, "boiler")
+    assert refused.value.args == ("bad_message",)
