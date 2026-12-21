@@ -421,3 +421,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Consent step for documents (21 Dec 2026)
 - Built: a consent page (/consent) on the website. Documents is turned on through the Core's consent route (POST /v1/consent) with a fresh single-use nonce per request. The website reads the Core's consent state to show what is on.
 - Photos consent is NOT offered yet. The Core refuses a source that needs an adapter (`designation.designable`, photos is `requires_adapter`), and the photos reader is not built. Photos consent follows the photos reader.
+
+## Photos folder reader (21 Dec 2026): built; wiring waits on one decision
+- Built: `core/src/atlas_core/photo_folder.py` reads photo and video metadata from the folder (kind and time from the file's modification time, UTC). Links are not followed and the read is bounded.
+- Not built: wiring it as a Core source. The Core's index for a source is a mailbox-shaped index that needs its own key, and the key names are fixed in the Keychain and restore bundle. Owner decision needed: (a) a new Keychain key for photos, or (b) a key derived from the documents index key with its own label. Recommended: (b), since it needs no Keychain or restore change. Until decided, photos consent stays refused.
