@@ -1,0 +1,104 @@
+"""Speech input (PRD §4.9, PRD-4-21): an on-device recogniser, a transcript the owner reviews before it is used, and a typed fallback.
+
+* **On-device only.** A recogniser must declare `on_device = True`; any other is refused (`not_on_device`). There is no cloud fallback.
+* **Reviewed before use.** What the recogniser heard is a draft (`needs_review`) with its uncertain segments marked. Nothing is asked, sent
+  or acted on from a draft: only `review` (the owner accepts or corrects the text) gives a usable request, labelled `speech_reviewed`.
+* **Typed fallback.** No recogniser, a failed or empty recognition, or audio over the limit gives `type_instead` with a code; the owner
+  types the request and it is used as `typed`.
+* **The audio is never kept.** A draft holds the text and segment confidences only; a used or discarded draft is removed."""
+
+from __future__ import annotations
+
+import secrets
+import threading
+from typing import Any, Protocol
+
+from .errors import CoreError
+
+MAX_AUDIO_BYTES = 20 * 1024 * 1024
+MAX_TEXT_CHARS = 2000
+UNCERTAIN_BELOW = 0.7
+MAX_DRAFTS = 20
+
+
+class Recogniser(Protocol):
+    on_device: bool
+
+    def transcribe(self, audio: bytes) -> list[dict[str, Any]]:
+        """Segments in order, each {"text": str, "confidence": float 0..1}."""
+        ...
+
+
+def _clean(text: Any) -> str:
+    if not isinstance(text, str):
+        raise CoreError("invalid_request")
+    text = " ".join(text.split())
+    if not text or len(text) > MAX_TEXT_CHARS:
+        raise CoreError("invalid_request")
+    return text
+
+
+class SpeechInput:
+    def __init__(self, recogniser: Recogniser | None = None) -> None:
+        self._recogniser = recogniser
+        self._drafts: dict[str, str] = {}
+        self._lock = threading.Lock()
+
+    def listen(self, audio: bytes) -> dict[str, Any]:
+        """Recognise audio into a draft for review, or say to type instead."""
+        recogniser = self._recogniser
+        if recogniser is None:
+            return {"status": "type_instead", "code": "recogniser_unavailable"}
+        if getattr(recogniser, "on_device", False) is not True:
+            return {"status": "type_instead", "code": "not_on_device"}
+        if not isinstance(audio, bytes) or not audio or len(audio) > MAX_AUDIO_BYTES:
+            return {"status": "type_instead", "code": "audio_too_long" if isinstance(audio, bytes) and audio else "no_audio"}
+        try:
+            raw = recogniser.transcribe(audio)
+            segments: list[dict[str, Any]] = [{"text": " ".join(str(s["text"]).split()), "confidence": float(s["confidence"])} for s in raw]
+        except Exception:  # noqa: BLE001 - any recogniser failure falls back to typing; its message is never shown
+            return {"status": "type_instead", "code": "recognition_failed"}
+        segments = [s for s in segments if s["text"] and 0.0 <= s["confidence"] <= 1.0]
+        text = " ".join(s["text"] for s in segments)
+        if not text:
+            return {"status": "type_instead", "code": "nothing_heard"}
+        text = text[:MAX_TEXT_CHARS]
+        draft_id = secrets.token_urlsafe(12)
+        with self._lock:
+            while len(self._drafts) >= MAX_DRAFTS:
+                self._drafts.pop(next(iter(self._drafts)))
+            self._drafts[draft_id] = text
+        uncertain = [i for i, s in enumerate(segments) if s["confidence"] < UNCERTAIN_BELOW]
+        return {"status": "needs_review", "draft_id": draft_id, "text": text, "segments": segments, "uncertain": uncertain}
+
+    def review(self, draft_id: str, text: str | None = None) -> dict[str, Any]:
+        """The owner accepts the draft as heard (text None) or corrects it. Only this makes it usable; the draft is then removed."""
+        with self._lock:
+            heard = self._drafts.pop(draft_id, None)
+        if heard is None:
+            raise CoreError("not_found")
+        final = heard if text is None else _clean(text)
+        return {"text": final, "source": "speech_reviewed", "corrected": final != heard}
+
+    def discard(self, draft_id: str) -> bool:
+        with self._lock:
+            return self._drafts.pop(draft_id, None) is not None
+
+    def pending(self) -> int:
+        with self._lock:
+            return len(self._drafts)
+
+
+def typed(text: str) -> dict[str, Any]:
+    """The typed fallback: always available, used as the owner wrote it."""
+    return {"text": _clean(text), "source": "typed", "corrected": False}
+
+
+def usable(request: dict[str, Any]) -> str:
+    """The text of a request that may be acted on. A draft that was never reviewed is refused."""
+    if request.get("source") not in {"speech_reviewed", "typed"}:
+        raise CoreError("conflict")  # an unreviewed transcript is never acted on
+    return _clean(request.get("text"))
+
+
+__all__ = ["MAX_AUDIO_BYTES", "MAX_TEXT_CHARS", "UNCERTAIN_BELOW", "Recogniser", "SpeechInput", "typed", "usable"]
