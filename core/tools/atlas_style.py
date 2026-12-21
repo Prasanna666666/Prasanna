@@ -133,6 +133,7 @@ ul:has(>li>a)>li>a:hover{border-color:var(--accent);text-decoration:none}
 .result .where{font-size:.82rem;color:var(--muted);margin-bottom:4px;font-weight:600;letter-spacing:.02em}
 .result p{margin:0}
 .empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;border:1px dashed color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:var(--radius);padding:36px 24px;color:var(--muted);background:var(--surface)}
+.content>.empty{min-height:min(62vh,560px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .empty strong{color:var(--ink);font-family:var(--serif);font-size:1.25rem;font-weight:600}
 .empty p{margin:0;max-width:44ch}
 .empty .ic{width:60px;height:60px;border-radius:20px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);margin-bottom:8px}
