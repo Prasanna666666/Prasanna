@@ -26,13 +26,13 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
 | Photos and documents | 14 | 13 | 0 | 0 | 1 | 0 |
-| Product and experience | 42 | 24 | 0 | 9 | 5 | 4 |
+| Product and experience | 42 | 24 | 0 | 8 | 6 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 0 | 1 | 0 |
 | Security and privacy | 11 | 10 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **152** | **1** | **25** | **27** | **6** |
+| **All** | **211** | **152** | **1** | **24** | **28** | **6** |
 
 In scope (excluding Dropped): **205**. Built: **152** of 205.
 <!-- counts:end -->
@@ -215,7 +215,7 @@ In scope (excluding Dropped): **205**. Built: **152** of 205.
 | GH-01 | Actions, connectors and agents | One owner-selected repository's issue metadata, read only: no bodies, comments, writes or URL delegation. | Feature requirement (built and tested here) | Built | `core/tests/test_github_issues.py` code: `core/src/atlas_core/github_issues.py` | Tested on synthetic issue metadata. Added by the 20 Dec traceability audit; the owner may reject it. |
 | PRD-3-03 | Product and experience | Native iOS client with secure access when travelling. | PRD §3 | Blocked |  | Blocked: a native iOS client can only be built and signed on a Mac with Xcode (the Mac app is dropped, 20 Dec 2026). Nothing else is missing. |
 | PRD-3-04 | Product and experience | The Core host is an always-on Mac mini that starts automatically after a normal reboot or update. | PRD §3 | Dropped |  | Depends on the Mac app; dropped with it (owner direction, 20 Dec 2026). |
-| PRD-3-05 | Product and experience | Remote access to the Core uses device enrolment and revocation, authenticated encrypted access and no public database or model ports. | PRD §3 | Not built | `core/tests/test_devices.py`, `core/tests/test_device_reply_proof.py` code: `core/src/atlas_core/devices.py`,, `core/src/atlas_core/reply_proof.py`| The only listeners are loopback bridges (SEC-03). Remote access itself is not built. |
+| PRD-3-05 | Product and experience | Remote access to the Core uses device enrolment and revocation, authenticated encrypted access and no public database or model ports. | PRD §3 | Blocked | `core/tests/test_devices.py`, `core/tests/test_device_reply_proof.py` code: `core/src/atlas_core/devices.py`, `core/src/atlas_core/reply_proof.py`| Device enrolment, revocation and signed reply proofs are built; the only listeners are loopback bridges and the website on 127.0.0.1 (SEC-03). test_devices.py with test_device_reply_proof.py: 14 passed (21 Dec 2026). Blocked: remote access off the local machine needs a deployment target beyond 127.0.0.1, which is an outside input under CLAUDE.md (FINISH BEFORE MORNING); nothing else is missing. |
 | PRD-3-06 | Product and experience | No multi-user operation, no third-party hosted Atlas service and no cloud inference. | PRD §3, §7 | Built | `core/tests/test_app.py`; `core/tests/test_intelligence.py`; `core/tests/test_api.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/api.py`, `core/src/atlas_core/intelligence.py` | Only the owner-only socket serves, and a stopped core listens on nothing (test_app.py); routes are signed for the owner only (test_api.py, test_briefing_watchers.py); the model gateway opens no network connection (test_intelligence.py). There is no multi-user, hosted or cloud-inference path. |
 | PRD-4-00 | Product and experience | Atlas feels like a private home base for one owner's digital life, combining a portal, contextual Spaces, connected knowledge, discovery and services. | PRD §4.0 | Not built |  | Spaces, portal and discovery are not built. |
 | PRD-4-01 | Product and experience | Unified interaction: conversational text, voice, a dashboard, meaningful notifications, an approval queue and a searchable history. | PRD §4.1 | Not built |  | Only a website with search and approvals exists; no dashboard, voice, or history yet. |
