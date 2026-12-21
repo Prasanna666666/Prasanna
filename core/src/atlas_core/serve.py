@@ -68,7 +68,6 @@ def _options(args: argparse.Namespace) -> HostOptions:
         update_root=Path(args.update_root) if args.update_root else None,
         update_pubkey=Path(args.update_pubkey) if args.update_pubkey else None,
         public_search_url=args.public_search_url,
-        hold_apple_sources=args.hold_apple_sources,
         running_release_version=args.running_release_version,
         allow_signed_gguf=args.allow_signed_gguf,
         document_ocr_helper=Path(args.document_ocr_helper) if args.document_ocr_helper else None,
@@ -199,7 +198,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--public-search-url", help="explicit credential-free HTTPS endpoint with exactly one query parameter containing {query}; off by default"
     )
-    parser.add_argument("--hold-apple-sources", action="store_true", help="restore a pending Apple account source hold before starting the Core")
     parser.add_argument("--config-factory", default="host")
     parser.add_argument("--allow-custom-factory", action="store_true")
     return _run_server(parser.parse_args(argv))

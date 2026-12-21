@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any
 
 from .access import OSPermissionProvider, SourceAccess
-from .account_review import AccountReview
 from .actions import APPROVAL_SCHEMA_VERSION, GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
 from .attachment_answer import answer_attachment_question, answer_offline_sample, answer_picked_text, answer_provider_message, compare_provider_and_picked_text
@@ -162,7 +161,6 @@ class CoreConfig:
     )
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
-    account_review_on_start: bool = False  # enforce a previously observed macOS identity change before any source reader can run
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
     notify: Callable[[dict[str, str]], None] | None = (
         None  # the platform's notification centre: given only a content-free payload (a kind and a record id); None keeps notifications in the app only
@@ -329,10 +327,7 @@ class Core:
         self.config, self.clock = c, c.clock
         self.designation = DesignationStore(c.data_dir / "designation.db", c.designation_key, c.clock, anchor=c.anchor)
         self.designation.verify()
-        self.account_review = AccountReview(c.data_dir / "account-review")
-        if c.account_review_on_start:
-            self.account_review.change(True, lambda: False)
-        self.access = SourceAccess(self.designation, c.os_permissions, c.clock, account_review_pending=self.account_review.pending)
+        self.access = SourceAccess(self.designation, c.os_permissions, c.clock)
         self.mail_attachment_authority = self._mail_attachment_authority(c)
         self.indexes = self._build_indexes(c)
         self.designation.allow_configured_sources(self.indexes)
@@ -585,7 +580,6 @@ class Core:
             diagnostics=lambda: status_payload(self, c.disk_usage),
             host_pressure=self._set_host_pressure,
             reconcile_statement=self._reconcile_statement,
-            account_review=self._change_account_review,
             notifications=self.notifications,
             capabilities=self.capabilities,
             selected_attachments=self._mail_attachment_port(),
@@ -599,13 +593,6 @@ class Core:
             memory=self.memory,
             workspace=Workspace(self.tasks, self.service, self.edits, lambda: self.clock().astimezone(c.timezone), self.access.grant_id),
         )
-
-    def _change_account_review(self, hold: bool | None) -> dict[str, bool]:
-        def can_clear() -> bool:
-            active = self.designation.active_grant_ids(self.clock())
-            return not load_rules().account_bound_sources.intersection(active)
-
-        return self.account_review.change(hold, can_clear)
 
     def _import_cricket_archive(self, location: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
         path = Path(location)

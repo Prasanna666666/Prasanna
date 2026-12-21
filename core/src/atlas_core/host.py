@@ -74,7 +74,6 @@ class HostOptions:
     update_root: Path | None = None  # where the app's own versions live (`versions/`, `current`, `previous`); without it the Core offers no update screen
     update_pubkey: Path | None = None  # the installed public key (32 raw bytes) that signs releases
     public_search_url: str | None = None  # explicit credential-free endpoint; no default provider
-    hold_apple_sources: bool = False  # restored Mac account-review hold before background reads
     running_release_version: str | None = None  # bundled app's declared version, to prevent installing older siblings
     allow_signed_gguf: bool = False  # owner-managed local host only; never enabled by the packaged app
     document_ocr_helper: Path | None = None
@@ -484,6 +483,5 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         backups=_backups(data_dir, keys, record_key, items),
         egress=None if search_url is None else EgressGateway(UrllibTransport(), search_url=search_url, lock_search_host=True, budget=web_budget),
         live_network=search_url is not None,
-        account_review_on_start=options.hold_apple_sources,
         web_public_pages=EgressGateway(UrllibTransport(), budget=web_budget),  # no network until the owner explicitly allows a site or requests one page
     )

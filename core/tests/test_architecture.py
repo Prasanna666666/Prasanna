@@ -57,7 +57,6 @@ LAYER = {
     "events": 2,
     "identity": 2,
     "reply_proof": 1,
-    "account_review": 2,
     "policy": 3,
     "gate": 4,
     "evidence": 4,

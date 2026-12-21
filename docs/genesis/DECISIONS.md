@@ -320,3 +320,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## SEC-06 built (21 Dec 2026)
 
 - The website's cache is sealed with a key from the Core's Keychain store (`KeychainItems.secret("website-cache")`), per the owner's choice. Without a key the website fails closed: no label saves, no photo data written. Reason: nothing may be written in clear. Row SEC-06 is Built; the Keychain item is created on the owner's Mac by the existing store code.
+
+## MAC-DROP-01 removal (21 Dec 2026)
+- Removed `core/src/atlas_core/account_review.py`, its wiring in `app.py`, `access.py`, `host.py`, `serve.py` (`--hold-apple-sources`), and the architecture layer entry.
+- The frozen 1.1 route `/v1/consent/account-review` stays in the contract and answers `not_found` (test: `core/tests/test_account_review.py`).
+- Consequence: `SourceAccess.account_held` is now always False. Before, it was False unless the owner set a hold on a Mac, so the default behaviour is unchanged. The account-bound sources (mail, calendar, contacts, notes, photos) are still governed by grants and the policy rules.
+- Owner-visible trade-off: no hold can be set on this build. If the owner wants a hold on account-bound sources without the Mac, that is a new decision, not this one.

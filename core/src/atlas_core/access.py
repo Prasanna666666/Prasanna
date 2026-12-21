@@ -82,18 +82,16 @@ class SourceAccess:
         clock: Callable[[], datetime] | None = None,
         rules: Rules | None = None,
         max_age: timedelta = MAX_EVIDENCE_AGE,
-        *,
-        account_review_pending: Callable[[], bool] = lambda: False,
     ) -> None:
         self._designations, self._provider, self._max_age = designations, provider, max_age
         self._clock = clock or (lambda: datetime.now(UTC))
         resolved_rules = rules or load_rules()
         self._policy = PolicyEngine(self, resolved_rules)
         self._account_sources = resolved_rules.account_bound_sources
-        self._account_review_pending = account_review_pending
 
     def account_held(self, source: str) -> bool:
-        return source in self._account_sources and self._account_review_pending()
+        # The Apple account-review hold was removed with the Mac app (MAC-DROP-01); no hold can be set, so it is never active.
+        return False
 
     # -- the OS side ------------------------------------------------------------------------------------------------------------------------------
     def os_access(self, source_type: str) -> str:
