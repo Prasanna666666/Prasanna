@@ -206,3 +206,17 @@ def test_foreground_recency_bounds_are_recomputed_after_a_background_write(tmp_p
     assert revisions and index._triage_revision == revisions[0] + 1
     assert ranked == brute_force_docs(index, "samequery")
     assert ranked[0]["evidence"]["source_id"] == index._conn.execute("SELECT source_id FROM docs WHERE rel_path='d239.txt'").fetchone()[0]
+
+
+def test_search_hashes_each_document_once_not_once_per_passage(tmp_path, monkeypatch):
+    """Every passage carries the version hash of its document. The document is hashed once per candidate, never once per paragraph."""
+    files = {"long.txt": "\n\n".join(f"paragraph {i} invoice total due" for i in range(300))}
+    index = make_docs(tmp_path, files)
+    build_docs(index)
+    calls: list[str] = []
+    real = documents_module.sha256_text
+    monkeypatch.setattr(documents_module, "sha256_text", lambda text: (calls.append(text), real(text))[1])
+    found = index.search("documents", "invoice total")
+    assert len(found) == RESULT_LIMIT
+    assert len(calls) <= 2, f"the document was hashed {len(calls)} times for 300 paragraphs"
+    assert found == brute_force_docs(index, "invoice total")

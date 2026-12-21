@@ -306,7 +306,7 @@ Snapshot = dict[str, tuple[int, float | None, str]]  # rel_path -> (size, mtime,
 
 class ChangeFeed(Protocol):
     """Where the watcher learns what changed since it last looked: (changes, the feed's own new cursor, whether the listing was cut off). The portable feed
-    lists the folder and compares it with the stored snapshot; a platform event stream (FSEvents on macOS, with its event id as the cursor) can stand behind
+    lists the folder and compares it with the stored snapshot; a platform event stream (with its own event id as the cursor) can stand behind
     the same interface. Every feed reads names, sizes and times only, through the guarded scanner."""
 
     def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]: ...
@@ -677,9 +677,10 @@ class IndexStore:
 
 
 class DocumentIndex(IndexStore):
-    result_limit = RESULT_LIMIT  # PRD-Q09: a search returns at most this many passages; the retrieval reports when it hit the limit
     """The encrypted, restart-safe index of one designated folder. Every document's state change (and its text) commits as ONE transaction, so a crash leaves each document
     either as it was or fully in its new state; re-running any step is harmless (same bytes -> same result)."""
+
+    result_limit = RESULT_LIMIT  # PRD-Q09: a search returns at most this many passages; the retrieval reports when it hit the limit
 
     def __init__(  # noqa: PLR0913 - explicit independent source, storage, policy and optional OCR provider
         self,
@@ -1613,20 +1614,21 @@ class DocumentIndex(IndexStore):
 
     def _block_passages(self, row: Any) -> Iterator[dict[str, Any]]:
         pages = json.loads(row["pages"] or "[]")
+        version = sha256_text(row["text"])  # one hash per document, shared by all its passages
         for number, (start, end) in enumerate(json.loads(row["blocks"])):
-            yield self._passage(row, number, start, end, bisect.bisect_right(pages, start) if pages else None)
+            yield self._passage(row, number, start, end, bisect.bisect_right(pages, start) if pages else None, version=version)
 
     def _indexed(self) -> Iterator[Any]:
         with self._lock:
             rows = self._conn.execute(f"SELECT * FROM docs WHERE {_SEARCHABLE} ORDER BY (mtime IS NULL), mtime DESC, rel_path").fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         return iter(rows)
 
-    def _passage(self, row: Any, number: int, start: int, end: int, page: int | None = None) -> dict[str, Any]:
-        """One exact passage: a PDF page, a Word paragraph, a delimited record, or another text block."""
+    def _passage(self, row: Any, number: int, start: int, end: int, page: int | None = None, *, version: str | None = None) -> dict[str, Any]:
+        """One exact passage: a PDF page, a Word paragraph, a delimited record, or another text block. `version` is the document's text hash when the caller has it already."""
         evidence = {
             "source_id": row["source_id"],
             "source_type": self.source_type,
-            "version_sha256": sha256_text(row["text"]),
+            "version_sha256": version if version is not None else sha256_text(row["text"]),
             "locator": {"kind": "page", "page": page} if page is not None else {"kind": "block", "block": number},
             "span": {"start": start, "end": end},
         }
