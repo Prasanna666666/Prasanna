@@ -129,8 +129,8 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
         + "</style></head><body>"
         + open_shell("search")
         + "<h1>Search</h1><p class='lead'>Find the passages in your own documents, with where each one is. No AI model is used.</p>"
-        f"{banner}<form method='get' action='/' role='search'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
-        " <button type='submit'>Search</button></form>"
+        f"{banner}<search><form method='get' action='/' role='search'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
+        " <button type='submit'>Search</button></form></search>"
         f"{shown}<h2>Your documents</h2><ul class='list'>{files}</ul>"
         "<h2>Add a document</h2><div class='card'><p><small>Text, Markdown, PDF or Word, up to 20 MB.</small></p>"
         "<input type='file' id='f' accept='.txt,.md,.pdf,.docx' aria-label='Choose a document'> <button id='u'>Add</button> <span id='s' role='status'></span></div>"

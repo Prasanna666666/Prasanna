@@ -44,7 +44,7 @@ def _links(active: str) -> str:
 def open_shell(active: str) -> str:
     """Everything before the page's own content: the sidebar, the top bar and the opening of <main>."""
     return (
-        "<div class='app'>"
+        f"<div class='app' data-section='{escape(active)}'>"
         "<aside class='side' aria-label='Sections'>"
         "<a class='brand' href='/home' aria-label='Atlas home'><span class='mark' aria-hidden='true'>A</span><span>Atlas</span></a>"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
@@ -53,7 +53,7 @@ def open_shell(active: str) -> str:
         "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button>"
         "<p class='local'>Everything here stays on this computer.</p>"
         "</div></aside>"
-        "<main class='content' id='main'>"
+        f"<main class='content' id='main' data-eyebrow='{escape({k: name for k, name, _p, _i in SECTIONS}.get(active, 'Atlas'))}'>"
     )
 
 
