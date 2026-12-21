@@ -16,7 +16,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import threading
 from collections.abc import Callable
@@ -61,9 +60,8 @@ class CoreIdentity:
             self._key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(path.read_text()))
         else:
             self._key = Ed25519PrivateKey.from_private_bytes(secrets.token_bytes(32))
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as handle:
-                handle.write(base64.b64encode(self._key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())).decode())
+            # Audit finding (devices.py nit): written durably, so a crash cannot leave an empty key file that stops every later start.
+            write_durably(path, base64.b64encode(self._key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())).decode())
 
     @property
     def fingerprint(self) -> str:

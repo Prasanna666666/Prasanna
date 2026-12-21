@@ -244,3 +244,22 @@ def test_repeating_a_revocation_does_not_rewrite_its_original_time(rig):
     rig.now[0] += timedelta(days=1)
     rig.directory.revoke("owner-mac-0001", "iphone-0001")
     assert initial is not None and rig.directory.devices()[0]["revoked_at"] == initial
+
+
+def test_a_new_core_identity_key_is_written_durably_and_reloads(tmp_path, monkeypatch):
+    # Audit nit (devices.py): the identity key is written through write_durably (fsync of the file and its folder), so a crash cannot leave an empty key file.
+    import atlas_core.devices as devices
+
+    calls = []
+    real = devices.write_durably
+
+    def spy(path, text):
+        calls.append(path)
+        return real(path, text)
+
+    monkeypatch.setattr(devices, "write_durably", spy)
+    path = tmp_path / "identity.key"
+    first = CoreIdentity(path)
+    assert calls == [path]
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert CoreIdentity(path).fingerprint == first.fingerprint

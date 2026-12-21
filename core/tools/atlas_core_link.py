@@ -29,14 +29,17 @@ class LinkError(Exception):
 
 
 def load_owner_key(path: Path) -> Ed25519PrivateKey:
-    """The owner's Ed25519 seed (32 raw bytes). Refused unless it is a regular file, not a link, owned by this user, and private (no group or other access)."""
+    """The owner's Ed25519 seed (32 raw bytes). Opened without following links, then checked on the open file itself: a regular file, owned by this user, private (no group or other access)."""
+    refused = "The key file cannot be read, or it is not a private file (mode 600) that you own."
     try:
-        info = os.lstat(path)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise LinkError("The key file must be a private file (mode 600) that you own, and not a link.")
-        seed = path.read_bytes()
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
-        raise LinkError("The key file cannot be read.") from None
+        raise LinkError(refused) from None
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise LinkError(refused)
+        seed = handle.read(SEED_BYTES + 1)
     if len(seed) != SEED_BYTES:
         raise LinkError("The key file has the wrong length.")
     return Ed25519PrivateKey.from_private_bytes(seed)
