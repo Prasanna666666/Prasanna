@@ -106,6 +106,10 @@ LAYER = {
     "health_calc": 4,
     "health_export": 4,
     "photo_timeline": 4,
+    "photo_folder": 4,  # metadata reader for the photos folder; uses the records layer
+    "photo_index": 4,  # encrypted, metadata-only photos index; uses the photos reader
+    "screen_text_mac": 1,  # standard library only (the macOS text capture is injected)
+    "speech_mac": 1,  # standard library only (the macOS recogniser is injected)
     "migration": 4,
     "legacy_statement_links": 4,  # private offline membership proof shared with Finance arithmetic
     "legacy_vault": 4,  # offline vault uses the existing migration and backup primitives

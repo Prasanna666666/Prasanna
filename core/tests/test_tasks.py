@@ -185,6 +185,7 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
         "documents.py",
         "mail.py",
         "memory.py",  # the owner's governed memory: its own new file (memory.db) and key
+        "photo_index.py",  # the photos index: its own encrypted store (photos.db), keyed from the documents key
         "recordstore.py",
         "tasks.py",
     ]
