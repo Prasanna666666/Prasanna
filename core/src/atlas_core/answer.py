@@ -27,18 +27,6 @@ STOPPED_TEXT = "The task was stopped because permission to one or more sources c
 NO_EVIDENCE_TEXT = "No usable source was found for this question, so no answer was produced."
 DENIED_TEXT = "Nothing was searched: Atlas is not allowed to search the kinds of source that were asked for."
 # UC-L02: the denied answer says in plain words which source was not searched and why, from fixed text only (never a source's content).
-_SOURCE_WORDS = {
-    "documents": "your documents",
-    "mail": "your mail",
-    "calendar": "your calendar",
-    "notes": "your notes",
-    "finance": "your finance records",
-    "health": "your health records",
-    "photos": "your photos",
-    "contacts": "your contacts",
-    "reminders": "your reminders",
-    "messages": "your messages",
-}
 _REASON_WORDS = {
     "no_grant": "you have not allowed Atlas to search {s} yet",
     "grant_expired": "your permission to search {s} has expired",
@@ -54,7 +42,8 @@ def denied_text(not_searched: Sequence[dict[str, str]]) -> str:
     """The plain-language denied answer: one clause per source not searched, then how to allow one."""
     clauses = []
     for item in not_searched:
-        words = _SOURCE_WORDS.get(item.get("source_type", ""), "that source")
+        entry = load_rules().raw["source_types"].get(item.get("source_type", ""), {})
+        words = str(entry.get("label") or "that source")  # the plain name is policy data (policy-rules.json), not code
         clause = _REASON_WORDS.get(item.get("reason_code", ""), "Atlas is not allowed to search {s}").format(s=words)
         if clause not in clauses:
             clauses.append(clause)

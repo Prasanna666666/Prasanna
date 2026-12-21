@@ -8,35 +8,44 @@
   ],
   "source_types": {
     "documents": {
+      "label": "your documents",
       "sensitivity": "medium"
     },
     "mail": {
+      "label": "your mail",
       "sensitivity": "high"
     },
     "mail_attachment": {
+      "label": "your mail attachments",
       "sensitivity": "high"
     },
     "finance": {
+      "label": "your finance records",
       "sensitivity": "restricted",
       "requires_adapter": true
     },
     "health": {
+      "label": "your health records",
       "sensitivity": "restricted",
       "requires_adapter": true
     },
     "calendar": {
+      "label": "your calendar",
       "sensitivity": "medium",
       "requires_adapter": true
     },
     "contacts": {
+      "label": "your contacts",
       "sensitivity": "high",
       "requires_adapter": true
     },
     "notes": {
+      "label": "your notes",
       "sensitivity": "medium",
       "requires_adapter": true
     },
     "photos": {
+      "label": "your photos",
       "sensitivity": "high",
       "requires_adapter": true
     }
