@@ -273,3 +273,7 @@ Decided by the routine implementation owner within delegated authority, for trac
 - `desktop.click` and `desktop.type` are Action Gateway actions declared `local_irreversible` (PRD 4.4 category 3): each needs the owner's approval for its exact payload, once. Reason: a click or keystroke in another app has no reliable undo; the safest option that keeps every gate was taken.
 - The window is looked up again before the step runs; a closed window means the step is not run. Text is capped at 500 characters; control characters are refused.
 - The Mac driver passes app, window, button and text as `osascript` arguments to a fixed script; no value is put into the script. The read bridge (desktop_bridge.py) stays read-only.
+
+## PRD-4-13 (automation levels), 21 Dec 2026
+
+- The levels (automation_levels.py) only narrow what the Action Gateway runs; they never grant an approval. A delegated run is bounded by a step limit (default 20) and a deadline checked before every step; reaching the deadline stops the run like a cancel, and completed reversible steps are taken back. Reason: the safest reading of PRD §4.6 that keeps every gateway gate.
