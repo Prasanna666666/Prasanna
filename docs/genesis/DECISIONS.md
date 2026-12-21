@@ -425,3 +425,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Photos folder reader (21 Dec 2026): built; wiring waits on one decision
 - Built: `core/src/atlas_core/photo_folder.py` reads photo and video metadata from the folder (kind and time from the file's modification time, UTC). Links are not followed and the read is bounded.
 - Not built: wiring it as a Core source. The Core's index for a source is a mailbox-shaped index that needs its own key, and the key names are fixed in the Keychain and restore bundle. Owner decision needed: (a) a new Keychain key for photos, or (b) a key derived from the documents index key with its own label. Recommended: (b), since it needs no Keychain or restore change. Until decided, photos consent stays refused.
+
+## Photos stay local for now (21 Dec 2026, owner decision)
+- Photos are not a Core source. The website keeps searching the photos folder directly, as before.
+- Not built, by this decision: the photos index, the photos key, the photos consent option. The folder reader (`core/src/atlas_core/photo_folder.py`) stays in the repo, unused by the Core.
+- Reopen when the owner asks: the index is the blocker; see the earlier entry in this file.
