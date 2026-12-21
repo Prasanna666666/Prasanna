@@ -91,7 +91,8 @@ HOME_CSS = """
 .home .bento small{font-size:.92rem;line-height:1.45;position:relative;z-index:1}
 .home .bento .go{margin-top:auto;font-size:.86rem;font-weight:700;color:var(--c);position:relative;z-index:1}
 .home .bento .wide{grid-column:span 2}
-.home .table{width:100%;border-collapse:collapse;font-size:.96rem;background:transparent}
+.home .bento .full{grid-column:1/-1}
+.home .table{display:table;width:100%;max-width:none;border-collapse:collapse;font-size:.96rem;background:transparent}
 .home .table th,.home .table td{background:transparent}
 .home .table th{text-align:left;font:600 .75rem/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#8c94a6;padding:.6rem .7rem;border-bottom:1px solid #23262f}
 .home .table td{padding:.85rem .7rem;border-bottom:1px solid #1b1d25;color:#eceef4}
@@ -99,14 +100,15 @@ HOME_CSS = """
 .home .table .kind{font:700 .72rem/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#a9b4ff;background:#1c2033;border-radius:7px;padding:.38rem .5rem;display:inline-block}
 .home .table a{color:#a9b4ff;font-weight:600}
 @media (max-width:900px){.home .bento{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide{grid-column:auto}.home .facts{gap:1.4rem}}
+@media (max-width:700px){.home .table{display:block;overflow-x:auto}}
+@media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide,.home .bento .full{grid-column:auto}.home .facts{gap:1.4rem}}
 @media (prefers-reduced-motion:reduce){.home *,.home *::before,.home *::after{animation:none!important;transition:none!important}.home .bento a:hover{transform:none}}
 """
 
 
 def _card(key: str, label: str, path: str, icon: str, wide: bool) -> str:
     label = "Documents" if path == "/" else label
-    cls = " class='wide'" if wide else ""
+    cls = " class='full'" if key == "travel" else (" class='wide'" if wide else "")
     return (
         f"<li><a href='{path}' data-s='{key}'{cls}>"
         f"<span class='ico'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{icon}'/></svg></span>"
@@ -122,7 +124,7 @@ def _row(name: str) -> str:
 
 def home_page(site: Any, notice: str = "") -> bytes:
     docs, files = site.docs, site.files()
-    cards = "".join(_card(key, label, path, icon, wide=(key == "search")) for key, label, path, icon in SECTIONS if key != "home")
+    cards = "".join(_card(key, label, path, icon, wide=(key in ("search", "travel"))) for key, label, path, icon in SECTIONS if key != "home")
     recent_items = recent(docs, files)
     rows = "".join(_row(name) for name in recent_items)
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
