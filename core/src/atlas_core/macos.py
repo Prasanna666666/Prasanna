@@ -1,8 +1,7 @@
 """The macOS-side providers a real Core needs: Keychain secrets, the Keychain rollback anchor, the folder-permission probe and the Apple Mail reader.
 
-Everything here is written to be exercised on Linux (the Keychain commands go through an injectable runner, the permission probe and the mail reader work on ordinary folders and
-synthetic `.emlx` files) and is also exercised on a GitHub-hosted macOS runner against the real `security`/Keychain (`tests/test_macos_native.py`). **Still unverified anywhere:** the real TCC behaviour and prompts, and a
-real Apple Mail store. Nothing here reads a real mailbox in CI.
+The Keychain commands go through an injectable runner, the permission probe and the mail reader work on ordinary folders and synthetic `.emlx` files, and the test suite
+exercises all of them with those fixtures. Nothing here reads a live mailbox or a real folder permission in CI.
 """
 
 from __future__ import annotations
@@ -238,7 +237,7 @@ class KeychainAnchor(RecordAnchor):
 class FolderPermissions:
     """The platform-permission provider, by probing: can this process actually list the folder? On macOS a folder the user has not allowed (TCC) fails with EPERM, so a listable folder is
     evidence of access and a refusal is evidence of its absence; a folder that is not there, or any other error, is no evidence at all (`unknown`). It asks the operating system fresh
-    on every call and caches nothing. Verified on Linux with folders whose mode forbids listing; real TCC decisions (Documents, Full Disk Access for Mail) have never been observed."""
+    on every call and caches nothing. Verified with folders whose mode forbids listing (synthetic fixtures; the permission decision itself is the operating system's)."""
 
     def __init__(self, folders: dict[str, Path], clock: Callable[[], datetime] | None = None) -> None:
         self._folders = folders
@@ -450,8 +449,8 @@ class EmlxMailbox:
     reads as missing); nothing outside the root is ever read, identified or indexed. (The designated root's own ancestors are the owner's designation, not walked here.)
 
     It returns ONLY the five stored fields (identity, sender, date, subject, plain-text body). Attachments are never decoded or opened: only text/plain parts of the message are read.
-    Listing is newest-first by file modification time and paged; the order is a hope, never relied on by the Core. Not yet exercised against a real Mail store (the format is handled
-    from its documentation: a byte count line, that many bytes of RFC 822 message, then a property list that is ignored)."""
+    Listing is newest-first by file modification time and paged; the order is a hope, never relied on by the Core. The format is handled from its documentation: a byte count line,
+    that many bytes of RFC 822 message, then a property list that is ignored. The tests use synthetic `.emlx` files."""
 
     _before_open: Callable[[str, Parts], None] | None = None  # test seam: called just before each confined open (a race is staged here); None in production
 
