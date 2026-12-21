@@ -1,6 +1,5 @@
-"""The Home portal of the local website (PRD-4-00, owner decision 21 Dec 2026): links to the six screens and the recently added documents.
-
-Spaces and Tasks have no website screen any more; the Core keeps its own Space and task records. Everything shown is escaped.
+"""The Home page of the local website (PRD-4-00, owner decision 21 Dec 2026): a dark hero with search, a bento grid of sections in
+each section's colour, three facts, and a table of the newest documents. Spaces and Tasks have no website screen. Everything shown is escaped.
 """
 
 from __future__ import annotations
@@ -11,8 +10,19 @@ from typing import Any
 
 from atlas_shell import SECTIONS, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
+from atlas_style import SECTION_ACCENTS
 
 RECENT = 8
+ICON_SEARCH = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"
+
+DESCRIPTIONS = {
+    "/": "Search the passages in your own files",
+    "/photos": "Browse, group and find pictures",
+    "/health": "Your owner summary, from the Core",
+    "/finance": "Your summary, from the Core",
+    "/travel": "Compare trips and costs",
+    "/mail": "Read, search and draft mail",
+}
 
 
 def _e(value: object) -> str:
@@ -29,84 +39,109 @@ def recent(docs: Path, files: list[str]) -> list[str]:
     return sorted(files, key=lambda n: (-mtime(n), n))[:RECENT]
 
 
-DESCRIPTIONS = {
-    "/": "Search the passages in your own files",
-    "/photos": "Browse, group and find pictures",
-    "/health": "Your owner summary, from the Core",
-    "/finance": "Your summary, from the Core",
-    "/travel": "Compare trips and costs",
-    "/mail": "Read, search and draft mail",
-}
+def _section_css() -> str:
+    """Each section's colour sets --c (text and edge) and --glow (a faint wash) on its card. Dark theme values are used on dark surfaces."""
+    # The home page is always dark, so it always uses the bright (dark-theme) accents.
+    return "".join(f".home [data-s={k}]{{--c:{dk};--glow:{dk}26}}" for k, (_lt, dk) in SECTION_ACCENTS.items())
 
 
 HOME_CSS = """
-.home-hero{padding:clamp(1.5rem,5vw,3.5rem) 0 1.5rem}
-.home-hero .eyebrow{font:600 .75rem/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 1rem}
-.home-hero h1{font-size:clamp(2.4rem,6vw,4.2rem);line-height:1.02;letter-spacing:-.03em;margin:0 0 1.6rem;max-width:14ch}
-.home-search{display:flex;align-items:center;gap:.5rem;max-width:44rem;padding:.4rem .4rem .4rem 1.1rem;border-radius:999px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
-.home-search input{flex:1;min-width:0;border:0;background:transparent;font:1.05rem/1.4 var(--sans);color:var(--ink);padding:.55rem 0;outline:none}
-.home-search button{border:0;border-radius:999px;background:var(--ink);color:var(--surface);font:600 .95rem/1 var(--sans);padding:.8rem 1.25rem;cursor:pointer}
-.home-facts{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;margin:1.2rem 0 0;color:var(--muted);font-size:.95rem;padding:0;list-style:none}
-.home-facts b{color:var(--ink);font-weight:650}
-.home-index{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.home-index li{border-bottom:1px solid var(--line)}
-.home-index a{display:grid;grid-template-columns:3.2rem 1fr auto;align-items:center;gap:.6rem 1rem;padding:1.15rem .25rem;color:var(--ink);text-decoration:none;transition:background .2s ease,padding .2s ease}
-.home-index a:hover,.home-index a:focus-visible{background:var(--accent-soft);padding-left:.8rem}
-.home-index .no{font:500 .85rem/1 var(--sans);color:var(--accent);letter-spacing:.06em}
-.home-index strong{font:600 1.35rem/1.2 var(--serif);letter-spacing:-.01em}
-.home-index small{display:block;color:var(--muted);font:.92rem/1.4 var(--sans);margin-top:.2rem}
-.home-index .go{font-size:1.2rem;color:var(--accent)}
-.home-recent{list-style:none;margin:0;padding:0}
-.home-recent li{display:flex;align-items:center;gap:.7rem;padding:.7rem 0;border-bottom:1px dashed var(--line);font-size:.98rem}
-.home-recent li::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);flex:none}
-.home-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin:2.6rem 0 .6rem}
-.home-head h2{margin:0}
-.home-head a{color:var(--accent);font-weight:600;text-decoration:none;font-size:.95rem}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .home-index a:hover,:root:not([data-theme="light"]) .home-index a:focus-visible{background:#1d2440}}
-@media (max-width:640px){.home-index a{grid-template-columns:2.4rem 1fr}.home-index .go{display:none}}
+.home{background:#0d0e12;color:#eceef4;min-height:100dvh;border-radius:0}
+.home h1,.home h2,.home strong,.home b{color:#f6f7fb}
+.home p,.home small,.home span.muted{color:#aab0bf}
+.home .hero{position:relative;padding:clamp(2rem,5vw,4rem) 0 2.2rem;overflow:hidden}
+.home .hero::before{content:"";position:absolute;inset:-30% -10% auto 30%;height:520px;background:radial-gradient(closest-side,#3f4fd655,transparent);pointer-events:none}
+.home .eyebrow{display:inline-flex;align-items:center;gap:.5rem;font:600 .78rem/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#a9b4ff;margin:0 0 1.3rem}
+.home .eyebrow i{width:.45rem;height:.45rem;border-radius:50%;background:#5eead4;box-shadow:0 0 0 4px #5eead422}
+.home h1{font-family:var(--serif);font-weight:500;font-size:clamp(2.7rem,7vw,5.4rem);line-height:.96;letter-spacing:-.04em;margin:0 0 1.2rem;max-width:13ch}
+.home h1 em{font-style:italic;color:#a9b4ff}
+.home .lede{font-size:1.12rem;max-width:38rem;margin:0 0 2rem}
+.home .bar{display:flex;align-items:center;gap:.7rem;max-width:44rem;padding:.4rem .4rem .4rem 1.2rem;border-radius:18px;background:#15171e;border:1px solid #2a2e3a;box-shadow:0 30px 60px -30px #000}
+.home .bar:focus-within{border-color:#8f9bff;box-shadow:0 0 0 4px #8f9bff33}
+.home .bar svg{width:22px;height:22px;stroke:#8c94a6;fill:none;stroke-width:2;flex:none}
+.home .bar input{flex:1;min-width:0;border:0;background:transparent;font:1.08rem/1.4 var(--sans);color:#f6f7fb;padding:.72rem 0;outline:none}
+.home .bar input::placeholder{color:#8c94a6}
+.home .bar button{border:0;border-radius:12px;background:#8f9bff;color:#0d0e12;font:700 .98rem/1 var(--sans);padding:.95rem 1.35rem;cursor:pointer}
+.home .bar button:hover{filter:brightness(1.08)}
+.home .facts{display:flex;flex-wrap:wrap;gap:2.2rem;margin:2.2rem 0 0;padding:0;list-style:none}
+.home .facts b{display:block;font:500 2.2rem/1 var(--serif);letter-spacing:-.02em}
+.home .facts span{display:block;margin-top:.35rem;font-size:.9rem}
+.home .block{margin:2.8rem 0 0}
+.home .head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid #23262f;padding-top:1.1rem;margin-bottom:1.1rem}
+.home .head h2{font:500 1.6rem/1.1 var(--serif);margin:0;letter-spacing:-.01em}
+.home .head span{font-size:.9rem}
+.home .bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;list-style:none;margin:0;padding:0}
+.home .bento li{display:contents}
+.home .bento a{position:relative;display:flex;flex-direction:column;gap:.75rem;min-height:11.5rem;padding:1.35rem;border-radius:20px;background:#15171e;border:1px solid #23262f;color:#f6f7fb;text-decoration:none;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s ease,background .25s ease}
+.home .bento a::before{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:radial-gradient(closest-side,var(--glow),transparent);pointer-events:none}
+.home .bento a:hover,.home .bento a:focus-visible{transform:translateY(-3px);border-color:var(--c);background:#191c25}
+.home .bento .ico{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#0d0e12;border:1px solid #2a2e3a;color:var(--c);position:relative;z-index:1}
+.home .bento .ico svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.home .bento strong{font:500 1.35rem/1.15 var(--serif);position:relative;z-index:1}
+.home .bento small{font-size:.92rem;line-height:1.45;position:relative;z-index:1}
+.home .bento .go{margin-top:auto;font-size:.86rem;font-weight:700;color:var(--c);position:relative;z-index:1}
+.home .bento .wide{grid-column:span 2}
+.home .table{width:100%;border-collapse:collapse;font-size:.96rem;background:transparent}
+.home .table th,.home .table td{background:transparent}
+.home .table th{text-align:left;font:600 .75rem/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#8c94a6;padding:.6rem .7rem;border-bottom:1px solid #23262f}
+.home .table td{padding:.85rem .7rem;border-bottom:1px solid #1b1d25;color:#eceef4}
+.home .table tr:hover td{background:#15171e}
+.home .table .kind{font:700 .72rem/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#a9b4ff;background:#1c2033;border-radius:7px;padding:.38rem .5rem;display:inline-block}
+.home .table a{color:#a9b4ff;font-weight:600}
+@media (max-width:900px){.home .bento{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide{grid-column:auto}.home .facts{gap:1.4rem}}
+@media (prefers-reduced-motion:reduce){.home .bento a{transition:none}.home .bento a:hover{transform:none}}
 """
 
 
-def _section(number: int, path: str, label: str) -> str:
+def _card(key: str, label: str, path: str, icon: str, wide: bool) -> str:
     label = "Documents" if path == "/" else label
+    cls = " class='wide'" if wide else ""
     return (
-        f"<li><a href='{path}'><span class='no'>{number:02d}</span>"
-        f"<span><strong>{_e(label)}</strong><small>{_e(DESCRIPTIONS.get(path, ''))}</small></span>"
-        "<span class='go' aria-hidden='true'>&rarr;</span></a></li>"
+        f"<li><a href='{path}' data-s='{key}'{cls}>"
+        f"<span class='ico'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{icon}'/></svg></span>"
+        f"<strong>{_e(label)}</strong><small>{_e(DESCRIPTIONS.get(path, ''))}</small>"
+        "<span class='go'>Open &rarr;</span></a></li>"
     )
+
+
+def _row(name: str) -> str:
+    kind = name.rsplit(".", 1)[-1][:4].upper() if "." in name else "FILE"
+    return f"<tr><td><span class='kind'>{_e(kind)}</span></td><td>{_e(name)}</td><td><a href='/'>Find in Documents</a></td></tr>"
 
 
 def home_page(site: Any, notice: str = "") -> bytes:
     docs, files = site.docs, site.files()
-    sections = [(path, label) for _key, label, path, _icon in SECTIONS if _key != "home"]
-    index = "".join(_section(number, path, label) for number, (path, label) in enumerate(sections, start=1))
+    cards = "".join(_card(key, label, path, icon, wide=(key == "search")) for key, label, path, icon in SECTIONS if key != "home")
     recent_items = recent(docs, files)
-    added = "".join(f"<li>{_e(name)}</li>" for name in recent_items)
-    alert = f"<p class='card' role='status'>{_e(notice)}</p>" if notice else ""
+    rows = "".join(_row(name) for name in recent_items)
+    alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     page = (
-        "<section class='home-hero'><p class='eyebrow'>Atlas</p>"
-        "<h1>What are you looking for?</h1>"
-        "<form class='home-search' method='get' action='/' role='search'>"
-        "<input type='search' name='q' aria-label='Search your documents' placeholder='Search your documents'>"
+        "<div class='home'><section class='hero'>"
+        "<p class='eyebrow'><i></i>On this computer</p>"
+        "<h1>Everything you keep, <em>in one place.</em></h1>"
+        "<p class='lede'>Search your documents, browse photos, read mail, and check health, money and trips. Nothing leaves this computer.</p>"
+        "<form class='bar' method='get' action='/' role='search'>"
+        f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
+        "<input type='search' name='q' aria-label='Search your documents' placeholder='Search your documents, for example lease or boiler'>"
         "<button type='submit'>Search</button></form>"
-        f"<ul class='home-facts'><li><b>{len(files)}</b> documents in your folder</li>"
-        f"<li><b>{len(recent_items)}</b> recently added</li>"
-        "<li>Local only, no outside model</li></ul></section>"
         f"{alert}"
-        "<div class='home-head'><h2>Sections</h2></div>"
-        f"<ol class='home-index'>{index}</ol>"
-        "<div class='home-head'><h2>Recently added</h2>"
-        + ("<a href='/'>All documents &rarr;</a>" if added else "")
-        + "</div>"
+        f"<ul class='facts'><li><b>{len(files)}</b><span>documents in your folder</span></li>"
+        f"<li><b>{len(recent_items)}</b><span>recently added</span></li>"
+        "<li><b>Local</b><span>no outside model, no cloud</span></li></ul></section>"
+        "<section class='block'><div class='head'><h2>Sections</h2><span>Pick where to go</span></div>"
+        f"<ul class='bento'>{cards}</ul></section>"
+        "<section class='block'><div class='head'><h2>Recently added</h2><span>Your newest documents</span></div>"
         + (
-            f"<ul class='home-recent'>{added}</ul>"
-            if added
+            f"<table class='table'><thead><tr><th>Type</th><th>Name</th><th></th></tr></thead><tbody>{rows}</tbody></table>"
+            if rows
             else empty_state("Nothing added yet", "Add a document from Documents and it will show here.", "/", "Go to Documents")
         )
+        + "</section></div>"
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
+        "<title>Atlas home</title><style>" + _CSS + _section_css() + HOME_CSS + "</style></head>"
         "<body>" + open_shell("home") + page + close_shell() + "</body></html>"
     )
     return html.encode()
