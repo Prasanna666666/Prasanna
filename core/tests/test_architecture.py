@@ -155,6 +155,7 @@ LAYER = {
     "web": 6,
     "wikipedia_workflow": 5,  # fixed public read and a query-free action receipt
     "watchers": 1,
+    "location_triggers": 1,  # UC-037: owner-enabled place reminders after disclosure; notify only
     "capabilities": 1,
     "updater": 1,
     "health": 5,

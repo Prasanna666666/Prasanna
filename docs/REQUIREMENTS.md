@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 36 | 1 | 2 | 6 | 0 |
+| Actions, connectors and agents | 45 | 37 | 1 | 1 | 6 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **144** | **1** | **37** | **23** | **6** |
+| **All** | **211** | **145** | **1** | **36** | **23** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **144** of 205.
+In scope (excluding Dropped): **205**. Built: **145** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -117,7 +117,7 @@ In scope (excluding Dropped): **205**. Built: **144** of 205.
 | PRD-4-23 | Actions, connectors and agents | Provider tokens are never passed through to another service. | PRD §4.9 | Built | `core/tests/test_connector_custody.py`; `core/tests/test_connectors.py` code: `core/src/atlas_core/connector_custody.py`, `core/src/atlas_core/connectors.py` | A connector token goes only to the address the owner set for that connector, and an export never carries a wire token (test_connectors.py, test_connector_custody.py). |
 | UC-011 | Actions, connectors and agents | When a source is unavailable or revoked, stop using it at once, clear dependent cache and context, and explain the limit. | Use cases (use-case register) | Built | `core/tests/test_connectors.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_connector_watch.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/connector_transport.py` | A revoked or failed connector stops acting at once (test_connectors.py). Connectors hold no read cache, so there is no connector cache to clear; the watchers and briefings that depend on a source stop at once and do not restore it on reconnect (test_briefing_watchers.py, test_connector_watch.py). |
 | UC-033 | Actions, connectors and agents | Continue a durable task on iOS without duplicate actions or exposing data to an untrusted device. | Use cases (use-case register) | Blocked | `core/tests/test_devices.py`; `core/tests/test_actions.py` code: `core/src/atlas_core/devices.py`, `core/src/atlas_core/actions.py` | Core side present: device enrolment and revocation (devices.py) and idempotent, single-use action approvals (actions.py) mean a retried step never runs twice. Blocked: needs the native iOS client (PRD-3-03), which can only be built and signed on a Mac with Xcode; nothing else is missing. test_devices.py with test_actions.py: 76 passed (21 Dec 2026). |
-| UC-037 | Actions, connectors and agents | Run a location trigger only when the owner has enabled it, with the permission and battery implications disclosed. | Use cases (use-case register) | Not built |  |  |
+| UC-037 | Actions, connectors and agents | Run a location trigger only when the owner has enabled it, with the permission and battery implications disclosed. | Use cases (use-case register) | Built | `core/tests/test_location_triggers.py` code: `core/src/atlas_core/location_triggers.py`, `core/src/atlas_core/watchers.py` | A place trigger is off and the device is asked for no location until the owner enables it with the current permission and battery disclosure acknowledged; a crossing gives one content-free notification (no place or coordinates) and never acts; an imprecise fix is ignored; turning the feature off disables every trigger; no location is stored. Distances are exact haversine. Tested with synthetic fixes; no real device location was read. test_location_triggers.py 12 passed (with test_architecture: 29 passed, 21 Dec 2026). |
 | UC-038 | Actions, connectors and agents | Watch a connected source at a visible cadence and budget, deduplicate changes, and stop at once on disconnect. | Use cases (use-case register) | Built | `core/tests/test_connector_watch.py`; `core/tests/test_watch_preparation.py`; `core/tests/test_finance_watcher.py`; `core/tests/test_briefing_watchers.py`; `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/source_watch.py`, `core/src/atlas_core/browser.py`, `core/src/atlas_core/watchers.py` | A watch runs at its visible cadence and within its daily budget; a change is reported once; pausing, revoking or disconnecting a source stops reads at once, and a late reply after disconnect is discarded (test_connector_watch.py, test_watch_preparation.py, test_briefing_watchers.py, test_finance_watcher.py; 83 passed). |
 | UC-043 | Actions, connectors and agents | Detect a changed account or connector identity and do not silently bind a different account. | Use cases (use-case register) | Built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connectors.py`| A re-link reporting a different provider account is refused with identity_changed and the earlier authority is revoked; only the stored digest of the account is kept (test_connectors.py, 16 passed; DECISIONS UC-043). |
 | UC-L02 | Actions, connectors and agents | The first Ask needs no source scan or connector; source scope is explained in plain language. | Use cases (use-case register) | Not built |  |  |
