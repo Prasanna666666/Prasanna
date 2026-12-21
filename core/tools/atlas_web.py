@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from atlas_style import CSS as _CSS  # one stylesheet for every page
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_cache_box  # noqa: E402
@@ -121,8 +123,7 @@ def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
     banner = f"<p><mark>{html.escape(notice)}</mark></p>" if notice else ""
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas</title><style>body{font-family:system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.5}"
-        "input[type=search]{width:75%;padding:.5rem}button{padding:.5rem 1rem}li{margin:.6rem 0}</style></head><body><h1>Atlas</h1>"
+        "<title>Atlas</title><style>" + _CSS + "</style></head><body><h1>Atlas</h1>"
         "<p><em>Searches your own documents on this computer. It shows the passages that match, with where they are. No AI model is used.</em></p>"
         f"{banner}<form method='get' action='/'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
         " <button type='submit'>Search</button></form>"
@@ -229,8 +230,7 @@ def render_index(site, notice: str = "") -> bytes:
     notice_html = f"<p role='status'>{html.escape(notice)}</p>" if notice else ""
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"{refresh}<title>Atlas photo library</title><style>body{{font-family:system-ui,sans-serif;max-width:52rem;margin:1rem auto;padding:0 1rem;line-height:1.4}}"
-        "table{border-collapse:collapse}th,td{text-align:left;padding:.2rem .8rem .2rem 0}form{margin:.4rem 0}input,button{font-size:1rem;padding:.4rem}</style></head><body>"
+        f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>"
         "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a></p>"
         f"{notice_html}{status_html}{controls}"
         f"<h2>Saved data</h2>{counts_html}"
@@ -303,10 +303,7 @@ def render_photos(site, query: dict) -> bytes:
     kinds = "".join(f"<option value='{k}'{' selected' if first('kind') == k else ''}>{k}</option>" for k in ("jpeg", "png", "gif", "webp"))
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas photos</title><style>body{font-family:system-ui,sans-serif;max-width:52rem;margin:1rem auto;padding:0 1rem;line-height:1.4}"
-        "form{display:flex;flex-wrap:wrap;gap:.4rem}input,select,button{font-size:1rem;padding:.4rem}"
-        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.6rem}figure{margin:0}figcaption{font-size:.85rem;word-break:break-all}"
-        "img{width:100%;height:auto;object-fit:cover}</style></head><body>"
+        "<title>Atlas photos</title><style>" + _CSS + "</style></head><body>"
         '<h1>Photos</h1><p><a href="/photos/index">Library, scan and albums</a></p><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name, e.g. beach OR holiday -2019'>"
         f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"

@@ -10,7 +10,10 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
+from atlas_style import CSS as _CSS  # one stylesheet for every page
+
 Fetch = Callable[[str], dict[str, Any] | None]
+
 NOT_CONNECTED = "<p>Finance is not connected. Start the Core with a finance source and sign this website in as its owner.</p>"
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
 _SECTIONS = (
@@ -48,8 +51,7 @@ def finance_page(summary: dict[str, Any] | None) -> bytes:
         body = "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Finance</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:960px}"
-        "table{border-collapse:collapse;width:100%}td{border-bottom:1px solid #ccc;padding:6px;font-size:14px}</style></head>"
+        "<title>Finance</title><style>" + _CSS + "</style></head>"
         f"<body><h1>Finance</h1><p><a href='/home'>Home</a></p>{body}</body></html>"
     )
     return html.encode("utf-8")

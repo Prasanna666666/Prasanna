@@ -12,7 +12,10 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
+from atlas_style import CSS as _CSS  # one stylesheet for every page
+
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
+
 OPTIONS = 3  # the form offers three option rows; two or more are needed to compare
 MAX_MINOR = 999_999_999  # the Core's limit for an amount in minor units
 MIN_OPTIONS = 2
@@ -95,8 +98,7 @@ def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected
         )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Travel</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:960px}"
-        "fieldset{margin:8px 0}input{margin:2px 4px;max-width:9em}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:6px;text-align:left}</style></head>"
+        "<title>Travel</title><style>" + _CSS + "</style></head>"
         f"<body><h1>Travel</h1><p><a href='/home'>Home</a></p>{body}</body></html>"
     )
     return html.encode("utf-8")

@@ -9,6 +9,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from atlas_style import CSS as _CSS  # one stylesheet for every page
+
 RECENT = 8
 SCREENS = (
     ("/", "Documents"),
@@ -41,7 +43,7 @@ def home_page(site: Any, notice: str = "") -> bytes:
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas home</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:960px}</style></head>"
+        "<title>Atlas home</title><style>" + _CSS + "</style></head>"
         f"<body><h1>Atlas</h1>{alert}<p>{len(files)} documents in your folder. Everything here stays on this computer.</p>"
         f"<nav aria-label='Atlas'><ul>{links}</ul></nav><h2>Recently added</h2><ul>{added}</ul></body></html>"
     )
