@@ -8,9 +8,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from atlas_travel_web import compare, request_from_form, travel_page
 
 FORM = {
-    "currency": "eur", "budget_minor": "100000",
-    "id1": "rail", "route_minor1": "4000", "stay_minor1": "", "other_minor1": "1000",
-    "id2": "coach", "route_minor2": "2500", "stay_minor2": "", "other_minor2": "",
+    "currency": "eur",
+    "budget_minor": "100000",
+    "id1": "rail",
+    "route_minor1": "4000",
+    "stay_minor1": "",
+    "other_minor1": "1000",
+    "id2": "coach",
+    "route_minor2": "2500",
+    "stay_minor2": "",
+    "other_minor2": "",
 }
 
 
@@ -27,9 +34,13 @@ def test_fewer_than_two_options_or_a_bad_amount_is_refused():
 
 
 def test_the_page_shows_the_core_totals_and_escapes_option_names():
-    reply = {"status": "supplied_quotes_only", "lowest_cost_ids": ["coach"], "options": [
-        {"id": "<b>x</b>", "total_minor": 3500, "remaining_budget_minor": 96500, "missing": []},
-    ]}
+    reply = {
+        "status": "supplied_quotes_only",
+        "lowest_cost_ids": ["coach"],
+        "options": [
+            {"id": "<b>x</b>", "total_minor": 3500, "remaining_budget_minor": 96500, "missing": []},
+        ],
+    }
     page = travel_page(FORM, reply, connected=True).decode()
     assert "Lowest cost: coach" in page and "3500" in page and "&lt;b&gt;x&lt;/b&gt;" in page
 

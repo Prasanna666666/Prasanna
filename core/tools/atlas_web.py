@@ -71,7 +71,9 @@ class Site:
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
         self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
-        self.core_fetch: Callable[[str], dict | None] | None = None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
+        self.core_fetch: Callable[[str], dict | None] | None = (
+            None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
+        )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
 
     def add(self, name: str, data: bytes) -> None:

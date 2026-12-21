@@ -38,7 +38,9 @@ def finance_page(summary: dict[str, Any] | None) -> bytes:
         body = NOT_CONNECTED
     else:
         state = _STATES.get(summary.get("state", ""), "Unknown")
-        parts = [f"<p>{_text(state)}. Currency: {_text(summary.get('currency', ''))}. Transactions: {_text(summary.get('transaction_count', 0))}. Figures are computed by the Core.</p>"]
+        parts = [
+            f"<p>{_text(state)}. Currency: {_text(summary.get('currency', ''))}. Transactions: {_text(summary.get('transaction_count', 0))}. Figures are computed by the Core.</p>"
+        ]
         for key, title in _SECTIONS:
             items = summary.get(key)
             if isinstance(items, list) and items:

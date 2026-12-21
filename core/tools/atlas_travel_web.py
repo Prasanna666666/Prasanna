@@ -43,7 +43,15 @@ def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
         values = {field: _minor(form.get(f"{field}{index}", "")) for field in FIELDS}
         if any(v == -1 for v in values.values()):
             return None
-        options.append({"id": option_id, **values, "entry": form.get(f"entry{index}", "").strip()[:40] or "none", "diet": form.get(f"diet{index}", "").strip()[:40] or "none", "access": form.get(f"access{index}", "").strip()[:40] or "none"})
+        options.append(
+            {
+                "id": option_id,
+                **values,
+                "entry": form.get(f"entry{index}", "").strip()[:40] or "none",
+                "diet": form.get(f"diet{index}", "").strip()[:40] or "none",
+                "access": form.get(f"access{index}", "").strip()[:40] or "none",
+            }
+        )
     if len(currency) != CURRENCY_LENGTH or not currency.isalpha() or budget == -1 or len(options) < MIN_OPTIONS:
         return None
     return {"currency": currency, "budget_minor": budget, "options": options}
@@ -79,8 +87,7 @@ def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected
         )
         body = (
             f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by the Core from the amounts you entered.</p>"
-            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
-            + _form(values)
+            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>" + _form(values)
         )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
