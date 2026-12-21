@@ -255,7 +255,7 @@ def test_the_macos_launch_prefix_denies_network_and_says_where_it_is_verified(mo
     monkeypatch.setattr("atlas_core.sandbox.os.access", lambda *a: True)
     prefix = sandbox.launch_prefix()
     assert prefix[0] == "/usr/bin/sandbox-exec" and "(deny network*)" in prefix[2] and "(deny file-write*)" in prefix[2] and "(deny file-read-data" in prefix[2]
-    assert "macOS CI runner" in (sandbox.__doc__ or "")  # the claim names the job that proves it (the isolated-worker tests on the runner)
+    assert "hosted macOS CI is not a gate" in (sandbox.__doc__ or "")  # audit finding 9 (21 Dec): the docstring no longer cites hosted macOS CI as proof
 
 
 def test_the_macos_profile_denies_private_places_except_the_model_folder_and_the_python_runtime(tmp_path):
