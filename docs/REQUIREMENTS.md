@@ -25,16 +25,16 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 10 | 0 | 2 | 1 | 0 |
 | Model and inference | 3 | 2 | 0 | 1 | 0 | 0 |
-| Photos and documents | 14 | 11 | 0 | 3 | 0 | 0 |
+| Photos and documents | 14 | 12 | 0 | 2 | 0 | 0 |
 | Product and experience | 42 | 19 | 0 | 15 | 4 | 4 |
 | Quality and reliability | 35 | 20 | 0 | 13 | 0 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **136** | **1** | **50** | **18** | **6** |
+| **All** | **211** | **137** | **1** | **49** | **18** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **136** of 205.
+In scope (excluding Dropped): **205**. Built: **137** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -53,7 +53,7 @@ In scope (excluding Dropped): **205**. Built: **136** of 205.
 | DOC-03 | Photos and documents | A file changed on disk is read again at the next search; nothing is stored between searches | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/service.py` |  |
 | DOC-04 | Photos and documents | Document results give the file name, the page or paragraph number and the verbatim excerpt | Feature requirement (built and tested here) | Built | `core/tests/test_documents.py`; `core/tests/test_document_formats.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/policy.py`, `core/src/atlas_core/service.py` |  |
 | DOC-05 | Photos and documents | Presentation and spreadsheet files (.ppt, .xlsx, .ods and similar) | Feature requirement (built and tested here) | Built | `core/tests/test_document_formats.py`; `core/tests/test_presentation_documents.py`; `core/tests/test_xlsx_search.py`; `core/tests/test_odt_search.py`; `core/tests/test_ods_search.py`; `core/tests/test_odp_search.py` code: `core/src/atlas_core/document_formats.py` | Scope per DECISIONS 20 Dec 2026: legacy .ppt is excluded. Supported: .pptx, .odp, .xlsx, .ods, .csv, .tsv, .docx, .odt, .txt, .md and .pdf (with the pdf extra), as in docs/genesis/ATTACHMENT_FORMAT_SPEC.md section 2. Tests pass (129 across the format, hostile-file, attachment and per-format search files). |
-| UC-039 | Photos and documents | Notice new files in owner-chosen folders, process them incrementally and report unsupported files. | Use cases (use-case register) | Not built |  |  |
+| UC-039 | Photos and documents | Notice new files in owner-chosen folders, process them incrementally and report unsupported files. | Use cases (use-case register) | Built | `core/tests/test_arrivals.py` code: `core/src/atlas_core/documents.py`, `core/src/atlas_core/app.py` | New, changed and removed files are journalled once and applied in bounded batches; arrivals missed while stopped or interrupted by a crash are applied exactly once after a restart; revocation stops the watcher before anything is read; an unsupported arrival is reported by reason and never read; removals are never inferred from a cut-off listing (test_arrivals.py; 12 passed). |
 | UC-048 | Photos and documents | Treat text inside PDF, Office, image and OCR attachments as untrusted; it cannot widen access or cause actions. | Use cases (use-case register) | Built | `core/tests/test_attachment_hostile.py`; `core/tests/test_attachment_review.py` code: `core/src/atlas_core/attachment_review.py`, `core/src/atlas_core/attachment_review_cli.py`, `core/src/atlas_core/rules.py` | Text inside an ODT attachment, including instructions to approve, grant or send, is returned as data in fields that cannot carry an approval or grant; the review CLI has no path to the action gateway (test_attachment_hostile.py; with test_attachment_review.py, 15 passed). Other formats are covered by the review tests, not by a separate hostile file per format. |
 | UC-L04 | Photos and documents | An unsupported format is identified with its reason; it is never silently skipped or counted as complete. | Use cases (use-case register) | Built | `core/tests/test_documents.py` code: `core/src/atlas_core/access.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/document_formats.py`, `core/src/atlas_core/document_worker.py`, `core/src/atlas_core/documents.py`, `core/src/atlas_core/rules.py` | A file that cannot be read in full is an explicit outcome with its reason, never skipped or cited (test_documents.py, parameterised over the unsupported and unreadable cases). |
 | UC-L05 | Photos and documents | OCR uncertainty keeps the page and location with a confidence; a better copy is requested only when needed. | Use cases (use-case register) | Not built |  |  |
