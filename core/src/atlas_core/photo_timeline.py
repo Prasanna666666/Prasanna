@@ -15,6 +15,7 @@ from .records import Record
 MAX_INPUT = 5000
 MAX_RECENT = 100
 PIXEL_SIZE = re.compile(r"[1-9][0-9]{0,5}x[1-9][0-9]{0,5}")
+_CURSOR = re.compile(r"(?P<offset>0|[1-9][0-9]{0,8}):(?P<stamp>[0-9a-f]{64})")
 
 
 class PhotoPageChanged(ValueError):
@@ -65,9 +66,11 @@ def _paging(assets: list[dict[str, Any]], filters: dict[str, str], grant: str) -
     stamp = hashlib.sha256(json.dumps([grant, {key: value for key, value in filters.items() if key != "cursor"}, assets], sort_keys=True).encode()).hexdigest()
     offset = 0
     if cursor:
-        raw, expected = cursor.split(":", 1)
-        offset = int(raw)
-        if expected != stamp or offset >= len(assets) or offset % MAX_RECENT:
+        match = _CURSOR.fullmatch(cursor)  # a forged, negative or malformed token must never slice the list
+        if match is None:
+            raise PhotoPageChanged
+        offset = int(match.group("offset"))
+        if match.group("stamp") != stamp or offset >= len(assets) or offset % MAX_RECENT:
             raise PhotoPageChanged
     return {
         "offset": offset,

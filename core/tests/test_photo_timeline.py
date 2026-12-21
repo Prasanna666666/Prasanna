@@ -215,3 +215,20 @@ def test_a_capped_photo_snapshot_says_so_in_the_1_1_report_and_an_uncapped_one_d
     assert capped["input_capped"] is True
     validate("PhotoTimeline", capped, "1.1")
     assert timeline([], "photos", now, {})["input_capped"] is False
+
+
+def test_a_forged_or_malformed_photo_page_token_is_refused_as_changed_never_sliced(monkeypatch):  # AUDIT-27
+    from datetime import UTC, datetime
+
+    import pytest
+
+    from atlas_core import photo_timeline
+    from atlas_core.records import Record
+
+    monkeypatch.setattr(photo_timeline, "MAX_RECENT", 2)
+    now = datetime(2026, 12, 12, tzinfo=UTC)
+    rows = [Record(f"photo-{day}", "photos", f"2026-12-0{day}", "Test", {"taken": f"2026-12-0{day}T08:00:00+00:00", "kind": "photo"}) for day in range(1, 7)]
+    stamp = photo_timeline.timeline(rows, "photos", now, {}, grant="original")["next_cursor"].split(":", 1)[1]
+    for cursor in (f"-2:{stamp}", f"-200:{stamp}", f"2:{stamp}x", "2", "x:" + stamp):
+        with pytest.raises(photo_timeline.PhotoPageChanged):
+            photo_timeline.timeline(rows, "photos", now, {"cursor": cursor}, grant="original")
