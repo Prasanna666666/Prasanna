@@ -13,7 +13,7 @@ Status: current. This file supersedes the audit-status statements in `docs/genes
 | `python3 scripts/code_map.py --check` | exit 0 |
 | `python3 scripts/requirements_status.py --check` | exit 0; 219 rows: Built 176, Partly built 0, Not built 0, Blocked 37, Dropped 6; in scope 213, Built 176 |
 | `core/tests/test_requirements.py` | 1 passed |
-| `requirements_status.py --verify` (every Built row's evidence) | **Still running** when this handover was written (started 21 Dec 2026, about 16:19 UTC). No result yet. Not a pass. |
+| `python3 scripts/requirements_status.py --verify` (every Built row's evidence) | exit 0; no failed rows in the run output; in scope 214, Built 177 (the run started before `ef278f4`; no code changed after it) |
 | Nine test files read in this pass (`test_speech`, `test_browser_worker_env`, `test_recommendation`, `test_scale_lookups`, `test_start_launcher`, `test_undo_owner_loss`, `test_search_index`, `test_api`, `test_evidence_answer`) | 170 passed, exit 0 |
 
 ## Audit coverage
@@ -90,7 +90,7 @@ Not done here: the review's request for a browser-to-signed-Core walkthrough (it
    - 11 touched test files plus `test_requirements.py`: 355 passed.
    - `ruff check .`, `ruff format --check .`: pass.
    - `mypy src` (core): pass.
-   - `requirements_status.py --verify`: see the gates table; result pending at the time of writing.
+   - `requirements_status.py --verify`: exit 0 (see the gates table).
 5. **CI links and status.** Head `fb93102f`: core (3.11, 3.13), core-failure-paths, security and kit runs queued at the time of writing. Earlier run `6b753d48` failed in `kit` on the Mac self-match; fixed in `f8a67c09`. No pass is claimed for any head in this pass.
 6. **Benchmarks.** None in this pass.
 7. **Security, privacy, migration.** No new data paths. The news catalogue is marked `sources_checked: false`: its publisher URLs were not checked, because the environment's network policy refuses those hosts. Migration: none.
@@ -104,5 +104,16 @@ Not done here: the review's request for a browser-to-signed-Core walkthrough (it
 
 ## Readiness to hand over
 
-Ready for review of the documentation and gate work. Not ready for acceptance: CI for the head is queued, `--verify` is pending (see gates table), and F-11 and the browser-worker confinement item (SEC-04) remain open. Do not treat this as Stage 3 acceptance.
+Ready for review of the documentation and gate work. Not ready for acceptance: CI for the head is queued, `--verify` passed (exit 0, see gates table), and F-11 and the browser-worker confinement item (SEC-04) remain open. Do not treat this as Stage 3 acceptance.
+
+## Review follow-up (PR #8 comments, 21 Dec 2026)
+
+- **Owner review rule acknowledged.** Commit `ef278f4` (owner) adds `.claude/skills/end-to-end-review/SKILL.md` and the strict independent-review rule in `CLAUDE.md`. This branch includes it. The rule requires a line-by-line file ledger, a requirement ledger and feature checks through their entry points, with exact-head evidence. This handover does not claim that review. Its independent-review status is recorded by the reviewer, not here.
+- **Open findings carried into the close-out** (from the owner's review and the follow-up comment):
+  1. Browser-to-signed-Core onboarding and a cited answer from the normal launch path: open.
+  2. Desktop typing checks the front-window name, but a focus change between the check and the keystroke is not excluded. Native two-window behaviour is not verified.
+  3. F-11 (sandbox least privilege): open, release-blocking, needs a macOS run.
+  4. The review-skill patch that the handover earlier listed as unrecoverable: now present in `ef278f4`.
+- **Fixed, with targeted checks reported by the reviewer:** upload collision, Travel defaults, mobile navigation, setup wording, local formatting and type failures.
+- **Not done here:** no reply has been posted on the PR. The reviewer's 104-test follow-up run is their evidence, not this branch's.
 
