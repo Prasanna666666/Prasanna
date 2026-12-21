@@ -914,6 +914,8 @@ class ActionGateway:
         if remote and receipts is not None and not self._durable(partial(receipts.begin_undo, action_id)):
             return Outcome("refused", "undo_outcome_unknown")  # the durable receipt is no longer eligible
         if not owner_active():
+            if remote and receipts is not None:
+                self._durable(partial(receipts.clear_undo, action_id))  # the intent was recorded but nothing was sent: the undo may be retried
             return self._refuse(done.spec.name, "approval_state_changed", digest)
         guard = self._dispatch_guard.set(owner_active)
         try:
