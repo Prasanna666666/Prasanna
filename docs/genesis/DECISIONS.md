@@ -332,3 +332,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The Mac-only Photos tests in `core/tests/test_photo_timeline.py` (exact native identifier, native filter, native cap) were removed; the timeline tests on synthetic records remain.
 - `core/tests/test_calendar_injection.py` (UC-049) now feeds the hostile invite through `records.InMemoryRecords` (synthetic) instead of the adapter; its assertions are unchanged.
 - `host.py` registers no platform sources and no OS permission requester (`os_requester=None`). Calendar, Contacts, Notes and Photos are not offered on this build. `NativeCalendarBlocks` remains as a platform-neutral port, now with no host providing one.
+
+## SEC-06 status (21 Dec 2026)
+- SEC-06 moves from Built to Blocked. Its code and synthetic-key tests are Built here, but the one missing part, creating the Keychain item `atlas-website-cache` with the real `security` tool on the owner's Mac, needs the Mac. Per the blocker rule it is Blocked with that named input.
+- Counts after this change: 218 rows, 174 Built, 38 Blocked, 6 Dropped.
