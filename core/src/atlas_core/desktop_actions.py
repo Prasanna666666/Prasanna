@@ -2,7 +2,7 @@
 
 Two actions:
   desktop.click  {"app", "window", "button"}  -> presses the named button in that app's window
-  desktop.type   {"app", "window", "text"}    -> types the text into that app's front window
+  desktop.type   {"app", "window", "text"}    -> types the text into that app's window, which must be the front window (checked first)
 
 Clicking or typing in another app has no reliable undo, so both declare `local_irreversible` (PRD 4.4 category 3): each needs the
 owner's approval for its exact payload, once (DECISIONS 21 Dec 2026). Before the step runs, the window is looked up again: if the app
