@@ -50,10 +50,19 @@ HOME_CSS = """
 .home h1,.home h2,.home strong,.home b{color:#f6f7fb}
 .home p,.home small,.home span.muted{color:#aab0bf}
 .home .hero{position:relative;padding:clamp(2rem,5vw,4rem) 0 2.2rem;overflow:hidden}
-.home .hero::before{content:"";position:absolute;inset:-30% -10% auto 30%;height:520px;background:radial-gradient(closest-side,#3f4fd655,transparent);pointer-events:none}
+.home .hero::before{content:"";position:absolute;inset:-30% -10% auto 30%;height:620px;background:radial-gradient(closest-side,#4f5fe866,transparent 70%),radial-gradient(closest-side at 70% 60%,#2dd4bf33,transparent 70%);pointer-events:none;animation:drift 14s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-4%,3%,0) scale(1.08)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.home .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
+.home .rise.d2{animation-delay:.12s}.home .rise.d3{animation-delay:.24s}.home .rise.d4{animation-delay:.36s}
+.home .bento a{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
+.home .bento li:nth-child(2) a{animation-delay:.05s}.home .bento li:nth-child(3) a{animation-delay:.1s}.home .bento li:nth-child(4) a{animation-delay:.15s}.home .bento li:nth-child(5) a{animation-delay:.2s}.home .bento li:nth-child(6) a{animation-delay:.25s}
+.home .bento a::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--c);opacity:.85}
+.home .bento a:hover::after{opacity:1;height:4px}
+
 .home .eyebrow{display:inline-flex;align-items:center;gap:.5rem;font:600 .78rem/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#a9b4ff;margin:0 0 1.3rem}
 .home .eyebrow i{width:.45rem;height:.45rem;border-radius:50%;background:#5eead4;box-shadow:0 0 0 4px #5eead422}
-.home h1{font-family:var(--serif);font-weight:500;font-size:clamp(2.7rem,7vw,5.4rem);line-height:.96;letter-spacing:-.04em;margin:0 0 1.2rem;max-width:13ch}
+.home h1{font-family:var(--serif);font-weight:500;font-size:clamp(3rem,8.4vw,6.6rem);line-height:.96;letter-spacing:-.04em;margin:0 0 1.2rem;max-width:13ch}
 .home h1 em{font-style:italic;color:#a9b4ff}
 .home .lede{font-size:1.12rem;max-width:38rem;margin:0 0 2rem}
 .home .bar{display:flex;align-items:center;gap:.7rem;max-width:44rem;padding:.4rem .4rem .4rem 1.2rem;border-radius:18px;background:#15171e;border:1px solid #2a2e3a;box-shadow:0 30px 60px -30px #000}
@@ -68,7 +77,7 @@ HOME_CSS = """
 .home .facts span{display:block;margin-top:.35rem;font-size:.9rem}
 .home .block{margin:2.8rem 0 0}
 .home .head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid #23262f;padding-top:1.1rem;margin-bottom:1.1rem}
-.home .head h2{font:500 1.6rem/1.1 var(--serif);margin:0;letter-spacing:-.01em}
+.home .head h2{font:500 2.1rem/1.05 var(--serif);margin:0;letter-spacing:-.01em}
 .home .head span{font-size:.9rem}
 .home .bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;list-style:none;margin:0;padding:0}
 .home .bento li{display:contents}
@@ -90,7 +99,7 @@ HOME_CSS = """
 .home .table a{color:#a9b4ff;font-weight:600}
 @media (max-width:900px){.home .bento{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide{grid-column:auto}.home .facts{gap:1.4rem}}
-@media (prefers-reduced-motion:reduce){.home .bento a{transition:none}.home .bento a:hover{transform:none}}
+@media (prefers-reduced-motion:reduce){.home *,.home *::before,.home *::after{animation:none!important;transition:none!important}.home .bento a:hover{transform:none}}
 """
 
 
@@ -118,10 +127,10 @@ def home_page(site: Any, notice: str = "") -> bytes:
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     page = (
         "<div class='home'><section class='hero'>"
-        "<p class='eyebrow'><i></i>On this computer</p>"
-        "<h1>Everything you keep, <em>in one place.</em></h1>"
-        "<p class='lede'>Search your documents, browse photos, read mail, and check health, money and trips. Nothing leaves this computer.</p>"
-        "<form class='bar' method='get' action='/' role='search'>"
+        "<p class='eyebrow rise'><i></i>On this computer</p>"
+        "<h1 class='rise d2'>Everything you keep, <em>in one place.</em></h1>"
+        "<p class='lede rise d3'>Search your documents, browse photos, read mail, and check health, money and trips. Nothing leaves this computer.</p>"
+        "<form class='bar rise d4' method='get' action='/' role='search'>"
         f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
         "<input type='search' name='q' aria-label='Search your documents' placeholder='Search your documents, for example lease or boiler'>"
         "<button type='submit'>Search</button></form>"
