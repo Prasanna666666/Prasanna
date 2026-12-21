@@ -501,7 +501,7 @@ def test_a_restore_leaves_no_active_device_the_owner_cannot_see_or_revoke(world,
 
 
 def test_a_restore_whose_key_staging_fails_leaves_no_files_and_the_working_keys_in_place(world, tmp_path):
-    """MAC-17 end to end: the Keychain step fails before its commit point; the restored files are removed and the working keys untouched."""
+    """UC-040 end to end: the Keychain step fails before its commit point; the restored files are removed and the working keys untouched."""
     from test_maintenance import GONE, _Items
 
     from atlas_core.maintenance import provision_staged
@@ -522,7 +522,7 @@ def _empty(folder: Path) -> bool:
 
 
 def test_a_failed_restore_never_unlinks_the_folder_lock_it_holds(world, tmp_path):
-    """MAC-17 (review 6096381812): cleanup after a failure removes what the restore made but never the lock file's name while its
+    """UC-040 (review 6096381812): cleanup after a failure removes what the restore made but never the lock file's name while its
     descriptor holds the inode, for a new and for an existing target. The lock file afterwards is the very file the restore held, so no
     Core could have locked a different file at the same path during the cleanup, and the folder can be started or restored again."""
     from atlas_core.app import acquire_data_dir
@@ -555,7 +555,7 @@ def _reopen(folder: Path, key: str, task_id: str) -> str:
 
 
 def test_a_restore_into_a_second_folder_never_orphans_the_working_installation(world, tmp_path):
-    """MAC-17, two data folders. The keys are account-wide (one owner, one installation), so while the working folder still holds its
+    """UC-040, two data folders. The keys are account-wide (one owner, one installation), so while the working folder still holds its
     files a restore into another folder is refused before any key is written: its copied files are removed and the working installation
     reopens under its own keys. Once that folder is retired, a restore into the second folder interrupted after its commit point is
     completed by the next start of either folder (the journal is account-wide), and the restored installation reopens under its keys."""
@@ -589,7 +589,7 @@ def test_a_restore_into_a_second_folder_never_orphans_the_working_installation(w
 
 
 def test_a_commit_point_whose_write_succeeded_but_could_not_be_confirmed_keeps_the_restored_files(world, tmp_path):
-    """MAC-17: the write of the `committing` journal reaches the Keychain but its read-back fails. The commit point may have persisted, so the
+    """UC-040: the write of the `committing` journal reaches the Keychain but its read-back fails. The commit point may have persisted, so the
     restore re-reads the journal under the lock, keeps the restored folder (never removes files the keys are about to protect), and the next
     start completes the keys and reopens the restored installation."""
     from test_maintenance import GONE, _Items
@@ -619,7 +619,7 @@ def test_a_commit_point_whose_write_succeeded_but_could_not_be_confirmed_keeps_t
 
 
 def test_a_restore_interrupted_after_its_commit_point_is_completed_and_the_installation_reopens(world, tmp_path):
-    """MAC-17 end to end: a Keychain write fails after the commit point. The restored files stay; the next start's recovery completes the
+    """UC-040 end to end: a Keychain write fails after the commit point. The restored files stay; the next start's recovery completes the
     keys; and the restored task store opens with the key now in the Keychain, with the finished task in it."""
     from test_maintenance import GONE, _Items
 
@@ -640,7 +640,7 @@ def test_a_restore_interrupted_after_its_commit_point_is_completed_and_the_insta
 
 
 def test_a_started_core_between_its_key_read_and_its_first_store_keeps_its_keys_from_any_restore(world, tmp_path):
-    """MAC-17, the production startup boundary: a Core takes its folder lock (app.acquire_data_dir) before reading its keys and holds it for
+    """UC-040, the production startup boundary: a Core takes its folder lock (app.acquire_data_dir) before reading its keys and holds it for
     its life. Just after its key read, before any store exists, its folder is still empty, yet it is in use: a restore into another folder is
     refused before any file is copied or key written, and another folder's start cannot take the keys over. Once that Core is gone and its
     folder still empty, a new folder may take over."""
@@ -672,7 +672,7 @@ def test_a_started_core_between_its_key_read_and_its_first_store_keeps_its_keys_
 
 
 def test_no_core_can_start_on_a_partly_restored_folder(world, tmp_path):
-    """MAC-17: the restore reserves its target's folder lock before copying the first file and keeps it until the keys are active. A real Core
+    """UC-040: the restore reserves its target's folder lock before copying the first file and keeps it until the keys are active. A real Core
     started against the target meanwhile (after the files are copied, before the keys are installed) exits busy without touching it; once the
     restore has finished, the reservation is gone."""
     import subprocess

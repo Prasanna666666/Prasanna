@@ -248,7 +248,7 @@ def test_a_locked_keychain_makes_the_core_exit_with_its_own_code_and_the_launche
 
 
 def test_a_folder_that_does_not_own_the_keys_exits_with_its_own_code_and_opens_nothing(tmp_path):
-    """MAC-17: a start refused because another data folder owns the account's keys exits 8 (not "needs sign-in"), leaves only the folder
+    """UC-040: a start refused because another data folder owns the account's keys exits 8 (not "needs sign-in"), leaves only the folder
     lock, and the launcher names the reason."""
     from atlas_core import launcher, serve
 
@@ -340,7 +340,7 @@ def test_an_unexpected_factory_failure_releases_the_folder_lock(tmp_path, monkey
 
 
 def test_a_stop_with_a_request_still_running_exits_with_status_7_and_the_next_start_succeeds(launched):
-    """MAC-18, process level: the Core is told to stop while a client holds a request open. It keeps its stores rather than closing them
+    """CORE-01, process level: the Core is told to stop while a client holds a request open. It keeps its stores rather than closing them
     under live work, exits with EXIT_SHUTDOWN_INCOMPLETE (7) once the drain deadline passes, and the OS releases the folder lock so the
     next start takes the folder and answers."""
     import signal

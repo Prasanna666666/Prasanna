@@ -314,7 +314,7 @@ OLDER_MESSAGE = {
 
 
 def test_the_first_documents_and_mail_workflow_works_end_to_end_with_exact_evidence(tmp_path):
-    """MAC-19 (software part), through the real Core over its socket with synthetic sources:
+    """SRC-07 (software part), through the real Core over its socket with synthetic sources:
     - an older Mail message is found;
     - two versions of a quote are compared, and the answer cites both;
     - every citation resolves to its exact text."""

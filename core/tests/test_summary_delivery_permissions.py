@@ -1,4 +1,4 @@
-"""Portable MAC-15 proof through the signed API, with real grant withdrawal in the Core."""
+"""Portable UC-L19 proof through the signed API, with real grant withdrawal in the Core."""
 
 from __future__ import annotations
 

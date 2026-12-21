@@ -373,7 +373,7 @@ def test_recovered_keys_are_installed_as_one_unit_and_leave_nothing_staged(tmp_p
 
 @pytest.mark.parametrize("failure", [{"fail_write_at": 3}, {"lie_on": "edits-store"}, {"fail_write_at": 3, "fail_delete": True}, {"fail_write_at": 5}])
 def test_a_failure_before_the_commit_point_never_touches_a_live_key_even_when_clean_up_fails(tmp_path, failure):
-    """MAC-17: staging writes only inactive items of this transaction, so a staging failure (or a failed read-back, or a clean-up whose
+    """UC-040: staging writes only inactive items of this transaction, so a staging failure (or a failed read-back, or a clean-up whose
     deletes fail too) leaves every live key exactly as it was; leftover inactive items and the journal are removed by the next recovery."""
     from atlas_core import keyrestore
     from atlas_core.maintenance import provision_staged
@@ -405,7 +405,7 @@ provision_staged(items, BUNDLE, Path(sys.argv[4]), Path(sys.argv[5]))
     [(1, "none"), (3, "discarded"), (5, "discarded"), (6, "completed"), (7, "completed"), (9, "completed"), (12, "completed")],
 )
 def test_a_process_killed_at_any_key_write_is_finished_or_undone_by_the_next_recovery(tmp_path, crash_at, outcome):
-    """MAC-17: the process is killed (os._exit, no handler runs) at every kind of step: adding the journal, staging, writing the commit
+    """UC-040: the process is killed (os._exit, no handler runs) at every kind of step: adding the journal, staging, writing the commit
     point, promoting a key, recording a promotion and moving ownership. The next start's recovery leaves one consistent set: the old keys
     and owner if the commit point was not written, the complete new set and the new owner if it was."""
     import subprocess
@@ -426,7 +426,7 @@ def test_a_process_killed_at_any_key_write_is_finished_or_undone_by_the_next_rec
 
 
 def test_a_staged_key_that_is_missing_and_never_promoted_is_an_error_not_a_finished_restore(tmp_path):
-    """MAC-17: recovery tells a verified promotion (recorded in the journal) from a missing staged item, and never takes the second for the
+    """UC-040: recovery tells a verified promotion (recorded in the journal) from a missing staged item, and never takes the second for the
     first: it refuses, leaving that live key untouched and the journal in place for diagnosis."""
     from atlas_core import keyrestore
     from atlas_core.maintenance import provision_staged
@@ -442,7 +442,7 @@ def test_a_staged_key_that_is_missing_and_never_promoted_is_an_error_not_a_finis
 
 
 def test_restores_are_serialized_account_wide(tmp_path):
-    """MAC-17: a restore first finishes or undoes an earlier interrupted one (whichever folder it targeted), and one whose journal another
+    """UC-040: a restore first finishes or undoes an earlier interrupted one (whichever folder it targeted), and one whose journal another
     restore added first is refused before it writes any key."""
     from atlas_core import keyrestore
     from atlas_core.maintenance import provision_staged
@@ -468,7 +468,7 @@ def test_restores_are_serialized_account_wide(tmp_path):
 
 @pytest.mark.parametrize("owner", [None, "existing"])
 def test_a_restore_never_replaces_keys_another_installation_still_needs(tmp_path, owner):
-    """MAC-17: the live keys are account-wide, so a restore into a different folder is refused while the owning folder still holds files,
+    """UC-040: the live keys are account-wide, so a restore into a different folder is refused while the owning folder still holds files,
     and when live keys exist with no recorded owner (they may protect a working folder). No key is written either way."""
     from atlas_core import keyrestore
     from atlas_core.maintenance import provision_staged
@@ -497,7 +497,7 @@ provision_staged(items, BUNDLE, Path(sys.argv[4]), Path(sys.argv[5]))
 
 @pytest.mark.parametrize("pause_at", [3, 7])  # mid-staging, and mid-commit after the commit point
 def test_a_start_during_a_live_restore_waits_for_it_and_never_recovers_its_transaction(tmp_path, pause_at):
-    """MAC-17: a restore in another process is still running (paused while staging, or while promoting). A Core starting meanwhile waits on the
+    """UC-040: a restore in another process is still running (paused while staging, or while promoting). A Core starting meanwhile waits on the
     account-wide lock instead of taking the live journal for an interrupted one: it neither undoes the staging nor races the commit, and
     afterwards reads the complete new set as the restored folder's owner."""
     import subprocess
@@ -524,7 +524,7 @@ def test_a_start_during_a_live_restore_waits_for_it_and_never_recovers_its_trans
 
 
 def test_a_start_of_a_folder_that_does_not_own_the_keys_is_refused_before_any_key_is_read(tmp_path):
-    """MAC-17: the live keys belong to a folder that still holds files, so another folder's start is refused (`not_owner`) without reading a
+    """UC-040: the live keys belong to a folder that still holds files, so another folder's start is refused (`not_owner`) without reading a
     key; a new, empty folder takes over only from an owner that no longer holds files; and the owner itself starts normally."""
     from atlas_core import keyrestore
 

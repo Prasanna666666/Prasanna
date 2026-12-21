@@ -1,4 +1,4 @@
-"""Portable MAC-19 software acceptance, using real Core indexes and signed requests."""
+"""Portable SRC-07 software acceptance, using real Core indexes and signed requests."""
 
 from __future__ import annotations
 

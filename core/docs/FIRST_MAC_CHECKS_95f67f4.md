@@ -1,5 +1,7 @@
 # First Mac release checks (architect snapshot at 95f67f4)
 
+> **Historical record (21 Dec 2026):** the requirement and defect IDs in this document (MAC-, S3-, STAGE-3, PRD-2-, NEW-, SEC-0nn, DOC-0nn) belong to the acceptance and defect registers that were deleted. They are kept as a record and are not current requirements. Current status: `docs/REQUIREMENTS.md`.
+
 Copied verbatim from PR #8 comment 7226311601 for provenance; the acceptance register was deleted on 20 Dec 2026 (CLAUDE.md); this table is a historical record of MAC-01 to MAC-20, not current status.
 
 | Release check | Implementation | Review | Evidence or remaining work |

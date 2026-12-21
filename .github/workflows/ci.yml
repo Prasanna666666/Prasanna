@@ -24,6 +24,8 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy src
+      - name: Documentation and traceability gate (requirement IDs, audit hashes, links, Mac caveats, dead code)
+        run: python ../scripts/doc_gate.py --check
       - run: pytest -q
   core:
     runs-on: ubuntu-latest

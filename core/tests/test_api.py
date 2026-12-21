@@ -512,7 +512,7 @@ def _without(world, source_type):
 
 @pytest.mark.criterion(10)
 def test_a_queued_1_1_final_event_does_not_deliver_counts_of_a_source_withdrawn_after_the_batch_was_read(tmp_path):
-    """MAC-14: the stream read its batch while Mail was granted; Mail is withdrawn before the final event is emitted. The emitted final
+    """UC-L19: the stream read its batch while Mail was granted; Mail is withdrawn before the final event is emitted. The emitted final
     event must carry no Mail counts: coverage is authorised again at emission, not only when the batch was read."""
     world, task = _two_source_task(tmp_path)
     h = Harness(world)
@@ -528,7 +528,7 @@ def test_a_queued_1_1_final_event_does_not_deliver_counts_of_a_source_withdrawn_
 
 @pytest.mark.criterion(10)
 def test_suppressed_coverage_never_reports_indexing_done_after_the_question_as_searched(tmp_path):
-    """MAC-14: after the answer, the Documents index grows; Mail is then withdrawn. The delivered coverage must not re-read the live index
+    """UC-L19: after the answer, the Documents index grows; Mail is then withdrawn. The delivered coverage must not re-read the live index
     (which would credit the question with 500 items it never searched): it stays conservative, with the answer-time timestamp."""
     world, task = _two_source_task(tmp_path)
     answered = world.service.answer_v11(task)["coverage"]

@@ -50,7 +50,7 @@ def test_a_known_sentinel_in_a_log_is_caught(tmp_path):
 
 
 def test_the_ci_failure_paths_job_runs_the_core_jobs_own_steps_and_asserts_both_gates():
-    """MAC-07: the hosted proof runs the very steps the core job publishes with (the shared action, unchanged), not a copy of them: a failing
+    """SEC-05: the hosted proof runs the very steps the core job publishes with (the shared action, unchanged), not a copy of them: a failing
     test fails those steps with its report published and read back, and a sentinel log fails them with nothing published."""
     action = (ROOT.parent / ".github" / "actions" / "core-tests" / "action.yml").read_text(encoding="utf-8")
     steps = action.split("\n    - name: ")

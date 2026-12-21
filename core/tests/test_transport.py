@@ -323,7 +323,7 @@ def test_close_waits_for_a_request_in_flight_and_reports_one_that_outlasts_the_d
     assert server.drain(3.0) is True
 
 
-# ---- MAC-13: open streams over the signed socket ------------------------------------------------------------------------------------------
+# ---- CORE-01: open streams over the signed socket ------------------------------------------------------------------------------------------
 def _open_stream(path, key, world, task_id):
     """A signed GET of the task's event stream over the real socket, as the paired (non-owner) device of the fixture."""
     target = f"/v1/tasks/{task_id}/events"
@@ -426,7 +426,7 @@ def test_a_still_entitled_device_keeps_receiving_its_stream_to_the_final_answer(
 
 
 def test_an_already_open_signed_stream_closes_when_the_core_begins_to_shut_down(served):
-    """MAC-13: the stream is open and idle over the signed socket; the Core begins its shutdown. The stream ends and nothing further is sent."""
+    """CORE-01: the stream is open and idle over the signed socket; the Core begins its shutdown. The stream ends and nothing further is sent."""
     start, key, world, _ = served
     path = start()
     task = _queued_task(path, key, world)

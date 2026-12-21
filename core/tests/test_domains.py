@@ -434,7 +434,7 @@ def test_the_highlights_agent_starts_an_ordinary_verified_task_over_the_enabled_
 
 @pytest.mark.parametrize("domain", ["finance", "health"])
 def test_a_summary_is_withheld_when_its_domain_is_withdrawn_while_the_records_are_being_read(tmp_path, domain):
-    """MAC-15: the final check follows the last read. The grant is withdrawn while the summary's records are read, and the owner receives
+    """UC-L19: the final check follows the last read. The grant is withdrawn while the summary's records are read, and the owner receives
     `denied` with no figures, never a summary computed from data it may no longer see."""
     (tmp_path / "w").mkdir()
     world = DomainWorld(tmp_path / "w")
@@ -463,7 +463,7 @@ def test_a_summary_is_withheld_when_its_domain_is_withdrawn_while_the_records_ar
 
 @pytest.mark.parametrize(("domain", "calculation", "empty"), [("finance", "by_month", False), ("finance", "by_month", True), ("health", "summarise", False)])
 def test_a_summary_is_withheld_when_its_domain_is_withdrawn_during_the_calculation(tmp_path, monkeypatch, domain, calculation, empty):
-    """MAC-15: the grant is checked immediately before delivery, after every calculation. A withdrawal while the figures are being computed
+    """UC-L19: the grant is checked immediately before delivery, after every calculation. A withdrawal while the figures are being computed
     (or while an empty result that would reveal the transaction count is being formed) gives `denied` with no figures and no count."""
     from atlas_core import service as service_module
 

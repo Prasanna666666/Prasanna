@@ -65,6 +65,10 @@ The figures below are the 25 November record. Current counts must come from the 
 - Report only what was actually run: the tests that passed here (name them and their counts), and any real service, real website or real device check that was actually attempted and failed or is still outstanding.
 - Do not add "Mac not verified" caveats to requirements, status or docs. Remove any that exist when you touch those lines.
 
+## Enforcement gate (21 Dec 2026)
+- `python3 scripts/doc_gate.py --check` is the enforcement point for this repository's documentation and traceability rules. It fails on: a requirement ID cited in code or docs that is not a row in `docs/REQUIREMENTS.md`; an in-scope file in `core/src`, `core/tools`, `core/tests`, `kit/src`, `kit/tests` or `scripts` whose current hash (first 12 characters of sha256) is not recorded in `docs/AUDIT_2026-12-20.md`; a broken relative Markdown link; a Mac-app caveat in in-scope text; and a vulture finding at 90% confidence in `core/src`, `core/tools`, `kit/src`. Documents marked `**Historical record` near the top are exempt and listed by the gate.
+- Every change records its file hashes in the audit file and passes this gate, `code_map.py --check`, `requirements_status.py --check` and `core/tests/test_requirements.py` before commit. The core CI job runs the gate.
+
 ## Owner rule (20 Dec 2026): every change gets an end-to-end document update
 - Every source, test, data or docs change must update every document it affects, end to end, in the same commit. Requirement status changes go in `docs/REQUIREMENTS.md`, and its counts are regenerated.
 - Regenerate the counts (`python3 scripts/requirements_status.py --update`) and run `core/tests/test_requirements.py` before committing. Use `--verify` to run every Built row's evidence.

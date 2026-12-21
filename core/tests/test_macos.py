@@ -310,7 +310,7 @@ def test_the_host_builds_a_config_from_the_keychain_folders_and_an_installed_sig
 
 
 def test_the_host_refuses_a_second_data_folder_while_the_owning_one_holds_files_and_reads_no_key(tmp_path):
-    """MAC-17: the Keychain keys are account-wide; the first start records its folder as their owner. A start of another folder, while the
+    """UC-040: the Keychain keys are account-wide; the first start records its folder as their owner. A start of another folder, while the
     owner still holds its stores, is refused with its own error (serve exit 8) before any key is read or created."""
     from atlas_core import serve
     from atlas_core.host import NotKeyOwner
