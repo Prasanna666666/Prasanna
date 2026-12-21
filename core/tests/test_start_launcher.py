@@ -32,7 +32,7 @@ def test_the_launcher_uses_the_saved_folder_without_asking(tmp_path):
     home.mkdir()
     docs.mkdir()
     (home / ".atlas_docs_folder").write_text(str(docs))
-    env = {**os.environ, "HOME": str(home)}
+    env = {**os.environ, "HOME": str(home), "ATLAS_NO_UPDATE": "1"}  # never pull into the checkout under test
     proc = subprocess.Popen(
         ["bash", str(LAUNCHER)],
         stdin=subprocess.DEVNULL,
@@ -48,3 +48,9 @@ def test_the_launcher_uses_the_saved_folder_without_asking(tmp_path):
         os.killpg(proc.pid, signal.SIGTERM)  # stop the website process the launcher started, too
         proc.wait(timeout=10)
     assert f"Using folder: {docs}" in output
+
+
+def test_a_failed_update_prints_one_plain_line_and_the_tests_can_skip_it():
+    text = LAUNCHER.read_text()
+    assert "git pull --ff-only --quiet 2>/dev/null ||" in text  # git's own error lines are not shown
+    assert '[ -z "$ATLAS_NO_UPDATE" ]' in text
