@@ -267,3 +267,9 @@ Decided by the routine implementation owner within delegated authority, for trac
 ## UC-031 (conversation retention), 20 Dec 2026
 
 - The history listing carries `retention`, a closed code (`kept_until_deleted`): past questions are kept until the owner deletes them. The client explains the code in plain language. Reason: UC-031 requires retention to be explained; a closed code avoids free text in the contract.
+
+## DSK-02 (click and type in desktop apps), 21 Dec 2026
+
+- `desktop.click` and `desktop.type` are Action Gateway actions declared `local_irreversible` (PRD 4.4 category 3): each needs the owner's approval for its exact payload, once. Reason: a click or keystroke in another app has no reliable undo; the safest option that keeps every gate was taken.
+- The window is looked up again before the step runs; a closed window means the step is not run. Text is capped at 500 characters; control characters are refused.
+- The Mac driver passes app, window, button and text as `osascript` arguments to a fixed script; no value is put into the script. The read bridge (desktop_bridge.py) stays read-only.

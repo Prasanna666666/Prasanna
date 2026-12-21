@@ -1,0 +1,122 @@
+"""DSK-02: clicking and typing in desktop apps runs only through the Action Gateway, with the owner's approval for the exact step, once."""
+
+from __future__ import annotations
+
+import pytest
+
+from atlas_core.actions import ActionGateway
+from atlas_core.desktop_actions import CLICK_SCRIPT, TYPE_SCRIPT, MacDriver, register_desktop_actions
+from atlas_core.desktop_bridge import DesktopError
+
+WINDOWS = [{"app": "Notes", "title": "Shopping"}, {"app": "Calculator", "title": "Calculator"}]
+
+
+class FakeDriver:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+
+    def click(self, app: str, window: str, button: str) -> None:
+        self.calls.append(("click", app, window, button))
+
+    def type(self, app: str, window: str, text: str) -> None:
+        self.calls.append(("type", app, window, text))
+
+
+@pytest.fixture
+def world():
+    driver = FakeDriver()
+    windows = list(WINDOWS)
+    gateway = ActionGateway()
+    register_desktop_actions(gateway, driver, lister=lambda: windows)
+    return gateway, driver, windows
+
+
+def approved(gateway, name, payload, key):
+    first = gateway.propose(name, payload, origin="owner_request", idempotency_key=key)
+    assert first.status == "needs_approval" and first.category == 3
+    assert first.exact_payload == payload
+    assert gateway.grant(first.approval_id, by_owner=True)
+    return first.approval_id
+
+
+def test_a_click_is_not_run_without_approval_and_runs_once_with_it(world):
+    gateway, driver, _ = world
+    payload = {"app": "Calculator", "window": "Calculator", "button": "7"}
+    approval = approved(gateway, "desktop.click", payload, "k1")
+    assert driver.calls == []
+    done = gateway.propose("desktop.click", payload, origin="owner_request", idempotency_key="k1", approval_id=approval)
+    assert done.status == "done" and done.result == {"done": True, "app": "Calculator", "window": "Calculator", "button": "7"}
+    again = gateway.propose("desktop.click", payload, origin="owner_request", idempotency_key="k1", approval_id=approval)
+    assert again.status == "done" and driver.calls == [("click", "Calculator", "Calculator", "7")]  # replayed, never clicked twice
+
+
+def test_typing_needs_approval_for_the_exact_text(world):
+    gateway, driver, _ = world
+    payload = {"app": "Notes", "window": "Shopping", "text": "milk, eggs"}
+    approval = approved(gateway, "desktop.type", payload, "k2")
+    changed = gateway.propose("desktop.type", dict(payload, text="milk, eggs, wire money"), origin="owner_request", idempotency_key="k3", approval_id=approval)
+    assert changed.status != "done" and driver.calls == []
+    done = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="k2", approval_id=approval)
+    assert done.status == "done" and done.result["typed_chars"] == len("milk, eggs")
+    assert driver.calls == [("type", "Notes", "Shopping", "milk, eggs")]
+
+
+def test_a_window_that_closed_after_approval_is_not_touched(world):
+    gateway, driver, windows = world
+    payload = {"app": "Notes", "window": "Shopping", "button": "Delete"}
+    approval = approved(gateway, "desktop.click", payload, "k4")
+    windows.clear()
+    out = gateway.propose("desktop.click", payload, origin="owner_request", idempotency_key="k4", approval_id=approval)
+    assert out.status in {"failed", "refused"} and driver.calls == []
+
+
+def test_untrusted_content_cannot_click_or_type(world):
+    gateway, driver, _ = world
+    out = gateway.propose("desktop.type", {"app": "Notes", "window": "Shopping", "text": "hi"}, origin="untrusted_content", idempotency_key="k5")
+    assert out.status == "refused" and driver.calls == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"app": "", "window": "Shopping", "text": "x"},
+        {"app": "Notes", "window": "Shopping", "text": "x" * 501},
+        {"app": "Notes\x07", "window": "Shopping", "text": "x"},
+        {"app": "Notes", "window": "Shopping"},
+    ],
+)
+def test_a_malformed_step_is_never_run(world, payload):
+    gateway, driver, _ = world
+    first = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="bad")
+    assert gateway.grant(first.approval_id, by_owner=True)
+    out = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="bad", approval_id=first.approval_id)
+    assert out.status != "done" and driver.calls == []
+
+
+def test_the_mac_scripts_are_fixed_and_values_go_as_arguments(monkeypatch):
+    seen = []
+
+    class Done:
+        returncode = 0
+
+    def fake_run(args, **kwargs):
+        seen.append(args)
+        assert "shell" not in kwargs
+        return Done()
+
+    monkeypatch.setattr("atlas_core.desktop_actions.subprocess.run", fake_run)
+    text = '" & do shell script "rm -rf ~" & "'
+    MacDriver().type("Notes", "Shopping", text)
+    MacDriver().click("Calculator", "Calculator", "7")
+    assert seen == [["osascript", "-e", TYPE_SCRIPT, "Notes", text], ["osascript", "-e", CLICK_SCRIPT, "Calculator", "Calculator", "7"]]
+    assert text not in TYPE_SCRIPT
+
+
+def test_a_missing_permission_is_reported_and_nothing_is_typed(monkeypatch):
+    class Denied:
+        returncode = 1
+
+    monkeypatch.setattr("atlas_core.desktop_actions.subprocess.run", lambda args, **kw: Denied())
+    with pytest.raises(DesktopError) as caught:
+        MacDriver().type("Notes", "Shopping", "x")
+    assert caught.value.code == "permission_needed"

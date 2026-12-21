@@ -20,7 +20,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 45 | 32 | 1 | 9 | 3 | 0 |
+| Actions, connectors and agents | 45 | 33 | 1 | 8 | 3 | 0 |
 | Finance and health | 11 | 8 | 0 | 2 | 1 | 0 |
 | Life domains | 8 | 4 | 0 | 2 | 2 | 0 |
 | Mail, calendar and communication | 13 | 12 | 0 | 0 | 1 | 0 |
@@ -32,9 +32,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 16 | 15 | 0 | 1 | 0 | 0 |
 | Security and privacy | 11 | 10 | 0 | 1 | 0 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **211** | **140** | **1** | **44** | **20** | **6** |
+| **All** | **211** | **141** | **1** | **43** | **20** | **6** |
 
-In scope (excluding Dropped): **205**. Built: **140** of 205.
+In scope (excluding Dropped): **205**. Built: **141** of 205.
 <!-- counts:end -->
 
 ## Requirements
@@ -87,7 +87,7 @@ In scope (excluding Dropped): **205**. Built: **140** of 205.
 | BRW-05 | Actions, connectors and agents | Browser watchers: only allowed public https hosts are opened; a redirect off the list ends the workflow | Feature requirement (built and tested here) | Built | `core/tests/test_browser_watchers.py` code: `core/src/atlas_core/browser.py`, `core/src/atlas_core/watchers.py` |  |
 | BRW-06 | Actions, connectors and agents | Browser automation against a real site | Feature requirement (built and tested here) | Blocked |  | Blocked: needs the owner to name the first real site (and enable the off-by-default browser gate); nothing else is missing. |
 | DSK-01 | Actions, connectors and agents | Desktop connector lists app names and window titles only; never reads window contents, never clicks or types | Feature requirement (built and tested here) | Built | `core/tests/test_desktop_bridge.py` code: `core/src/atlas_core/desktop_bridge.py` | Tested with a fixed fake lister; no real window list was read |
-| DSK-02 | Actions, connectors and agents | Click and type in desktop apps | Feature requirement (built and tested here) | Not built |  |  |
+| DSK-02 | Actions, connectors and agents | Click and type in desktop apps | Feature requirement (built and tested here) | Built | `core/tests/test_desktop_actions.py` code: `core/src/atlas_core/desktop_actions.py`, `core/src/atlas_core/desktop_bridge.py`, `core/src/atlas_core/actions.py` | desktop.click and desktop.type run only through the Action Gateway as category 3 actions: the exact step needs the owner's approval once, a changed text needs a new one, untrusted content is refused, a window closed after approval is not touched, and a replay never clicks twice. The Mac driver passes values as osascript arguments to a fixed script (DECISIONS 21 Dec 2026). Tested with a fake driver and window list; no real desktop was driven. test_desktop_actions.py 10 passed (with test_architecture and test_desktop_bridge: 34 passed, 21 Dec 2026). |
 | CON-01 | Actions, connectors and agents | Connector catalogue is fixed; a new connector needs a code change | Feature requirement (built and tested here) | Built | `core/tests/test_connectors.py` code: `core/src/atlas_core/connectors.py`, `core/src/atlas_core/connector_transport.py` |  |
 | CON-02 | Actions, connectors and agents | A revoked connector refuses every action; only a positive authentication lets it act | Feature requirement (built and tested here) | Built | `core/tests/test_connectors.py`; `core/tests/test_actions.py` code: `core/src/atlas_core/connector_transport.py`, `core/src/atlas_core/macos.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/recordstore.py` |  |
 | CON-03 | Actions, connectors and agents | Connector reads and custody are bound to their grants | Feature requirement (built and tested here) | Built | `core/tests/test_connector_authority_reads.py`; `core/tests/test_connector_custody.py` code: `core/src/atlas_core/connector_custody.py` |  |
