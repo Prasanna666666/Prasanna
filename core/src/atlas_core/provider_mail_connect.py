@@ -87,6 +87,15 @@ class ProviderMailConnect:
                 return "waiting"
             return "connected" if self._sessions.connected(owner, provider) else "not_connected"
 
+    def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
+        """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""
+        return self._sessions.search(owner, provider, phrase, owner_current=owner_current)
+
+    def read(self, owner: str, provider: str, ticket: str, position: int, *, owner_current: Callable[[], bool]) -> Any:
+        """The text of one message from a search ticket; the session re-checks the connection before returning it."""
+        item, _ = self._sessions.open(owner, ticket, position, provider=provider, owner_current=owner_current, allow_attachment_only=True)
+        return item
+
     def disconnect(self, owner: str, provider: str) -> None:
         with self._lock:
             pending = self._active

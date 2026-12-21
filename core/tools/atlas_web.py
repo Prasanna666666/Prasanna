@@ -31,6 +31,7 @@ import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
+import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 from atlas_index import (  # noqa: E402
@@ -399,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
         values, result = travel_web.compare(self.site.core_post, {key: str(value) for key, value in form.items()})
         self._send(200, travel_web.travel_page(values, result, connected=self.site.core_post is not None))
 
-    def _get(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
+    def _get(self) -> None:  # noqa: PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -421,6 +422,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, mail_web.search_page(self.site.mail, query))
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
+        if parts.path == "/mail/gmail":
+            return self._send(200, mail_gmail_web.search_page(self.site.mail_connect, query))
+        if parts.path == "/mail/gmail/read":
+            return self._send(200, mail_gmail_web.read_page(self.site.mail_connect, query))
         if parts.path == "/mail/drafts":
             return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":

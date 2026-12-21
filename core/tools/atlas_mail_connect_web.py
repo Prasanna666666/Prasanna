@@ -11,7 +11,7 @@ OWNER = "owner"  # the website has one owner
 MAX_CLIENT_ID = 200
 REFUSED = "That client ID was refused. Copy it from Google Cloud; it ends in .apps.googleusercontent.com."
 STATES = {
-    "connected": "Gmail is connected on this computer. Search of your mail is not yet connected to this page.",
+    "connected": "Gmail is connected on this computer. You can search it from the Mail pages.",
     "waiting": "Waiting for Google. Finish the sign-in in the browser tab that opened.",
     "not_connected": "Gmail is not connected on this computer.",
     "unavailable": "Gmail sign-in is not available right now.",
