@@ -10,7 +10,7 @@ import html
 import secrets
 from typing import Any
 
-LABELS = {"documents": "your documents"}  # the sources this page can turn on; keep in step with atlas_core_link.ENABLEABLE
+LABELS = {"documents": "your documents", "finance": "your finance records", "health": "your health records"}  # keep in step with atlas_core_link.ENABLEABLE
 
 
 def new_nonce() -> str:

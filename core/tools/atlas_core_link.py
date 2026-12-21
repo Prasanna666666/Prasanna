@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey 
 WEBSITE_CLIENT = "atlas-website"
 FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/consent"})
 CONSENT_PATH = "/v1/consent"
-ENABLEABLE = frozenset({"documents"})  # photos is added once the Core has a photos reader for the owner's folder
+ENABLEABLE = frozenset({"documents", "finance", "health"})  # photos stays local (owner decision 21 Dec 2026)
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset({"/v1/travel/compare"})
 SEED_BYTES = 32
