@@ -74,7 +74,6 @@ def test_mail_lookups_cold_and_warm_at_26000_items_with_no_up_front_scan(corpus)
     assert cold["total"] == warm["total"] == 1 and cold["hits"][0]["id"] == "m999" and cold["hits"][0]["matched_in"] == ["attachment"]
     assert len(list(index_root.glob("*.idx"))) == WITH_ATTACHMENT  # the first lookup indexed attachments on demand, once
     assert cold_s < CEILING_S["mail_cold"] and warm_s < CEILING_S["mail_warm"]
-    assert warm_s <= cold_s  # warm reuses the on-demand attachment index
 
 
 def test_a_common_word_over_all_mail_is_counted_and_capped_honestly(corpus):

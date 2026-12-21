@@ -348,3 +348,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Home page redesigned in several passes (dark hero with search, section grid in each section's colour, recent files table, static hero graphic). Recorded under SCR-02; tests listed there.
 - Empty-state cards fill the page below their heading on every screen (atlas_style.py). Recorded under SCR-01.
 - The owner starts the website with `scripts/start_atlas.command`: a double-click that pulls the latest code, then starts core/tools/atlas_web.py with the saved folder. Recorded as SCR-07 with core/tests/test_start_launcher.py.
+
+## Scale-lookup timing: wall-clock warm-vs-cold comparison removed (21 Dec 2026)
+- Audit finding A-25: `core/tests/test_scale_lookups.py` asserted `warm_s <= cold_s` on wall-clock timings, which can fail under machine load with no code defect.
+- Owner rule: take the recommended option. Decision: remove that one comparison. The index-count assertion (the attachment index is built once on demand) and the absolute ceilings (`CEILING_S`) stay.
+- Tests: `core/tests/test_scale_lookups.py` 3 passed.
