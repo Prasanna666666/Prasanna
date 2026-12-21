@@ -1,5 +1,7 @@
 # Atlas — current handover
 
+> **Current handover for review: `docs/genesis/GPT_HANDOVER_2026-12-21.md` (21 Dec 2026). The rest of this file is the dated log.**
+
 > **Owner decision (21 Dec 2026):** this is a dated record. Current status is in `docs/REQUIREMENTS.md`; the live PR is #8. Entries below the first section keep their dates and head SHAs as history, not as current state (audit A-28).
 
 - **Current local checkpoint:** 2026-12-20
