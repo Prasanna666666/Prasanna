@@ -5,7 +5,7 @@ Checks, each a hard failure with --check:
 1. Every requirement ID cited in code, tests, tools, kit or docs exists as a row in docs/REQUIREMENTS.md.
 2. Every tracked in-scope file is recorded in docs/AUDIT_2026-12-20.md with its current sha256 (first 12 characters).
 3. Every relative Markdown link in the repository's Markdown files resolves to an existing file.
-4. Mac-app caveats ("not verified on the Mac" and similar) do not appear in in-scope text (owner rule, 20 Dec 2026).
+4. Mac-app verification caveats (the phrase form the owner rule names) do not appear in in-scope text (owner rule, 20 Dec 2026).
 5. No unused code: vulture (min confidence 90) reports nothing in core/src, core/tools, kit/src.
 
 Run `python3 scripts/doc_gate.py` for a report; `--check` exits 1 on any failure.
@@ -152,6 +152,7 @@ def check_mac_caveats() -> list[str]:
         if (
             any(x in str(path) for x in EXCLUDED)
             or path.name == "AUDIT_2026-12-20.md"
+            or path.name == "doc_gate.py"  # this file defines the pattern
             or is_historical(path)
         ):
             continue
