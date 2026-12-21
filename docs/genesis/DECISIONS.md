@@ -398,3 +398,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Gmail connection form (MAIL-09):** owner request "connect Gmail with my client ID", then "build the form and routing". The owner types the Google client ID into the website form at `/mail/connect`. It is used only to start that sign-in, not saved, and never shown again. The assistant does not receive it. Status is Partly built: the form and routing are tested (5 passed); a real Google sign-in and mail search on the website are not yet verified.
 - **Requirements lag (owner comment, 21 Dec 2026):** the Gmail and launcher changes were first made without their requirement rows. This entry and the MAIL-09 and SCR-07 rows record them now. Rule going forward: every owner request that changes behaviour gets its row or row note in the same change.
 
+## Amendment to the 21 Dec 2026 Core rule: the website drops the Core
+- Owner decision (21 Dec 2026): the Health, Finance and Travel screens read their stores directly on this computer. The Core's signed-API route is no longer used by the website. The owner accepted the consequence: the website shows full records with no grant check or redaction, and only as long as everything stays local. Nothing is sent over any network.
+- Rows updated: SCR-01, SCR-03, SCR-04, SCR-05 and SCR-06 are Partly built; the direct reads are not built yet. SCR-06 is superseded as stated in its row.
+- This supersedes the line 'The website does not read those encrypted stores directly' above.
+
