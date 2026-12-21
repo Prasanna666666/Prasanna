@@ -1,0 +1,65 @@
+"""PRD-Q12: the website shows plain-language outcomes; a stack trace or internal detail never reaches the screen, only a redacted log line."""
+
+from __future__ import annotations
+
+import http.server
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import atlas_web  # noqa: E402
+
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+SECRET = "/private/owner/path/PRIVATE_TOKEN_123"
+
+
+@pytest.fixture
+def served(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    site = atlas_web.Site(docs, save_topics=False)
+
+    def broken(query):
+        raise RuntimeError(f"internal failure reading {SECRET}")
+
+    site.search = broken
+    atlas_web.Handler.site = site
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas_web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield site, f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_an_internal_failure_shows_a_plain_sentence_and_logs_only_the_error_type(served, capsys):
+    site, base = served
+    with pytest.raises(urllib.error.HTTPError) as failed:
+        OPENER.open(urllib.request.Request(f"{base}/?q=boiler", headers={"Cookie": f"atlas_token={site.token}", "Host": "127.0.0.1"}), timeout=5)
+    body = failed.value.read().decode()
+    assert failed.value.code == 500 and body == atlas_web.PLAIN_FAILURE.decode()
+    assert "Traceback" not in body and SECRET not in body and "RuntimeError" not in body
+    logged = capsys.readouterr().err
+    assert "internal error (RuntimeError)" in logged and SECRET not in logged and "Traceback" not in logged
+
+
+def test_the_site_keeps_serving_after_a_failure(served):
+    site, base = served
+    headers = {"Cookie": f"atlas_token={site.token}", "Host": "127.0.0.1"}
+    with pytest.raises(urllib.error.HTTPError):
+        OPENER.open(urllib.request.Request(f"{base}/?q=boiler", headers=headers), timeout=5)
+    assert OPENER.open(urllib.request.Request(f"{base}/home", headers=headers), timeout=5).status == 200
+
+
+def test_refusals_are_plain_sentences(served):
+    _, base = served
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        OPENER.open(f"{base}/home", timeout=5)
+    assert refused.value.read().decode() == "Open the sign-in link printed in the terminal."

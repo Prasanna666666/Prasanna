@@ -8,11 +8,13 @@ Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [
 from __future__ import annotations
 
 import argparse
+import contextlib
 import html
 import re
 import secrets
 import sys
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -51,6 +53,7 @@ MAX_UPLOAD = 20 * 1024 * 1024
 MAX_SHOWN_HITS = 200  # the page shows at most this many matching lines; the total is always stated
 ALLOWED = {".txt", ".md", ".pdf", ".docx"}
 COOKIE = "atlas_token"
+PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try again, or restart Atlas if it keeps happening."
 
 
 def safe_name(raw: str) -> str | None:
@@ -311,6 +314,23 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # nothing about documents or searches is logged
         return
 
+    def _safely(self, route: Callable[[], None]) -> None:
+        """PRD-Q12: an unexpected failure shows the owner a plain sentence, never a stack trace; the developer log gets only the error's type."""
+        try:
+            route()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as error:  # noqa: BLE001 - the page must not show internals; the type alone is logged
+            print(f"atlas_web: internal error ({type(error).__name__})", file=sys.stderr)
+            with contextlib.suppress(OSError):
+                self._send(500, PLAIN_FAILURE, "text/plain; charset=utf-8")
+
+    def do_GET(self) -> None:
+        self._safely(self._get)
+
+    def do_POST(self) -> None:
+        self._safely(self._post)
+
     def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
@@ -330,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
     def _host_ok(self) -> bool:
         return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
 
-    def do_GET(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
+    def _get(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -362,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
         notice = f"Added {safe_name(added) or 'your document'}." if added else ""
         self._send(200, render(self.site, text, self.site.search(text) if text else None, notice))
 
-    def do_POST(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
+    def _post(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
