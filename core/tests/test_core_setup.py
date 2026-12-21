@@ -73,6 +73,11 @@ def test_first_run_enrols_the_website_with_the_code_and_later_runs_do_not(tmp_pa
         def __init__(self, socket_path, key, client_id, **kwargs):
             seen.append(("init", client_id))
 
+        def get(self, target):
+            from atlas_client import ClientError
+
+            raise ClientError("forbidden", "not enrolled yet")
+
         def enrol_self(self, role="owner", bootstrap_code=None):
             seen.append(("enrol", bool(bootstrap_code)))
             return {}
@@ -118,6 +123,11 @@ def test_a_failed_enrolment_is_retried_with_the_same_key_on_the_next_run(tmp_pat
         def __init__(self, socket_path, key_value, client_id, **kwargs):
             pass
 
+        def get(self, target):
+            from atlas_client import ClientError
+
+            raise ClientError("forbidden", "not enrolled yet")
+
         def enrol_self(self, role="owner", bootstrap_code=None):
             attempts.append(bootstrap_code)
             if len(attempts) == 1:
@@ -146,6 +156,11 @@ def test_a_core_that_starts_but_cannot_be_enrolled_is_stopped_and_reaped(tmp_pat
         def __init__(self, *args, **kwargs):
             pass
 
+        def get(self, target):
+            from atlas_client import ClientError
+
+            raise ClientError("forbidden", "not enrolled yet")
+
         def enrol_self(self, role="owner", bootstrap_code=None):
             raise OSError("synthetic refusal")
 
@@ -163,3 +178,32 @@ def test_a_silent_core_times_out_and_is_stopped(tmp_path):
         atlas_core_setup.start_core(fake_command(tmp_path, source), stdout_timeout=1.0)
     assert time.monotonic() - started < 10  # the deadline is enforced, not waited out
     assert not _alive(int(pid_file.read_text()))
+
+
+def test_a_partial_line_without_a_newline_cannot_hang_the_start(tmp_path):
+    source = "import sys, time\nsys.stdin.readline()\nsys.stdout.write('REA')\nsys.stdout.flush()\ntime.sleep(60)\n"
+    started = time.monotonic()
+    with pytest.raises(LinkError, match="did not start"):
+        atlas_core_setup.start_core(fake_command(tmp_path, source), stdout_timeout=1.0)
+    assert time.monotonic() - started < 10
+
+
+def test_an_enrolment_made_before_a_crash_is_recorded_not_repeated(tmp_path):
+    enrolled = []
+
+    class AlreadyOwner:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get(self, target):
+            return {"grants": [], "sources": [], "explanation": {}}  # the owner-only read succeeds
+
+        def enrol_self(self, role="owner", bootstrap_code=None):
+            enrolled.append(True)
+            raise AssertionError("must not enrol again")
+
+    key = tmp_path / "website.key"
+    process = atlas_core_setup.setup(fake_command(tmp_path), tmp_path / "core.sock", key, client_factory=AlreadyOwner)
+    process.terminate()
+    process.wait()
+    assert enrolled == [] and (tmp_path / atlas_core_setup.ENROLLED_MARKER).exists()

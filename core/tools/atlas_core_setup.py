@@ -26,6 +26,7 @@ from atlas_core_link import WEBSITE_CLIENT, LinkError, load_owner_key
 
 SEED_BYTES = 32
 READY_TIMEOUT_SECONDS = 60.0
+MAX_STARTUP_BYTES = 4096  # the Core's startup output is one short line; anything longer is refused
 
 
 def new_code() -> str:
@@ -73,23 +74,41 @@ def start_core(command: list[str], stdout_timeout: float = READY_TIMEOUT_SECONDS
         raise LinkError("The Core did not start.") from None
     deadline = time.monotonic() + stdout_timeout
     ready = False
+    fd = process.stdout.fileno()
+    buffer = b""
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        readable, _, _ = select.select([process.stdout], [], [], remaining)
+        readable, _, _ = select.select([fd], [], [], remaining)
         if not readable:
             break
-        line = process.stdout.readline()
-        if line.strip() == "READY":
-            ready = True
+        chunk = os.read(fd, 1024)  # raw bytes: a partial line without a newline never blocks the read, and is only judged when complete
+        if not chunk:  # the child closed its output
             break
-        if line == "" or process.poll() is not None:  # the child closed its output or exited
+        buffer += chunk
+        if len(buffer) > MAX_STARTUP_BYTES:
+            break
+        if any(line.strip() == b"READY" for line in buffer.split(b"\n")[:-1]):
+            ready = True
             break
     if not ready:
         _stop(process)
         raise LinkError("The Core did not start.")
     return process, code
+
+
+def already_enrolled(socket_path: Path, key_path: Path, client_factory: Callable[..., Any] | None = None) -> bool:
+    """True if the website's key is already the enrolled owner: an owner-only signed read succeeds only for that owner."""
+    from atlas_client import AtlasClient, ClientError  # the Core's client, shipped with the Core
+
+    factory = client_factory or AtlasClient
+    client = factory(str(socket_path), load_owner_key(key_path), WEBSITE_CLIENT)
+    try:
+        client.get("/v1/consent")
+    except ClientError:
+        return False
+    return True
 
 
 def enrol_website(socket_path: Path, key_path: Path, code: str, client_factory: Callable[..., Any] | None = None) -> None:
@@ -112,9 +131,13 @@ def setup(command: list[str], socket_path: Path, key_path: Path, client_factory:
     process, code = start_core(command)
     if not marker.exists():
         try:
-            enrol_website(socket_path, key_path, code, client_factory)
+            # a crash after enrolment but before the marker: the owner already exists, so record it instead of enrolling again
+            if not already_enrolled(socket_path, key_path, client_factory):
+                enrol_website(socket_path, key_path, code, client_factory)
             descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
             os.close(descriptor)
+        except FileExistsError:
+            pass  # another run recorded it first
         except BaseException:
             _stop(process)
             raise
