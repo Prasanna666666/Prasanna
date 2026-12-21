@@ -123,6 +123,7 @@ LAYER = {
     "desktop_actions": 1,  # DSK-02: click and type in desktop apps, only as approved gateway actions
     "automation_levels": 1,  # PRD-4-13: observe/prepare/reversible/consequential/delegate narrow what the gateway runs
     "speech": 1,  # PRD-4-21: on-device recogniser only, reviewed transcript, typed fallback
+    "screen_summary": 1,  # UC-036: one-shot screen summary on explicit owner request; no continuous capture
     "mail_search": 1,  # search, sort, filter and encrypted attachment text over granted messages; no network
     "mail_bridge": 2,  # the mail connector bridge over mail_search; loopback with a token; no actions
     "mail_compose": 2,  # encrypted drafts and approval-gated send (through actions only)
