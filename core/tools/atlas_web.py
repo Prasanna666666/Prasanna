@@ -29,6 +29,7 @@ import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
+import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
@@ -516,6 +517,10 @@ def main() -> int:
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
+    local_service = atlas_local_records.open_service(docs)  # None until the owner's store can be opened on this computer
+    if local_service is not None:
+        local = atlas_local_records.LocalRecords(local_service)
+        site.core_fetch, site.core_post = local.fetch, local.post
     if options.core_socket:
         try:
             link = atlas_core_link.connect(Path(options.core_socket), Path(options.core_key))
