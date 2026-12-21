@@ -29,6 +29,7 @@ import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
+import atlas_library_web as library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
@@ -135,9 +136,9 @@ def render_results(query: str, result) -> str:
     return f"<h2>Results for “{html.escape(query)}”</h2>{notes}<ul>{items}</ul>"
 
 
-def render(site: Site, query: str, result: dict | None, notice: str) -> bytes:
+def render(site: Site, query: str, result: dict | None, notice: str, core_html: str | None = None) -> bytes:
     files = "".join(f"<li class='card'>{html.escape(n)}</li>" for n in site.files()) or "<li class='empty'>No documents yet. Add one below.</li>"
-    shown = render_results(query, result) if result is not None else ""
+    shown = core_html if core_html is not None else (render_results(query, result) if result is not None else "")
     banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -442,7 +443,12 @@ class Handler(BaseHTTPRequestHandler):
         text = query.get("q", [""])[0].strip()[:300]
         added = query.get("added", [""])[0]
         notice = f"Added {safe_name(added) or 'your document'}." if added else ""
-        self._send(200, render(self.site, text, self.site.search(text) if text else None, notice))
+        core_html = None
+        if text and self.site.core_post is not None:  # the Core searches the documents it was given; the local folder is the fallback
+            reply = library_web.search(self.site.core_post, text)
+            core_html = library_web.render(text, reply) if reply is not None else None
+        local = self.site.search(text) if text and core_html is None else None
+        self._send(200, render(self.site, text, local, notice, core_html))
 
     def _post(self) -> None:  # noqa: PLR0911  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():

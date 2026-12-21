@@ -122,8 +122,11 @@ def setup(command: list[str], socket_path: Path, key_path: Path, client_factory:
     return process
 
 
-def core_command(python: str, data_dir: Path, socket_path: Path) -> list[str]:
-    return [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(socket_path)]
+def core_command(python: str, data_dir: Path, socket_path: Path, documents: Path | None = None) -> list[str]:
+    command = [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(socket_path)]
+    if documents is not None:  # the documents source type is "documents" in the policy rules; the Core searches only this folder
+        command += ["--documents-source", f"documents={documents}"]
+    return command
 
 
 def run(python: str, core_data: Path, website: list[str]) -> int:
@@ -134,7 +137,9 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
     core = None
     link: list[str] = []
     try:
-        core = setup(core_command(python, core_data, socket_path), socket_path, key_path)
+        at = website.index("--docs") + 1 if "--docs" in website else len(website)
+        documents = Path(website[at]) if at < len(website) else None
+        core = setup(core_command(python, core_data, socket_path, documents), socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
     except (LinkError, OSError, FileExistsError):
         print("The Core is not running; Health and Finance show from your exported files.", flush=True)
