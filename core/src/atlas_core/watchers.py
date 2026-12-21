@@ -227,16 +227,21 @@ class NotificationCenter(Notifier):
             raw = {}  # a damaged file: start empty rather than fail the Core (at worst a notification is shown again)
         if not isinstance(raw, dict):
             raw = {}
-        keys = list(dict.fromkeys(k for k in raw.get("seen", []) if isinstance(k, str)))[-MAX_SEEN:]
+
+        def listed(name: str) -> list[Any]:  # a field of the wrong type is damage too: it reads as empty, never as a start-up failure
+            value = raw.get(name)
+            return value if isinstance(value, list) else []
+
+        keys = list(dict.fromkeys(k for k in listed("seen") if isinstance(k, str)))[-MAX_SEEN:]
         self._recent_keys.extend(keys)
         self._seen = set(keys)
-        self._off = {c for c in raw.get("off", []) if c in CATEGORIES}
+        self._off = {c for c in listed("off") if c in CATEGORIES}
         self._items = [
             i
-            for i in raw.get("items", [])
+            for i in listed("items")
             if isinstance(i, dict) and i.get("kind") in CATEGORIES and i.get("state") in ITEM_STATES and isinstance(i.get("record_id"), str)
         ]
-        self.held = [n for n in (_held_from(h) for h in raw.get("held", [])) if n is not None]
+        self.held = [n for n in (_held_from(h) for h in listed("held")) if n is not None]
 
     def _save(self) -> None:
         state = {
