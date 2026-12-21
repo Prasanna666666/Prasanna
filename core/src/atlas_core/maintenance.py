@@ -34,6 +34,31 @@ from, and a restore puts keys back into, the real items. Output is one short lin
     check-release-inference <source-folder> <public-key>  verify a synthetic sourced answer offline with a disposable installation
     check-release-strict-inference <source-folder> <public-key>  explicitly qualify the deny-by-default Apple MLX candidate
     install-model-pack <data-dir> <source-folder> <public-key>  verify and import a signed local pack into a fresh model store
+    replace-model-pack <data-dir> <source-folder> <public-key> [reviewed-sha256]  verify and replace the installed pack (frozen upgrade check)
+    switch-model-generation <data-dir> <public-key>   switch to the verified alternate model generation
+    check-replacement-model-pack <source-folder> <public-key> <data-dir> [reviewed-sha256]  check a replacement pack against the installed one
+    configure-backup-phrase <data-dir>                 save the owner's backup phrase in the Keychain (interactive terminal only)
+    preview-legacy-finance <legacy-db>                 counts of the Finance mapping from an offline export (stdin: optional old key)
+    preview-legacy-finance-vault <vault>               the same preview from a sealed vault (stdin: vault phrase, old key)
+    verify-legacy-finance-projects <vault> <id,id,...> <review-sha256>  prove one exact group of Finance projects (stdin: vault phrase)
+    verify-legacy-finance-task <vault> <id> <review-sha256>        prove one copyable legacy task (stdin: vault phrase)
+    verify-legacy-finance-event <vault> <id> <review-sha256>       prove one confirmed legacy event (stdin: vault phrase)
+    verify-legacy-finance-commitment <vault> <id> <review-sha256> prove one linked task and its person (stdin: vault phrase)
+    verify-legacy-library-project <vault> <case-id> <review-sha256> inventory one reviewed file-backed Library case (stdin: vault phrase)
+    read-legacy-finance-note <vault> <note-id> <review-sha256>     one opted-in legacy note, read offline (stdin: vault phrase)
+    read-legacy-library-case <vault> <case-id> <review-sha256>     one generated Library summary, read offline (stdin: vault phrase)
+    preview-legacy-finance-task-plan <vault> <review-sha256>       counts of copyable legacy tasks, no titles (stdin: vault phrase)
+    search-legacy-vault-titles <vault> <table> <review-sha256>     find a matching page by title (stdin: vault phrase, then the query)
+    check-vault-originals <vault> <review-sha256> <collection-or-empty> <original-file>...   check originals against a sealed catalogue (stdin: vault phrase)
+    recover-vault-originals-zip <vault> <review-sha256> <collection-or-empty> <new-private-zip> <file-review-sha256> <original-file>...   publish checked originals (stdin: vault phrase)
+    recover-vault-originals-folder <vault> <review-sha256> <collection-or-empty> <new-private-folder> <file-review-sha256> <original-file>...   the same as a folder
+    check-vault-case-originals <vault> <review-sha256> <case-id> <original-file>...   check that the originals are the entire case (stdin: vault phrase)
+    recover-vault-case-originals-zip <vault> <review-sha256> <case-id> <new-private-zip> <file-review-sha256> <original-file>...   publish one complete case
+    recover-vault-case-originals-folder <vault> <review-sha256> <case-id> <new-private-folder> <file-review-sha256> <original-file>...   the same as a folder
+    export-vault-media-labels <vault> <review-sha256> <new-private-json> <file-review-sha256> <original-photo>...   technical labels for checked photos (stdin: vault phrase)
+    recover-vault-photo-bundle <vault> <review-sha256> <new-private-zip> <file-review-sha256> <original-photo>...   photos and their labels together
+    recover-vault-photo-folder <vault> <review-sha256> <new-private-folder> <file-review-sha256> <original-photo>...   the same as a folder
+    recover-legacy-folder <legacy-db> <new-private-folder> <collection-or-empty> <review-sha256> <original-file>...   the folder form of recover-legacy-batch
 """
 
 from __future__ import annotations

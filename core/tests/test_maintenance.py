@@ -862,3 +862,21 @@ def test_a_snapshot_never_removes_a_file_it_did_not_create(tmp_path, monkeypatch
         maintenance._snapshot_before_migration(destination)
     assert refused.value.args == ("backup_failed",)
     assert taken.read_bytes() == b"someone else's file"
+
+
+def test_every_command_the_dispatcher_accepts_is_listed_in_the_usage_text():
+    """The module usage text is the owner's command reference: a command handled by `run` must be documented there."""
+    import re
+
+    from atlas_core import maintenance
+
+    usage = maintenance.__doc__ or ""
+    listed = set(re.findall(r"^\s{4}([a-z][a-z0-9-]+)", usage, re.M))
+    dispatched = set(maintenance.PACK_CHECK_COMMANDS) | set(maintenance._VAULT_ARGS) | set(maintenance._VAULT_ORIGINAL_RECOVERY)
+    dispatched |= set(maintenance._CATALOGUE_SET_COMMANDS) | set(maintenance._FINANCE_PREVIEWS) | set(maintenance._ORIGINAL_RECOVERY_COMMANDS)
+    dispatched |= {
+        "backup", "verify", "rehearse", "drill", "restore", "restore-replacement", "import-finance", "inspect-legacy-migration",
+        "install-model-pack", "replace-model-pack", "switch-model-generation", "import-model", "configure-backup-phrase",
+    }
+    missing = sorted(dispatched - listed)
+    assert missing == [], f"not in the usage text: {missing}"
