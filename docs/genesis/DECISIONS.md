@@ -297,3 +297,17 @@ Decided by the routine implementation owner within delegated authority, for trac
 - The local website shows Home, Photos, Health, Finance, Travel, Mail and Documents. The Spaces screen and the Tasks screen are removed from the website. Home stays as the portal.
 - Spaces (PRD-4-00) and the task store (UC-016) remain in the Core; only their website screens are removed. Reason: owner direction.
 - Health, Finance and Travel screens read the Core through its signed API, applying grants and redaction. The website does not read those encrypted stores directly. Reason: keeps the sensitive-data rules (owner decision, 21 Dec 2026).
+
+## Open audit findings (21 Dec 2026)
+
+Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that keeps the existing gates and Built evidence.
+
+- **Finding 2 (Mac bundle update code in `host.py`): keep.** Reason: UC-L17 (an update is signed, checked and has a tested rollback) is Built, and its evidence is `test_updater.py` through the bundle preflight. Removing the path would break a Built row. The Mac app is dropped as a product; the signed-update check stays as a requirement.
+- **Finding 4 (Mac-era Keychain wording): keep the wording.** Reason: `host.build_config` still refuses any platform except macOS, so the Core's platform is macOS and the Keychain is its real key store. The Mac app is dropped; the Core is not.
+- **Finding 13 (macOS confinement probes): keep.** Reason: the document worker and `sandbox.verify_launcher_sandbox` run on the Core's macOS platform; they are live code, not dead code. On Linux `confinement.verify()` fails closed, as the audit recorded.
+- **Finding 3 (Docker host names in `kit/src/kit/llm.py`): removed.** `ollama` and `host.docker.internal` are no longer accepted as literal names. `.internal` stays (private-use suffix); `host.docker.internal` still passes through that suffix, so the change is only the `ollama` name and the exact entry. Test: `kit/tests/test_llm_local_host.py`.
+- **Finding 6 (plain-JSON website cache): row SEC-06 added, Blocked.** Reason: the website process has no key source, and choosing one (Keychain helper or passphrase) is an owner decision. The cache stays plain until then.
+- **Finding 1 (category reports only the lowest): fixed.** `ActionSpec.category` now reports the most severe category. No shipped action has several effects, so no existing approval changes.
+- **Finding 9 (stale macOS CI wording in `sandbox.py`, `relay.py`): fixed** by rewording the two docstrings.
+- **Nit: snapshot created at the umask mode.** Fixed: the snapshot file is created 0600 with `O_EXCL` before `VACUUM INTO`.
+- **Nit: no retention for pre-migration snapshots.** Open, owner decision. Recommended: do not delete encrypted backups automatically; the owner chooses a retention rule. Until then each legacy import adds one snapshot.

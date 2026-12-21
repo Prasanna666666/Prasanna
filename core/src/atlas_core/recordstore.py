@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 import threading
 from collections.abc import Callable
@@ -769,10 +770,12 @@ class RecordStore:
         """Write an encrypted copy of this store beside it before a migration writes (UC-L18); verify it opens and holds the same record count."""
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         target = self._path.with_name(f"{self._path.stem}.pre-migration-{stamp}{self._path.suffix}")
-        with self._lock:
-            live = self._conn.execute("SELECT count(*) FROM records").fetchone()[0]
-            self._conn.execute("VACUUM INTO ?", (str(target),))  # same SQLCipher key; fails if the target exists
+        # Created here at 0600 with O_EXCL, so the copy is never readable by others and a name already in use is never reused (audit nit: no window at the umask mode).
+        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         try:
+            with self._lock:
+                live = self._conn.execute("SELECT count(*) FROM records").fetchone()[0]
+                self._conn.execute("VACUUM INTO ?", (str(target),))  # same SQLCipher key; SQLite writes into the empty file we created
             copy = connect(target, self._key)
             try:
                 copied = copy.execute("SELECT count(*) FROM records").fetchone()[0]
@@ -780,7 +783,6 @@ class RecordStore:
                 copy.close()
             if copied != live:
                 raise StoreError("snapshot_verify_failed")
-            target.chmod(0o600)
         except Exception:
             target.unlink(missing_ok=True)
             raise

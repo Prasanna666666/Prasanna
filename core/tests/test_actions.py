@@ -1227,3 +1227,13 @@ def test_any_change_after_preview_invalidates_the_approval_not_only_the_recipien
     assert outbox.sent == [] and purged == []
     sent = gateway.propose("calendar.send_invitation", payload, origin="owner_request", idempotency_key="u9", approval_id=first.approval_id)
     assert sent.status == "done" and outbox.sent == [payload]
+
+
+def test_an_action_with_several_effects_reports_its_most_severe_category():
+    # Audit finding 1 (21 Dec): the category was the lowest of the action's categories, so spend plus irreversible reported as 2.
+    from atlas_core.actions import ActionSpec
+
+    spec = ActionSpec("shop.clear_and_buy", frozenset({"spend", "local_irreversible"}), lambda p: {"ok": True})
+    assert spec.category == 3
+    assert ActionSpec("shop.buy", frozenset({"spend"}), lambda p: {"ok": True}).category == 2
+    assert ActionSpec("notes.read", frozenset({"read"}), lambda p: {"ok": True}).category is None

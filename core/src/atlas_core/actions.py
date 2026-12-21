@@ -96,9 +96,9 @@ class ActionSpec:
 
     @property
     def category(self) -> int | None:
-        """The approval category it falls under, or None if it never prompts."""
+        """The approval category it falls under, or None if it never prompts. An action with several effects reports its most severe category (audit finding 1)."""
         found = [CATEGORY[e] for e in self.effects if e in CATEGORY]
-        return min(found) if found else None
+        return max(found) if found else None
 
 
 @dataclass(frozen=True)

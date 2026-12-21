@@ -1,11 +1,11 @@
 """The remote channel, opt-in and narrow (Stage 8, decision G-O14): a relay that lets a paired phone reach the Core over a PRIVATE network, and nothing else.
 
 The Core still serves only its owner-only Unix socket. This module is a separate, optional listener (started only by `--relay-bind`) that forwards complete HTTP requests to that socket and the reply back. It adds
-no authority: every request must carry the device's own signature, which the Core checks exactly as it does for the Mac app, so the relay holds no key and no secret.
+no authority: every request must carry the device's own signature, which the Core checks, so the relay holds no key and no secret.
 
 * **Never a public port.** It binds only a literal loopback, private-range, link-local or shared-address (VPN, for example Tailscale's 100.64.0.0/10) IPv4 address. A wildcard address, a name, a public address
   or anything it cannot classify is refused before a socket is opened.
-* **Only the contract.** Only `/v1/` paths are forwarded, never the first-owner enrolment (`/v1/enrol`, which is local to the Mac). A malformed, chunked, oversized or slow request is refused or dropped.
+* **Only the contract.** Only `/v1/` paths are forwarded, never the first-owner enrolment (`/v1/enrol`, which is local to the Core). A malformed, chunked, oversized or slow request is refused or dropped.
 * **Bounded.** A fixed number of simultaneous connections, a deadline for each, a cap on the head and on the body, one request per connection.
 * **Confidentiality.** The owner may supply a TLS certificate and private key, or use an independently encrypted private network. TLS configuration failures never start a plain listener in its place.
 """

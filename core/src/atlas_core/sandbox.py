@@ -2,7 +2,7 @@
 
 Linux: a seccomp filter, installed by the worker on itself before it loads anything, makes `socket()` fail for every domain except AF_UNIX and blocks `io_uring_setup` (which can
 create sockets without the `socket` call). The filter cannot be removed (no_new_privs) and is inherited by every thread and child. macOS: the worker is launched under
-`sandbox-exec` with a profile that denies network and writes; its network denial (TCP connect and UDP send) is exercised by the isolated-worker tests on a macOS CI runner.
+`sandbox-exec` with a profile that denies network and writes. Its network denial (TCP connect and UDP send) is exercised by the isolated-worker tests where the profile runs; hosted macOS CI is not a gate (20 Dec 2026).
 Anything else, or an architecture the filter does not know, FAILS CLOSED: the worker refuses to start instead of running unconfined.
 """
 
