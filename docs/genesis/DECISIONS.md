@@ -287,3 +287,7 @@ Decided by the routine implementation owner within delegated authority, for trac
 
 - Mac-dependent rows HLT-03, PRD-3-03, UC-033, SEC-04 and PRD-4-17 stay Blocked, not Dropped. Reason: the owner's 20 Dec direction drops the Mac app but does not remove these requirements from the finalized feature set; Dropped would remove them without an owner decision, and Blocked keeps every gate open. Named outside input: a Mac with Xcode and the macOS sandbox audit. Owner may later choose Dropped.
 - PRD-4-18 stays Blocked. Reason: its remaining part (provider-native search) depends on the PRD-4-05 provider connection, which is the named outside input. The "no Atlas inbox" statement is recorded here as a scope decision (DECISIONS 18 Dec 2026), not as the blocker.
+
+## Public web rows (UC-003, UC-022, PRD-O05), 21 Dec 2026
+
+- Stay Blocked. Reason: this container has no local DNS, so the public-address check cannot run before a connection; routing through the proxy would skip that check, which the egress gate forbids. The owner did not choose a DNS option, so the recommended option (leave Blocked, change nothing) applies. Hosts api.duckduckgo.com, en.wikipedia.org and example.com were allowed for this environment, which does not change the outcome.
