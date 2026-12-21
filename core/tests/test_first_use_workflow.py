@@ -537,3 +537,34 @@ def test_the_plain_words_name_each_source_and_reason_once():
     assert text.startswith(
         "Nothing was searched: your permission to search your mail was withdrawn; your health records can be searched only by a request made for that area; that is not a kind of source Atlas knows."
     )
+
+
+def test_one_get_started_choice_covers_routine_reading_search_and_asking_with_no_further_prompt(tmp_path):
+    """PRD-O01: one Get Started consent (several sources at once) plus the OS permission; then asking, searching and computing need no
+    repeated prompt, no per-folder choice and no confirmation. A per-folder field is not part of consent at all."""
+    world = _workflow_world(tmp_path)
+    try:
+        core = world.build()
+        call = _api(world, core)
+        public_key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": public_key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        for source in ("mail", "documents"):
+            world.os.set(source, "granted")  # the operating system's own permission prompt
+        call("POST", "/v1/consent", {"sources": ["mail", "documents"], "folders": ["/somewhere"]}, status=400)  # no per-folder selection exists
+        consent = call("POST", "/v1/consent", {"sources": ["mail", "documents"]}, status=201)
+        assert {g["source_type"] for g in consent["grants"]} == {"mail", "documents"}
+        for source in ("mail", "documents"):
+            index = core.indexes[source]
+            index.scan()
+            while index.run(20)["pending"]:
+                pass
+        grants_before = call("GET", "/v1/consent")["grants"]
+        for n in range(3):
+            assert call("POST", "/v1/library/search", {"query": "Larkspur boiler service", "scope": ["mail", "documents"]})["results"]
+            task = call("POST", "/v1/tasks", request(scope=["mail", "documents"], objective=QUESTION, key=f"routine-ask-000{n}"), status=201)
+            assert task["policy_decision"]["decision"] == "allow"
+            assert core.service.run(task["task_id"])["state"] == "completed"
+            assert "needs_approval" not in json.dumps(call("GET", f"/v1/tasks/{task['task_id']}/answer"))
+        assert call("GET", "/v1/consent")["grants"] == grants_before  # nothing asked again, nothing changed
+    finally:
+        world.close()
