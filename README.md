@@ -32,9 +32,7 @@ python3 -m venv .venv
 
 It serves on 127.0.0.1 only and prints a sign-in link; open it once. The portal (`/home`) links Documents (search your files, `/`),
 Photos (`/photos`), Mail (`/mail`), Health, Finance and Travel. Your documents stay in the folder you name; the site never uploads them.
-The launch above starts document search, photos and the portal only. Health, Finance and Travel read the Core through its signed link
-(`core/tools/atlas_core_link.py`) and show a not-connected screen until it is set up; Mail needs a connected mail source. The launch does
-not set up either link yet (see `docs/genesis/DECISIONS.md`, finding 3, 21 Dec 2026).
+The launch above starts the whole site. Health and Finance read the exported files in your records folder (`--records`, from `scripts/export_local_records.py`); Travel is computed on this computer. Nothing on the site needs the Core. Mail needs a connected Gmail account (`/mail/connect`).
 
 On a Mac the site also keeps owner labels and saved photo data encrypted with a key in the Keychain. Elsewhere it prints that these are
 off and runs without them. The Tasks and Spaces screens were removed by owner decision (21 Dec 2026).
