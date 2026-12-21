@@ -87,7 +87,7 @@ class KeychainKeyProvider:
     """The Mac production provider: the key lives in the dedicated Keychain item `atlas-task-key` (never in a file or an environment variable).
 
     `get` reads it; `provision` creates a random 256-bit key if the item does not exist (the key is passed to `security -i` on standard input, never on a command line).
-    The runner is injectable so the commands can be tested on Linux; the real `security` tool is NOT VERIFIED until it runs on a Mac.
+    The runner is injectable so the commands can be tested on Linux. This Keychain path belongs to the dropped Mac app (20 Dec 2026; open item A-27): the tests use a fake runner, and no run here calls the real `security` tool.
     """
 
     def __init__(self, account: str | None = None, runner: Runner = subprocess.run) -> None:

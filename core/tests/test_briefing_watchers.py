@@ -1067,3 +1067,19 @@ def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_fai
         center = NotificationCenter(path)  # must not raise: a damaged file never stops the Core from starting
         assert center.listing()["notifications"] == []
         assert center.held == []
+
+
+def test_a_saved_poll_time_in_the_future_does_not_stall_the_watcher(tmp_path):  # AUDIT-30
+    import json
+    from datetime import timedelta
+
+    from atlas_core.source_watch import SourceWatchers
+
+    now = datetime(2026, 12, 21, 9, tzinfo=UTC)
+    (tmp_path / "watchers.json").write_text(
+        json.dumps({"documents": {"paused": False, "last_poll_at": (now + timedelta(days=200)).isoformat(), "day": now.date().isoformat(), "polls_today": 1}})
+    )
+    watchers = SourceWatchers(tmp_path, ["documents"], lambda source: True, lambda: now)
+    row = watchers.listing()["watchers"][0]
+    assert watchers.due("documents", now) is True  # a poll time the clock has not reached must not freeze the watch for months
+    assert row["next_poll_at"] == now.isoformat()
