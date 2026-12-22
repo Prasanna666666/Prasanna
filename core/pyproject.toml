@@ -60,3 +60,7 @@ check_untyped_defs = true
 [[tool.mypy.overrides]]
 module = ["pypdf", "pypdf.*"]  # an optional parser: treated as untyped, so its own (and its dependencies') stubs never decide this check
 follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["PIL", "PIL.*"]  # an optional image reader (photo_folder.py): its stubs pull in numpy, whose current stubs need Python 3.12 syntax
+follow_imports = "skip"

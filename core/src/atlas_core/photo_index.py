@@ -193,7 +193,8 @@ class PhotoIndex:
         """Photos that match every filter given, newest first. Time is when the photo was taken (its EXIF capture time when it has one,
         else the file's modified time). Size is the file's size in bytes. Location is (latitude, longitude, radius in km) and needs GPS in the file.
         Each result carries its file name, time, size and location, so a result can be shown without reading the file again."""
-        clauses, args = [], []
+        clauses: list[str] = []
+        args: list[Any] = []
         if kind is not None:
             clauses.append("kind=?")
             args.append(kind)
