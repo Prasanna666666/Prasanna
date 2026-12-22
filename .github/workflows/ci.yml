@@ -146,7 +146,9 @@ jobs:
           python-version: "3.13"
       - run: pip install -e "../kit[secure]" -e ".[secure]" bandit pip-audit cyclonedx-bom
       - run: bandit -q -r src ../kit/src -c pyproject.toml
-      - run: pip-audit
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): Pillow ImageMath INT32_MIN / -1, every release affected, no fix yet. Atlas never uses
+      # ImageMath (core/tests/test_dependency_advisories.py fails if it does). Remove this ignore when a fixed Pillow ships (DECISIONS.md, 22 Dec 2026).
+      - run: pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - run: cyclonedx-py environment -o sbom.json
       - name: Scan the SBOM for personal-content sentinels before it is published (S3-C09)
         id: scan

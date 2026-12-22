@@ -469,3 +469,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Found: the Apple action `notes.create` clashed with the Core's own `notes.create` (Atlas note records, record_actions.py), so the gateway refused to register the Apple actions in a running Core ("reserved or duplicate action").
 - Decision (recommended path, safest: no existing action changes meaning): the four Apple actions are renamed `apple_reminders.create`, `apple_reminders.complete`, `apple_notes.create`, `apple_notes.append`, matching the `apple_notes` connector id. Atlas's own `notes.*` actions are unchanged.
 - The Core registers them only when `CoreConfig.apple_driver` is set; the macOS host passes the Mac driver. With no driver, no Apple action is listed, so nothing that is not wired is offered (UC-032).
+
+## One Pillow advisory is ignored in the CI dependency audit (22 Dec 2026)
+- Found: the security job's `pip-audit` failed on Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): ImageMath's integer divide and modulo overflow on `INT32_MIN / -1`. PyPI lists every release as affected and no fixed version.
+- Decision (recommended path, the narrowest that keeps the audit on): `pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9`, that advisory only. Pillow stays audited for every other advisory. Making Pillow optional was rejected: it would stop auditing Pillow at all while the owner's install still uses it for photo details.
+- Why it is safe here: Atlas never uses ImageMath. `core/tests/test_dependency_advisories.py` fails if any Atlas module mentions ImageMath or its eval functions, and if the workflow ignores any other advisory.
+- End condition: remove the ignore as soon as a fixed Pillow is published, and raise the Pillow floor to it.
