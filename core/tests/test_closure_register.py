@@ -1,0 +1,88 @@
+"""The closure register keeps an independent sign-off only while its row and cited files are unchanged (R6 P1).
+Synthetic rows and files only; the real register is not touched."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import closure_register as cr  # noqa: E402
+
+
+def _repo(tmp_path, notes="Synthetic note."):
+    (tmp_path / "core" / "tests").mkdir(parents=True)
+    (tmp_path / "core" / "src" / "atlas_core").mkdir(parents=True)
+    (tmp_path / "core" / "tests" / "test_x.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
+    (tmp_path / "core" / "src" / "atlas_core" / "x.py").write_text("X = 1\n", encoding="utf-8")
+    doc = tmp_path / "REQUIREMENTS.md"
+    doc.write_text(
+        "| ID | Category | Requirement | Source | Status | Evidence | Notes |\n"
+        "|---|---|---|---|---|---|---|\n"
+        f"| SYN-01 | Test | Synthetic requirement. | Test | Built | `core/tests/test_x.py` code: `core/src/atlas_core/x.py` | {notes} |\n",
+        encoding="utf-8",
+    )
+    return doc
+
+
+def _signoff(tmp_path, root, doc):
+    row = cr.rs.rows(doc.read_text(encoding="utf-8"))[0]
+    return {"SYN-01": {"reviewer": "Synthetic Reviewer", "date": "2026-12-22", "fingerprint": cr.fingerprint(row, root)}}
+
+
+def test_no_signoff_means_not_accepted(tmp_path):
+    doc = _repo(tmp_path)
+    text = cr.build({}, tmp_path, doc)
+    assert "not accepted" in text and "Accepted: 0. Stale sign-offs: 0." in text
+
+
+def test_an_accepted_row_survives_regeneration_and_check(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    text = cr.build(signoffs, tmp_path, doc)
+    assert "accepted by Synthetic Reviewer on 2026-12-22" in text and "Accepted: 1." in text
+    assert cr.build(signoffs, tmp_path, doc) == text  # regeneration is stable and does not erase the sign-off
+
+
+def test_a_changed_cited_file_makes_the_signoff_stale_not_accepted(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    (tmp_path / "core" / "src" / "atlas_core" / "x.py").write_text("X = 2\n", encoding="utf-8")
+    text = cr.build(signoffs, tmp_path, doc)
+    assert "STALE" in text and "accepted by" not in text and "Accepted: 0. Stale sign-offs: 1." in text
+
+
+def test_a_changed_requirement_row_makes_the_signoff_stale(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    doc.write_text(doc.read_text(encoding="utf-8").replace("Synthetic note.", "A changed note."), encoding="utf-8")
+    assert "STALE" in cr.build(signoffs, tmp_path, doc)
+
+
+def test_a_missing_cited_file_changes_the_fingerprint(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    (tmp_path / "core" / "src" / "atlas_core" / "x.py").unlink()
+    assert "STALE" in cr.build(signoffs, tmp_path, doc)
+
+
+def test_notes_are_not_truncated(tmp_path):
+    long = "word " * 200
+    doc = _repo(tmp_path, notes=long.strip())
+    assert long.strip() in cr.build({}, tmp_path, doc)
+
+
+def test_signoffs_are_read_from_the_durable_file(tmp_path):
+    path = tmp_path / "signoffs.json"
+    assert cr.load_signoffs(path) == {}
+    path.write_text(json.dumps({"accepted": {"SYN-01": {"reviewer": "R", "date": "2026-12-22", "fingerprint": "f"}}}), encoding="utf-8")
+    assert cr.load_signoffs(path)["SYN-01"]["reviewer"] == "R"
+
+
+@pytest.mark.parametrize("status", ["Built", "Partly built", "Blocked"])
+def test_the_status_is_shown_as_recorded(tmp_path, status):
+    doc = _repo(tmp_path)
+    doc.write_text(doc.read_text(encoding="utf-8").replace("| Built |", f"| {status} |"), encoding="utf-8")
+    assert f"| SYN-01 | Test | {status} |" in cr.build({}, tmp_path, doc)

@@ -266,6 +266,25 @@ def check_counts(expected: dict[str, int]) -> list[str]:
     return problems
 
 
+def check_closure() -> list[str]:
+    """The generated closure register is current, and every recorded sign-off names a requirement row that exists."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import closure_register as cr
+
+    problems = []
+    if not cr.OUT.exists() or cr.OUT.read_text(encoding="utf-8") != cr.build():
+        problems.append(
+            "docs/genesis/CLOSURE_REGISTER.md is stale: run scripts/closure_register.py"
+        )
+    valid = register_ids()
+    for sign_id in cr.load_signoffs():
+        if sign_id not in valid:
+            problems.append(
+                f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} is not a requirement row"
+            )
+    return problems
+
+
 def historical_files() -> list[str]:
     files = [
         p
@@ -289,6 +308,7 @@ def main() -> int:
         "6. undated requirement counts that differ from the register": check_counts(
             expected_counts()
         ),
+        "7. closure register stale or sign-offs not matched to a row": check_closure(),
     }
     print(
         f"exempt historical records (banner, listed for review): {len(historical_files())}"
