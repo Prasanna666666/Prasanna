@@ -130,7 +130,7 @@ def _row(name: str) -> str:
 
 def home_page(site: Any, notice: str = "") -> bytes:
     docs, files = site.docs, site.files()
-    cards = "".join(_card(key, label, path, icon, wide=(key in ("search", "travel"))) for key, label, path, icon in SECTIONS if key != "home")
+    cards = "".join(_card(key, label, path, icon, wide=(key in ("search", "travel"))) for key, label, path, icon in SECTIONS if key not in ("home", "search"))  # the chat box above is the one way in; no separate search section
     recent_items = recent(docs, files)
     rows = "".join(_row(name) for name in recent_items)
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
