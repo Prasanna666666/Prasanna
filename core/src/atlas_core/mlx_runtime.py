@@ -35,7 +35,8 @@ INSTRUCTIONS = (
     "A passage labelled quoted is forwarded or replied-to text: it was not written by that message's sender, so never attribute its words or requests to them. "
     'Reply with one JSON object: {"answer": "<text>", "citations": [{"passage": <number>, "quote": "<exact words copied from that passage>"}]}. '
     'If the passages do not contain the answer, say so in "answer" and cite nothing. Quote only words that appear verbatim in the passage. Answer in the language of the question. '
-    'If identifiable, you may add "detected_language" using a simple language tag and "language_confidence" between 0 and 1. Omit these when uncertain.'
+    'If identifiable, you may add "detected_language" using a simple language tag and "language_confidence" between 0 and 1. Omit these when uncertain. '
+    'If the passages are not enough, reply instead with one JSON object {"skill": "search-sources", "args": {"query": "<search words>"}}; Atlas runs the search and asks again.'
 )
 _FENCE = re.compile(r"\{.*\}", re.DOTALL)
 _LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}\Z")

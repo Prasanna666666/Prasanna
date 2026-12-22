@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, task_outcome
+from . import ask_workforce, chat_plan, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -60,7 +60,7 @@ from .finance_calc import (
     transactions,
     unusual,
 )
-from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, ModelUnavailable, Retrieved, Retriever, SourceLabels, task_mode
+from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelContext, ModelGateway, ModelUnavailable, Retrieved, Retriever, SourceLabels, task_mode
 from .goal_workflow import prepare_goal, reviewed_line_refs
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
 from .ingredient_check import check_label
@@ -1007,17 +1007,33 @@ class TaskService:
             mode = d.store.checkpoint(task_id)[1].get("model_mode")
             priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
 
-            def draft() -> Any:
-                # UC-L09: the task's own mode, set inside the supervised step's thread (a context variable does not cross into a new thread).
-                with task_mode(mode, priority=priority):
-                    return self._model.generate(token, context, d.clock())
-
-            answer = self._step(task_id, draft)
+            answer = self._draft_step(task_id, token, context, mode, priority)
+            added: list[dict[str, Any]] = []
+            calls = 0
+            for _ in range(skill_calls.MAX_CALLS):
+                call = skill_calls.parse_model_text(answer.text)
+                if call is None:
+                    if skill_calls.looks_like_call(answer.text):
+                        answer = skill_calls.refused_answer(answer)  # asked for a skill that cannot run: never shown as the answer
+                    break
+                found = self._run_skill(task_id, token, call, [*context.passages, *added])
+                if found is None:
+                    answer = skill_calls.refused_answer(answer)
+                    break
+                added += found
+                calls += 1
+                context = self._builder.build(token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock())
+                answer = self._draft_step(task_id, token, context, mode, priority)
+            if skill_calls.looks_like_call(answer.text):
+                answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
         except ModelUnavailable:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
         d.faults.hit("mid:drafted")
         payload = {"draft": answer.text, "citations": list(answer.citations), "truncated": context.truncated, "language": vars(answer.language)}
+        if calls:
+            payload["skill_passages"] = added  # passages the model asked for; verification checks citations against them too
+            payload["skill_calls"] = calls  # a count only, never the query words
         if answer.identity is not None:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
@@ -1028,6 +1044,39 @@ class TaskService:
             lambda: self._to(task_id, "drafted", step="drafted", data=payload),
         )
         d.faults.hit("after:drafted")
+
+    def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None) -> Any:
+        """One model call for the draft, supervised as an agent step. UC-L09: the task's own mode is set inside the step's thread."""
+        d = self._d
+
+        def draft() -> Any:
+            with task_mode(mode, priority=priority):
+                return self._model.generate(token, context, d.clock())
+
+        return self._step(task_id, draft)
+
+    def _run_skill(self, task_id: str, token: PermitToken, call: skill_registry.Call, known: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+        """Run one skill the model asked for. Returns the new passages it adds, or None when the call cannot run (refused, not wired).
+        Only search-sources is wired; read-passage needs the task id, which the model is not given, so it is refused as not wired."""
+        handlers = {"search-sources": lambda args: self._skill_search(task_id, token, args["query"], known)}
+        try:
+            return list(skill_registry.dispatch(call, handlers))
+        except skill_registry.CallRefused:
+            return None
+
+    def _skill_search(self, task_id: str, token: PermitToken, query: str, known: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """search-sources: the same gated read as the first search, under the same grants, for the words the model asked for. Passages already in the context are not repeated."""
+        d = self._d
+        self._boundary(task_id)
+        fresh = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
+        seen = {(p["evidence"]["source_id"], p["evidence"]["span"]["start"], p["evidence"]["span"]["end"]) for p in known}
+        out: list[dict[str, Any]] = []
+        for passage in fresh:
+            key = (passage["evidence"]["source_id"], passage["evidence"]["span"]["start"], passage["evidence"]["span"]["end"])
+            if key not in seen and len(out) < skill_calls.MAX_NEW_PASSAGES:
+                seen.add(key)
+                out.append(passage)
+        return out
 
     def _verify(self, task_id: str, record: dict[str, Any], passages: list[dict[str, Any]], denied: list[dict[str, str]]) -> dict[str, Any]:
         d = self._d
@@ -1042,7 +1091,7 @@ class TaskService:
             saved["citations"],
             record["source_scope"],
             [*denied, *saved.get("specialist_unsearched", [])],
-            [p["evidence"] for p in passages],
+            [p["evidence"] for p in [*passages, *saved.get("skill_passages", [])]],
             saved["truncated"],
             saved.get("partial", False),
             LanguageIn(**saved["language"]),

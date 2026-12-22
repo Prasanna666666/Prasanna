@@ -451,3 +451,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Decision (recommended option, kept within the Mac drop): read what the owner exports. Reminders exported as a calendar file (.ics) is read as documents and as mail attachments, one block per task or event. Notes exported as PDF or plain text is already read as documents. No Mac API, EventKit or Notes database is used.
 - Not built: a live Notes or Reminders connector. It would reintroduce the dropped Mac access; the owner can reverse this in writing.
 - Skill registry in the answer path: not wired. The model's output contract for skill calls is not defined, and no model is installed here to test a call loop.
+
+## Apple Reminders and Notes: read-only connectors, reversing the file-only decision (23 Dec 2026)
+- The owner asked directly for live Apple Notes and Reminders connectors. This reverses the 23 Dec decision above, which had kept them as exported files.
+- Scope kept narrow: read-only. Reminders through EventKit (macOS, the owner's Reminders permission). Notes through Notes' AppleScript dictionary (macOS, the owner's Automation permission). Nothing is written back to Apple.
+- Written as files into the documents folder (Apple/), then read by the documents index under the documents grant. No new record store and no new grant.
+- MAC-DROP-02 still stands for the Mac app and the Photos library; this is the only Mac-side read added.
+- Not run here: the live calls need a Mac and the owner's permission prompts. The tests use fake backends.

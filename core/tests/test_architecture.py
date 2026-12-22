@@ -109,6 +109,8 @@ LAYER = {
     "photo_timeline": 4,
     "photo_folder": 4,  # metadata reader for the photos folder; uses the records layer
     "unified_search": 4,
+    "apple_sources": 1,  # read-only Apple Reminders and Notes as files; standard library only
+    "skill_calls": 5,  # runs the skill calls the model asks for inside a draft; imports the gate and the registry, nothing above
     "skill_registry": 2,  # validates the model's skill calls; imports only the skills loader
     "skills": 2,  # loads the markdown rules and skills; reads files and imports nothing from the Core
     "chat_plan": 4,  # checks the model's lookup plan; imports nothing from the Core  # one search across sources; uses the photo index and the source indexes
