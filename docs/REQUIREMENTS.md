@@ -29,12 +29,12 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Product and experience | 49 | 38 | 0 | 0 | 7 | 4 |
 | Quality and reliability | 35 | 28 | 0 | 0 | 5 | 2 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 8 | 0 |
-| Search and memory | 17 | 15 | 1 | 0 | 1 | 0 |
+| Search and memory | 18 | 15 | 2 | 0 | 1 | 0 |
 | Security and privacy | 13 | 12 | 0 | 0 | 1 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **221** | **179** | **2** | **0** | **33** | **7** |
+| **All** | **222** | **179** | **3** | **0** | **33** | **7** |
 
-In scope (excluding Dropped): **214**. Built: **179** of 214.
+In scope (excluding Dropped): **215**. Built: **179** of 215.
 <!-- counts:end -->
 
 ## Requirements
@@ -162,6 +162,7 @@ In scope (excluding Dropped): **214**. Built: **179** of 214.
 | UC-L20 | Search and memory | A privacy request finds affected memories and sources and deletes or expires them under owner policy, with an audit record. | Use cases (use-case register) | Built | `core/tests/test_api_v11.py`, `core/tests/test_memory.py`, `core/tests/test_memory_lifecycle.py` code: `core/src/atlas_core/memory.py` | A privacy preview finds the memories linked to a source without showing their text; deletion is owner-only, runs only on the reviewed snapshot, and keeps an audit of versions removed and the reason (test_api_v11.py, test_memory*.py: 77 passed). |
 | SRC-07 | Search and memory | Answer a question across reviewed domain sources and show only what each source allows. | Owner inventory (20 Dec 2026); UC-001 | Built | `core/tests/test_reviewed_domain_ask.py` code: `core/src/atlas_core/app.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/gate.py`, `core/src/atlas_core/models.py`, `core/src/atlas_core/policy.py` | Only the explicitly named domains are searched; unauthorised input never reaches retrieval or the model; a missing or uncited source withholds the answer; a forged quote withholds both originals (test_reviewed_domain_ask.py). |
 | SRC-08 | Search and memory | One search across every permitted source (documents, mail, photos): each result names its source, filters (capture time, size, place) are applied exactly or the source is skipped and says so, and each source reports whether its index is complete. | Owner direction, 22 Dec 2026 | Partly built | `core/tests/test_unified_search.py` (11 passed, including revocations during a multi-source search, filtered-source counts cleared on revocation, and one atomic final grant check) code: `core/src/atlas_core/unified_search.py`, `core/src/atlas_core/photo_index.py` | Built: the search logic and the fast photo search (50,000 synthetic photos: newest 500 about 2 ms; word search about 50 ms; place box under 1 ms; not run on the owner's Mac). Built: the Core route POST /v1/fetch (owner only, API 1.1; contract entries FetchRequest and FetchResult; test_consent_api fetch test). The home search box shows the fetch results with each source's coverage (core/tools/atlas_search_web.py, core/tests/test_search_web.py). Not built: a model chat on the home page (the chat was in the Mac app, dropped 20 Dec 2026), and health and finance record search. |
+| CHAT-01 | Search and memory | Agentic chat: the model reads the owner's question, decides which lookups to run on the Core's fetch (within a fixed step budget), reads the results, and answers with citations; every citation must name an item a lookup returned, otherwise the answer is refused and the results are shown. With no model, the results are shown with no written answer. | Owner direction, 22 Dec 2026 ("the app is an agentic AI chat app") | Partly built | `core/tests/test_agent_chat.py` (6 passed: lookup then cited answer; uncited answer refused; non-JSON replies and budget; a failing model is reported; no-model results) code: `core/src/atlas_core/agent_chat.py` | Built: the agent loop with its budget and citation rule. Not built: wiring the model port to the gated local model (it needs a permitted model context from the gate) and the home chat calling this loop; both need the owner's installed model to test real answers. |
 
 ### Research, web and sports
 
