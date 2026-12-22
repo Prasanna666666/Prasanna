@@ -45,7 +45,7 @@ class OfflineWorld(ResearchWorld):
         self.network = network
 
     def build(self) -> Core:
-        gateway = EgressGateway(self.network.transport, resolve=self.network.resolve)
+        gateway = EgressGateway(self.network.transport, resolve=self.network.resolve, search_url="https://search.example.invalid/?q={query}")
         core = Core(
             CoreConfig(
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,
@@ -108,7 +108,9 @@ def test_offline_is_reported_as_unavailable_by_the_gateway_not_as_a_private_addr
     network.up = False
     audit: list = []
     with pytest.raises(Denied) as e:
-        EgressGateway(network.transport, resolve=network.resolve, audit=audit.append).search("museum opening hours", TaintSet())
+        EgressGateway(network.transport, resolve=network.resolve, audit=audit.append, search_url="https://search.example.invalid/?q={query}").search(
+            "museum opening hours", TaintSet()
+        )
     assert e.value.code == "unavailable" and network.transport.calls == []  # before this fix a failed lookup read as `destination_not_public`
     assert [r.status for r in audit] == ["denied:unavailable"]
 

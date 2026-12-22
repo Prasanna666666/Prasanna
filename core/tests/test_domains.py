@@ -67,7 +67,11 @@ class DomainWorld(World):
         )
 
     def build(self) -> Core:
-        gateway = None if self.transport is None else EgressGateway(self.transport, resolve=lambda host: [PUBLIC])
+        gateway = (
+            None
+            if self.transport is None
+            else EgressGateway(self.transport, resolve=lambda host: [PUBLIC], search_url="https://search.example.invalid/?q={query}")
+        )
         core = Core(
             CoreConfig(
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,

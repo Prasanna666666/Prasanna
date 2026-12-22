@@ -41,8 +41,6 @@ from .changes import ChangeLog
 from .connected_portfolio import summarize as connected_portfolio_summary
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService
-from .cricket_import import export_snapshot
-from .cricket_stats import query_stats
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
 from .device_backup import PUBLIC_CORE
@@ -87,8 +85,6 @@ from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDo
 from .rules import load_rules
 from .service import Deps, ResearchGate, TaskService
 from .source_watch import EXTERNAL_PREFIX, SourceWatchers
-from .sports_centre import parse_query as parse_sports_query
-from .sports_centre import sports_report, sports_snapshot
 from .statement_reconcile import reconcile_statement
 from .storage import StorageReport, cache_bytes, pressure_of
 from .storage import report as storage_report
@@ -462,7 +458,6 @@ class Core:
             if self.action_gateway is not None and self.connectors is not None and self.edits is not None
             else None
         )
-        self._cricket_import_lock = threading.Lock()
         self.api = self._build_api(c)
 
     def _initialize_runtime_locks(self) -> None:
@@ -583,12 +578,9 @@ class Core:
             finance_entry=self._finance_entry,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
-            connected_sports=self._connected_sports,
             heating_schedule=self.heating_schedule,
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
-            cricket_stats=lambda question: query_stats(c.data_dir / "cricket-results.json", question, c.clock().date()),
-            cricket_import=self._import_cricket_archive,
             x_timeline=c.x_timeline,
             calendar_plan=self._calendar_windows if self.edits is not None else None,
             native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
@@ -609,17 +601,6 @@ class Core:
             memory=self.memory,
             workspace=Workspace(self.tasks, self.service, self.edits, lambda: self.clock().astimezone(c.timezone), self.access.grant_id),
         )
-
-    def _import_cricket_archive(self, location: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
-        path = Path(location)
-        if not path.is_absolute():
-            raise CoreError("invalid_request")
-        if not self._cricket_import_lock.acquire(blocking=False):
-            raise CoreError("conflict")
-        try:
-            return export_snapshot(path, self.config.data_dir / "cricket-results.json", replace=True, owner_active=owner_active)
-        finally:
-            self._cricket_import_lock.release()
 
     def _reveal_document(self, task_id: str, index: int, expected_version: str) -> str:
         cited = self.service.passage(task_id, index)["evidence"]
@@ -708,31 +689,6 @@ class Core:
                 "connected_travel_updates": lambda: self._connected_briefing("travel"),
             },
         )
-
-    def _connected_sports(
-        self,
-        question: str,
-        local_snapshot: str | None,
-        owner_active: Callable[[], bool],
-    ) -> tuple[dict[str, Any], Callable[[], bool]]:
-        query = parse_sports_query(question)
-        if query is None:
-            return {"status": "unsupported_question"}, owner_active
-        if local_snapshot is not None:
-            return sports_snapshot(local_snapshot, query, self.clock()), owner_active
-        hub = self.connectors
-        scope = hub.watcher_binding("sports_feed") if hub is not None else None
-        if hub is None or scope is None:
-            return {"status": "not_connected"}, owner_active
-
-        def current() -> bool:
-            return hub.watcher_binding("sports_feed") == scope and owner_active()
-
-        if not current():
-            return {"status": "not_connected"}, current
-        raw = hub.sports_centre_report()  # fixed read scope; the question and filters stay local
-        report = sports_report(raw, query, self.clock())
-        return (report if current() else {"status": "not_connected"}), current
 
     def _connected_portfolio(self, owner_active: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
         hub, grant = self.connectors, self.access.grant_id(MONEY_DOMAIN)

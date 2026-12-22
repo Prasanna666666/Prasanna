@@ -31,9 +31,13 @@ class FakeTransport:
         return self.responses.get(url, Response(200, "text/html; charset=utf-8", PAGE))
 
 
+# A synthetic search template for tests only: the app ships with none (owner sets ATLAS_SEARCH_TEMPLATE).
+SEARCH_TEMPLATE = "https://search.example.invalid/?q={query}"
+
+
 def gateway(transport=None, hosts=None, audit=None):
     table = {"search.example.invalid": [PUBLIC], "museum.example.invalid": [PUBLIC], **(hosts or {})}
-    return EgressGateway(transport or FakeTransport(), resolve=lambda host: table.get(host, [PUBLIC]), audit=audit)
+    return EgressGateway(transport or FakeTransport(), resolve=lambda host: table.get(host, [PUBLIC]), audit=audit, search_url=SEARCH_TEMPLATE)
 
 
 def private_context() -> TaintSet:
@@ -242,7 +246,7 @@ def test_stalled_dns_expires_without_sending_a_request():
 
     try:
         with pytest.raises(Denied) as error:
-            EgressGateway(transport, resolve=resolve, timeout=0.05).search("Museum opening hours", TaintSet())
+            EgressGateway(transport, resolve=resolve, timeout=0.05, search_url=SEARCH_TEMPLATE).search("Museum opening hours", TaintSet())
         assert error.value.code == "unavailable"
         assert not release.is_set() and transport.calls == []
     finally:
@@ -525,7 +529,7 @@ def test_real_transport_sends_no_http_bytes_if_authority_ends_during_tls(monkeyp
     monkeypatch.setattr(ssl, "create_default_context", Mock(return_value=context))
     monkeypatch.setattr(http.client, "HTTPSConnection", Mock(return_value=connection))
 
-    gateway = EgressGateway(UrllibTransport(), resolve=lambda _host: [PUBLIC])
+    gateway = EgressGateway(UrllibTransport(), resolve=lambda _host: [PUBLIC], search_url=SEARCH_TEMPLATE)
     with pytest.raises(Denied, match="request_authorization_ended"):
         gateway.search("museum opening hours", TaintSet(), still_allowed=check)
 
@@ -543,7 +547,7 @@ def test_public_budget_limits_requests_before_dns_and_expires_without_keeping_qu
     resolver_calls = []
     transport = FakeTransport()
     budget = PublicRequestBudget(limit=1, seconds=60, now=lambda: current[0])
-    gate = EgressGateway(transport, resolve=lambda host: (resolver_calls.append(host), [PUBLIC])[1], budget=budget)
+    gate = EgressGateway(transport, resolve=lambda host: (resolver_calls.append(host), [PUBLIC])[1], budget=budget, search_url=SEARCH_TEMPLATE)
     gate.search("museum first fixture", TaintSet())
     with pytest.raises(Denied, match="network_busy"):
         gate.search("museum second fixture", TaintSet())
@@ -568,7 +572,7 @@ def test_remote_public_limit_stops_other_requests_to_same_provider_until_cooldow
             return Response(200, "text/plain", b"Public fixture")
 
     budget = PublicRequestBudget(now=lambda: current[0])
-    gate = EgressGateway(Provider(), resolve=lambda _: [PUBLIC], budget=budget)
+    gate = EgressGateway(Provider(), resolve=lambda _: [PUBLIC], budget=budget, search_url=SEARCH_TEMPLATE)
     with pytest.raises(Denied, match="network_busy"):
         gate.search("museum opening hours", TaintSet())
     with pytest.raises(Denied, match="network_busy"):
@@ -610,3 +614,10 @@ def test_a_paraphrase_of_a_private_passage_is_refused_in_the_query():
     with pytest.raises(Denied):
         gateway(transport).search("cancer check", _passage_context())
     assert transport.calls == []
+
+
+def test_search_is_refused_when_the_owner_has_set_no_search_service():
+    # Owner rule (22 Dec 2026): the app ships with no search address; search is refused until one is set.
+    gate = EgressGateway(FakeTransport(), resolve=lambda host: [PUBLIC])
+    with pytest.raises(Denied, match="unavailable"):
+        gate.search("museum opening hours", TaintSet())

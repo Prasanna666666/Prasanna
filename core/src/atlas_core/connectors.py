@@ -503,13 +503,6 @@ class ConnectorHub:
         stamp = report["revision"]
         return stamp if isinstance(stamp, str) and re.fullmatch(r"[A-Za-z0-9._-]{8,120}", stamp) else None
 
-    def sports_centre_report(self) -> dict[str, Any] | None:
-        try:
-            view = self._authorised_read("sports_feed", "sport_snapshot")
-        except (CoreError, OSError, ValueError):
-            return None
-        return view if isinstance(view, dict) else None
-
     def investment_report(self) -> dict[str, Any] | None:
         try:
             view = self._authorised_read("brokerage", "valuations")

@@ -459,7 +459,7 @@ class EgressGateway:
         self,
         transport: Transport,
         *,
-        search_url: str = "https://search.example.invalid/?q={query}",
+        search_url: str = "",  # no search service by default: the owner sets one (ATLAS_SEARCH_TEMPLATE); search is refused until then
         resolve: Callable[[str], Iterable[str]] = _resolve,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         audit: Callable[[AuditRecord], None] | None = None,
@@ -475,6 +475,8 @@ class EgressGateway:
     # -- the two typed operations ------------------------------------------------------------------------------------------------------------
     def search(self, query: str, taint: TaintSet, *, purpose: str = "public_research", still_allowed: Callable[[], None] | None = None) -> WebDocument:
         """A public web search. The query must carry no private content; the result is untrusted data."""
+        if not self._search_url:
+            raise Denied("unavailable")  # no search service is configured
         return self._get(
             self._search_url.format(query=quote(query.strip(), safe="")),
             taint,

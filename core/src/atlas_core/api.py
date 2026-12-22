@@ -82,9 +82,6 @@ CONSENT = re.compile(
     r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/(?:status|run))|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?|(fetch))$"
 )  # API 1.1 only, and only when the Core was given a consent service
 H_NONCE_NAME = "x-atlas-nonce"
-CRICKET_STATS = "/v1/interests/test-stats"
-CRICKET_IMPORT = "/v1/interests/test-stats/import"
-SPORTS_SCHEDULE = "/v1/interests/sports-schedule/preview"
 NEWS_FILE = "/v1/interests/news-file"
 NEWS_BRIEFING = "/v1/interests/news"
 WELLNESS_PLAN = "/v1/health/wellness-plan"
@@ -317,11 +314,8 @@ class _ApiPorts(TypedDict, total=False):
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
-    connected_sports: Callable[[str, str | None, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     heating_schedule: HeatingSchedulePort | None
-    cricket_stats: Callable[[str], dict[str, Any]] | None
     x_timeline: XTimelinePort | None
-    cricket_import: Callable[[str, Callable[[], bool]], dict[str, Any]] | None
     calendar_plan: Callable[[dict[str, Any]], dict[str, Any]] | None
     native_calendar_targets: Callable[[Callable[[], bool]], dict[str, object]] | None
     reveal_source: Callable[[str, int, str], str] | None
@@ -367,8 +361,7 @@ class CoreApi:
         self._selected_attachments = ports.get("selected_attachments")  # not enabled in the packaged app until the separate attachment acceptance passes
         self._mail_attachment_access = ports.get("mail_attachment_access")
         self._health_entry, self._restricted_grant = ports.get("health_entry"), ports.get("restricted_grant", lambda _: None)
-        self._cricket_stats_query, self._host_pressure = ports.get("cricket_stats"), ports.get("host_pressure")
-        self._cricket_import_port = ports.get("cricket_import")
+        self._host_pressure = ports.get("host_pressure")
         self._x_timeline = ports.get("x_timeline")
         self._saved_portfolio = ports.get("saved_portfolio")
         self._direct_mail = ports.get("direct_mail")
@@ -377,7 +370,6 @@ class CoreApi:
         self._reviewed_domain_ask = ports.get("reviewed_domain_ask")
         self._restricted_domain_answer = ports.get("restricted_domain_answer")
         self._connected_portfolio_port = ports.get("connected_portfolio")
-        self._connected_sports_port = ports.get("connected_sports")
         self._heating_schedule = ports.get("heating_schedule")
         self._calendar_plan = ports.get("calendar_plan")
         self._native_calendar_targets = ports.get("native_calendar_targets")
@@ -495,10 +487,6 @@ class CoreApi:
             PURCHASE_PREVIEW: lambda: self._shopping_purchase_preview(request, client),
             "/v1/calendar/local-targets": lambda: self._local_calendar_targets(request, client),
             WALL_TIME: lambda: self._wall_time(request, client),
-            "/v1/interests/sports-centre": lambda: self._connected_sports(request, client),
-            SPORTS_SCHEDULE: lambda: self._sports_schedule(request, client),
-            CRICKET_STATS: lambda: self._cricket_statistics(request, client),
-            CRICKET_IMPORT: lambda: self._cricket_import(request, client),
             "/v1/interests/x-live/preview": lambda: self._x_live(request, client, preview=True),
             "/v1/interests/x-live/read": lambda: self._x_live(request, client, preview=False),
             NEWS_BRIEFING: lambda: self._news_briefing(request, client),
@@ -952,50 +940,6 @@ class CoreApi:
         validate("NewsFileRequest", body, "1.1")
         return self._owner_reply(client, self._service.news_file_preview(body["feed"], self._clock()), "NewsFilePreview")
 
-    def _connected_sports(self, request: Request, client: str) -> Response:
-        if not self._active_local_owner(client):
-            raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
-            raise CoreError("invalid_request")
-        if self._connected_sports_port is None:
-            raise CoreError("not_found")
-        body = self._json_body(request)
-        validate("SportsCentreRequest", body, "1.1")
-
-        def owner_active() -> bool:
-            return self._active_local_owner(client)
-
-        result, current = self._connected_sports_port(body["question"], body.get("local_snapshot"), owner_active)
-        reply = self._reply(200, result, "SportsCentreResult", "1.1")
-        still_connected = current()
-        if not owner_active():
-            raise CoreError("forbidden")
-        if not still_connected:
-            return self._reply(200, {"status": "not_connected"}, "SportsCentreResult", "1.1")
-        return reply
-
-    def _sports_schedule(self, request: Request, client: str) -> Response:
-        if not self._registry.is_owner(client):
-            raise CoreError("forbidden")
-        if request.method != "POST":
-            raise CoreError("invalid_request")
-        return self._reply(200, self._service.sports_schedule(request.body, self._clock()), "SportsSchedulePreview", "1.1")
-
-    def _cricket_import(self, request: Request, client: str) -> Response:
-        if not self._active_local_owner(client):
-            raise CoreError("forbidden")
-        if request.method != "POST":
-            raise CoreError("invalid_request")
-        if self._cricket_import_port is None:
-            raise CoreError("not_found")
-        body = self._json_body(request)
-        validate("CricketImportRequest", body, "1.1")
-
-        def owner_active() -> bool:
-            return self._active_local_owner(client)
-
-        return self._owner_reply(client, self._cricket_import_port(body["path"], owner_active), "CricketImportResult")
-
     def _x_live(self, request: Request, client: str, *, preview: bool) -> Response:
         def owner_active() -> bool:
             return self._active_local_owner(client)
@@ -1014,17 +958,6 @@ class CoreApi:
         reply = self._owner_reply(client, timeline.read(client, body, owner_active=owner_active), "XLiveResult")
         reply.delivery_guard = lambda: self._check_current_read(owner_active)
         return reply
-
-    def _cricket_statistics(self, request: Request, client: str) -> Response:
-        if request.method != "POST":
-            raise CoreError("invalid_request")
-        if not self._active_local_owner(client):
-            raise CoreError("forbidden")
-        if self._cricket_stats_query is None:
-            raise CoreError("not_found")
-        body = self._json_body(request)
-        validate("CricketHistoryRequest", body, "1.1")
-        return self._owner_reply(client, self._cricket_stats_query(body["question"]), "CricketStatsResponse")
 
     def _news_briefing(self, request: Request, client: str) -> Response:
         if request.method != "GET":

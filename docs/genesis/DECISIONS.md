@@ -638,3 +638,12 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Hardcoded data audit run (22 Dec 2026)
 - Report: `docs/HARDCODED_DATA_AUDIT_2026-12-22.md`. 116 literal containers in 62 files; 41 classed as content, 21 security or system, 54 protocol, state or format (rule-based; needs line review). 62 URL and IP literals listed.
 - No code changed by this audit. Two findings need the owner: remove the live cricket and sports routes and modules (feature dropped); make the search gateway's default address empty.
+
+## Pending items taken on the recommended path (22 Dec 2026)
+- Cricket and sports (dropped feature): removed the live routes (`/v1/interests/test-stats`, `/v1/interests/test-stats/import`, `/v1/interests/sports-schedule/preview`, `/v1/interests/sports-centre`), their handlers and ports, the service and connector sports methods, and the modules `cricket_stats`, `cricket_import`, `cricket_batting`, `cricket_bowling`, `cricket_leaders`, `cricket_history`, `sports_schedule`, `sports_centre`, with their 8 test files. SPT-01, UC-050 and UC-055 are Dropped with evidence "none".
+- Contract schema (`core/contracts/atlas-contracts.1.1.schema.json`) still holds the Cricket and Sports definitions. Left in place: changing the published contract needs a version decision. Open item.
+- Search: the gateway's default search address is now empty. `search()` is refused with `unavailable` until the owner sets `ATLAS_SEARCH_TEMPLATE`. Tests that need a search use an explicit synthetic template.
+- Mixed Mac rows (CAL-01, CON-02, PRD-4-08, SEC-03, UC-013, UC-015): kept as Built. Their non-Mac code is still in use, so the recommended path is to keep them, not drop them.
+- Content word lists (41 hits in the audit report): not moved in this step. Needs a line-by-line review first; open item.
+- Evidence: `tests/test_architecture.py`, `test_api_v11.py`, `test_contracts_v11.py` 277 passed; `test_egress.py`, `test_research.py`, `test_research_boundary.py`, `test_web_task.py`, `test_model_guardrails.py`, `test_web.py`, `test_standalone_research.py`, `test_research_settings_module.py` 155 passed, 1 skipped, 1 xfailed; `requirements_status --check`, `code_map --check`, `doc_gate --check` exit 0.
+- Full core suite (22 Dec 2026, second run after the fixtures): 4347 passed, 14 skipped, 1 xfailed; first run had 6 failures, one (test_explicit_sensitive_scope) did not repeat.

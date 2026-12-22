@@ -76,8 +76,6 @@ from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolatio
 from .records import Record
 from .review import run_review
 from .rules import load_rules
-from .sports_schedule import ScheduleError
-from .sports_schedule import preview as sports_schedule_preview
 from .tasks import STEPS, TERMINAL, TaskStore, never_published
 from .trip_compare import compare_trips
 from .values import LanguageIn
@@ -1916,12 +1914,6 @@ class TaskService:
             raise CoreError("invalid_request") from None
 
     @staticmethod
-    def sports_schedule(raw: bytes, clock: datetime) -> dict[str, Any]:
-        try:
-            return sports_schedule_preview(raw, clock)
-        except ScheduleError:
-            raise CoreError("invalid_request") from None
-
     @staticmethod
     def portfolio_preview(document: bytes, today: date) -> dict[str, Any]:
         try:
