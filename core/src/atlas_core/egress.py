@@ -221,6 +221,86 @@ def _names(text: str) -> set[str]:
     return found
 
 
+# Paraphrase layer (22 Dec 2026): a fixed list of words that mean the same private topic. A public query that uses ANY word of a topic
+# the private context touches is refused, so "cancer check" is refused after a passage about an oncology appointment. The list is short
+# and deliberately broad; it does not understand meaning, so an unlisted synonym still passes (recorded as a known gap).
+PRIVATE_TOPICS: dict[str, frozenset[str]] = {
+    "health": frozenset(
+        {
+            "cancer",
+            "oncology",
+            "tumour",
+            "tumor",
+            "chemotherapy",
+            "chemo",
+            "radiotherapy",
+            "radiation",
+            "biopsy",
+            "diagnosis",
+            "diagnosed",
+            "illness",
+            "disease",
+            "symptom",
+            "symptoms",
+            "surgery",
+            "hospital",
+            "clinic",
+            "doctor",
+            "medical",
+            "medicine",
+            "prescription",
+            "pregnancy",
+            "pregnant",
+            "therapy",
+            "appointment",
+            "patient",
+            "treatment",
+            "infection",
+            "vaccine",
+            "blood",
+            "scan",
+            "mri",
+            "psychiatric",
+            "mental",
+            "dentist",
+            "gp",
+        }
+    ),
+    "money": frozenset(
+        {
+            "invoice",
+            "salary",
+            "payslip",
+            "debt",
+            "loan",
+            "mortgage",
+            "rent",
+            "tax",
+            "taxes",
+            "bill",
+            "bills",
+            "payment",
+            "balance",
+            "bank",
+            "account",
+            "savings",
+            "pension",
+            "insurance",
+            "credit",
+            "income",
+            "refund",
+            "owed",
+            "owe",
+        }
+    ),
+}
+_TOPIC_OF = {word: topic for topic, words in PRIVATE_TOPICS.items() for word in words}
+
+
+def _topics(words: list[str]) -> set[str]:
+    return {_TOPIC_OF[w] for w in words if w in _TOPIC_OF}
+
+
 @dataclass
 class TaintSet:
     """What a task has read in private, kept as FINGERPRINTS (the text is not kept): 4-word shingles (2-word runs for passages), identifier-like tokens (any token of 8+ characters that contains a
@@ -231,6 +311,7 @@ class TaintSet:
     shingles: set[str] = field(default_factory=set)
     identifiers: set[str] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
+    topics: set[str] = field(default_factory=set)  # paraphrase layer: the private topics this context touches
     restricted_in_context: bool = False
 
     def add(self, text: str, *, restricted: bool = False, question: bool = False) -> None:
@@ -246,6 +327,7 @@ class TaintSet:
             if any(c.isdigit() for c in token) or "@" in token:
                 self.identifiers.add(_token_fingerprint(token))
         self.names |= _names(text)
+        self.topics |= _topics(words)
         self.restricted_in_context = self.restricted_in_context or restricted
 
     def leaks(self, text: str) -> bool:
@@ -255,6 +337,8 @@ class TaintSet:
                 return True
         if any(_fingerprint([w]) in self.names for w in words):
             return True
+        if _topics(words) & self.topics:
+            return True  # a paraphrase: the query uses a word of a private topic (see PRIVATE_TOPICS)
         return any(_token_fingerprint(token) in self.identifiers for token in _candidates(text))
 
 

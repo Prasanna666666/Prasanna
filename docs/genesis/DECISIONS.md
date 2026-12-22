@@ -600,3 +600,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Chat web search gate: recommended option taken (22 Dec 2026)
 - Chat-linked public search stays blocked (`leak_check`, `service.py` `_public_search`) until the private-word check catches reworded private facts. Reason: a chat question carries private context, and the check is known to miss paraphrases (test_egress.py, strict expected failure). Public web steps 3 to 5 stay not built.
 - Still open, outside this decision: Gmail send (needs the Google client ID), social feed (needs an X API key), real-Internet test, signed model, Mac checks.
+
+## Paraphrase layer for the public-query gate (22 Dec 2026)
+- Added `PRIVATE_TOPICS` in `egress.py`: fixed word lists for health and money. A public query that uses a word of a topic the private context touches is refused (`private_content_in_request`). Tests: test_egress.py (three paraphrase cases now refused; unrelated queries still sent). 126 related tests passed.
+- Known gap: a fixed list only covers the words written in it. A synonym not on the list still passes. A meaning-level check needs a local model judge or embeddings, which depend on the model setup (blocked). The list is a floor, not the final check.
+- The earlier strict known-gap marker was removed because the case now passes.

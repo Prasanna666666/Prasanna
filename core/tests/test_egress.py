@@ -604,9 +604,9 @@ def test_an_unrelated_public_query_still_goes_through_with_the_same_context():
 
 
 @pytest.mark.criterion(11)
-@pytest.mark.xfail(strict=True, reason="KNOWN GAP: a reworded private fact ('cancer check') is not caught; only exact words are (DECISIONS 22 Dec 2026)")
-def test_a_paraphrase_of_a_private_passage_is_refused_in_the_query():
+@pytest.mark.parametrize("query", ["cancer check", "chemotherapy costs", "rent owed"], ids=["health-paraphrase", "health-treatment", "money-paraphrase"])
+def test_a_paraphrase_of_a_private_topic_is_refused_in_the_query(query):
     transport = FakeTransport()
-    with pytest.raises(Denied):
-        gateway(transport).search("cancer check", _passage_context())
-    assert transport.calls == []
+    with pytest.raises(Denied) as e:
+        gateway(transport).search(query, _passage_context())
+    assert e.value.code == "private_content_in_request" and transport.calls == []
