@@ -586,3 +586,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner: yes to the rule-based capability with a consent-only public_web grant.
 - Step 1 (done): `public_web` added to `policy-rules.json` as a source type. It is default-denied: a fresh install cannot use it and it is not designable yet (tests: test_model_guardrails.py, test_designation.py; 125 passed, and 169 policy/designation tests passed).
 - Next (not done): step 2, make public_web designable with a consent-only grant (no OS permission check), which changes `designable()` and the designation store's checks. Then planning, retrieval through the egress gate, citations, and the Internet setting replaced by the grant.
+
+## public_web capability, step 2 of 5 (22 Dec 2026)
+- Done: public_web is consent-only (`consent_only` in policy-rules.json; `Rules.is_consent_only`; SourceAccess skips the operating-system permission check for it). It is offered for designation only when a search service is configured (`app.py` `_refresh_adapter_types`). Tests: test_model_guardrails.py (offered only when configured; granted by consent alone; denied after revocation). 177 related tests passed.
+- Not done: step 3 (chat plan may name public_web, using the grant), step 4 (retrieval through the egress gate with citations), step 5 (replace the home-page Internet switch with the grant).

@@ -58,3 +58,23 @@ def test_public_web_is_denied_on_a_fresh_install_and_cannot_be_designated_yet(tm
     env = Env(tmp_path)
     assert env.access.permitted("public_web") is False
     assert "public_web" not in env.store.designable()
+
+
+def test_public_web_is_offered_only_when_a_search_service_is_configured(tmp_path):
+    from test_designation import Env
+
+    env = Env(tmp_path)
+    assert "public_web" not in env.store.designable()
+    env.store.allow_adapter_types(["public_web"])
+    assert "public_web" in env.store.designable()
+
+
+def test_public_web_is_granted_by_the_owners_consent_alone_and_denied_after_revocation(tmp_path):
+    from test_designation import Env
+
+    env = Env(tmp_path)
+    env.store.allow_adapter_types(["public_web"])
+    env.enable("public_web")
+    assert env.access.permitted("public_web") is True  # no operating-system permission exists for public web
+    env.store.revoke("public_web", "owner_revoked")
+    assert env.access.permitted("public_web") is False

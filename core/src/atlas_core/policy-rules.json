@@ -51,8 +51,9 @@
     },
     "public_web": {
       "label": "public web search (off unless you turn it on)",
-      "sensitivity": "public",
-      "requires_adapter": true
+      "sensitivity": "low",
+      "requires_adapter": true,
+      "consent_only": true
     }
   },
   "photo_timeline_source": "photos",

@@ -50,6 +50,10 @@ class Rules:
     def is_restricted(self, source_type: str) -> bool:
         return source_type in self.raw["restricted_domains"]
 
+    def is_consent_only(self, source_type: str) -> bool:
+        """A source whose only permission is the owner's consent (no operating-system permission exists for it, e.g. public web)."""
+        return bool(self.raw["source_types"].get(source_type, {}).get("consent_only", False))
+
     def deferred_to(self, source_type: str) -> str | None:
         decision = self.raw["deferred"].get(source_type)
         return None if decision is None else str(decision)

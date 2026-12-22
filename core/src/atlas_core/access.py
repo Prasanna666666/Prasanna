@@ -84,6 +84,7 @@ class SourceAccess:
         self._designations, self._provider, self._max_age = designations, provider, max_age
         self._clock = clock or (lambda: datetime.now(UTC))
         resolved_rules = rules or load_rules()
+        self._rules = resolved_rules
         self._policy = PolicyEngine(self, resolved_rules)
         self._account_sources = resolved_rules.account_bound_sources
 
@@ -121,6 +122,8 @@ class SourceAccess:
         grants = self._designations.grants_for(source_type)
         if all(g["revoked"] for g in grants):
             return grants
+        if self._rules.is_consent_only(source_type):
+            return grants  # no operating-system permission exists for this source: the owner's consent is the only permission
         state = self.os_access(source_type)
         if state == GRANTED:
             self._designations.note_os_granted(source_type)

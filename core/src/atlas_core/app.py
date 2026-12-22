@@ -1402,7 +1402,11 @@ class Core:
         c = self.config
         rules = load_rules()
         held_back = c.require_restore_drill and not drill_passed(c.data_dir, c.clock)
-        adapters = [*c.records, *([c.photos[0]] if c.photos is not None else [])]
+        adapters = [
+            *c.records,
+            *([c.photos[0]] if c.photos is not None else []),
+            *(["public_web"] if c.egress is not None else []),
+        ]  # public web is offered only when a search service is configured
         self.designation.allow_adapter_types(name for name in adapters if not (held_back and rules.is_restricted(name)))
 
     def _disk_pressure(self, path: Path) -> str:
