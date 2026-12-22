@@ -21,7 +21,7 @@
 ## Not findings (kept in code by design)
 - Route paths, error codes, state names, record field names, file-type lists (`.pdf`, `.docx`, `.jpg`, …), XML namespaces in `document_formats.py`, OAuth endpoints and scopes in `provider_mail_oauth.py`, API hosts in `x_timeline.py` and `github_issues.py`, loopback addresses (127.0.0.1). These describe the protocol or the supported formats, not owner data.
 
-## Container table (116 rows)
+## Container table (116 entries)
 Columns: location, number of strings, sample, class. The class is a rule applied per file. Confirm each row before any move.
 
 | Location | Strings | Sample | Class |
