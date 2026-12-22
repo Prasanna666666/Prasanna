@@ -798,3 +798,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Dependencies:** the fingerprint covers each cited file and every local module it imports, transitively. Three of the six (SEC-01, WEB-01, MAIL-08) now show STALE: a module they depend on changed after 6caf4d76. They need re-review on the current head; the register does not count them until then.
 - **R8 defects triaged:** the held-discard race is refused on this head (test added; the reviewer's reproduction was at 6caf4d76, before delete_at_version). The relink failure no longer undoes or misreports a committed reschedule (test added).
 - **Not fixed here (open):** R8 P1 items 1–4 (credential reuse on adapter replacement, browser approval bypass, page-initiated GET, owner memory deletion without approval), HLT-01, and the UC-024 held repair beyond removal. These are security-surface defects in other requirement rows and need their own reviewed changes.
+
+## CI kit job: full history for the closure gate (22 Dec 2026)
+- Failure: kit job run 51175085740 (head 88e8d648) reported all six R8 sign-offs as "reviewed commit does not exist", because its checkout was shallow and 6caf4d76 was not in history. Reproduced on a depth-1 clone; a full-history clone passes.
+- Fix: the kit job checks out with fetch-depth 0, so the reviewed commit named by each sign-off is present to verify. Reason: the sign-off check must not depend on how much history a runner fetched.

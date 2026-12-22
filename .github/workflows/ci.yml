@@ -17,6 +17,8 @@ jobs:
         working-directory: kit
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the doc gate verifies each reviewed commit exists in history
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
