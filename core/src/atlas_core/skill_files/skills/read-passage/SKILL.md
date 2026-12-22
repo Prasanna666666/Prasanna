@@ -3,6 +3,7 @@ name: read-passage
 version: 1
 tool: GET /v1/tasks/{task_id}/citations/{index}
 reads: one cited passage of a finished task
+args: task_id:id, index:integer
 returns: the exact passage text
 ---
 # Read passage

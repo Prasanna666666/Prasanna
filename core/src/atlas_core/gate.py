@@ -138,6 +138,7 @@ class ModelContext:
     _mint: object = field(repr=False, default=None)
     _revalidate: Callable[[], None] | None = field(repr=False, default=None)
     _lease: Callable[[], None] | None = field(repr=False, default=None)
+    purpose: str = "answer"  # "answer" writes the cited answer; "plan" proposes lookups and sees no passages
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:
@@ -221,7 +222,7 @@ class ContextBuilder:
     def __init__(self, labels: SourceLabels, rules: Rules | None = None) -> None:
         self._labels, self._budget = labels, (rules or load_rules()).limit("context_chars")
 
-    def build(self, token: PermitToken, question: str, passages: Sequence[dict[str, Any]], now: datetime) -> ModelContext:
+    def build(self, token: PermitToken, question: str, passages: Sequence[dict[str, Any]], now: datetime, purpose: str = "answer") -> ModelContext:
         kept: list[dict[str, Any]] = []
         used = 0
         for passage in passages:
@@ -231,7 +232,7 @@ class ContextBuilder:
                 continue  # dropped, and said so: truncated is carried to the answer's limitations
             kept.append(passage)
             used += len(passage["text"])
-        return ModelContext(question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT)
+        return ModelContext(question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT, purpose=purpose)
 
 
 class GatedModel:
@@ -239,6 +240,12 @@ class GatedModel:
 
     def __init__(self, model: ModelGateway, labels: SourceLabels, policy: PolicyEngine | None = None, clock: Callable[[], datetime] | None = None) -> None:
         self._model, self._labels, self._policy, self._clock = model, labels, policy, clock
+
+    def plan(self, token: PermitToken, context: ModelContext, now: datetime) -> ModelAnswer:
+        """The planning call: a context with purpose "plan" and no passages, through the same door as every answer."""
+        if context.purpose != "plan":
+            raise PolicyViolation("not_a_planning_context")
+        return self.generate(token, context, now)
 
     def generate(self, token: PermitToken, context: ModelContext, now: datetime) -> ModelAnswer:
         def current() -> None:

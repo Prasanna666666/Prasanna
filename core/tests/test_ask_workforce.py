@@ -176,6 +176,8 @@ def test_withdrawing_a_source_while_another_is_being_searched_refuses_the_answer
         for source in ("documents", "notes"):
             core.indexes[source].scan()
             core.indexes[source].run(10)
+        world.runtime.scripts["rent"] = {"mode": "honest", "answer": "Rent payment: 412.30 EUR.", "quote": "412.30", "lang": "en"}
+        world.runtime.current = "rent"
         body = json.dumps(request(["documents", "notes"], objective="rent")).encode()
         status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
         assert status == 201

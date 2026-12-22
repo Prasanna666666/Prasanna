@@ -65,7 +65,16 @@ def _answering_rules() -> str:
         raise RuntimeFailure("rules_unverified") from None  # the model is not called with rules that fail their check
 
 
+PLAN_INSTRUCTIONS = (
+    "You plan a search for the owner's question. You see no documents. Propose at most one short search query for each source the owner allows, "
+    'and reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
+    "Use only the source names the owner allows, each at most once. Keep each query to plain words taken from the question. Do not answer the question."
+)
+
+
 def build_prompt(context: ModelContext) -> str:
+    if getattr(context, "purpose", "answer") == "plan":
+        return f"{PLAN_INSTRUCTIONS}\n\nQUESTION: {' '.join(context.question.split())}\n\nJSON:"
     passages = "\n".join(_fenced(i, p) for i, p in enumerate(context.passages, 1))
     question = " ".join(context.question.split())  # the owner's own words, on one line
     rules = "\n".join(f"ANSWERING RULE: {line}" for line in _answering_rules().splitlines() if line.strip())  # Atlas's own lines, each marked

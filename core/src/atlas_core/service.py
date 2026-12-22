@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, task_outcome
+from . import ask_workforce, chat_plan, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -64,6 +64,7 @@ from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelGateway, Mode
 from .goal_workflow import prepare_goal, reviewed_line_refs
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
 from .ingredient_check import check_label
+from .intelligence import RuntimeFailure
 from .investment_preview import SnapshotError
 from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
@@ -788,7 +789,7 @@ class TaskService:
         if "watched_review" in prior:
             result = self._step(task_id, lambda: self._watch_passages(prior["watched_review"], token))
         elif "specialist_grants" in prior:
-            result = self._workforce_retrieve(task_id, token, question)
+            result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
             result = self._step(
                 task_id, lambda: self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)
@@ -890,6 +891,22 @@ class TaskService:
             raise PolicyViolation("watch_no_longer_permitted")
         confirmed = [p for p in passages if final.get(p["evidence"]["source_id"], ("", None))[0] == refs[p["evidence"]["source_id"]]]
         return Retrieved(confirmed, searched_types=(source,))
+
+    def _plan(self, task_id: str, token: PermitToken, question: str) -> dict[str, str]:
+        """The per-source queries for the chat. The model proposes them through the gate, with no passages; chat_plan checks them. A plan is stored once, so a retry reads the same queries. Without a model, or with a rejected plan, every permitted source is read with the owner's question."""
+        d = self._d
+        _, prior = d.store.checkpoint(task_id)
+        if "chat_plan" in prior:
+            return dict(prior["chat_plan"]["queries"])
+        text = ""
+        try:
+            context = self._builder.build(token, question, [], d.clock(), purpose="plan")
+            text = self._step(task_id, lambda: self._model.plan(token, context, d.clock())).text
+        except (ModelUnavailable, RuntimeFailure):
+            text = ""  # no model, or the model failed: the plan is optional, so the reads still run with the owner's question
+        plan = chat_plan.validate(text, token.permitted, question)
+        d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason}}, d.clock())
+        return plan.queries
 
     def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str, queries: Mapping[str, str] | None = None) -> Retrieved:
         d = self._d

@@ -1,8 +1,8 @@
 {
   "files": {
     "rules/answering.md": "72d6c0de1c19390ccfa0d00c8f27ab47e536f7998eb4ccd9f49c6d8c6a7613fe",
-    "skills/compute-total/SKILL.md": "6af5f5fcac5cf46fc0dda2b80b46a173e65a635947ac104faaef14ea31898241",
-    "skills/read-passage/SKILL.md": "2c7769f9240f7e518b75168b609a469ff8fe7536c290430afc546476617d201e",
-    "skills/search-sources/SKILL.md": "bb0d53aec6daac4bd2db64cd2c0f04b03dc0b5ed743d9503c107afa80cba47a7"
+    "skills/compute-total/SKILL.md": "e6d75f41b39be474aadb921a4e751e6e0cc97aba09955d6e00be86d8be6cbf83",
+    "skills/read-passage/SKILL.md": "bba9883932c982e311e8a77b6edef3d70c40c5b5ccfa0517cfe973e72b067bb3",
+    "skills/search-sources/SKILL.md": "f212cb38a2e30f717a6786ef8e33bf009b87247fe8d45bbc06b4d863b36a1a4c"
   }
 }

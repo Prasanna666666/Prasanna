@@ -3,6 +3,7 @@ name: search-sources
 version: 1
 tool: POST /v1/fetch
 reads: permitted sources only
+args: query:text
 returns: passages with their source and coverage
 ---
 # Search sources
