@@ -609,3 +609,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Paraphrase layer reverted (22 Dec 2026)
 - Owner: no hardcoded word lists in the app. The fixed PRIVATE_TOPICS lists were removed from egress.py and test_egress.py. The reworded-fact gap is back to a strict known failure (xfail) in test_egress.py.
 - Non-hardcoded options, not built: a meaning-level judge using the local model (blocked on the signed model), or embeddings (also needs a model). Both need the model setup first.
+
+## Cricket snapshot and search address removed (22 Dec 2026)
+- Owner: the cricket feature was dropped, so the hardcoded cricket snapshot was removed: `cricket_snapshot.py`, its tests, the `/v1/interests/cricket-history` route and its test. The cricket calculation module (`cricket_history.py`) and the stats, batting, bowling and import code remain, with their tests.
+- The public search address (a hardcoded DuckDuckGo URL) was removed from the code. It is now set by the owner with the ATLAS_SEARCH_TEMPLATE environment variable. Until it is set, the Internet connect button says no search service is set.
+- SPT-01 and UC-050 evidence rows updated to drop the removed files. Status unchanged (Blocked).
+- Evidence: 70 passed (requirements, architecture, API v1.1, cricket history, cricket stats, sports schedule tests); lint passes.

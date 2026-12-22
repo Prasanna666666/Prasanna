@@ -84,7 +84,6 @@ CONSENT = re.compile(
 H_NONCE_NAME = "x-atlas-nonce"
 CRICKET_STATS = "/v1/interests/test-stats"
 CRICKET_IMPORT = "/v1/interests/test-stats/import"
-CRICKET_HISTORY = "/v1/interests/cricket-history"
 SPORTS_SCHEDULE = "/v1/interests/sports-schedule/preview"
 NEWS_FILE = "/v1/interests/news-file"
 NEWS_BRIEFING = "/v1/interests/news"
@@ -496,7 +495,6 @@ class CoreApi:
             PURCHASE_PREVIEW: lambda: self._shopping_purchase_preview(request, client),
             "/v1/calendar/local-targets": lambda: self._local_calendar_targets(request, client),
             WALL_TIME: lambda: self._wall_time(request, client),
-            CRICKET_HISTORY: lambda: self._cricket_history(request, client),
             "/v1/interests/sports-centre": lambda: self._connected_sports(request, client),
             SPORTS_SCHEDULE: lambda: self._sports_schedule(request, client),
             CRICKET_STATS: lambda: self._cricket_statistics(request, client),
@@ -1027,19 +1025,6 @@ class CoreApi:
         body = self._json_body(request)
         validate("CricketHistoryRequest", body, "1.1")
         return self._owner_reply(client, self._cricket_stats_query(body["question"]), "CricketStatsResponse")
-
-    def _cricket_history(self, request: Request, client: str) -> Response:
-        if request.method != "POST":
-            raise CoreError("invalid_request")
-        if not self._active_local_owner(client):
-            raise CoreError("forbidden")
-        try:
-            body = json.loads(request.body)
-        except ValueError:
-            raise CoreError("invalid_request") from None
-        validate("CricketHistoryRequest", body, "1.1")
-        result = self._service.cricket_history(body["question"], self._clock().date())
-        return self._owner_reply(client, result, "CricketHistoryResponse")
 
     def _news_briefing(self, request: Request, client: str) -> Response:
         if request.method != "GET":

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import html
+import os
 import re
 import secrets
 import sys
@@ -83,8 +84,8 @@ PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try ag
 
 MAX_FORM_BYTES = 4096
 INTERNET_PATH = "/v1/settings/public-research"  # the Core's public-search setting (API 1.1)
-# The public search service the Internet switch uses. Choosing the service is an owner decision: change this line to use another.
-INTERNET_SEARCH_TEMPLATE = "https://api.duckduckgo.com/?q={query}&format=json"
+# The public search service is not in the code. The owner sets it with ATLAS_SEARCH_TEMPLATE (one https URL with {query} once).
+INTERNET_SEARCH_TEMPLATE = os.environ.get("ATLAS_SEARCH_TEMPLATE", "")
 PROPOSAL_PREVIEW = 8
 
 
@@ -364,6 +365,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _internet_post(self, connect: bool) -> None:
         link = self.site.core_link
+        if connect and not INTERNET_SEARCH_TEMPLATE:
+            return self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote("No search service is set. Set ATLAS_SEARCH_TEMPLATE and restart.")})
         body = {"template": INTERNET_SEARCH_TEMPLATE if connect else None}
         reply = link.post(INTERNET_PATH, body) if link is not None else None
         if reply is None:

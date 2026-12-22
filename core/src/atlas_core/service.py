@@ -30,7 +30,6 @@ from .answer import (
 from .attachment_answer import _check_reviewed_text
 from .coverage import Provider as CoverageProvider
 from .coverage import build_coverage, required_limitations
-from .cricket_snapshot import historical_cricket
 from .documents import RESULT_LIMIT as PER_SOURCE_RESULT_LIMIT
 from .egress import Denied, EgressGateway, TaintSet, public_result
 from .errors import CoreError, user_error
@@ -1904,10 +1903,6 @@ class TaskService:
             return legacy_packing_preview(path, place, start, body.get("key") or None)
         except MigrationError as error:
             return {"status": "refused", "reason": error.code, "item_count": 0, "packed_count": 0, "checklist": ""}
-
-    @staticmethod
-    def cricket_history(question: str, today: date) -> dict[str, Any]:
-        return historical_cricket(question, today)
 
     @staticmethod
     def news_briefing(today: date) -> dict[str, Any]:

@@ -29,7 +29,6 @@ LAYER = {
     "cricket_leaders": 1,
     "cricket_import": 1,
     "cricket_stats": 1,
-    "cricket_snapshot": 1,
     "sports_schedule": 1,
     "sports_centre": 1,
     "home_energy": 1,

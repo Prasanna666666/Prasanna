@@ -207,24 +207,6 @@ def test_compute_through_the_signed_route_handles_large_rationals_and_the_last_c
     assert json.loads(result.body) == {"kind": kind, "value": value, "approximate": approximate, "exact": approximate is None, "clamped": False}
 
 
-def test_cricket_history_is_owner_only_bounded_and_versioned(tmp_path):
-    path = "/v1/interests/cricket-history"
-    body = {"question": "When did NZ last beat AUS in a Test?"}
-    world = World(tmp_path, [])
-    world.clock.now = datetime(2026, 12, 12, tzinfo=UTC)
-    owner = Harness(world)
-    status, payload = owner.json("POST", path, body, version="1.1")
-    assert status == 200
-    assert payload["answer"]["covered_through"] == "2026-12-08"
-    assert payload["answer"]["stale"] is True
-    assert payload["answer"]["match"]["completed"] == "2011-12-12"
-    assert owner.json("POST", path, {"question": "When did AUS last beat NZ in a Test?"}, version="1.1") == (200, {"answer": None})
-    assert owner.json("POST", path, {"question": ""}, version="1.1")[0] == 400
-    assert owner.json("POST", path, body, version="1.0")[0] == 404
-    assert owner.json("POST", path, body, version="1.1", sign=False)[0] == 401
-    assert Harness(world, owner=False).json("POST", path, body, version="1.1")[0] == 403
-
-
 def test_news_briefing_is_owner_only_and_does_not_invent_live_coverage(tmp_path):
     path = "/v1/interests/news"
     world = World(tmp_path, [])
