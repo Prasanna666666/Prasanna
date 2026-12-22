@@ -21,6 +21,7 @@ from typing import Any
 from kit.db import connect
 
 from .photo_folder import file_details, read_entries
+from .records import Record, RecordError
 
 FIND_LIMIT = 500  # most photos one search returns
 EARTH_RADIUS_KM = 6371.0
@@ -247,6 +248,24 @@ class PhotoIndex:
                 break
         return found
 
+    def metadata_snapshot(self) -> list[Record]:
+        """The timeline's view of the index (PHO-03): each photo's kind, time and pixel size as a photo record. The EXIF capture time is used
+        when it carries a zone; one without a zone cannot be placed in a UTC month, so the file's time stands for it."""
+        with self._lock:
+            rows = self._conn.execute("SELECT id, kind, taken, captured, details FROM photos").fetchall()
+        found = []
+        for source_id, kind, taken, captured, raw in rows:
+            when = captured if captured and _has_zone(captured) else taken
+            details = json.loads(raw)
+            fields = {"kind": kind, "taken": when}
+            if details.get("width") and details.get("height"):
+                fields["size"] = f"{details['width']}x{details['height']}"
+            try:
+                found.append(Record(source_id, self.source_type, when, (details.get("file_name") or kind)[:120], fields))
+            except RecordError:
+                continue  # a row that does not fit the photo record is left out, never shown half-formed
+        return found
+
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
         """Photo content search is not part of this index: nothing is returned."""
         return []
@@ -304,6 +323,13 @@ def _taken_at(capture: str | None, file_time: str) -> str:
         except ValueError:
             pass
     return file_time
+
+
+def _has_zone(stamp: str) -> bool:
+    try:
+        return datetime.fromisoformat(stamp).utcoffset() is not None
+    except ValueError:
+        return False
 
 
 def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

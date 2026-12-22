@@ -20,7 +20,7 @@ from atlas_client import AtlasClient, ClientError  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 WEBSITE_CLIENT = "atlas-website"
-FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/consent"})
+FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/consent", "/v1/photos/timeline"})
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")

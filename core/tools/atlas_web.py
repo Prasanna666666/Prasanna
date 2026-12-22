@@ -35,6 +35,7 @@ import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
 from atlas_index import (  # noqa: E402
@@ -328,7 +329,7 @@ def render_photos(site, query: dict) -> bytes:
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas photos</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
-        '<h1>Photos</h1><p><a href="/photos/index">Library, scan and albums</a></p><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
+        '<h1>Photos</h1><p><a href="/photos/index">Library, scan and albums</a> · <a href="/photos/timeline">Timeline by month</a></p><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
         f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name, e.g. beach OR holiday -2019'>"
         f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"
         f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture, e.g. boiler service OR invoice'>"
@@ -448,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/photos", "/photos/index"):
             page = render_index(self.site, query.get("notice", [""])[0][:200]) if parts.path == "/photos/index" else render_photos(self.site, query)
             return self._send(200, page)
+        if parts.path == "/photos/timeline":
+            return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch)))
         if parts.path in ("/health", "/finance", "/travel"):
             return self._send(200, self._domain_page(parts.path))
         if parts.path == "/home":

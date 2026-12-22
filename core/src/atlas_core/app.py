@@ -929,13 +929,15 @@ class Core:
     def _photo_timeline(self, filters: dict[str, str]) -> dict[str, Any]:
         source = load_rules().photo_timeline_source
         entry = self.config.records.get(source)
-        if entry is None:
+        index = self.indexes.get(source)
+        adapter = entry[0] if entry is not None else index if callable(getattr(index, "metadata_snapshot", None)) else None  # the photos folder index
+        if adapter is None:
             raise CoreError("not_found")
         grant = self.access.grant_id(source)
         if grant is None:
             raise CoreError("source_denied")
         try:
-            records, capped = self._read_photo_snapshot(entry[0], source, filters)
+            records, capped = self._read_photo_snapshot(adapter, source, filters)
             report = photos_timeline(records, source, self.clock(), filters, grant=grant, input_capped=capped)
         except PhotoPageChanged:
             if source not in self.access.retain_granted({source: grant}):
