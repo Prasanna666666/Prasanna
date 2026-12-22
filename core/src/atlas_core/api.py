@@ -2468,7 +2468,9 @@ class CoreApi:
             return self._owner_reply(client, port.remember_preference(body["person"], body["preference"]), "MemoryRecord", status=201)
         if path == OCCASION_RESCHEDULE:
             validate("OccasionRescheduleRequest", body, "1.1")
-            return self._owner_reply(client, port.reschedule(body["memory_id"], _iso_date(body["on"])), "OccasionRescheduled", status=201)
+            return self._owner_reply(
+                client, port.reschedule(body["memory_id"], _iso_date(body["on"]), body["expected_version"]), "OccasionRescheduled", status=201
+            )
         validate("OccasionDoneRequest", body, "1.1")
         return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
 

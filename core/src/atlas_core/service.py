@@ -316,7 +316,7 @@ class OccasionPort(Protocol):
     def open_draft(self, draft_id: str) -> dict[str, Any]: ...
     def discard_held(self, memory_id: str) -> dict[str, Any]: ...
     def discard_draft(self, draft_id: str) -> dict[str, Any]: ...
-    def reschedule(self, memory_id: str, on: date) -> dict[str, Any]: ...
+    def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]: ...
 
 
 class OccasionsAdapter:
@@ -342,7 +342,8 @@ class OccasionsAdapter:
     def drafts(self) -> dict[str, Any]:
         if self._drafts is None:
             raise CoreError("not_found")
-        return {"drafts": occasions.draft_list(self._drafts)}
+        active = occasions.open_ids(self._memory, self._today())
+        return {"drafts": occasions.draft_list(self._drafts, active)}
 
     def open_draft(self, draft_id: str) -> dict[str, Any]:
         if self._drafts is None:
@@ -357,8 +358,11 @@ class OccasionsAdapter:
             raise CoreError("not_found")
         return occasions.discard_draft(self._drafts, draft_id)
 
-    def reschedule(self, memory_id: str, on: date) -> dict[str, Any]:
-        return occasions.reschedule(self._memory, memory_id, on)
+    def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]:
+        moved = occasions.reschedule(self._memory, memory_id, on, expected_version)
+        if self._drafts is not None:
+            occasions.relink_drafts(self._drafts, memory_id, moved["memory_id"])  # a draft follows its commitment to the new date
+        return moved
 
     def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
         """A draft for one open commitment: encrypted inside Atlas and never sent from here."""

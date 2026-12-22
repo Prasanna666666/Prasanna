@@ -125,9 +125,9 @@ def _all_photos(site) -> list:
         return photo_search(site.photos).photos
 
 
-def read_form(handler) -> dict:
+def read_form(handler, limit: int = MAX_FORM_BYTES) -> dict:
     length = int(handler.headers.get("Content-Length", "0") or 0)
-    if length <= 0 or length > MAX_FORM_BYTES:
+    if length <= 0 or length > limit:
         raise ValueError("The form is empty or too large.")
     return {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode("utf-8", "replace")).items()}
 
@@ -409,7 +409,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/mail/connect":
             return self._mail_connect_post()
         if parts.path in atlas_occasions_web.POST_PATHS:
-            status, body = atlas_occasions_web.handle(parts.path, read_form(self), self.site.core_post, self.site.core_fetch)
+            try:  # a draft is up to 10000 characters, so its form is larger than the other forms
+                form = read_form(self, atlas_occasions_web.MAX_FORM_BYTES)
+            except ValueError:
+                return self._send(400, atlas_occasions_web.too_large_page(self.site.core_post, self.site.core_fetch), "text/html; charset=utf-8")
+            status, body = atlas_occasions_web.handle(parts.path, form, self.site.core_post, self.site.core_fetch)
             return self._send(status, body)
         if parts.path == "/voice/listen":
             return self._voice_listen()

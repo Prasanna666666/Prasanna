@@ -139,6 +139,7 @@ def test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_
         "topic": "occasion|Sam|birthday|2026-12-01|yearly",
         "category": "commitment",
         "provenance": {"kind": "owner_statement"},
+        "version": 1,
     }
     after = {**before, "text": "Edited text", "topic": "occasion|Sam|birthday|2026-12-01|yearly"}
 
@@ -188,7 +189,7 @@ def test_a_failure_between_the_two_reschedule_steps_leaves_exactly_one_active_co
         original = occasions.remember_date(store, "Sam", "birthday", date(2026, 12, 1), yearly=True)
         before = [row["memory_id"] for row in occasions.listing(store, date(2026, 11, 20))["commitments"]]
         with pytest.raises(RuntimeError):
-            occasions.reschedule(store, original["memory_id"], date(2026, 12, 5))
+            occasions.reschedule(store, original["memory_id"], date(2026, 12, 5), original["version"])
         active = store.search("", category="commitment", limit=None)["items"]
         assert [item["memory_id"] for item in active] == [original["memory_id"]]  # the old record survives, no new one is active
         assert [row["memory_id"] for row in occasions.listing(store, date(2026, 11, 20))["commitments"]] == before
@@ -201,11 +202,18 @@ def test_a_reschedule_is_one_new_record_and_the_old_date_is_gone(tmp_path):
     owner, _phone, store = _setup(tmp_path)
     try:
         _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
-        status, moved = owner.json("POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05"}, version="1.1")
+        status, moved = owner.json(
+            "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": made["version"]}, version="1.1"
+        )
         assert status == 201 and moved["replaces"] == made["memory_id"]
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
         assert [(row["memory_id"], row["due_on"]) for row in listed["commitments"]] == [(moved["memory_id"], "2026-12-05")]
-        assert owner.json("POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05"}, version="1.1")[0] == 404
+        assert (
+            owner.json(
+                "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": made["version"]}, version="1.1"
+            )[0]
+            == 404
+        )
     finally:
         store.close()
 
@@ -244,5 +252,54 @@ def test_a_held_record_is_listed_with_its_reason_and_the_owner_can_discard_it(tm
         status, gone = owner.json("POST", "/v1/occasions/held/discard", {"memory_id": made["memory_id"]}, version="1.1")
         assert status == 200 and gone == {"memory_id": made["memory_id"], "discarded": True}
         assert owner.json("GET", "/v1/occasions", version="1.1")[1]["held"] == []
+    finally:
+        store.close()
+
+
+def test_a_reschedule_over_a_concurrent_change_is_a_conflict_and_replaces_nothing(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        seen = listed["commitments"][0]["version"]
+        # two owner corrections: the first holds the record back, the second restores its text. The record is valid again, at version 3.
+        store.correct(made["memory_id"], made["version"], "Birthday of Sam: 2026-12-01 (yearly), edited")
+        store.correct(made["memory_id"], made["version"] + 1, "Birthday of Sam: 2026-12-01 (yearly)")
+        status, body = owner.json(
+            "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": seen}, version="1.1"
+        )
+        assert status == 409 and body["code"] == "conflict"
+        remaining = store.search("", category="commitment", limit=None)["items"]
+        assert [item["memory_id"] for item in remaining] == [made["memory_id"]]  # nothing replaced: the old record is still the only one
+        assert remaining[0]["version"] == seen + 2
+    finally:
+        store.close()
+
+
+def test_a_draft_follows_its_commitment_to_the_new_date(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        _, draft = owner.json(
+            "POST", "/v1/occasions/draft", {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Hi", "body": "Text"}, version="1.1"
+        )
+        _, moved = owner.json(
+            "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": made["version"]}, version="1.1"
+        )
+        _, listed = owner.json("GET", "/v1/occasions/drafts", version="1.1")
+        (row,) = listed["drafts"]
+        assert row["draft_id"] == draft["draft_id"] and row["for"] == moved["memory_id"] and row["link"] == "current"
+    finally:
+        store.close()
+
+
+def test_a_draft_whose_commitment_was_closed_is_shown_as_archived(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": False}, version="1.1")
+        owner.json("POST", "/v1/occasions/draft", {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Hi", "body": "Text"}, version="1.1")
+        owner.json("POST", "/v1/occasions/done", {"memory_id": made["memory_id"]}, version="1.1")
+        _, listed = owner.json("GET", "/v1/occasions/drafts", version="1.1")
+        assert [row["link"] for row in listed["drafts"]] == ["archived"]
     finally:
         store.close()

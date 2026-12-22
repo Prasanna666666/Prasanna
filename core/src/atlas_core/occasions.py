@@ -140,6 +140,7 @@ def _rows(items: list[dict[str, Any]], today: date, within_days: int) -> tuple[l
                     "due_on": due.isoformat(),
                     "days_left": left,
                     "overdue": left < 0,
+                    "version": item["version"],
                 }
             )
     return sorted(out, key=lambda c: (c["days_left"], c["person"], c["kind"])), held
@@ -202,9 +203,10 @@ def prepare_message(drafts: DraftStore, commitment: dict[str, Any], to: list[str
 DRAFT_ID = re.compile(r"occasion-[a-f0-9]{16}")
 
 
-def draft_list(drafts: DraftStore) -> list[dict[str, Any]]:
+def draft_list(drafts: DraftStore, active: set[str] | None = None) -> list[dict[str, Any]]:
     """The owner's occasion drafts, for review: subject, recipients, linked commitment and status. The body is not in the list;
-    the owner opens one draft to read it (draft_open). Nothing is sent. A draft that cannot be opened is skipped, not shown."""
+    the owner opens one draft to read it (draft_open). Nothing is sent. `link` is "current" when the linked commitment is still
+    active, "archived" when it was replaced or closed (the draft then needs the owner to relink it). A draft that cannot be opened is skipped."""
     out = []
     for draft_id in drafts.ids():
         if not DRAFT_ID.fullmatch(draft_id):
@@ -212,8 +214,30 @@ def draft_list(drafts: DraftStore) -> list[dict[str, Any]]:
         message = drafts.load(draft_id)
         if message is None or "for" not in message:
             continue
-        out.append({"draft_id": draft_id, "for": message["for"], "to": message["to"], "subject": message["subject"], "status": "draft", "sent": False})
+        link = "current" if active is None or message["for"] in active else "archived"
+        out.append(
+            {"draft_id": draft_id, "for": message["for"], "to": message["to"], "subject": message["subject"], "link": link, "status": "draft", "sent": False}
+        )
     return out
+
+
+def open_ids(memory: MemoryPort, today: date) -> set[str]:
+    """Every open commitment's memory id, however far off (one snapshot). Used to tell whether a draft's link is still current."""
+    rows, _held = _rows(_snapshot(memory), today, 36500)
+    return {row["memory_id"] for row in rows}
+
+
+def relink_drafts(drafts: DraftStore, old_id: str, new_id: str) -> int:
+    """After a reschedule, every draft linked to the replaced commitment is linked to its replacement. Returns how many were relinked."""
+    moved = 0
+    for draft_id in drafts.ids():
+        if not DRAFT_ID.fullmatch(draft_id):
+            continue
+        message = drafts.load(draft_id)
+        if message is not None and message.get("for") == old_id:
+            drafts.save(draft_id, {**message, "for": new_id})
+            moved += 1
+    return moved
 
 
 def draft_open(drafts: DraftStore, draft_id: str) -> dict[str, Any]:
@@ -241,7 +265,7 @@ def discard_draft(drafts: DraftStore, draft_id: str) -> dict[str, Any]:
     return {"draft_id": draft_id, "discarded": bool(drafts.delete(draft_id))}
 
 
-def reschedule(memory: MemoryPort, memory_id: str, on: date) -> dict[str, Any]:
+def reschedule(memory: MemoryPort, memory_id: str, on: date, expected_version: int) -> dict[str, Any]:
     """Move an open occasion to a new date in one atomic store operation: the new record is written and the old one removed, or neither.
     A crash between the two steps leaves exactly one active commitment (see MemoryStore.replace_commitment)."""
     found = find(memory, memory_id)
@@ -249,7 +273,7 @@ def reschedule(memory: MemoryPort, memory_id: str, on: date) -> dict[str, Any]:
         raise CoreError("not_found")
     every = "yearly" if found.yearly else "once"
     text = _canonical(found.person, found.kind, on.isoformat(), every)
-    return memory.replace_commitment(memory_id, text, _topic(OCCASION, found.person, found.kind, on.isoformat(), every), "commitment")
+    return memory.replace_commitment(memory_id, text, _topic(OCCASION, found.person, found.kind, on.isoformat(), every), "commitment", expected_version)
 
 
 def mark_done(memory: MemoryPort, memory_id: str) -> dict[str, Any]:

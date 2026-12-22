@@ -10910,7 +10910,8 @@
               "to",
               "subject",
               "status",
-              "sent"
+              "sent",
+              "link"
             ],
             "properties": {
               "draft_id": {
@@ -10947,6 +10948,14 @@
                 "enum": [
                   false
                 ]
+              },
+              "link": {
+                "type": "string",
+                "enum": [
+                  "current",
+                  "archived"
+                ],
+                "description": "current: the linked commitment is open; archived: it was replaced or closed, so the owner must relink it."
               }
             }
           }
@@ -11060,7 +11069,8 @@
               "kind",
               "due_on",
               "days_left",
-              "overdue"
+              "overdue",
+              "version"
             ],
             "properties": {
               "memory_id": {
@@ -11084,6 +11094,10 @@
               },
               "overdue": {
                 "type": "boolean"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
@@ -11148,9 +11162,10 @@
       "additionalProperties": false,
       "required": [
         "memory_id",
-        "on"
+        "on",
+        "expected_version"
       ],
-      "description": "Owner moves an open occasion to a new date. The new date is stored, then the old record is removed. Owner client only.",
+      "description": "Owner moves an open occasion to a new date. Only if the record is still at expected_version: the new date is stored and the old record removed, in one step. Owner client only.",
       "properties": {
         "memory_id": {
           "type": "string",
@@ -11159,6 +11174,11 @@
         "on": {
           "type": "string",
           "format": "date"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version the owner read in the listing; a record changed since then is not replaced (conflict)."
         }
       }
     },

@@ -11,7 +11,9 @@ import atlas_occasions_web as web
 
 LIST = {
     "today": "2026-11-20",
-    "commitments": [{"memory_id": "mem-0123456789abcdef", "person": "Sam", "kind": "birthday", "due_on": "2026-12-01", "days_left": 11, "overdue": False}],
+    "commitments": [
+        {"memory_id": "mem-0123456789abcdef", "person": "Sam", "kind": "birthday", "due_on": "2026-12-01", "days_left": 11, "overdue": False, "version": 1}
+    ],
     "held": [{"memory_id": "mem-aaaaaaaaaaaaaaaa", "reason": "edited"}],
     "needs_review": 1,
 }
@@ -73,7 +75,7 @@ def test_a_draft_body_appears_only_after_the_owner_opens_that_draft():
 
 def test_each_form_reaches_its_own_signed_core_route_with_the_fields_it_sent():
     core = Core()
-    web.handle(web.RESCHEDULE_PATH, {"memory_id": "mem-0123456789abcdef", "on": "2026-12-05"}, core.post, core.fetch)
+    web.handle(web.RESCHEDULE_PATH, {"memory_id": "mem-0123456789abcdef", "on": "2026-12-05", "expected_version": "1"}, core.post, core.fetch)
     web.handle(web.DRAFT_PATH, {"memory_id": "mem-0123456789abcdef", "to": "sam@example.com", "subject": "Hi", "body": "Text"}, core.post, core.fetch)
     web.handle(web.HELD_DISCARD_PATH, {"memory_id": "mem-aaaaaaaaaaaaaaaa"}, core.post, core.fetch)
     web.handle(web.DATE_PATH, {"person": "Sam", "kind": "Birthday", "on": "2026-12-01", "yearly": "true"}, core.post, core.fetch)
@@ -123,3 +125,56 @@ def test_the_page_escapes_owner_text():
 def test_the_core_link_allows_exactly_the_occasion_routes_the_page_uses():
     assert web.READ_PATHS <= atlas_core_link.FETCH_PATHS
     assert web.POST_PATHS <= atlas_core_link.POST_PATHS
+
+
+def test_the_draft_form_picks_a_listed_commitment_and_the_reschedule_form_carries_the_version_read():
+    core = Core()
+    html = web.page(core.post, core.fetch).decode()
+    assert "<select name='memory_id'>" in html and "<option value='mem-0123456789abcdef'>" in html
+    assert "name='expected_version' value='1'" in html
+
+
+def test_a_reschedule_without_the_version_read_is_refused_without_a_core_call():
+    core = Core()
+    status, _html = web.handle(web.RESCHEDULE_PATH, {"memory_id": "mem-0123456789abcdef", "on": "2026-12-05"}, core.post, core.fetch)
+    assert status == 200 and core.calls == []
+
+
+def test_a_non_number_version_is_refused_without_a_core_call():
+    core = Core()
+    web.handle(web.RESCHEDULE_PATH, {"memory_id": "mem-0123456789abcdef", "on": "2026-12-05", "expected_version": "one"}, core.post, core.fetch)
+    assert core.calls == []
+
+
+def test_a_disconnected_or_silent_core_is_shown_as_such_not_as_empty_data():
+    class Silent(Core):
+        def fetch(self, path):
+            return None
+
+    html = web.page(Silent().post, Silent().fetch).decode()
+    assert "The Core did not answer" in html and "No open commitments" not in html and "Nothing is held back" not in html
+
+
+def test_a_five_thousand_character_draft_is_kept_not_refused_as_too_large():
+    core = Core()
+    text = "x" * 5000
+    status, html = web.handle(
+        web.DRAFT_PATH, {"memory_id": "mem-0123456789abcdef", "to": "sam@example.com", "subject": "Hi", "body": text}, core.post, core.fetch
+    )
+    assert status == 200 and core.calls[-1][1]["body"] == text and "Draft kept" in html.decode()
+
+
+def test_a_draft_whose_commitment_is_no_longer_open_says_so():
+    class Archived(Core):
+        def fetch(self, path):
+            if path == web.DRAFTS_PATH:
+                return {"drafts": [{**DRAFTS["drafts"][0], "link": "archived"}]}
+            return LIST
+
+    assert "no longer open" in web.page(Archived().post, Archived().fetch).decode()
+
+
+def test_each_held_record_is_identifiable_by_its_id():
+    core = Core()
+    html = web.page(core.post, core.fetch).decode()
+    assert "<code>mem-aaaaaaaaaaaaaaaa</code>" in html

@@ -509,7 +509,7 @@ class MemoryStore:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
 
-    def replace_commitment(self, old_id: str, text: str, topic: str, category: str) -> dict[str, Any]:
+    def replace_commitment(self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None) -> dict[str, Any]:
         """Replace one owner commitment with a new one in ONE transaction: the new record is inserted and the old record (with its history)
         is removed, or neither happens. A crash or error between the two steps rolls both back, so exactly one active record remains.
         The owner's own provenance is kept; the deletion receipt is written in the same transaction."""
@@ -526,6 +526,11 @@ class MemoryStore:
             new_id = "mem-" + secrets.token_hex(8)
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                current = self._conn.execute("SELECT version FROM memories WHERE memory_id=?", (old_id,)).fetchone()
+                if current is None:
+                    raise CoreError("not_found")
+                if expected_version is not None and current[0] != expected_version:
+                    raise CoreError("conflict")  # the record changed (for example an owner correction) since the owner read it: nothing is replaced
                 self._conn.execute(
                     "INSERT INTO memories (memory_id, text, provenance, confidence, version, created_at, updated_at, expires_at, topic, category) VALUES (?,?,?,?,1,?,?,?,?,?)",
                     (new_id, text, json.dumps(provenance, sort_keys=True), "confirmed", at, at, None, topic, category),
@@ -709,7 +714,7 @@ class MemoryPort(Protocol):
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
     def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
     def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def replace_commitment(self, old_id: str, text: str, topic: str, category: str) -> dict[str, Any]: ...
+    def replace_commitment(self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None) -> dict[str, Any]: ...
     def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
     def deletions(self) -> dict[str, Any]: ...

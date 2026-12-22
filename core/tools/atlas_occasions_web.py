@@ -18,6 +18,7 @@ from atlas_style import CSS as _CSS
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 Fetch = Callable[[str], dict[str, Any] | None]
 
+MAX_FORM_BYTES = 128 * 1024  # a 10000-character draft body, percent-encoded, plus the other fields
 LIST_PATH = "/v1/occasions"
 DRAFTS_PATH = "/v1/occasions/drafts"
 DATE_PATH = "/v1/occasions/date"
@@ -35,6 +36,11 @@ ROUTES = frozenset({"/occasions"})
 
 def _e(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
+
+
+def too_large_page(post: Post | None, fetch: Fetch | None) -> bytes:
+    """A form that is too large (or empty) is refused in plain words; nothing is sent to the Core."""
+    return page(post, fetch, "That form is empty or too large. Shorten the text and try again; nothing was saved.")
 
 
 def _notice(text: str) -> str:
@@ -60,7 +66,8 @@ def _commitments(rows: list[dict[str, Any]]) -> str:
             f"<strong>{_e(row.get('person'))}</strong> &middot; {_e(row.get('kind'))} &middot; {_e(row.get('due_on'))} ({_e(when)})"
             + _form(
                 RESCHEDULE_PATH,
-                f"<input type='hidden' name='memory_id' value='{_e(row.get('memory_id'))}'>" + _field("on", "New date", "date"),
+                f"<input type='hidden' name='memory_id' value='{_e(row.get('memory_id'))}'>"
+                f"<input type='hidden' name='expected_version' value='{_e(row.get('version'))}'>" + _field("on", "New date", "date"),
                 "Reschedule",
                 "inline",
             )
@@ -70,12 +77,22 @@ def _commitments(rows: list[dict[str, Any]]) -> str:
     return "<ul class='list'>" + "".join(items) + "</ul>"
 
 
+def _commitment_select(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return "<p class='empty'>No open commitment to draft for.</p>"
+    options = "".join(
+        f"<option value='{_e(row.get('memory_id'))}'>{_e(row.get('person'))} &middot; {_e(row.get('kind'))} &middot; {_e(row.get('due_on'))}</option>"
+        for row in rows
+    )
+    return f"<label>Commitment<select name='memory_id'>{options}</select></label>"
+
+
 def _held(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return "<p class='empty'>Nothing is held back.</p>"
     items = [
         "<li class='row'>"
-        f"A record was held back: {_e('its text no longer matches its date' if h.get('reason') == 'edited' else 'its saved details are not valid')}."
+        f"Held record <code>{_e(h.get('memory_id'))}</code>: {_e('its text no longer matches its date' if h.get('reason') == 'edited' else 'its saved details are not valid')}."
         + _form(HELD_DISCARD_PATH, f"<input type='hidden' name='memory_id' value='{_e(h.get('memory_id'))}'>", "Remove", "inline")
         + "</li>"
         for h in rows
@@ -92,6 +109,7 @@ def _drafts(rows: list[dict[str, Any]], opened: dict[str, Any] | None) -> str:
         items.append(
             "<li class='row'>"
             f"<strong>{_e(row.get('subject'))}</strong> to {_e(to)} &middot; for {_e(row.get('for'))} &middot; draft, not sent"
+            + ("" if row.get("link", "current") == "current" else " &middot; <em>its commitment is no longer open (closed or replaced)</em>")
             + _form(DRAFT_OPEN_PATH, f"<input type='hidden' name='draft_id' value='{_e(row.get('draft_id'))}'>", "Open", "inline")
             + _form(DRAFT_DISCARD_PATH, f"<input type='hidden' name='draft_id' value='{_e(row.get('draft_id'))}'>", "Discard", "inline")
             + "</li>"
@@ -110,9 +128,12 @@ def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[
     if post is None or fetch is None:
         body = "<p class='notice'>Sign in to the Core to use this page. Nothing is saved until the Core is connected.</p>"
         return _wrap(body)
-    listing = fetch(LIST_PATH) or {}
-    drafts = fetch(DRAFTS_PATH) or {}
+    listing = fetch(LIST_PATH)
+    drafts = fetch(DRAFTS_PATH)
+    if listing is None or drafts is None:
+        return _wrap(_notice(notice) + "<p class='notice'>The Core did not answer. Nothing is shown as empty; try again once the Core is running.</p>")
     today = listing.get("today", "")
+    commitments = listing.get("commitments", [])
     body = (
         _notice(notice)
         + f"<header class='content-head'><h1>Dates and commitments</h1><p class='lead'>Today is {_e(today)}. Nothing here is sent to anyone.</p></header>"
@@ -130,7 +151,7 @@ def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[
         + _form(PREFERENCE_PATH, _field("person", "Person") + _field("preference", "Preference (your words)"), "Save preference")
         + "</section>"
         + "<section class='card'><h2>Open commitments</h2>"
-        + _commitments(listing.get("commitments", []))
+        + _commitments(commitments)
         + "</section>"
         + "<section class='card'><h2>Held records</h2>"
         + _held(listing.get("held", []))
@@ -138,7 +159,7 @@ def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[
         + "<section class='card'><h2>Draft a message (not sent)</h2>"
         + _form(
             DRAFT_PATH,
-            _field("memory_id", "Commitment id (from the list above)")
+            _commitment_select(commitments)
             + _field("to", "Recipient email")
             + _field("subject", "Subject")
             + "<label>Body<textarea name='body' rows='4'></textarea></label>",
@@ -185,7 +206,7 @@ REQUIRED = {
     DATE_PATH: ("person", "kind", "on"),
     PREFERENCE_PATH: ("person", "preference"),
     DONE_PATH: ("memory_id",),
-    RESCHEDULE_PATH: ("memory_id", "on"),
+    RESCHEDULE_PATH: ("memory_id", "on", "expected_version"),
     DRAFT_PATH: ("memory_id", "to", "subject"),
     DRAFT_OPEN_PATH: ("draft_id",),
     DRAFT_DISCARD_PATH: ("draft_id",),
@@ -194,7 +215,7 @@ REQUIRED = {
 BUILDERS = {
     DATE_PATH: lambda g, f: {"person": g["person"], "kind": g["kind"].lower().replace(" ", "_"), "on": g["on"], "yearly": f.get("yearly") == "true"},
     PREFERENCE_PATH: lambda g, f: {"person": g["person"], "preference": g["preference"]},
-    RESCHEDULE_PATH: lambda g, f: {"memory_id": g["memory_id"], "on": g["on"]},
+    RESCHEDULE_PATH: lambda g, f: {"memory_id": g["memory_id"], "on": g["on"], "expected_version": int(g["expected_version"])},
     DRAFT_PATH: lambda g, f: {"memory_id": g["memory_id"], "to": [g["to"]], "subject": g["subject"], "body": f.get("body", "")},
     DRAFT_OPEN_PATH: lambda g, f: {"draft_id": g["draft_id"]},
     DRAFT_DISCARD_PATH: lambda g, f: {"draft_id": g["draft_id"]},
@@ -207,7 +228,10 @@ def _body(path: str, form: dict[str, str]) -> dict[str, Any] | None:
     if any(not get.get(name) for name in REQUIRED[path]):
         return None
     build = BUILDERS.get(path, lambda g, f: {"memory_id": g["memory_id"]})
-    return build(get, form)
+    try:
+        return build(get, form)
+    except ValueError:
+        return None
 
 
 def _done_text(path: str, answer: dict[str, Any]) -> str:
