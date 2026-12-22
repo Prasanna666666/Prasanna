@@ -609,3 +609,15 @@ def test_signed_unreadable_combines_newest_sources_without_exceeding_shared_boun
     view = json.loads(response.body)
     assert view["truncated"] is True and len(view["files"]) == 200
     assert [r["source_type"] for r in view["files"]] == ["mail"] * 120 + ["documents"] * 80
+
+
+def test_fetch_is_owner_only_and_returns_the_sources_and_their_coverage(world):
+    core = world.build()
+    core.start()
+    plain = world.client()
+    with pytest.raises(atlas_client.ClientError) as e:
+        plain.fetch("lease")
+    assert e.value.code == "forbidden"
+    reply = owner(world).fetch("lease")
+    assert reply["state"] == "ok" and isinstance(reply["results"], list) and isinstance(reply["coverage"], list)
+    assert owner(world).fetch("   ") == {"state": "empty_query", "results": [], "coverage": []}

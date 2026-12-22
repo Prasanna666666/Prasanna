@@ -3888,6 +3888,31 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexStatus
         '401':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/fetch:
+    post:
+      operationId: fetchAcrossSources
+      summary: The Core fetches for the model - one search across the owner's permitted sources (documents, mail text, photos), with each source's coverage. Owner-only, local socket.
+      x-atlas-status: served by the Core for an enrolled owner client (API 1.1 additive); answers are never logged or relayed to paired devices
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/FetchRequest
+      responses:
+        '200':
+          description: The matching items and each source's coverage
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/FetchResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/changes:
     get:
       operationId: changesSinceLastLooked

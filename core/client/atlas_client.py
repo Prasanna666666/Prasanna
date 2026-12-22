@@ -381,6 +381,13 @@ class AtlasClient:
     def withdraw(self, grant_id: str) -> dict[str, Any]:
         return self._json("DELETE", f"/v1/consent/{grant_id}")
 
+    def fetch(self, query: str, filters: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The Core fetches for the model (API 1.1, POST /v1/fetch, owner only): one search across the permitted sources, with coverage."""
+        body: dict[str, Any] = {"query": query}
+        if filters:
+            body["filters"] = filters
+        return self._json("POST", "/v1/fetch", body)
+
     def index_status(self) -> dict[str, Any]:
         return self._json("GET", "/v1/index/status")
 

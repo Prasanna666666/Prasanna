@@ -122,6 +122,12 @@ class ConsentService:
         kept = self._access.retain_granted(grants)
         return {source: report for source, report in reports.items() if source in kept}
 
+    def fetch(self, query: str, filters: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """The Core fetches: one search across every permitted source (documents, mail text, photos), with the sources and coverage named."""
+        from .unified_search import unified_search
+
+        return unified_search(query, indexes=self._indexes, access=self._access, filters=filters)
+
     def request_index_run(self) -> dict[str, Any]:
         """Ask every index the owner can still access to scan at the next round, then report the status. Nothing is read here."""
         for source_type, index in self._indexes.items():

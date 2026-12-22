@@ -491,6 +491,10 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # The Core's fetch: the owner's typed query, and the titles and passage text it returns. Owner-only, local socket, never logged or relayed.
+    "FetchRequest/properties/query",
+    "FetchResult/properties/results/items/properties/title",
+    "FetchResult/properties/results/items/properties/text",
     "GoalPreviewRequest/properties/photo_text",  # owner-confirmed local photo transcription
     "GoalPreviewRequest/properties/document_text",  # reviewed document on owner-only read path
     "ProviderDomainQuestion/properties/document_text",  # exact reviewed file, local owner socket only
@@ -699,6 +703,7 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/fetch",
     "/v1/provider-mail/{provider}/status",
     "/v1/provider-mail/{provider}/begin",
     "/v1/provider-mail/{provider}/disconnect",

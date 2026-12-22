@@ -287,7 +287,9 @@
     "ActionPlanRequest",
     "ActionPlanRun",
     "ActionPlanPreview",
-    "ActionPlanResult"
+    "ActionPlanResult",
+    "FetchRequest",
+    "FetchResult"
   ],
   "$defs": {
     "AccountReviewRequest": {
@@ -18026,6 +18028,190 @@
             "expires_at": {
               "type": "string",
               "format": "date-time"
+            }
+          }
+        }
+      }
+    },
+    "FetchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "video"
+              ]
+            },
+            "since": {
+              "type": "string",
+              "pattern": "^[0-9T:+.Z-]{0,40}$"
+            },
+            "until": {
+              "type": "string",
+              "pattern": "^[0-9T:+.Z-]{0,40}$"
+            },
+            "min_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "near": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "FetchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "results",
+        "coverage"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "empty_query"
+          ]
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "source_id",
+              "score"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "enum": [
+                  "documents",
+                  "mail",
+                  "photos"
+                ]
+              },
+              "source_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,200}$"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 300
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9T:+.Z-]{0,40}$"
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 20000
+              },
+              "evidence": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "searched",
+              "total",
+              "complete"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "enum": [
+                  "documents",
+                  "mail",
+                  "photos",
+                  "mail_attachment",
+                  "finance",
+                  "health"
+                ]
+              },
+              "searched": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "not_permitted",
+                  "filter_not_supported"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
             }
           }
         }
