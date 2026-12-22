@@ -115,3 +115,18 @@ def test_a_collect_task_that_settles_still_runs_after_a_failed_dependency_and_th
     assert report.tasks["coordinator"].state == "completed"
     assert seen == {"mail": "mail-passages"}  # only the source that completed is handed over
     assert report.status == "partially_completed"
+
+
+def test_a_capped_specialist_search_stays_reported_as_limited():
+    def read(kind):
+        return Retrieved([_passage(kind)], 0, (kind,), (kind,) if kind == "mail" else ())
+
+    value, _ = _run(read)
+    assert value.capped_types == ("mail",)
+
+
+def test_a_source_given_as_a_list_is_rejected_not_a_crash():
+    from atlas_core import chat_plan
+
+    plan = chat_plan.validate('{"lookups": [{"source": [], "query": "a"}]}', frozenset({"documents"}), "question")
+    assert not plan.proposed and plan.reason == "bad_entry" and plan.queries == {"documents": "question"}

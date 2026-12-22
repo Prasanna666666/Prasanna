@@ -80,6 +80,7 @@ def _collect(context: TaskContext) -> Retrieved:
         [item for result in results for item in result.passages],
         sum(result.excluded_sensitive for result in results),
         tuple(name for result in results for name in result.searched_types),
+        tuple(name for result in results for name in result.capped_types),  # a source that hit its result limit stays reported as limited
     )
 
 

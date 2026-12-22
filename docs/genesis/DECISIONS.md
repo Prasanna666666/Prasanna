@@ -438,3 +438,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Not built: video metadata, camera raw decoding beyond what Pillow reaches, and content search (what is in a photo or its text, PHO-04, Blocked). Details are stored but no search route uses them yet.
 - Sensitive values (GPS, author names) are stored in the encrypted index only, as the owner chose for all local stores.
 
+## Permission withdrawn during a chat question (22 Dec 2026, PR #8 review)
+
+- **Decision:** a permission withdrawn while a question is being answered refuses the whole answer. Only a source whose read fails is reported as not searched and the other sources are still used.
+- **Why:** the gate refuses any read while a grant is missing (`gate.py`), and the service rechecks grants after collection. Keeping those checks unchanged is the safest option that keeps every gate. Narrowing the gate to a per-source check would be a weakening of a security check and is not taken.
+- **Recorded in:** `docs/REQUIREMENTS.md` CHAT-01; `core/tests/test_ask_workforce.py` (withdrawal before the run refuses the answer).
+

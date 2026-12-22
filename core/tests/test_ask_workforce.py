@@ -142,3 +142,22 @@ def test_specialist_receipt_cannot_leave_after_a_source_changes_during_serializa
         assert observed and status == 404 and refused["code"] == "not_found" and "specialists" not in refused
     finally:
         world.close()
+
+
+def test_withdrawing_one_of_two_sources_before_the_specialists_run_refuses_the_whole_answer(tmp_path):
+    # Decision (PR #8 review, 22 Dec 2026): a revoked permission stops the whole answer. The gate refuses any read while a grant is
+    # missing, so no revoked source is read or disclosed and nothing partial is published. Only failed reads give a partial answer.
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents", "notes")
+        body = json.dumps(request(["documents", "notes"], objective="what do my documents and notes say?")).encode()
+        status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
+        assert status == 201
+        core.designation.withdraw("notes", "revoked-before-run")
+        record = core.service.run(created["task_id"])
+        assert record["state"] == "failed" and record["terminal_reason"] == "denied"
+        status, answer = _call(world, core, "GET", f"/v1/tasks/{created['task_id']}/answer")
+        assert status == 200 and answer["citations"] == [] and answer["answer"].startswith("Nothing was searched")
+    finally:
+        world.close()
