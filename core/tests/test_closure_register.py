@@ -158,3 +158,23 @@ def test_a_change_to_an_imported_local_module_makes_the_signoff_stale(tmp_path):
     signoffs = _signoff(tmp_path, tmp_path, doc)
     (tmp_path / "core" / "src" / "atlas_core" / "helper.py").write_text("H = 2\n", encoding="utf-8")
     assert "STALE" in cr.build(signoffs, tmp_path, doc)
+
+
+def test_a_change_to_a_relatively_imported_module_makes_the_signoff_stale(tmp_path):
+    # R10 finding: `from . import x` and `from .x import y` must count as dependencies (they were missed by a regex scan).
+    doc = _repo(tmp_path)
+    package = tmp_path / "core" / "src" / "atlas_core"
+    (package / "helper.py").write_text("H = 1\n", encoding="utf-8")
+    (package / "other.py").write_text("O = 1\n", encoding="utf-8")
+    (package / "x.py").write_text("from . import helper\nfrom .other import O\nX = 1\n", encoding="utf-8")
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    (package / "helper.py").write_text("H = 2\n", encoding="utf-8")
+    assert "STALE" in cr.build(signoffs, tmp_path, doc)
+
+
+def test_a_relatively_imported_module_is_in_the_dependency_set(tmp_path):
+    _repo(tmp_path)
+    package = tmp_path / "core" / "src" / "atlas_core"
+    (package / "helper.py").write_text("H = 1\n", encoding="utf-8")
+    (package / "x.py").write_text("from .helper import H\n", encoding="utf-8")
+    assert "core/src/atlas_core/helper.py" in cr.dependencies("core/src/atlas_core/x.py", tmp_path)

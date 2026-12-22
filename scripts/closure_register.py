@@ -9,6 +9,7 @@ Run with --check to fail if the generated file is stale.
 
 from __future__ import annotations
 
+import ast
 import datetime
 import hashlib
 import json
@@ -23,13 +24,77 @@ SIGNOFFS = ROOT / "docs" / "genesis" / "CLOSURE_SIGNOFFS.json"
 sys.path.insert(0, str(ROOT / "scripts"))
 import requirements_status as rs  # noqa: E402
 
-
-IMPORT = re.compile(r"^\s*(?:from|import)\s+(?:atlas_core\.|(?=\w+\b))(\w+)", re.M)
 LOCAL_DIRS = ("core/src/atlas_core", "core/tools")
 
 
+def _local_module(base: Path, parts: list[str], root: Path) -> str | None:
+    """The repository path of a module given as dotted parts under base, if that file exists."""
+    candidate = base.joinpath(*parts).with_suffix(".py")
+    try:
+        rel = candidate.resolve().relative_to(root.resolve())
+    except ValueError:
+        return None
+    return rel.as_posix() if (root / rel).is_file() else None
+
+
+def _relative_targets(
+    node: ast.ImportFrom, package: Path
+) -> list[tuple[Path, list[str]]]:
+    base = package
+    for _ in range(node.level - 1):  # level 1 is the importing file's own package
+        base = base.parent
+    if node.module:
+        return [(base, node.module.split("."))]
+    return [(base, [alias.name]) for alias in node.names]
+
+
+def _import_targets(
+    node: ast.AST, package: Path, root: Path
+) -> list[tuple[Path, list[str]]]:
+    """(directory, dotted parts) for each module one import statement names, before checking that the files exist."""
+    package_dir = root / "core/src/atlas_core"
+    if isinstance(node, ast.ImportFrom):
+        if node.level:
+            return _relative_targets(node, package)
+        module = (node.module or "").split(".")
+        if module[0] == "atlas_core":
+            return (
+                [(package_dir, module[1:])]
+                if len(module) > 1
+                else [(package_dir, [alias.name]) for alias in node.names]
+            )
+        return (
+            [(root / folder, module) for folder in LOCAL_DIRS] if module != [""] else []
+        )
+    if isinstance(node, ast.Import):
+        targets: list[tuple[Path, list[str]]] = []
+        for alias in node.names:
+            parts = alias.name.split(".")
+            if parts[0] == "atlas_core" and len(parts) > 1:
+                targets.append((package_dir, parts[1:]))
+            else:
+                targets.extend((root / folder, parts) for folder in LOCAL_DIRS)
+        return targets
+    return []
+
+
+def _imports(path: Path, root: Path) -> set[str]:
+    """Local files a Python file imports, absolute or relative (`from .x import y`, `from . import x`), as repository paths."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return set()
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        for directory, parts in _import_targets(node, path.parent, root):
+            hit = _local_module(directory, parts, root) if parts else None
+            if hit:
+                found.add(hit)
+    return found
+
+
 def dependencies(rel: str, root: Path = ROOT) -> set[str]:
-    """The cited file and every local module it imports, transitively (paths relative to root). A sign-off depends on all of them."""
+    """The cited file and every local module it imports, transitively (repository paths). A sign-off depends on all of them."""
     seen: set[str] = set()
     todo = [rel]
     while todo:
@@ -40,13 +105,7 @@ def dependencies(rel: str, root: Path = ROOT) -> set[str]:
         target = root / current
         if not target.is_file() or target.suffix != ".py":
             continue
-        for name in IMPORT.findall(
-            target.read_text(encoding="utf-8", errors="replace")
-        ):
-            for folder in LOCAL_DIRS:
-                candidate = f"{folder}/{name}.py"
-                if (root / candidate).is_file() and candidate not in seen:
-                    todo.append(candidate)
+        todo.extend(hit for hit in _imports(target, root) if hit not in seen)
     return seen
 
 

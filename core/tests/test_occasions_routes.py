@@ -419,3 +419,23 @@ def test_a_failed_draft_relink_does_not_undo_or_misreport_a_committed_reschedule
         assert [row["link"] for row in drafts["drafts"]] == ["archived"]  # the unrelinked draft is visible, not hidden
     finally:
         store.close()
+
+
+def test_an_owner_revoked_after_the_route_check_cannot_save_a_date(tmp_path, monkeypatch):
+    # R10 finding (UC-024): the route checked owner authority, then the owner was revoked before the write; nothing may be saved.
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        cls = type(owner.api)
+        real = cls._active_local_owner
+        checks = {"n": 0}
+
+        def revoked_after_first(self, client):
+            checks["n"] += 1
+            return checks["n"] == 1 and real(self, client)  # the route check passes; every later check (the revocation) fails
+
+        monkeypatch.setattr(cls, "_active_local_owner", revoked_after_first)
+        status, _body = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        assert status == 403
+        assert store.search("", category="commitment", limit=None)["items"] == []  # the refused request saved nothing
+    finally:
+        store.close()

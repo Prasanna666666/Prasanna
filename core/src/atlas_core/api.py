@@ -2463,7 +2463,14 @@ class CoreApi:
             return self._occasion_record_write(body, path, client, port)
         return self._occasion_draft_write(body, path, client, port)
 
+    def _occasion_owner_before_write(self, client: str) -> None:
+        """Owner authority is checked again immediately before each occasion write, so a revocation during the request
+        refuses the write (R10 finding: a revoked request could save a birthday before its 403)."""
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+
     def _occasion_record_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
+        self._occasion_owner_before_write(client)
         if path == OCCASION_DATE:
             validate("OccasionDateRequest", body, "1.1")
             on = _iso_date(body["on"])
@@ -2481,6 +2488,7 @@ class CoreApi:
         return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
 
     def _occasion_draft_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
+        self._occasion_owner_before_write(client)
         if path == OCCASION_DRAFT:
             validate("OccasionDraftRequest", body, "1.1")
             made = port.prepare_draft(body["memory_id"], body["to"], body["subject"], body["body"])

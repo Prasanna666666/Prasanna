@@ -5,7 +5,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "e0019f8ff43b8cf0ae91fe625b3cf1ebfd926b26fa3f05ea26dbfe752d743539",
+      "fingerprint": "d2001401ad87d1be728f262606746050fd671afccac3ee77ea6c9f7880ea5a89",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "WEB-01": {
@@ -13,7 +13,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "3cb38a31f7318eb9f0688701a0efd009c1da9b31c535cb43f480e6fc48eaba54",
+      "fingerprint": "2973da196a099e7be665bf1d36536822d0bfbef74581727f14722cba87f28243",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "MAIL-08": {
@@ -21,7 +21,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "fe8b4300e07b1fc1cead75acecfef22d16408c7abc4a907072da259a191ab14a",
+      "fingerprint": "afb5f77f0065220c0a4fb1052e75e19ed6c5e6b261cec7cb99ea19e8a014055d",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "TRV-01": {
@@ -29,7 +29,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "d998f6dcf4d600a003b7fcc93d6c4b01c21180bdda9af70263021a94866f1ce1",
+      "fingerprint": "f676266304af1a00559d64d03d65a3d4aaf84ee864ec015f4f658be4071742ad",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "UC-049": {
@@ -37,7 +37,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "c470b35dfb8c95ac791bb8afb726863fe23879436bf00751e9ddbc276a2194da",
+      "fingerprint": "142a3e4082c91d111502fbf07724648f6ed7806da8dbb8dacf22457796e0866e",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "PRD-O03": {
@@ -45,7 +45,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "3c5d114c79ddb5d1e670d12f6b11e8e296b499b7ca7ffd4ff992ab3264d51bd9",
+      "fingerprint": "c9713c8de5a7c7654ea8fc11ba9e26bfa041a4d21a9281ad0641618640a8e341",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "HLT-01": {
@@ -53,7 +53,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "9b44f894fb06f836b69e3cad81bb7e8bf20e4a53",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7969543279",
-      "fingerprint": "c72bf6825945787bf0a546fdadcfc1023569ea93522330021ed5edf458d96419",
+      "fingerprint": "656d2f6c0246b2926496f0234a7299fac466b0a1f8ba1bca1ceff077f99a38a1",
       "scope": "the exact requirement clause as stated in R10; not owner release acceptance"
     },
     "CON-01": {
@@ -61,7 +61,7 @@
       "date": "2026-12-22",
       "reviewed_sha": "9b44f894fb06f836b69e3cad81bb7e8bf20e4a53",
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7969543279",
-      "fingerprint": "d122f65b8f97bf1fd01d4dab97156cddc1d61daaf87679cf624f3d562a556e93",
+      "fingerprint": "3e931780d2916f02c12bb4aedf15b78bf5edc1bc5f0f5507d1f1e5f6007c1ae9",
       "scope": "the exact requirement clause as stated in R10; not owner release acceptance"
     }
   }
