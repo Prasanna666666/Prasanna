@@ -544,3 +544,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The side navigation (Photos, Mail, Health, Finance, Travel) is kept on every page; it is how those screens are reached. Only the search content is removed.
 - Tests updated: the home test checks the chat only; the failure tests inject the failure on the home page; the two search-page tests are removed.
 - Evidence: 49 passed, 1 skipped across the home, consent, fonts, web, failures and library web tests. Lint and format pass. Doc gate hashes recorded below.
+
+## Model guardrails tested at the harness boundary (22 Dec 2026)
+- Owner: strict guardrails on the model, using the harness approach. The model can call only the three read-only skills (search-sources, read-passage, compute-total). Any other name, or any extra argument, is refused and nothing runs. A chat plan that names a source the owner does not permit, or carries an extra field, is rejected whole.
+- New test file: `core/tests/test_model_guardrails.py` (15 tests, synthetic data, no installed model needed). Run with `skills`, `chat_plan` and `egress` tests: 117 passed.
+- Not claimed: these prove the boundary in code, not model quality. The real-model run remains blocked (no installed signed model).
