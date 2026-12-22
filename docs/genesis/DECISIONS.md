@@ -489,3 +489,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Apple as its own indexed source type: decided, not built (22 Dec 2026)
 - Recommended option taken: Apple reminders and notes stay under the documents grant (APL-01, `apple_sync()`). A separate source type would add a consent schema and new grants, widening what the owner has approved; that is not taken without a new owner decision.
 - Open for the owner: if a separate Apple grant is wanted later, it is a new requirement row, not a change to APL-01.
+
+## Remaining Partly built rows: recommended choices and blockers (22 Dec 2026)
+- DOC-06 (full Apple Health export): recommended option kept. `MAX_BYTES` stays at 2 MB; a larger export is reported as oversized, never cut (`core/src/atlas_core/document_formats.py:21`). Raising the bound changes a decompression and parser-bomb limit, so it needs the owner's decision. Blocker: that owner decision. Status stays Partly built.
+- CHAT-01 (real written answers): blocker is the owner's installed model. The planner is proven only with the scripted model (`core/tests/test_planner.py`, chat set v5). Status stays Partly built.
+- SKL-01 (rules with a real model): blocker is the owner's installed model. The rules are proven with the scripted model and the evaluation set v5. Status stays Partly built.
