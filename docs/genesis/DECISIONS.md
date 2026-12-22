@@ -444,3 +444,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Why:** the gate refuses any read while a grant is missing (`gate.py`), and the service rechecks grants after collection. Keeping those checks unchanged is the safest option that keeps every gate. Narrowing the gate to a per-source check would be a weakening of a security check and is not taken.
 - **Recorded in:** `docs/REQUIREMENTS.md` CHAT-01; `core/tests/test_ask_workforce.py` (withdrawal before the run refuses the answer).
 
+
+## Apple Notes and Reminders as exported files, not native connectors (23 Dec 2026)
+- Request: build Apple Notes and Apple Reminders connectors.
+- Conflict: MAC-DROP-02 (owner direction, 20 Dec 2026) dropped the macOS Notes and Calendar sources, and CLAUDE.md forbids Mac app and Mac-native access.
+- Decision (recommended option, kept within the Mac drop): read what the owner exports. Reminders exported as a calendar file (.ics) is read as documents and as mail attachments, one block per task or event. Notes exported as PDF or plain text is already read as documents. No Mac API, EventKit or Notes database is used.
+- Not built: a live Notes or Reminders connector. It would reintroduce the dropped Mac access; the owner can reverse this in writing.
+- Skill registry in the answer path: not wired. The model's output contract for skill calls is not defined, and no model is installed here to test a call loop.

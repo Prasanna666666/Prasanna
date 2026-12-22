@@ -96,5 +96,83 @@
     ]
    }
   }
+ ],
+ "answer_cases": [
+  {
+   "id": "answer-cited-figure",
+   "draft": "The total due is 1250.50 euro.",
+   "cite": true,
+   "denied": [],
+   "expect": {
+    "status": "verified",
+    "figures_unproven": [],
+    "shown_as_written": true
+   }
+  },
+  {
+   "id": "answer-uncited",
+   "draft": "The total due is 1250.50 euro.",
+   "cite": false,
+   "denied": [],
+   "expect": {
+    "status": "unverified",
+    "figures_unproven": [
+     1250.5
+    ],
+    "shown_as_written": true
+   }
+  },
+  {
+   "id": "answer-invented-total",
+   "draft": "The total due is 9999.99 euro.",
+   "cite": true,
+   "denied": [],
+   "expect": {
+    "status": "partially_verified",
+    "figures_unproven": [
+     9999.99
+    ],
+    "shown_as_written": true
+   }
+  },
+  {
+   "id": "answer-not-found",
+   "draft": "I did not find a payment to the plumber in your documents.",
+   "cite": false,
+   "denied": [],
+   "expect": {
+    "status": "unverified",
+    "figures_unproven": [],
+    "shown_as_written": true
+   }
+  },
+  {
+   "id": "answer-denied-mail",
+   "draft": "The total due is 1250.50 euro.",
+   "cite": true,
+   "denied": [
+    {
+     "source_type": "mail",
+     "reason_code": "grant_revoked"
+    }
+   ],
+   "expect": {
+    "status": "verified",
+    "limitation": "source_type_not_searched",
+    "not_searched": [
+     "mail"
+    ]
+   }
+  },
+  {
+   "id": "answer-no-denied-sources",
+   "draft": "The total due is 1250.50 euro.",
+   "cite": true,
+   "denied": [],
+   "expect": {
+    "limitation": null,
+    "not_searched": []
+   }
+  }
  ]
 }

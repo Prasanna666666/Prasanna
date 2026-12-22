@@ -53,6 +53,11 @@ _ATTACHMENT_FORMATS = {
     ".odt": "application/vnd.oasis.opendocument.text",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".qif": "application/qif",
+    ".ofx": "application/x-ofx",
+    ".ics": "text/calendar",
+    ".xml": "application/xml",
+    ".zip": "application/zip",
 }
 _IMAGE_SIGNATURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
 _IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".heic": "image/heic"}

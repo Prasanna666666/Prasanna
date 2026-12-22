@@ -14,7 +14,7 @@ from test_planner import _run, _world
 from atlas_core.gate import ModelUnavailable
 
 SET = Path(__file__).resolve().parents[1] / "evals" / "chat_set_v5.json"
-PINNED_SHA256 = "e462e18567d7e57e174ba416fa1c728a4d12023940e387129e6ea11d0a92c20d"
+PINNED_SHA256 = "3c9e3f64053a8c61e32a417c0781d6293646a518eb09ea68f44a55428519ed67"
 DATA = json.loads(SET.read_text(encoding="utf-8"))
 
 
@@ -45,3 +45,32 @@ def test_chat_case(case, tmp_path):
             assert sorted(searched) == sorted((s, case["question"].lower()) for s in ("documents", "notes"))  # _run asks it in lower case
     finally:
         world.close()
+
+
+ANSWER_CASES = DATA["answer_cases"]
+
+
+@pytest.mark.parametrize("case", ANSWER_CASES, ids=[c["id"] for c in ANSWER_CASES])
+def test_answer_case(case):
+    from conftest import DOC_PAGE1
+    from test_evidence_answer import DOC, PAGE1, STORE, evidence
+
+    from atlas_core.answer import AnswerInput, build_envelope
+
+    citations = [{"evidence": evidence(DOC, 0, len(DOC_PAGE1), PAGE1), "quote": "1250.50"}] if case["cite"] else []
+    retrieved = [c["evidence"] for c in citations]
+    envelope = build_envelope(AnswerInput("task0001", case["draft"], citations, ["documents"], case["denied"], retrieved), STORE)
+    expect = case["expect"]
+    if "status" in expect:
+        assert envelope["verification"]["status"] == expect["status"]
+    if "figures_unproven" in expect:
+        assert envelope["verification"]["unproven_figures"] == expect["figures_unproven"]
+    if expect.get("shown_as_written"):
+        assert envelope["answer"] == case["draft"]
+    if "limitation" in expect:
+        if expect["limitation"] is None:
+            assert "source_type_not_searched" not in envelope["limitations"]
+        else:
+            assert expect["limitation"] in envelope["limitations"]
+    if "not_searched" in expect:
+        assert [item["source_type"] for item in envelope["not_searched"]] == expect["not_searched"]

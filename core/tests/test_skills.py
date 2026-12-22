@@ -33,7 +33,16 @@ def test_the_rules_keep_seven_numbered_items_and_name_each_guidance_rule():
     bundle = skills.load()
     items = re.findall(r"^\d+\. \*\*(.+?)\.\*\*", bundle.rules.body, flags=re.M)
     assert len(items) == 7
-    assert set(bundle.guidance) == {"cite-every-claim", "not-found-is-an-answer", "no-totals-from-the-model", "say-what-was-not-checked"}
+    assert set(bundle.enforced) == {
+        "no-invented-figures",
+        "state-unsearched",
+        "no-withdrawn-source",
+        "cite-every-claim",
+        "not-found-is-an-answer",
+        "no-totals-from-the-model",
+        "say-what-was-not-checked",
+    }
+    assert bundle.guidance == ()
 
 
 def test_an_edited_file_is_refused_until_its_manifest_is_rewritten(tmp_path):

@@ -145,7 +145,12 @@ class RecordTextExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         text = _strict_text(data)
-        spans = _qif_spans(text) if self.kind == "qif" else _ofx_spans(text)
+        if self.kind == "qif":
+            spans = _qif_spans(text)
+        elif self.kind == "ics":
+            spans = _ics_spans(text)
+        else:
+            spans = _ofx_spans(text)
         if not spans:
             raise ExtractionError("corrupt")
         if len(spans) > MAX_BLOCKS or any(end - start > MAX_BLOCK_CHARS for start, end in spans):
@@ -164,6 +169,16 @@ def _qif_spans(text: str) -> list[tuple[int, int]]:
         at += len(line)
     if text[start:].strip():
         spans.append((start, len(text)))
+    return spans
+
+
+def _ics_spans(text: str) -> list[tuple[int, int]]:
+    """One block per calendar component (a task or an event): an exported Reminders list is an .ics calendar of tasks."""
+    spans: list[tuple[int, int]] = []
+    for kind in ("VTODO", "VEVENT"):
+        for match in re.finditer(rf"BEGIN:{kind}\r?\n.*?END:{kind}", text, flags=re.S):
+            spans.append((match.start(), match.end()))
+    spans.sort()
     return spans
 
 
@@ -1258,6 +1273,7 @@ EXTRACTORS: dict[str, Extractor] = {
     ".tsv": DelimitedTextExtractor("\t"),
     ".qif": RecordTextExtractor("qif"),
     ".ofx": RecordTextExtractor("ofx"),
+    ".ics": RecordTextExtractor("ics"),
     ".xml": HealthExportExtractor(),
     ".zip": HealthExportExtractor(),
 }
