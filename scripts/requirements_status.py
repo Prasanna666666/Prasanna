@@ -34,6 +34,7 @@ def rows(text: str) -> list[dict]:
             {
                 "id": rid,
                 "category": category.strip(),
+                "requirement": requirement.strip(),
                 "status": status.strip(),
                 "source": source.strip(),
                 "evidence": EVIDENCE.findall(evidence),

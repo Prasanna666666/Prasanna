@@ -9,8 +9,10 @@ Run with --check to fail if the generated file is stale.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -22,10 +24,13 @@ import requirements_status as rs  # noqa: E402
 
 
 def fingerprint(row: dict, root: Path = ROOT) -> str:
-    """A digest of the row's status, evidence, code and notes, and of the content of every file it cites."""
+    """A digest of the row's wording, category, source, status, evidence, code and notes, and of the content of every file it cites."""
     h = hashlib.sha256()
     for part in (
         row["id"],
+        row["category"],
+        row["requirement"],
+        row["source"],
         row["status"],
         row["notes"],
         *row["evidence"],
@@ -52,11 +57,39 @@ def load_signoffs(path: Path = SIGNOFFS) -> dict[str, dict]:
     return json.loads(path.read_text(encoding="utf-8")).get("accepted", {})
 
 
+SHA = re.compile(r"[0-9a-f]{7,40}")
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def sign_off_problem(row: dict, sign: dict) -> str | None:
+    """Why a recorded sign-off cannot count, or None when it is well formed and eligible for this row."""
+    if not str(sign.get("reviewer", "")).strip():
+        return "no reviewer"
+    date = str(sign.get("date", ""))
+    if not ISO_DATE.fullmatch(date):
+        return "no valid date"
+    try:
+        datetime.date.fromisoformat(date)
+    except ValueError:
+        return "no valid date"
+    if not SHA.fullmatch(str(sign.get("reviewed_sha", ""))):
+        return "no reviewed commit"
+    if not str(sign.get("test_receipt", "")).strip():
+        return "no test receipt"
+    if row["status"] != "Built" or not row["evidence"]:
+        return "row is not Built with evidence"
+    return None
+
+
 def acceptance(row: dict, signoffs: dict[str, dict], root: Path = ROOT) -> str:
-    """`accepted by <reviewer> <date>` only when the sign-off's fingerprint matches now; `STALE` when it does not; else `not accepted`."""
+    """`accepted by <reviewer> on <date>` only when the sign-off is well formed, eligible, and its fingerprint matches now.
+    `STALE` when the fingerprint does not match; `INVALID` when the sign-off cannot count; else `not accepted`."""
     sign = signoffs.get(row["id"])
     if sign is None:
         return "not accepted"
+    problem = sign_off_problem(row, sign)
+    if problem:
+        return f"INVALID sign-off ({problem})"
     if sign.get("fingerprint") != fingerprint(row, root):
         return "STALE (row or cited file changed since sign-off; re-review)"
     return f"accepted by {sign['reviewer']} on {sign['date']}"
@@ -72,6 +105,7 @@ def build(
     accept = {r["id"]: acceptance(r, signoffs, root) for r in rows}
     accepted = sum(1 for v in accept.values() if v.startswith("accepted by"))
     stale = sum(1 for v in accept.values() if v.startswith("STALE"))
+    invalid = sum(1 for v in accept.values() if v.startswith("INVALID"))
     lines = [
         "# Closure register (Atlas PR #8 independent review)",
         "",
@@ -85,7 +119,7 @@ def build(
             f"{s} {sum(1 for r in rows if r['status'] == s)}"
             for s in ("Built", "Partly built", "Not built", "Blocked", "Dropped")
         )
-        + f". Accepted: {accepted}. Stale sign-offs: {stale}.",
+        + f". Accepted: {accepted}. Stale sign-offs: {stale}. Invalid sign-offs: {invalid}.",
         "",
         "| ID | Category | Register status | Acceptance | Evidence tests | Code | Gap or blocker (from the register notes) |",
         "|---|---|---|---|---|---|---|",

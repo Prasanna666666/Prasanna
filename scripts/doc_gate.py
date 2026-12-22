@@ -276,11 +276,22 @@ def check_closure() -> list[str]:
         problems.append(
             "docs/genesis/CLOSURE_REGISTER.md is stale: run scripts/closure_register.py"
         )
-    valid = register_ids()
-    for sign_id in cr.load_signoffs():
-        if sign_id not in valid:
+    rows = {
+        r["id"]: r
+        for r in cr.rs.rows(
+            cr.rs.DOC.read_text(encoding="utf-8").split("## Appendix A")[0]
+        )
+    }
+    for sign_id, sign in cr.load_signoffs().items():
+        if sign_id not in rows:
             problems.append(
                 f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} is not a requirement row"
+            )
+            continue
+        why = cr.sign_off_problem(rows[sign_id], sign)
+        if why is not None:
+            problems.append(
+                f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} sign-off is invalid ({why})"
             )
     return problems
 

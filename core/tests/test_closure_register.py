@@ -29,7 +29,15 @@ def _repo(tmp_path, notes="Synthetic note."):
 
 def _signoff(tmp_path, root, doc):
     row = cr.rs.rows(doc.read_text(encoding="utf-8"))[0]
-    return {"SYN-01": {"reviewer": "Synthetic Reviewer", "date": "2026-12-22", "fingerprint": cr.fingerprint(row, root)}}
+    return {
+        "SYN-01": {
+            "reviewer": "Synthetic Reviewer",
+            "date": "2026-12-22",
+            "reviewed_sha": "abcdef1",
+            "test_receipt": "synthetic: 1 passed",
+            "fingerprint": cr.fingerprint(row, root),
+        }
+    }
 
 
 def test_no_signoff_means_not_accepted(tmp_path):
@@ -86,3 +94,42 @@ def test_the_status_is_shown_as_recorded(tmp_path, status):
     doc = _repo(tmp_path)
     doc.write_text(doc.read_text(encoding="utf-8").replace("| Built |", f"| {status} |"), encoding="utf-8")
     assert f"| SYN-01 | Test | {status} |" in cr.build({}, tmp_path, doc)
+
+
+def test_a_changed_requirement_wording_makes_the_signoff_stale(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    doc.write_text(doc.read_text(encoding="utf-8").replace("Synthetic requirement.", "Synthetic requirement, now edited."), encoding="utf-8")
+    assert "STALE" in cr.build(signoffs, tmp_path, doc)
+
+
+def test_a_changed_source_or_category_makes_the_signoff_stale(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    doc.write_text(doc.read_text(encoding="utf-8").replace("Synthetic requirement. | Test | Built", "Synthetic requirement. | Other | Built"), encoding="utf-8")
+    assert "STALE" in cr.build(signoffs, tmp_path, doc)
+
+
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        ({"reviewer": " "}, "no reviewer"),
+        ({"date": "2026-13-45"}, "no valid date"),
+        ({"reviewed_sha": ""}, "no reviewed commit"),
+        ({"test_receipt": ""}, "no test receipt"),
+    ],
+)
+def test_an_incomplete_signoff_is_invalid_and_not_counted(tmp_path, change, reason):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    signoffs["SYN-01"].update(change)
+    text = cr.build(signoffs, tmp_path, doc)
+    assert f"INVALID sign-off ({reason})" in text and "accepted by" not in text and "Accepted: 0." in text
+
+
+def test_a_blocked_row_cannot_be_accepted(tmp_path):
+    doc = _repo(tmp_path)
+    signoffs = _signoff(tmp_path, tmp_path, doc)
+    doc.write_text(doc.read_text(encoding="utf-8").replace("| Built |", "| Blocked |"), encoding="utf-8")
+    text = cr.build(signoffs, tmp_path, doc)
+    assert "INVALID sign-off (row is not Built with evidence)" in text and "Accepted: 0." in text
