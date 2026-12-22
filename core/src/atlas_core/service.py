@@ -68,6 +68,7 @@ from .investment_preview import SnapshotError
 from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
 from .legacy_vault import unlocked_legacy_vault
+from .mail_compose import ComposeError, DraftStore
 from .memory import MemoryPort
 from .migration import MigrationError, legacy_packing_preview
 from .news_desk import briefing_payload
@@ -310,14 +311,16 @@ class OccasionPort(Protocol):
     def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
     def remember_preference(self, person: str, preference: str) -> dict[str, Any]: ...
     def mark_done(self, memory_id: str) -> dict[str, Any]: ...
+    def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]: ...
 
 
 class OccasionsAdapter:
     """The occasion rules (occasions.py) over the owner's memory store; the API holds only this port."""
 
-    def __init__(self, memory: MemoryPort, today: Callable[[], date]) -> None:
+    def __init__(self, memory: MemoryPort, today: Callable[[], date], drafts: DraftStore | None = None) -> None:
         self._memory = memory
         self._today = today  # the owner's civil date (owner timezone), never the container's UTC date
+        self._drafts = drafts
 
     def listing(self) -> dict[str, Any]:
         return occasions.listing(self._memory, self._today())
@@ -330,6 +333,18 @@ class OccasionsAdapter:
 
     def mark_done(self, memory_id: str) -> dict[str, Any]:
         return occasions.mark_done(self._memory, memory_id)
+
+    def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
+        """A draft for one open commitment: encrypted inside Atlas and never sent from here."""
+        if self._drafts is None:
+            raise CoreError("not_found")
+        found = occasions.find(self._memory, memory_id)
+        if found is None:
+            raise CoreError("not_found")
+        try:
+            return occasions.prepare_message(self._drafts, {"memory_id": found.memory_id}, to, subject, body)
+        except ComposeError:
+            raise CoreError("invalid_request") from None
 
 
 class ModePort(Protocol):

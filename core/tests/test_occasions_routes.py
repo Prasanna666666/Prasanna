@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime  # noqa: F401
 from conftest import KEY, World
 from test_api import Harness
 
+from atlas_core.mail_compose import DraftStore
 from atlas_core.memory import MemoryStore
 from atlas_core.service import OccasionsAdapter
 
@@ -16,7 +17,8 @@ def _setup(tmp_path):
     owner, phone = Harness(world), Harness(world, owner=False)
     store = MemoryStore(tmp_path / "memory.db", KEY, world.clock)
     owner.api._memory = phone.api._memory = store
-    owner.api._occasions = phone.api._occasions = OccasionsAdapter(store, lambda: world.clock().date())
+    drafts = DraftStore(tmp_path / "drafts", bytes(range(32)))
+    owner.api._occasions = phone.api._occasions = OccasionsAdapter(store, lambda: world.clock().date(), drafts)
     return owner, phone, store
 
 
@@ -96,5 +98,32 @@ def test_the_listing_uses_the_owner_civil_date_across_midnight(tmp_path):
         owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-02", "yearly": True}, version="1.1")
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
         assert listed["today"] == "2026-12-02" and listed["commitments"][0]["days_left"] == 0
+    finally:
+        store.close()
+
+
+def test_a_draft_for_an_open_commitment_is_kept_encrypted_and_never_sent(tmp_path):
+    owner, phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        body = {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Happy birthday", "body": "Synthetic draft text ZEBRA"}
+        assert phone.json("POST", "/v1/occasions/draft", body, version="1.1")[0] == 403
+        status, draft = owner.json("POST", "/v1/occasions/draft", body, version="1.1")
+        assert status == 201 and draft["sent"] is False and draft["status"] == "draft" and draft["for"] == made["memory_id"]
+        stored = [f.read_bytes() for f in (tmp_path / "drafts").glob("*.draft")]
+        assert stored and all(b"ZEBRA" not in blob for blob in stored)  # encrypted at rest, index included
+    finally:
+        store.close()
+
+
+def test_a_draft_is_refused_for_an_unknown_record_or_a_bad_address(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, pref = owner.json("POST", "/v1/occasions/preference", {"person": "Sam", "preference": "likes green tea"}, version="1.1")
+        base = {"to": ["sam@example.com"], "subject": "Hi", "body": "Text"}
+        assert owner.json("POST", "/v1/occasions/draft", {**base, "memory_id": pref["memory_id"]}, version="1.1")[0] == 404
+        assert owner.json("POST", "/v1/occasions/draft", {**base, "memory_id": "mem-0123456789abcdef"}, version="1.1")[0] == 404
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        assert owner.json("POST", "/v1/occasions/draft", {**base, "memory_id": made["memory_id"], "to": ["not-an-address"]}, version="1.1")[0] == 400
     finally:
         store.close()

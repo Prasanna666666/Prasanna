@@ -135,6 +135,15 @@ def commitments(memory: MemoryPort, today: date, *, within_days: int = 30) -> li
     return sorted(out, key=lambda c: (c["days_left"], c["person"], c["kind"]))
 
 
+def find(memory: MemoryPort, memory_id: str) -> Occasion | None:
+    """The open occasion with this id, or None (an unknown, edited or malformed record is not a commitment to draft for)."""
+    try:
+        item = memory.get(memory_id)
+    except CoreError:
+        return None
+    return _occasion(item)
+
+
 def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
     """The owner's open commitments for `today` (civil date, owner timezone) and how many occasion records are held back for review."""
     rows = commitments(memory, today)

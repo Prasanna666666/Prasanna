@@ -4431,6 +4431,38 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/draft:
+    post:
+      description: Keeps a draft for one open commitment inside Atlas. Nothing is sent. Owner client only.
+      operationId: draftOccasionMessage
+      summary: Prepare an encrypted draft message for one open commitment; never sent from Atlas.
+      x-atlas-status: served by the Core when it has a memory store and a draft key (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '201':
+          description: The draft as kept (not sent)
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraft
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/remember:
     post:
       description: An optional owner-named topic keeps the current fact findable after corrections.

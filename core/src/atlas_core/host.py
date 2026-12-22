@@ -465,6 +465,9 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         qualified_mail_attachment_review=_mail_review_qualified(options.request_qualified_mail_review),
         edits_key=keys["edits-store"],  # reversible local edits; no sender or permanent eraser
         memory_key=keys["memory-store"],  # the owner's governed memory (UC-028): its own encrypted store and key
+        drafts_key=hmac.new(
+            keys["memory-store"].encode(), b"atlas occasion drafts v1", hashlib.sha256
+        ).digest(),  # UC-024 drafts: encrypted in Atlas, never sent
         require_restore_drill=True,  # Finance and Health wait for a passed restore drill (G-O05)
         bootstrap_code=bootstrap_code,
         updates=_updates(options),

@@ -500,6 +500,8 @@ ALLOWED_FREE_TEXT = {
     "ProviderDomainQuestion/properties/document_text",  # exact reviewed file, local owner socket only
     "ProviderDomainEvidence/properties/document_quotes/items",  # verified excerpts from that file
     # These are signed owner-only local messages; they cannot be logged or sent over the paired-device relay.
+    # The owner's own draft text: a signed owner-only local request, kept encrypted in Atlas, never sent, logged or relayed (UC-024).
+    "OccasionDraftRequest/properties/body",
     "DirectMailSearch/properties/query",
     "DirectMailQuestion/properties/question",
     "DirectMailEvidence/properties/quotes/items",
@@ -692,6 +694,7 @@ NEW_PATHS = {
     "/v1/occasions/date",
     "/v1/occasions/preference",
     "/v1/occasions/done",
+    "/v1/occasions/draft",
     "/v1/provider-mail/{provider}/status",
     "/v1/provider-mail/{provider}/begin",
     "/v1/provider-mail/{provider}/disconnect",

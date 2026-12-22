@@ -750,3 +750,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner civil date: the adapter takes the owner's date (app clock in the owner timezone), not the container's UTC date. Regression: test_the_listing_uses_the_owner_civil_date_across_midnight.
 - Edited or malformed occasion records are held back and counted in `needs_review` (OccasionList schema, additive). Regression: test_an_edited_or_malformed_occasion_is_held_back_and_counted_not_listed_wrongly.
 - Not fixed: a structured reschedule. An edited date is held back until the owner records it again; this is recorded as remaining work in UC-024.
+
+## UC-024 draft route (22 Dec 2026)
+- Recommended path: drafts are kept in the existing encrypted DraftStore, with a 32-byte key derived by the host from the memory key (HMAC, label "atlas occasion drafts v1"). The route refuses unknown or non-commitment records and never sends.
+- The owner's draft body is a declared free-text field, allowed like the existing signed owner-only mail fields (ALLOWED_FREE_TEXT, test_contracts_v11.py).
+- Still not built for UC-024: the structured reschedule and the website page.

@@ -169,7 +169,10 @@ OCCASIONS = "/v1/occasions"
 OCCASION_DATE = "/v1/occasions/date"
 OCCASION_PREFERENCE = "/v1/occasions/preference"
 OCCASION_DONE = "/v1/occasions/done"
-OCCASION_PATHS = frozenset({OCCASIONS, OCCASION_DATE, OCCASION_PREFERENCE, OCCASION_DONE})  # UC-024: owner only, API 1.1, needs the memory store
+OCCASION_DRAFT = "/v1/occasions/draft"
+OCCASION_PATHS = frozenset(
+    {OCCASIONS, OCCASION_DATE, OCCASION_PREFERENCE, OCCASION_DONE, OCCASION_DRAFT}
+)  # UC-024: owner only, API 1.1, needs the memory store
 MEMORY_PATHS = frozenset(
     {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a memory store key
@@ -2428,6 +2431,10 @@ class CoreApi:
         if path == OCCASION_PREFERENCE:
             validate("OccasionPreferenceRequest", body, "1.1")
             return self._owner_reply(client, port.remember_preference(body["person"], body["preference"]), "MemoryRecord", status=201)
+        if path == OCCASION_DRAFT:
+            validate("OccasionDraftRequest", body, "1.1")
+            made = port.prepare_draft(body["memory_id"], body["to"], body["subject"], body["body"])
+            return self._owner_reply(client, made, "OccasionDraft", status=201)
         validate("OccasionDoneRequest", body, "1.1")
         return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
 

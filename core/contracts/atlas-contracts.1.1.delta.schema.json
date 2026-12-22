@@ -281,7 +281,9 @@
     "OccasionPreferenceRequest",
     "OccasionDoneRequest",
     "OccasionDone",
-    "OccasionList"
+    "OccasionList",
+    "OccasionDraftRequest",
+    "OccasionDraft"
   ],
   "$defs": {
     "AccountReviewRequest": {
@@ -17128,6 +17130,75 @@
           "type": "integer",
           "minimum": 0,
           "description": "Occasion records held back from the list because their text or topic no longer matches a valid approved date."
+        }
+      }
+    },
+    "OccasionDraftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "to",
+        "subject",
+        "body"
+      ],
+      "description": "Owner asks for a draft for one open commitment. The draft is kept inside Atlas and is never sent. Owner client only.",
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "pattern": "^mem-[a-f0-9]{16}$"
+        },
+        "to": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      }
+    },
+    "OccasionDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_id",
+        "for",
+        "sent",
+        "status"
+      ],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^occasion-[a-f0-9]{16}$"
+        },
+        "for": {
+          "type": "string",
+          "pattern": "^mem-[a-f0-9]{16}$"
+        },
+        "sent": {
+          "type": "boolean",
+          "enum": [
+            false
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft"
+          ]
         }
       }
     }

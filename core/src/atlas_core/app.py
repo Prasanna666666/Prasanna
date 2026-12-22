@@ -63,6 +63,7 @@ from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, Router, Signals
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
+from .mail_compose import DraftStore
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
 from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore
@@ -132,6 +133,7 @@ class CoreConfig:
     documents_folder_file: Path | None = None  # the Settings file that names the folder; followed before each search
     photos: tuple[str, Path] | None = None  # (source type name, the photos folder: metadata index only)
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
+    drafts_key: bytes | None = None  # the occasion drafts key (32 bytes), derived from the memory key by the host
     mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
     automatic_document_ocr: OCRWorker | None = None  # optional qualified native adapter
     qualified_mail_attachment_review: bool = False  # independently qualified G-O18 package only
@@ -606,7 +608,13 @@ class Core:
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
             memory=self.memory,
-            occasions=None if self.memory is None else OccasionsAdapter(self.memory, lambda: self.clock().astimezone(c.timezone).date()),
+            occasions=None
+            if self.memory is None
+            else OccasionsAdapter(
+                self.memory,
+                lambda: self.clock().astimezone(c.timezone).date(),
+                None if c.drafts_key is None else DraftStore(c.data_dir / "drafts", c.drafts_key),
+            ),
             workspace=Workspace(self.tasks, self.service, self.edits, lambda: self.clock().astimezone(c.timezone), self.access.grant_id),
         )
 
