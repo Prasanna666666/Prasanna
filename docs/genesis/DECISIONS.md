@@ -530,3 +530,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - With the scripted model this proves the pipeline is deterministic. It does not measure the owner's model. The same test measures consistency once the installed model is wired in (CHAT-01, SKL-01 stay Blocked).
 - It does not judge whether an answer is correct. Correctness needs known answers, which the evaluation set does not yet have.
 - Evidence: 6 passed.
+
+## Finish-all pass (22 Dec 2026)
+- Grounded-answer cases added: `core/tests/test_grounded_answers.py` (5 synthetic cases: a figure from one document is answered, cited, and proven). A deliberately wrong expected figure fails, so the test is not trivially passing. Scripted model only; this tests the Core's citation and figure checks, not the owner's model. Evidence: 5 passed.
+- Audit: all 571 in-scope Python files are named in `docs/AUDIT_2026-12-20.md` and the hash gate passes. I did not re-read every file in this pass, so no new "read in full" claim is made.
+- Gemma 4 26B-A4B licence: the public model card (huggingface.co/google/gemma-4-26B-A4B) lists Apache 2.0. The licence file itself was not separately archived, and the manifest entry needs the weight-file hashes, which need a multi-gigabyte download. That stays an owner input for the manifest entry.
