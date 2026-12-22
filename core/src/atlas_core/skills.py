@@ -20,7 +20,6 @@ ENFORCEMENT = {
     "no-withdrawn-source": "gate.py and service.py: a withdrawn permission refuses the answer (test_ask_workforce)",
     "cite-every-claim": "answer.py build_envelope: an uncited answer is unverified and figures without a passage are named (test_answering_rules)",
     "not-found-is-an-answer": "answer.py build_envelope: a not-found draft is shown as written, with no citation (test_answering_rules)",
-    "no-totals-from-the-model": "answer.py build_envelope: a figure no cited passage holds is named as unproven (test_answering_rules)",
     "say-what-was-not-checked": "answer.py build_envelope: a denied source is named in limitations and not_searched (test_answering_rules)",
 }
 

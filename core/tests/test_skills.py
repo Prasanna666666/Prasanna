@@ -39,10 +39,9 @@ def test_the_rules_keep_seven_numbered_items_and_name_each_guidance_rule():
         "no-withdrawn-source",
         "cite-every-claim",
         "not-found-is-an-answer",
-        "no-totals-from-the-model",
         "say-what-was-not-checked",
     }
-    assert bundle.guidance == ()
+    assert bundle.guidance == ("no-totals-from-the-model",)  # the Core's figure check still catches a total no passage holds
 
 
 def test_an_edited_file_is_refused_until_its_manifest_is_rewritten(tmp_path):

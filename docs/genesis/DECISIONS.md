@@ -519,3 +519,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner said "approve all". Approved as recorded: the Pillow CI waiver (`GHSA-rr9w-vmjp-9cg9`), and fail-closed handling of a source revoked mid-question (no partial answer).
 - "Fix partial": there are no Partly built rows (0). CHAT-01 and SKL-01 are Blocked on the owner's installed model, so nothing buildable remains for them.
 - Permission re-checks after the reads stay in code. They guard against grants changing during a question, which a model cannot see.
+
+## Harness cleanup: one duplicate rule demoted to guidance (22 Dec 2026)
+- Of the seven enforced answering rules, all six remaining are mechanical Core checks (citations, figures, withdrawn sources, unsearched sources, not-found drafts). None polices wording.
+- `no-totals-from-the-model` duplicated `no-invented-figures`: both are the same Core figure check. It is now guidance for the model (rule 4 stays as an instruction). The Core check still names any total that no cited passage holds.
+- Evidence: `core/tests/test_skills.py`, `test_answering_rules.py`, `test_skill_registry.py`, `test_chat_evals.py`, `test_skill_loop.py`: 55 passed. Manifest rewritten.

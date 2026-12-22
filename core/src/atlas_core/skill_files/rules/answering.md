@@ -1,8 +1,8 @@
 ---
 name: answering
 version: 1
-enforced: no-invented-figures, state-unsearched, no-withdrawn-source, cite-every-claim, not-found-is-an-answer, no-totals-from-the-model, say-what-was-not-checked
-guidance:
+enforced: no-invented-figures, state-unsearched, no-withdrawn-source, cite-every-claim, not-found-is-an-answer, say-what-was-not-checked
+guidance: no-totals-from-the-model
 ---
 # Answering rules
 
