@@ -19,6 +19,7 @@ def _role(source: str) -> str:
 
 
 def _contracts(owner: str, scope: frozenset[str], deadline: datetime, seconds: float) -> tuple[Registry, list[TaskContract]]:
+    """One access check and one read per source, then the coordinator. Each read waits only for its own source's access check."""
     registry = Registry()
     registry.register(AgentSpec("coordinator", "1", frozenset({"collect"}), scope, frozenset(), "restricted"))
     terms = ExecutionTerms(owner, deadline, 0, "source-bound evidence", "current permitted source and exact citation")
@@ -26,6 +27,20 @@ def _contracts(owner: str, scope: frozenset[str], deadline: datetime, seconds: f
     for source in sorted(scope):
         role = _role(source) + "_" + source
         registry.register(AgentSpec(role, "1", frozenset({"read"}), frozenset({source}), frozenset(), "restricted"))
+        registry.register(AgentSpec("access_" + source, "1", frozenset({"check"}), frozenset({source}), frozenset(), "restricted"))
+        steps.append(
+            TaskContract(
+                "access-" + source,
+                "check",
+                "access_" + source,
+                "Check this source is still permitted before it is read",
+                sources=frozenset({source}),
+                sensitivity="restricted",
+                parent="coordinator",
+                seconds=seconds,
+                terms=terms,
+            )
+        )
         steps.append(
             TaskContract(
                 source,
@@ -35,6 +50,7 @@ def _contracts(owner: str, scope: frozenset[str], deadline: datetime, seconds: f
                 sources=frozenset({source}),
                 sensitivity="restricted",
                 parent="coordinator",
+                depends_on=("access-" + source,),
                 seconds=seconds,
                 terms=terms,
             )
@@ -52,13 +68,14 @@ def _contracts(owner: str, scope: frozenset[str], deadline: datetime, seconds: f
             depends_on=tuple(sorted(scope)),
             seconds=seconds,
             terms=terms,
+            collects_settled=True,  # a source that failed is reported; the rest are still collected
         ),
     ]
     return registry, plan
 
 
 def _collect(context: TaskContext) -> Retrieved:
-    results = [context.inputs[name] for name in sorted(context.inputs)]
+    results = [context.inputs[name] for name in sorted(context.inputs) if isinstance(context.inputs[name], Retrieved)]
     return Retrieved(
         [item for result in results for item in result.passages],
         sum(result.excluded_sensitive for result in results),
@@ -67,7 +84,14 @@ def _collect(context: TaskContext) -> Retrieved:
 
 
 def _valid_output(contract: TaskContract, value: Any) -> bool:
-    if not isinstance(value, Retrieved) or set(value.searched_types) != contract.sources or value.excluded_sensitive < 0:
+    if contract.task_type == "check":
+        return isinstance(value, bool)  # an access check answers yes or no
+    if not isinstance(value, Retrieved) or value.excluded_sensitive < 0:
+        return False
+    if contract.task_type == "collect":  # a partial collection names only the sources it actually searched
+        if not set(value.searched_types) <= contract.sources:
+            return False
+    elif set(value.searched_types) != contract.sources:  # a read must have searched exactly its own source
         return False
     return all(isinstance(item, dict) and item.get("evidence", {}).get("source_type") in contract.sources for item in value.passages)
 
@@ -83,20 +107,37 @@ def collect(
     clock: Callable[[], datetime],
     stopped: Callable[[], bool],
     read: Callable[[str], Retrieved],
+    check: Callable[[str], bool] | None = None,
 ) -> tuple[Retrieved | None, list[dict[str, Any]]]:
     seconds = (deadline - clock()).total_seconds()
     if not scope or len(scope) > MAX_SOURCES or seconds <= 0 or stopped():
         return None, []
     registry, plan = _contracts(owner, scope, deadline, seconds)
-    executors = {spec.role: (lambda ctx: read(ctx.contract.task_id)) for spec in plan if spec.task_type == "read"}
+
+    def access(ctx: TaskContext) -> bool:
+        source = ctx.contract.task_id[len("access-") :]
+        return check is None or check(source)
+
+    def read_checked(ctx: TaskContext) -> Retrieved | None:
+        source = ctx.contract.task_id
+        if ctx.inputs.get("access-" + source) is not True:
+            return None  # no longer permitted: nothing is read, and the output check fails this source alone
+        return read(source)
+
+    executors: dict[str, Callable[[TaskContext], Any]] = {"coordinator": _collect}
+    executors.update({spec.role: access for spec in plan if spec.task_type == "check"})
+    executors.update({spec.role: read_checked for spec in plan if spec.task_type == "read"})
     report = run(
         plan,
         registry,
-        {**executors, "coordinator": _collect},
+        executors,
         RunOptions(cancelled=stopped, clock=clock, total_seconds=seconds, require_terms=True, output_check=_valid_output, workers=_MAX_WORKERS),
     )
     rows = [
         {"source_type": name, "role": _role(name), "state": report.tasks[name].state, "checked": report.tasks[name].output_checked} for name in sorted(scope)
     ]
-    result = report.tasks["coordinator"].output if report.status == "completed" else None
+    collected = report.tasks["coordinator"]
+    result = collected.output if collected.state == "completed" else None
+    if result is not None and not result.searched_types:
+        result = None  # every source failed: that is a failure to report, not an empty search
     return result, rows

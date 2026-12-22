@@ -70,7 +70,9 @@ def test_a_mis_scoped_or_failed_specialist_cannot_publish_its_parent_result():
         return Retrieved([{"evidence": {"source_type": "mail"}}] if kind == "notes" else [], 0, (kind,))
 
     value, rows = collect("test-owner", scope, moment + timedelta(seconds=10), lambda: moment, lambda: False, read)
-    assert value is None
+    # the mis-scoped result is dropped and never published; the honest source is still collected, and only it is named as searched
+    assert value is not None and value.searched_types == ("documents",)
+    assert all(item["evidence"]["source_type"] == "documents" for item in value.passages)
     assert {row["source_type"]: (row["state"], row["checked"]) for row in rows} == {
         "documents": ("completed", True),
         "notes": ("failed", False),

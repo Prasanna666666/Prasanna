@@ -914,7 +914,8 @@ class TaskService:
         if stopped():
             raise PolicyViolation("workflow_owner_changed")
         if rows:
-            d.store.note(task_id, {"specialist_receipt": rows}, d.clock())
+            unsearched = [{"source_type": row["source_type"], "reason_code": "specialist_" + str(row["state"])} for row in rows if row["state"] != "completed"]
+            d.store.note(task_id, {"specialist_receipt": rows, "specialist_unsearched": unsearched}, d.clock())  # a partial answer names what was not searched
         if gathered is None:
             self._fail(task_id, "needs_attention")
             raise _Stop(d.store.record(task_id))
@@ -1023,7 +1024,7 @@ class TaskService:
             saved["draft"],
             saved["citations"],
             record["source_scope"],
-            denied,
+            [*denied, *saved.get("specialist_unsearched", [])],
             [p["evidence"] for p in passages],
             saved["truncated"],
             saved.get("partial", False),

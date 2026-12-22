@@ -84,6 +84,7 @@ class TaskContract:
     high_impact: bool = False
     seconds: float = 30.0
     terms: ExecutionTerms | None = None
+    collects_settled: bool = False  # waits until every dependency has ended and collects only the ones that completed; a failed dependency does not skip it
 
 
 @dataclass
@@ -329,7 +330,7 @@ class _Run:
 
     def execute(self, contract: TaskContract) -> None:
         result = self.report.tasks[contract.task_id]
-        inputs = {d: self.report.tasks[d].output for d in contract.depends_on}
+        inputs = {d: self.report.tasks[d].output for d in contract.depends_on if not contract.collects_settled or self._usable(d)}
         deadline = min(self.deadline, self.options.clock() + timedelta(seconds=contract.seconds))
         retries = MAX_RETRIES
         if contract.terms is not None:
@@ -412,12 +413,20 @@ class _Run:
         result = self.report.tasks[task_id]
         return result.state == "completed" and result.verified is not False
 
+    def _ready(self, contract: TaskContract) -> bool:
+        if contract.collects_settled:
+            return all(self._state(d) in TERMINAL for d in contract.depends_on)
+        return all(self._usable(d) for d in contract.depends_on)
+
+    def _blocked(self, contract: TaskContract) -> bool:
+        return any(self._state(d) in TERMINAL and not self._usable(d) for d in contract.depends_on)
+
     def drive(self) -> None:
         remaining = set(self.by_id)
         with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             while remaining:
-                ready = [self.by_id[i] for i in sorted(remaining) if all(self._usable(d) for d in self.by_id[i].depends_on)]
-                blocked = [i for i in sorted(remaining) if any(self._state(d) in TERMINAL and not self._usable(d) for d in self.by_id[i].depends_on)]
+                ready = [self.by_id[i] for i in sorted(remaining) if self._ready(self.by_id[i])]
+                blocked = [i for i in sorted(remaining) if not self.by_id[i].collects_settled and self._blocked(self.by_id[i])]
                 for i in blocked:
                     self.report.tasks[i].state, self.report.tasks[i].code = "skipped", "dependency_not_completed"
                     remaining.discard(i)
