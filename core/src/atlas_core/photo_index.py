@@ -1,4 +1,4 @@
-"""The photos index: the owner's photos folder, metadata only (kind and time), in an encrypted store.
+"""The photos index: the owner's photos folder with every detail each file holds (file facts and EXIF), in an encrypted store.
 
 It has the same shape the Core expects from an index (coverage, get, search, fingerprints, run, purge, pause_growth, rebuild_state,
 close), so the shared loops and the revocation purge work on it. Each run rebuilds the rows from the folder in one transaction, so an
@@ -8,6 +8,7 @@ unchanged folder gives the same index and a removed file leaves it. Photo conten
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from dataclasses import dataclass
@@ -16,13 +17,14 @@ from typing import Any
 
 from kit.db import connect
 
-from .photo_folder import read_folder
+from .photo_folder import file_details, read_entries
 
 SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL, taken TEXT NOT NULL, version TEXT NOT NULL, epoch REAL NOT NULL
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, taken TEXT NOT NULL, version TEXT NOT NULL, epoch REAL NOT NULL,
+    stat TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -46,6 +48,15 @@ class PhotoIndex:
         self._conn.isolation_level = None  # explicit transactions only
         with self._lock:
             self._conn.executescript(SCHEMA)
+            self._upgrade()
+
+    def _upgrade(self) -> None:
+        """An index made before details were stored gets the two columns; its rows have no stat yet, so they are read again once."""
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(photos)")}
+        if "stat" not in columns:
+            self._conn.execute("ALTER TABLE photos ADD COLUMN stat TEXT NOT NULL DEFAULT ''")
+        if "details" not in columns:
+            self._conn.execute("ALTER TABLE photos ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
 
     def close(self) -> None:
         with self._lock:
@@ -70,22 +81,26 @@ class PhotoIndex:
         with self._lock:
             self._scan_requested = False
             self._last_scan = now
-            current = {}
-            for record in read_folder(self._folder):
+            known = {i: (stat, version) for i, stat, version in self._conn.execute("SELECT id, stat, version FROM photos")}
+            changed, present = [], set()
+            for entry in read_entries(self._folder):
+                record = entry.record
                 kind, taken = record.fields["kind"], record.fields["taken"]
                 version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
-                current[record.record_id] = (kind, taken, version, _epoch(taken))
+                present.add(record.record_id)
+                if known.get(record.record_id) == (entry.stat_key, version):
+                    continue  # same file (size and modified time) as last time: its stored details stand
+                details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
+                changed.append((record.record_id, kind, taken, version, _epoch(taken), entry.stat_key, json.dumps(details, sort_keys=True)))
             if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
                 return {}
-            known = dict(self._conn.execute("SELECT id, version FROM photos").fetchall())
-            changed = [(i, *v) for i, v in current.items() if known.get(i) != v[2]]
-            gone = [(i,) for i in known if i not in current]
+            gone = [(i,) for i in known if i not in present]
             if not changed and not gone:
                 self._set_meta("scan_state", "done")
                 return {"indexed": 0, "removed": 0}
             self._conn.execute("BEGIN")
             try:
-                self._conn.executemany("INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch) VALUES (?, ?, ?, ?, ?)", changed)
+                self._conn.executemany("INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch, stat, details) VALUES (?, ?, ?, ?, ?, ?, ?)", changed)
                 self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
                 self._set_meta("scan_state", "done")
                 self._conn.execute("COMMIT")
@@ -119,6 +134,12 @@ class PhotoIndex:
         with self._lock:
             row = self._conn.execute("SELECT id, version FROM photos WHERE id=?", (source_id,)).fetchone()
         return None if row is None else PhotoRef(row[0], row[1])
+
+    def details(self, source_id: str) -> dict[str, str] | None:
+        """Every detail stored for one photo: file facts and EXIF tags, as text."""
+        with self._lock:
+            row = self._conn.execute("SELECT details FROM photos WHERE id=?", (source_id,)).fetchone()
+        return None if row is None else json.loads(row[0])
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
         """Photo content search is not part of this index: nothing is returned."""

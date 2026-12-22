@@ -168,3 +168,75 @@ def test_purge_after_a_revoked_run_keeps_the_index_empty(tmp_path, folder):
     assert idx.run() == {}  # a later run does not repopulate it
     assert idx.coverage()["total"] == 0
     idx.close()
+
+
+def _photo_id(folder: Path, name: str) -> str:
+    from atlas_core.photo_folder import read_entries
+
+    return next(e.record.record_id for e in read_entries(folder) if e.relative == name)
+
+
+def _jpeg_with_camera(path: Path, make: str) -> None:
+    from PIL import Image
+
+    exif = Image.Exif()
+    exif[0x010F] = make  # Make, a base-IFD EXIF tag
+    Image.new("RGB", (4, 3), "white").save(path, format="JPEG", exif=exif)
+
+
+def test_the_details_hold_the_file_facts_and_the_exif_tags(tmp_path, folder):
+    _jpeg_with_camera(folder / "camera.jpg", "Synthetic Camera")
+    idx = index(tmp_path, folder)
+    idx.run()
+    idx.request_scan()
+    idx.run()
+    details = idx.details(_photo_id(folder, "camera.jpg"))
+    assert details["file_name"] == "camera.jpg"
+    assert details["extension"] == ".jpg"
+    assert details["width"] == "4" and details["height"] == "3"
+    assert details["image_format"] == "JPEG"
+    assert details["tiff_make"] == "Synthetic Camera"
+    assert int(details["size_bytes"]) > 0 and "modified" in details
+    video = idx.details(_photo_id(folder, "b.mov"))
+    assert video["file_name"] == "b.mov" and "width" not in video  # videos: file facts only
+    idx.close()
+
+
+def test_an_unchanged_photo_is_not_read_again_and_a_changed_one_is(tmp_path, folder, monkeypatch):
+    import atlas_core.photo_index as module
+
+    _jpeg_with_camera(folder / "camera.jpg", "First")
+    reads = []
+    real = module.file_details
+    monkeypatch.setattr(module, "file_details", lambda *a: reads.append(a[2]) or real(*a))
+    idx = index(tmp_path, folder)
+    idx.run()
+    assert sorted(reads) == ["a.jpg", "b.mov", "camera.jpg"]
+    reads.clear()
+    idx.request_scan()
+    idx.run()
+    assert reads == []  # same size and modified time: nothing is read again
+    _jpeg_with_camera(folder / "camera.jpg", "Second camera, now with a longer name")
+    idx.request_scan()
+    idx.run()
+    assert reads == ["camera.jpg"]  # the changed file is read again
+    assert idx.details(_photo_id(folder, "camera.jpg"))["tiff_make"].startswith("Second camera")
+    idx.close()
+
+
+def test_an_index_made_before_details_is_upgraded_and_refilled(tmp_path, folder):
+    from kit.db import connect
+
+    old = connect(tmp_path / "photos.db", KEY)
+    old.executescript("CREATE TABLE photos (id TEXT PRIMARY KEY, kind TEXT NOT NULL, taken TEXT NOT NULL, version TEXT NOT NULL, epoch REAL NOT NULL);")
+    old.execute("INSERT INTO photos VALUES ('old', 'photo', '2023-11-14T22:13:20+00:00', 'v', 1700000000.0)")
+    old.commit()
+    old.close()
+    idx = index(tmp_path, folder)
+    assert idx.details("old") == {}  # the upgraded old row has no details yet
+    idx.run()
+    idx.request_scan()
+    idx.run()
+    assert idx.details(_photo_id(folder, "a.jpg"))["file_name"] == "a.jpg"
+    assert idx.coverage()["total"] == 2  # two photos in the folder; the old row for a file that is not there is removed
+    idx.close()
