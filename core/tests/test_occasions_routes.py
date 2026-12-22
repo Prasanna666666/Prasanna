@@ -16,7 +16,7 @@ def _setup(tmp_path):
     owner, phone = Harness(world), Harness(world, owner=False)
     store = MemoryStore(tmp_path / "memory.db", KEY, world.clock)
     owner.api._memory = phone.api._memory = store
-    owner.api._occasions = phone.api._occasions = OccasionsAdapter(store)
+    owner.api._occasions = phone.api._occasions = OccasionsAdapter(store, lambda: world.clock().date())
     return owner, phone, store
 
 
@@ -71,5 +71,30 @@ def test_the_preference_route_stores_the_owner_words(tmp_path):
     try:
         status, made = owner.json("POST", "/v1/occasions/preference", {"person": "Sam", "preference": "likes green tea"}, version="1.1")
         assert status == 201 and made["memory_id"]
+    finally:
+        store.close()
+
+
+def test_an_edited_or_malformed_occasion_is_held_back_and_counted_not_listed_wrongly(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        status, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        assert status == 201
+        store.correct(made["memory_id"], made["version"], "Sam's birthday moved to 2 Dec")  # an edit that leaves the topic (the date) behind
+        store.remember("Bad", topic="occasion|Sam!|birthday|2026-12-01|yearly", category="commitment")
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        assert listed["commitments"] == []
+        assert listed["needs_review"] == 2
+    finally:
+        store.close()
+
+
+def test_the_listing_uses_the_owner_civil_date_across_midnight(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        owner.api._occasions = OccasionsAdapter(store, lambda: date(2026, 12, 2))  # the owner's date, not the UTC clock
+        owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-02", "yearly": True}, version="1.1")
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        assert listed["today"] == "2026-12-02" and listed["commitments"][0]["days_left"] == 0
     finally:
         store.close()

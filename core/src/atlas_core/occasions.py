@@ -72,13 +72,18 @@ def _topic(*parts: str) -> str:
     return "|".join(parts)
 
 
+def _canonical(who: str, what: str, iso: str, every: str) -> str:
+    """The one text an occasion record carries; a record whose text no longer matches its topic is not read as a date."""
+    return f"{what.replace('_', ' ').capitalize()} of {who}: {iso} ({every})"
+
+
 def remember_date(memory: MemoryPort, person: str, kind: str, on: date, *, yearly: bool = True) -> dict[str, Any]:
     """Store one owner-approved date (a birthday, an anniversary, a promised visit) as an open commitment."""
     who, what = _person(person), _kind(kind)
     if not isinstance(on, date):
         raise CoreError("invalid_request")
     every = "yearly" if yearly else "once"
-    text = f"{what.replace('_', ' ').capitalize()} of {who}: {on.isoformat()} ({every})"
+    text = _canonical(who, what, on.isoformat(), every)
     return memory.remember(text, topic=_topic(OCCASION, who, what, on.isoformat(), every), category="commitment")
 
 
@@ -94,10 +99,14 @@ def _occasion(item: dict[str, Any]) -> Occasion | None:
         return None
     if item.get("provenance", {}).get("kind") not in OWNER_KINDS:
         return None  # only the owner's own statement (or correction) is an approved date
+    if not isinstance(parts[1], str) or not _NAME.fullmatch(parts[1]) or not _KIND.fullmatch(parts[2]):
+        return None  # a saved topic that the dedicated name and kind rules would refuse is not listed
     try:
         first = date.fromisoformat(parts[3])
     except ValueError:
         return None
+    if item.get("text") != _canonical(parts[1], parts[2], first.isoformat(), parts[4]):
+        return None  # the text was changed after it was stored: it is not read as the approved date
     return Occasion(item["memory_id"], parts[1], parts[2], first, parts[4] == "yearly")
 
 
@@ -124,6 +133,16 @@ def commitments(memory: MemoryPort, today: date, *, within_days: int = 30) -> li
                 }
             )
     return sorted(out, key=lambda c: (c["days_left"], c["person"], c["kind"]))
+
+
+def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
+    """The owner's open commitments for `today` (civil date, owner timezone) and how many occasion records are held back for review."""
+    rows = commitments(memory, today)
+    held = 0
+    for item in memory.search("", category="commitment", limit=None)["items"]:
+        if (item.get("topic") or "").startswith(OCCASION + "|") and _occasion(item) is None:
+            held += 1
+    return {"today": today.isoformat(), "commitments": rows, "needs_review": held}
 
 
 def preferences(memory: MemoryPort, person: str) -> list[str]:
@@ -155,4 +174,4 @@ def mark_done(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
     return {"memory_id": memory_id, "closed": True}
 
 
-__all__ = ["Occasion", "commitments", "mark_done", "preferences", "prepare_message", "remember_date", "remember_preference"]
+__all__ = ["Occasion", "commitments", "listing", "mark_done", "preferences", "prepare_message", "remember_date", "remember_preference"]

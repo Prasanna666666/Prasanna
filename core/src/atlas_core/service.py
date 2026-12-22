@@ -306,7 +306,7 @@ class WatchersPort(Protocol):
 class OccasionPort(Protocol):
     """What the API needs for UC-024 occasions: the owner's dates, preferences, open commitments and closing one-offs. Drafts are never sent here."""
 
-    def commitments(self, today: date) -> list[dict[str, Any]]: ...
+    def listing(self) -> dict[str, Any]: ...
     def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
     def remember_preference(self, person: str, preference: str) -> dict[str, Any]: ...
     def mark_done(self, memory_id: str) -> dict[str, Any]: ...
@@ -315,11 +315,12 @@ class OccasionPort(Protocol):
 class OccasionsAdapter:
     """The occasion rules (occasions.py) over the owner's memory store; the API holds only this port."""
 
-    def __init__(self, memory: MemoryPort) -> None:
+    def __init__(self, memory: MemoryPort, today: Callable[[], date]) -> None:
         self._memory = memory
+        self._today = today  # the owner's civil date (owner timezone), never the container's UTC date
 
-    def commitments(self, today: date) -> list[dict[str, Any]]:
-        return occasions.commitments(self._memory, today)
+    def listing(self) -> dict[str, Any]:
+        return occasions.listing(self._memory, self._today())
 
     def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
         return occasions.remember_date(self._memory, person, kind, on, yearly=yearly)

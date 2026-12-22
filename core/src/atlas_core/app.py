@@ -606,7 +606,7 @@ class Core:
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
             memory=self.memory,
-            occasions=None if self.memory is None else OccasionsAdapter(self.memory),
+            occasions=None if self.memory is None else OccasionsAdapter(self.memory, lambda: self.clock().astimezone(c.timezone).date()),
             workspace=Workspace(self.tasks, self.service, self.edits, lambda: self.clock().astimezone(c.timezone), self.access.grant_id),
         )
 

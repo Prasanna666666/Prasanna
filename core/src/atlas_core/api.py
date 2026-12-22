@@ -2413,8 +2413,7 @@ class CoreApi:
         if path == OCCASIONS:
             if request.method != "GET" or urlsplit(request.target).query:
                 raise CoreError("invalid_request")
-            today = self._clock().date()
-            return self._owner_reply(client, {"today": today.isoformat(), "commitments": port.commitments(today)}, "OccasionList")
+            return self._owner_reply(client, port.listing(), "OccasionList")
         if request.method != "POST":
             raise CoreError("invalid_request")
         body = self._json_body(request)

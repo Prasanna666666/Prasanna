@@ -17077,7 +17077,8 @@
       "additionalProperties": false,
       "required": [
         "today",
-        "commitments"
+        "commitments",
+        "needs_review"
       ],
       "properties": {
         "today": {
@@ -17122,6 +17123,11 @@
               }
             }
           }
+        },
+        "needs_review": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Occasion records held back from the list because their text or topic no longer matches a valid approved date."
         }
       }
     }

@@ -745,3 +745,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## R2 review: macOS limit stated in the README and the sandbox docstring (22 Dec 2026)
 - Reviewer request (R2 comment 7965344468): state that the default macOS model and document paths are unavailable, not working. Done in README.md (first-run Mac section) and sandbox.launch_prefix docstring. No code change; tests/test_isolated.py 36 passed, 5 skipped.
 - The three sandbox threads had been resolved on owner instruction; R2 asks that they stay open. Recorded here: the owner asked for them resolved; F-11 remains release-blocking in the register.
+
+## R3 review: UC-024 occasion defects (22 Dec 2026)
+- Owner civil date: the adapter takes the owner's date (app clock in the owner timezone), not the container's UTC date. Regression: test_the_listing_uses_the_owner_civil_date_across_midnight.
+- Edited or malformed occasion records are held back and counted in `needs_review` (OccasionList schema, additive). Regression: test_an_edited_or_malformed_occasion_is_held_back_and_counted_not_listed_wrongly.
+- Not fixed: a structured reschedule. An edited date is held back until the owner records it again; this is recorded as remaining work in UC-024.
