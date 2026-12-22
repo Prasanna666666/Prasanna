@@ -755,3 +755,6 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Recommended path: drafts are kept in the existing encrypted DraftStore, with a 32-byte key derived by the host from the memory key (HMAC, label "atlas occasion drafts v1"). The route refuses unknown or non-commitment records and never sends.
 - The owner's draft body is a declared free-text field, allowed like the existing signed owner-only mail fields (ALLOWED_FREE_TEXT, test_contracts_v11.py).
 - Still not built for UC-024: the structured reschedule and the website page.
+
+## R4 review: one snapshot for the occasion listing (22 Dec 2026)
+- The listing reads the store once; the rows and the held count are computed from that single snapshot (occasions._rows). Regression: test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_the_answer (fails on the two-read code).

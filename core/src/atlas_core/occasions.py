@@ -110,14 +110,14 @@ def _occasion(item: dict[str, Any]) -> Occasion | None:
     return Occasion(item["memory_id"], parts[1], parts[2], first, parts[4] == "yearly")
 
 
-def commitments(memory: MemoryPort, today: date, *, within_days: int = 30) -> list[dict[str, Any]]:
-    """Open commitments due within `within_days` (and every overdue one-off), soonest first, with the exact days left."""
-    if not 0 <= within_days <= MAX_LOOKAHEAD_DAYS:
-        raise CoreError("invalid_request")
-    out = []
-    for item in memory.search("", category="commitment", limit=None)["items"]:  # every owner commitment, not the listing cap
+def _rows(items: list[dict[str, Any]], today: date, within_days: int) -> tuple[list[dict[str, Any]], int]:
+    """The open commitments in one snapshot of the records, plus how many occasion records were held back. Pure: no second read."""
+    out, held = [], 0
+    for item in items:
         found = _occasion(item)
         if found is None:
+            if (item.get("topic") or "").startswith(OCCASION + "|"):
+                held += 1
             continue
         due = found.next_on(today)
         left = (due - today).days
@@ -132,7 +132,18 @@ def commitments(memory: MemoryPort, today: date, *, within_days: int = 30) -> li
                     "overdue": left < 0,
                 }
             )
-    return sorted(out, key=lambda c: (c["days_left"], c["person"], c["kind"]))
+    return sorted(out, key=lambda c: (c["days_left"], c["person"], c["kind"])), held
+
+
+def _snapshot(memory: MemoryPort) -> list[dict[str, Any]]:
+    return memory.search("", category="commitment", limit=None)["items"]  # every owner commitment, not the listing cap
+
+
+def commitments(memory: MemoryPort, today: date, *, within_days: int = 30) -> list[dict[str, Any]]:
+    """Open commitments due within `within_days` (and every overdue one-off), soonest first, with the exact days left."""
+    if not 0 <= within_days <= MAX_LOOKAHEAD_DAYS:
+        raise CoreError("invalid_request")
+    return _rows(_snapshot(memory), today, within_days)[0]
 
 
 def find(memory: MemoryPort, memory_id: str) -> Occasion | None:
@@ -145,12 +156,9 @@ def find(memory: MemoryPort, memory_id: str) -> Occasion | None:
 
 
 def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
-    """The owner's open commitments for `today` (civil date, owner timezone) and how many occasion records are held back for review."""
-    rows = commitments(memory, today)
-    held = 0
-    for item in memory.search("", category="commitment", limit=None)["items"]:
-        if (item.get("topic") or "").startswith(OCCASION + "|") and _occasion(item) is None:
-            held += 1
+    """The owner's open commitments for `today` (civil date, owner timezone) and how many occasion records are held back for review.
+    One read of the store: the rows and the held count come from the same snapshot, so an edit between reads cannot split them."""
+    rows, held = _rows(_snapshot(memory), today, 30)
     return {"today": today.isoformat(), "commitments": rows, "needs_review": held}
 
 

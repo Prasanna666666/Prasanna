@@ -127,3 +127,28 @@ def test_a_draft_is_refused_for_an_unknown_record_or_a_bad_address(tmp_path):
         assert owner.json("POST", "/v1/occasions/draft", {**base, "memory_id": made["memory_id"], "to": ["not-an-address"]}, version="1.1")[0] == 400
     finally:
         store.close()
+
+
+def test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_the_answer():
+    from atlas_core import occasions
+
+    before = {
+        "memory_id": "mem-0123456789abcdef",
+        "text": "Birthday of Sam: 2026-12-01 (yearly)",
+        "topic": "occasion|Sam|birthday|2026-12-01|yearly",
+        "provenance": {"kind": "owner_statement"},
+    }
+    after = {**before, "text": "Edited text", "topic": "occasion|Sam|birthday|2026-12-01|yearly"}
+
+    class Interleaved:
+        def __init__(self):
+            self.reads = 0
+
+        def search(self, *_args, **_kwargs):
+            self.reads += 1
+            return {"items": [before] if self.reads == 1 else [after]}
+
+    store = Interleaved()
+    out = occasions.listing(store, date(2026, 11, 20))
+    assert store.reads == 1  # one read: rows and held count come from the same snapshot
+    assert out["commitments"][0]["days_left"] == 11 and out["needs_review"] == 0
