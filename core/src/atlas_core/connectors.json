@@ -214,5 +214,51 @@
     "offline": "Shows the last result, marked as old.",
     "retention": "Attachment text is kept encrypted on this Mac only. Deleting the index removes it.",
     "failure": "If Mail or its folder is not available, or macOS has not allowed Atlas to read it, Atlas says so."
+  },
+  "apple_reminders": {
+    "title": "Apple Reminders on this Mac",
+    "category": "work",
+    "summary": "Search your reminders, and create them, add notes to them and mark them done when you ask. It deletes nothing.",
+    "read_scopes": [
+      "search"
+    ],
+    "write_scopes": [
+      {
+        "name": "create_reminder",
+        "title": "Create a reminder",
+        "effect": "reversible"
+      },
+      {
+        "name": "mark_reminder_done",
+        "title": "Mark a reminder done or not done",
+        "effect": "reversible"
+      }
+    ],
+    "offline": "Shows the last result, marked as old, and cannot change anything until Reminders is reachable again.",
+    "retention": "Reminders stay in Apple Reminders on this Mac. Atlas keeps only what it needs to search and to undo its own changes.",
+    "failure": "If Reminders is not available, or macOS has not allowed Atlas to use it, Atlas says so and changes nothing."
+  },
+  "apple_notes": {
+    "title": "Apple Notes on this Mac",
+    "category": "work",
+    "summary": "Search your notes, and create new notes or add text to the end of one when you ask. It deletes nothing.",
+    "read_scopes": [
+      "search"
+    ],
+    "write_scopes": [
+      {
+        "name": "create_note",
+        "title": "Create a note",
+        "effect": "reversible"
+      },
+      {
+        "name": "append_to_note",
+        "title": "Add text to the end of a note",
+        "effect": "reversible"
+      }
+    ],
+    "offline": "Shows the last result, marked as old, and cannot change anything until Notes is reachable again.",
+    "retention": "Notes stay in Apple Notes on this Mac. Atlas keeps only what it needs to search and to undo its own changes.",
+    "failure": "If Notes is not available, or macOS has not allowed Atlas to use it, Atlas says so and changes nothing."
   }
 }

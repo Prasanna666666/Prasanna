@@ -458,3 +458,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Written as files into the documents folder (Apple/), then read by the documents index under the documents grant. No new record store and no new grant.
 - MAC-DROP-02 still stands for the Mac app and the Photos library; this is the only Mac-side read added.
 - Not run here: the live calls need a Mac and the owner's permission prompts. The tests use fake backends.
+
+## Apple Reminders and Notes: create and edit as gateway actions, no prompt (23 Dec 2026)
+- The owner asked for live access like the Mail connector: read, write, create. Created and edited reminders and notes are the owner's own data; PRD 4.4 says creating or editing notes and the owner's own reminders never prompt, so none is approval-bound.
+- Built as reversible gateway actions with undo: reminders.create, reminders.complete, notes.create, notes.append (core/src/atlas_core/apple_actions.py).
+- Deletion is not offered: there is no reliable undo in this path, so it falls under PRD 4.4 category 3. Owner decision needed before it is added.
+- Not done here: the running app does not yet register these handlers (same as mail send and desktop actions), and the live read is still the documents-folder sync rather than a live search through the Core. The sync still runs outside the Core's grant gate; routing it through the Core is the next step.
