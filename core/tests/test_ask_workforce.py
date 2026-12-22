@@ -206,3 +206,38 @@ def test_withdrawing_a_source_while_another_is_being_searched_refuses_the_answer
         assert all(c["evidence"]["source_type"] != "notes" for c in answer["citations"])
     finally:
         world.close()
+
+
+def test_a_capped_documents_search_is_reported_limited_to_the_owner_end_to_end(tmp_path):
+    # PR #8 review (22 Dec 2026): a search that reaches its result limit must say so to the owner (PRD-Q09, PRD-Q13, UC-L26).
+    world = DomainWorld(tmp_path)
+    try:
+        for fixture in world.docs.iterdir():
+            fixture.unlink()
+        for index in range(3):
+            (world.docs / f"rent-{index}.txt").write_text(f"Rent payment number {index}: 412.30 EUR.")
+        core = world.build()
+        world.enable(core, "documents", "notes")
+        for source in ("documents", "notes"):
+            core.indexes[source].scan()
+            core.indexes[source].run(10)
+        world.runtime.scripts["rent"] = {"mode": "honest", "answer": "Rent payment: 412.30 EUR.", "quote": "412.30", "lang": "en"}
+        world.runtime.current = "rent"
+        retriever = core.service._d.retriever
+        retriever.result_limit = 1  # the documents search returns exactly its limit, so it is capped
+        real_search = retriever.search
+        retriever.search = lambda source_type, query: list(real_search(source_type, query))[:1]
+        body = json.dumps(request(["documents", "notes"], objective="rent")).encode()
+        status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
+        assert status == 201
+        core.service.run(created["task_id"])
+        status, answer = _call(world, core, "GET", f"/v1/tasks/{created['task_id']}/answer")
+        assert status == 200
+        text = json.dumps(answer)
+        documents = next(row for row in answer["coverage"]["sources"] if row["source_type"] == "documents")
+        assert documents["state"] == "partial" and answer["coverage"]["state"] == "partial", text  # the cap is shown, not hidden as complete
+        assert "partial_work" in answer["limitations"]
+        assert "coverage_limited" not in text  # the internal flag is not leaked to the owner
+        assert "rent-" not in text  # no file names from the search are disclosed beyond what the citation already gives
+    finally:
+        world.close()
