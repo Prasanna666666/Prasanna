@@ -475,3 +475,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Decision (recommended path, the narrowest that keeps the audit on): `pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9`, that advisory only. Pillow stays audited for every other advisory. Making Pillow optional was rejected: it would stop auditing Pillow at all while the owner's install still uses it for photo details.
 - Why it is safe here: Atlas never uses ImageMath. `core/tests/test_dependency_advisories.py` fails if any Atlas module mentions ImageMath or its eval functions, and if the workflow ignores any other advisory.
 - End condition: remove the ignore as soon as a fixed Pillow is published, and raise the Pillow floor to it.
+
+## Apple reminders and notes: recommended choices taken (22 Dec 2026)
+- Owner said "go with the recommended". Reads stay on the documents-folder sync routed through the Core's grant (`App.apple_sync()`). Apple is not made its own indexed source type yet: that needs a consent schema and grants, recorded as an open item.
+- Deleting Apple data is not offered (PRD §4.4 category 3 needs an owner decision). Writes stay create, complete, append, each with undo and no prompt.
+- The Pillow advisory ignore (GHSA-rr9w-vmjp-9cg9) is kept as recorded above; the owner has not separately approved it.
