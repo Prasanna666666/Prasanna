@@ -36,25 +36,20 @@ if [ -z "$ATLAS_NO_SETUP" ]; then
     echo "Set-up finished."
   fi
 fi
-# Pick a folder with the normal Mac window (no typing or pasting). Prints the path; empty when cancelled.
-pick_folder() {
-  osascript -e "POSIX path of (choose folder with prompt \"$1\")" 2>/dev/null | sed 's:/$::'
-}
+# The folders are set on the website's Folders page (no typing in Terminal). Until they are set, the
+# documents folder is ~/Atlas (created, empty) and the site opens the Folders page first.
 SAVED="$HOME/.atlas_docs_folder"
+FIRST_RUN=""
 if [ -f "$SAVED" ]; then
   DOCS="$(cat "$SAVED")"
 else
-  DOCS="$(pick_folder "Choose the folder with your statements, reports and documents for Atlas")"
-  if [ -z "$DOCS" ]; then echo "No documents folder chosen. Double-click this file again to choose one."; read -r -p "Press Return to close."; exit 1; fi
-  printf '%s' "$DOCS" > "$SAVED"
+  DOCS="$HOME/Atlas"
+  mkdir -p "$DOCS"
+  FIRST_RUN="--setup"
 fi
 PHOTOS_SAVED="$HOME/.atlas_photos_folder"
-if [ -f "$PHOTOS_SAVED" ]; then
-  PHOTOS="$(cat "$PHOTOS_SAVED")"
-else
-  PHOTOS="$(pick_folder "Choose the folder with your photos (it can be on an external drive). Cancel to use the documents folder.")"
-  printf '%s' "$PHOTOS" > "$PHOTOS_SAVED"  # an empty file means: use the documents folder for photos
-fi
+PHOTOS=""
+if [ -f "$PHOTOS_SAVED" ]; then PHOTOS="$(cat "$PHOTOS_SAVED")"; fi
 PHOTO_ARGS=()
 if [ -n "$PHOTOS" ]; then PHOTO_ARGS=(--photos "$PHOTOS"); echo "Using photo folder: $PHOTOS"; fi
 echo "Using folder: $DOCS"
@@ -62,4 +57,4 @@ echo "Starting Atlas. Open the link it prints once. Close this window to stop."
 RECORDS_ARG=""
 if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARG="--records $ATLAS_RECORDS_DIR"; fi
 CORE_DATA="$HOME/Library/Application Support/Atlas/Core"
-"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" $RECORDS_ARG --open
+"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" $RECORDS_ARG --open $FIRST_RUN

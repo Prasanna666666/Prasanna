@@ -37,6 +37,7 @@ import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_setup_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
@@ -344,6 +345,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
+        if parts.path == "/setup":
+            return self._send(200, atlas_setup_web.setup_page(self.site, query.get("notice", [""])[0][:200]))
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/photos/index":
@@ -408,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._travel_post()
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
+        if parts.path == "/setup/save":
+            _ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
+            return self._send(303, b"", "text/plain", {"Location": "/setup?notice=" + quote(notice[:200])})
         if parts.path == "/consent/enable":
             return self._consent_post()
         if parts.path == "/index/run":
@@ -497,6 +503,7 @@ def main() -> int:
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
     parser.add_argument("--open", action="store_true", help="open the sign-in link in the browser when the site starts")
+    parser.add_argument("--setup", action="store_true", help="open the Setup page (folders) instead of the home page")
     parser.add_argument("--photos", help="the photo folder, which may hold sub-folders (default: the documents folder)")
     options = parser.parse_args()
     if bool(options.core_socket) != bool(options.core_key):
@@ -528,7 +535,7 @@ def main() -> int:
     if options.open:  # the Mac launcher opens the site in the browser, so the owner does not copy the link
         import webbrowser
 
-        webbrowser.open(link)
+        webbrowser.open(link.replace("/?token=", "/setup?token=") if options.setup else link)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

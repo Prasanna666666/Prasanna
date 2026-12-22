@@ -687,3 +687,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner: no Terminal typing or pasting. The Mac launcher now opens the normal macOS folder window for the documents folder and then for the photo folder (cancel = use the documents folder; remembered in `~/.atlas_photos_folder`).
 - `atlas_web.py --open` opens the sign-in link in the browser when the site starts. The launcher passes it.
 - Evidence: launcher and website tests 38 passed, 1 skipped. The macOS folder window (`osascript`) is not run on Linux; it is untested on the owner's Mac.
+
+## Folders page in the app (22 Dec 2026)
+- Owner: paths are given in the app, not in Terminal or folder windows. The website has a Folders page (`/setup`) with two fields: documents folder and photo folder. It checks that each path is an existing folder, saves it to `~/.atlas_docs_folder` and `~/.atlas_photos_folder`, and switches the website to it. The chat's document index is set when Atlas starts, so the page asks for a restart for the chat.
+- The launcher no longer asks for folders. Until the folders are saved it uses `~/Atlas` (created, empty) and opens the Folders page on start.
+- Photo index: saved photo data lives in `.atlas-cache` inside the photo folder, so an index already on the drive is reused when that drive folder is the photo folder. It is sealed with the Keychain key; without that key the saved data stays off. Not tested on the owner's Mac.
+- Evidence: Folders page tests (new, `test_atlas_setup_web.py`) plus launcher, index and website tests: 91 passed, 1 skipped.
