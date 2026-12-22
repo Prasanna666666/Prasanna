@@ -553,3 +553,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Internet use kept as it is (22 Dec 2026)
 - Owner: keep the current design. The public web switch stays manual and off by default. Signed-in accounts (Gmail, Outlook and other connected services) reach the Internet only to their own provider. The chat does not use public web search yet.
 - No code change for this decision.
+
+## Live Stats Guru dropped (22 Dec 2026)
+- Owner: drop the live Stats Guru feature. ESPNcricinfo refuses automated access (Akamai "Access Denied"), and browser automation to get around it is not done. No live cricket query is built.
+- Existing offline cricket statistics stay as they are (SPT-01, UC-050 remain Blocked for live sources).
+- The Atlas network environment created for this (ESPNcricinfo hosts) is no longer needed; the owner can remove it in settings.
