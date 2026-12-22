@@ -1168,6 +1168,15 @@ class DocumentIndex(IndexStore):
             self._transaction(wipe, guarded=False)  # a revocation must always be able to purge
             self.scanner._max_files = MAX_FILES
 
+    def move_to(self, root: Path) -> None:
+        """Point this index at another folder (owner decision 22 Dec 2026: the chat follows the folder saved in Settings without a restart).
+        The old folder's index is purged first, so nothing from the old folder is answered from the new one; the next scan indexes the new folder."""
+        if not root.is_dir():
+            raise ValueError("the documents folder must be an existing folder")
+        with self._lock:
+            self.purge()
+            self.scanner.root = root.resolve()
+
     # -- coverage: what was searched, and what was not --------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:
         with self._lock:

@@ -698,3 +698,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner: a Settings page with general options, styled like the rest of the app. The Folders page is now Settings (`/settings`, with `/setup` still working). It has three cards: your folders, the Internet switch (same action as before), and a link to privacy and sources. Settings is in the sidebar.
 - Folders change the website at once. The chat still reads the Core's document folder, which is set when Atlas starts, so a restart is still needed for the chat. Making that immediate needs a Core change, which is not built yet.
 - Evidence: Settings, launcher, index, website and wider tests 103 passed, 1 skipped (plus 79 passed in the architecture, mail, consent, Apple, accessibility, timeline and scan test files).
+
+## Core document folder can be moved (22 Dec 2026)
+- Owner: changing the documents folder should not need a restart. `DocumentIndex.move_to(folder)` clears the old folder's index and points the scanner at the new folder; the next scan indexes it. It refuses a folder that does not exist.
+- Not yet wired: the owner-only Core route and the Settings Save call are not built, so the chat still needs a restart until they are.
+- Evidence: test_documents.py, test_document_service.py, test_document_worker.py: 136 passed, 1 skipped (including the two new move tests).

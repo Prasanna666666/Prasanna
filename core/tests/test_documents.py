@@ -918,3 +918,28 @@ def test_a_blind_rescan_withholds_known_children_but_recovers_them_after_access_
     index.scan()
     index.run()
     assert index.coverage()["complete"] and list(index.search(index.source_type, "cedar"))
+
+
+def test_moving_to_another_folder_answers_only_from_the_new_folder(tmp_path):
+    """Owner decision 22 Dec 2026: changing the documents folder takes effect without a restart. Old text is never answered after the move."""
+    index = make(tmp_path, {"old.txt": "The old folder says ORCHID."})
+    build(index)
+    assert any("ORCHID" in str(row) for row in index.search("documents", "orchid"))
+    new = tmp_path / "new"
+    new.mkdir()
+    (new / "fresh.txt").write_text("The new folder says TULIP.", encoding="utf-8")
+    index.move_to(new)
+    assert list(index.search("documents", "orchid")) == []
+    build(index)
+    hits = list(index.search("documents", "tulip"))
+    assert hits and all("TULIP" in h["text"] for h in hits)
+    index.close()
+
+
+def test_moving_to_a_missing_folder_is_refused_and_keeps_the_index(tmp_path):
+    index = make(tmp_path, {"a.txt": FACT})
+    build(index)
+    with pytest.raises(ValueError):
+        index.move_to(tmp_path / "missing")
+    assert any("fact" in str(r).lower() or SENTINEL in str(r) for r in index.search("documents", "invoice"))
+    index.close()
