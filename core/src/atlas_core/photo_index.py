@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,8 @@ from kit.db import connect
 
 from .photo_folder import file_details, read_entries
 
+FIND_LIMIT = 500  # most photos one search returns
+EARTH_RADIUS_KM = 6371.0
 SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
 
 SCHEMA = """
@@ -141,6 +145,51 @@ class PhotoIndex:
             row = self._conn.execute("SELECT details FROM photos WHERE id=?", (source_id,)).fetchone()
         return None if row is None else json.loads(row[0])
 
+    def find(
+        self,
+        *,
+        kind: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        min_bytes: int | None = None,
+        max_bytes: int | None = None,
+        near: tuple[float, float, float] | None = None,
+        limit: int = FIND_LIMIT,
+    ) -> list[dict[str, Any]]:
+        """Photos that match every filter given, newest first. Time is when the photo was taken (its EXIF capture time when it has one,
+        else the file's modified time). Size is the file's size in bytes. Location is (latitude, longitude, radius in km) and needs GPS in the file.
+        Each result carries its file name, time, size and location, so a result can be shown without reading the file again."""
+        sql, args = "SELECT id, kind, taken, details FROM photos", []
+        if kind is not None:
+            sql, args = sql + " WHERE kind=?", [kind]
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        found = []
+        for source_id, row_kind, taken, raw in rows:
+            details = json.loads(raw)
+            when = _taken_at(details.get("exif_datetimeoriginal"), taken)
+            size = int(details.get("size_bytes", "0") or 0)
+            lat, lon = details.get("latitude"), details.get("longitude")
+            if (since is not None and when < since) or (until is not None and when > until):
+                continue
+            if (min_bytes is not None and size < min_bytes) or (max_bytes is not None and size > max_bytes):
+                continue
+            if near is not None and (lat is None or lon is None or _km(float(lat), float(lon), near[0], near[1]) > near[2]):
+                continue
+            found.append(
+                {
+                    "source_id": source_id,
+                    "kind": row_kind,
+                    "taken": when,
+                    "file_name": details.get("file_name", ""),
+                    "size_bytes": size,
+                    "latitude": None if lat is None else float(lat),
+                    "longitude": None if lon is None else float(lon),
+                }
+            )
+        found.sort(key=lambda item: item["taken"], reverse=True)
+        return found[:limit]
+
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
         """Photo content search is not part of this index: nothing is returned."""
         return []
@@ -171,6 +220,24 @@ class PhotoIndex:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+
+
+def _taken_at(capture: str | None, file_time: str) -> str:
+    """The EXIF capture time (YYYY:MM:DD HH:MM:SS, no zone) as an ISO time, else the file's time."""
+    if capture:
+        try:
+            return datetime.strptime(capture.strip(), "%Y:%m:%d %H:%M:%S").isoformat()  # noqa: DTZ007 - EXIF capture times carry no zone; compared as written
+        except ValueError:
+            pass
+    return file_time
+
+
+def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in kilometres."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
 def _epoch(stamp: str) -> float:

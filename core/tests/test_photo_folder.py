@@ -89,3 +89,20 @@ def test_heic_and_other_image_types_give_their_exif_details(tmp_path):
         details = file_details(path, "photo", name)
         assert details["width"] == "5" and details["height"] == "2", name
         assert details["image_format"] in ("HEIF", "PNG", "BMP", "WEBP"), name
+
+
+def test_gps_becomes_decimal_latitude_and_longitude(tmp_path):
+    from PIL import Image
+
+    from atlas_core.photo_folder import file_details
+
+    gps = Image.Exif().get_ifd(0x8825)
+    gps.update({1: "S", 2: (33.0, 52.0, 0.0), 3: "E", 4: (151.0, 12.0, 0.0), 5: 0, 6: 10.5})
+    exif = Image.Exif()
+    exif[0x8825] = gps
+    path = tmp_path / "gps.jpg"
+    Image.new("RGB", (4, 3)).save(path, format="JPEG", exif=exif)
+    details = file_details(path, "photo", "gps.jpg")
+    assert abs(float(details["latitude"]) - (-33.866667)) < 1e-5  # south is negative
+    assert abs(float(details["longitude"]) - 151.2) < 1e-5  # east is positive
+    assert details["altitude_m"] == "10.5"

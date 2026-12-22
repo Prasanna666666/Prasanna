@@ -59,6 +59,9 @@ VIDEO_SUFFIXES = frozenset({".mov", ".mp4", ".m4v"})
 MAX_FILES = 50_000  # a bound on one read; the timeline reports when it is cut (PRD-Q09)
 MAX_DETAILS = 200  # per photo: every EXIF tag up to this many, then the rest are left out
 MAX_VALUE_CHARS = 200
+MAX_LATITUDE = 90.0
+MAX_LONGITUDE = 180.0
+GPS_ALTITUDE = 6  # the EXIF GPS tag for altitude
 _NAME = re.compile(r"[^a-z0-9]+")
 
 
@@ -146,6 +149,35 @@ def file_details(path: Path, kind: str, relative: str) -> dict[str, str]:
     return details
 
 
+def _degrees(parts: Any, ref: Any) -> float | None:
+    """Degrees, minutes and seconds (as EXIF stores them) to decimal degrees; south and west are negative."""
+    try:
+        degrees, minutes, seconds = (float(v) for v in parts)
+    except (TypeError, ValueError):
+        return None
+    value = degrees + minutes / 60 + seconds / 3600
+    if isinstance(ref, bytes):
+        ref = ref.decode("ascii", "ignore")
+    return -value if str(ref).strip().upper() in ("S", "W") else value
+
+
+def _location(gps: dict[int, Any]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    lat = _degrees(gps.get(2, ()), gps.get(1))
+    lon = _degrees(gps.get(4, ()), gps.get(3))
+    if lat is not None and lon is not None and abs(lat) <= MAX_LATITUDE and abs(lon) <= MAX_LONGITUDE:
+        found["latitude"] = f"{lat:.6f}"
+        found["longitude"] = f"{lon:.6f}"
+    if GPS_ALTITUDE in gps:
+        try:
+            altitude = float(gps[GPS_ALTITUDE])
+            below_sea = gps.get(5) in (1, b"\x01")
+            found["altitude_m"] = f"{-altitude if below_sea else altitude:.1f}"
+        except (TypeError, ValueError):
+            pass
+    return found
+
+
 def _image_details(path: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     try:
@@ -157,6 +189,7 @@ def _image_details(path: Path) -> dict[str, str]:
             found["frames"] = str(getattr(image, "n_frames", 1))
             exif = image.getexif()
             blocks = [("tiff_", exif, ExifTags.TAGS), ("exif_", exif.get_ifd(0x8769), ExifTags.TAGS), ("gps_", exif.get_ifd(0x8825), ExifTags.GPSTAGS)]
+            found.update(_location(dict(exif.get_ifd(0x8825))))
             for prefix, tags, names in blocks:
                 for tag, value in tags.items():
                     if len(found) >= MAX_DETAILS:
