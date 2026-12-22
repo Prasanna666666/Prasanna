@@ -661,3 +661,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Unused code removed (22 Dec 2026)
 - Owner: do not keep code that is not needed. Removed the `dict_frozensets` loader shape in `vocabulary.py`; no list uses it after the `rag.py` stop words moved as a plain set. Loader and ingredient tests: 47 passed; architecture tests included.
+
+## PR #8 review item 2: revoked source (22 Dec 2026)
+- Review asked for a partial answer when one of two sources is revoked. Decision (recommended path, safest, keeps every gate): a revoked grant refuses the whole answer. No revoked source is read or disclosed.
+- Covered by `core/tests/test_ask_workforce.py`: `test_withdrawing_one_of_two_sources_before_the_specialists_run_refuses_the_whole_answer` (state failed, terminal_reason denied, no citations) and `test_withdrawing_a_source_while_another_is_being_searched_refuses_the_answer_and_reads_no_more`.
+- Open item kept: an in-flight read that passed its check before a withdrawal can finish and is discarded by the final check (already recorded in that test file).
