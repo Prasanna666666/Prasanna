@@ -12,7 +12,7 @@ from functools import cache
 from importlib import resources
 from typing import Any
 
-_SHAPES = ("tuple", "frozenset", "dict", "dict_tuples", "dict_frozensets")
+_SHAPES = ("tuple", "frozenset", "dict", "dict_tuples")
 
 
 @cache
@@ -32,6 +32,4 @@ def load(name: str, shape: str) -> Any:
         return frozenset(data)
     if shape == "dict":
         return dict(data)
-    if shape == "dict_tuples":
-        return {key: tuple(value) for key, value in data.items()}
-    return {key: frozenset(value) for key, value in data.items()}
+    return {key: tuple(value) for key, value in data.items()}  # dict_tuples
