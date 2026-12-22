@@ -666,3 +666,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Review asked for a partial answer when one of two sources is revoked. Decision (recommended path, safest, keeps every gate): a revoked grant refuses the whole answer. No revoked source is read or disclosed.
 - Covered by `core/tests/test_ask_workforce.py`: `test_withdrawing_one_of_two_sources_before_the_specialists_run_refuses_the_whole_answer` (state failed, terminal_reason denied, no citations) and `test_withdrawing_a_source_while_another_is_being_searched_refuses_the_answer_and_reads_no_more`.
 - Open item kept: an in-flight read that passed its check before a withdrawal can finish and is discarded by the final check (already recorded in that test file).
+
+## No search anywhere in the app (22 Dec 2026)
+- Owner: no search; the one chat box answers. Removed the photo, mail and Gmail search pages and their filter forms. `/photos`, `/mail` and `/mail/gmail` now redirect to the library, drafts and home. Removed the `render_photos` renderer and the search-only tests (`test_atlas_photos_page.py`, `test_photos_visual_guess.py`, two mail search tests, two photo label tests).
+- UC-026 moved to Dropped. PHO-01 (photo listing) stays Built.
+- Evidence: web tests 96 passed, 1 skipped (test_atlas_web_fonts, test_mail_web, test_atlas_index, test_home_web, test_atlas_web_security, test_atlas_web_display_access, test_atlas_web_accessibility, test_atlas_web_failures, test_mail_gmail_web). doc_gate, code_map and requirements_status exit 0.
+- Open: the internet-search switch on the home page and the local retrieval rows (SRC-, UC-0xx "Search and memory") still describe search. Not yet changed; see the open question.

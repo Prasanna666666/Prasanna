@@ -87,7 +87,7 @@ def test_the_stylesheet_loads_nothing_from_outside_the_page():
 
 def test_pages_name_no_outside_host(server):
     port, site = server
-    for path in ("/home", "/photos", "/health", "/finance", "/travel", "/mail"):
+    for path in ("/home", "/photos/index", "/health", "/finance", "/travel", "/mail/drafts"):
         status, body = get(port, path, cookie=site.token)
         assert status == 200, path
         text = body.decode("utf-8")

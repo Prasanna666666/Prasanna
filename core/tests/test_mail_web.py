@@ -85,18 +85,6 @@ def test_without_a_mail_source_the_pages_say_so(site):
     assert status == 200 and "Mail is not connected on this computer" in page
 
 
-def test_search_finds_messages_and_attachment_text_and_escapes_subjects(site):
-    status, page = call(site, "/mail?q=allowance&attachments=1")
-    assert status == 200 and "Quarterly plan" in page and "1 match" in page
-    status, page = call(site, "/mail?q=alert")
-    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
-
-
-def test_bad_query_is_shown_as_a_refusal(site):
-    status, page = call(site, "/mail?q=-onlyexcluded")
-    assert status == 200 and "Search not run" in page
-
-
 def test_draft_review_and_approval_send_exactly_once(site):
     status, page = call(site, "/mail/draft", {"id": "", "to": "dana@example.invalid", "subject": "Meeting", "body": "Tuesday at 10?"})
     assert "Draft saved." in page

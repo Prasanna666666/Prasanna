@@ -45,22 +45,12 @@ from atlas_index import (  # noqa: E402
     ScanJob,
     build_records,
     change_label,
-    load_labels,
     propose_albums,
     start_scan,
     summarize,
 )
-from atlas_photos import (  # noqa: E402
-    PhotoResult,
-    fast_content_search,
-    fast_text_search,
-)
-from atlas_photos import albums as photo_albums  # noqa: E402
-from atlas_photos import duplicates as photo_duplicates  # noqa: E402
-from atlas_photos import events as photo_events  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
-from atlas_query import MAX_QUERY_CHARS, QueryError, matches  # noqa: E402
 
 from atlas_core.macos import KeychainError  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
@@ -225,78 +215,6 @@ def render_index(site, notice: str = "") -> bytes:
     return page.encode()
 
 
-def render_photos(site, query: dict) -> bytes:
-    def first(key: str) -> str:
-        return query.get(key, [""])[0].strip()[:MAX_QUERY_CHARS]
-
-    filters = {"since": first("since"), "until": first("until"), "kind": first("kind")}
-    notes = ""
-    try:
-        result = photo_search(site.docs, first("q"), place_query=first("place"), **filters)
-        if first("text"):
-            found = fast_text_search(site.docs, first("text"), save=site.save_topics, **filters)
-            result.photos = [p for p in result.photos if p.file in {f.file for f in found}]
-        if first("what"):
-            ranked = dict(fast_content_search(site.docs, first("what"), limit=20, save=site.save_topics, **filters))
-            result.photos = sorted((p for p in result.photos if p.file in ranked), key=lambda p: ranked[p.file], reverse=True)
-    except QueryError as error:
-        result = PhotoResult("no_results", [], [], [])
-        notes = f"<p role='alert'><strong>Search not run:</strong> {html.escape(str(error))}</p>"
-    labels = load_labels(site.docs)
-    if first("label"):
-        result.photos = [p for p in result.photos if matches(first("label"), " ".join(labels.get(p.digest, [])))]
-    sections = []
-    for event, photos in photo_events(result.photos).items():
-        cards = "".join(
-            f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"
-            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.source)} date{label_text(p, labels)}</small></figcaption></figure>"
-            for p in photos
-        )
-        sections.append(f"<h2>Event: {html.escape(event)}</h2><div class='grid'>{cards}</div>")
-    in_events = {p.file for group in photo_events(result.photos).values() for p in group}
-    for album, album_photos in photo_albums(result.photos).items():
-        shown_here = [p for p in album_photos if p.file not in in_events]
-        if not shown_here:
-            continue
-        cards = "".join(
-            f"<figure><img src='/thumb?f={quote(p.file)}' alt='{html.escape(p.file)}' loading='lazy' width='120' height='120'>"
-            f"<figcaption>{html.escape(p.file.rsplit('/', 1)[-1])}<br><small>{html.escape(p.taken[:10])} · {html.escape(p.kind)}{' · ' + html.escape(p.place) if p.place else ''}{label_text(p, labels)}</small></figcaption></figure>"
-            for p in shown_here
-        )
-        sections.append(f"<h2>{html.escape(album or 'Top folder')}</h2><div class='grid'>{cards}</div>")
-    if first("what"):  # UC-026: a ranked guess from a picture model is labelled as inference wherever it is shown
-        sections.insert(
-            0,
-            "<p role='note'><strong>Visual guess:</strong> these pictures are ranked by a picture model's guess of “"
-            + html.escape(first("what"))
-            + "”. The ranking is an inference, not a fact about the picture.</p>",
-        )
-    body = "".join(sections) or "<p>No photos match.</p>"
-    dupes = photo_duplicates(result.photos)
-    dupe_html = "<h2>Duplicates (same bytes)</h2><ul>" + "".join(f"<li>{html.escape(', '.join(group))}</li>" for group in dupes) + "</ul>" if dupes else ""
-    if result.unreadable:
-        notes += "<p><small>Could not read as images: " + html.escape(", ".join(result.unreadable)) + "</small></p>"
-    if result.skipped:
-        notes += "<p><small>Too large, skipped: " + html.escape(", ".join(result.skipped)) + "</small></p>"
-    kinds = "".join(f"<option value='{k}'{' selected' if first('kind') == k else ''}>{k}</option>" for k in ("jpeg", "png", "gif", "webp"))
-    page = (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas photos</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
-        '<h1>Photos</h1><p><a href="/photos/index">Library, scan and albums</a> · <a href="/photos/timeline">Timeline by month</a></p><p><em>Search by file name and date, by words written inside pictures (AND, OR, -exclude, "exact phrase", (groups), word*), and by a ranked guess of what a picture shows.</em></p>'
-        f"<form method='get' action='/photos'><input name='q' value='{html.escape(first('q'))}' aria-label='File name' placeholder='File name, e.g. beach OR holiday -2019'>"
-        f"<input name='place' value='{html.escape(first('place'))}' aria-label='Place' placeholder='Place (nearest city)'>"
-        f"<input name='text' value='{html.escape(first('text'))}' aria-label='Words written in the picture' placeholder='Words in picture, e.g. boiler service OR invoice'>"
-        f"<input name='label' value='{html.escape(first('label'))}' aria-label='Owner label' placeholder='Label, e.g. holiday OR family'>"
-        f"<input name='what' value='{html.escape(first('what'))}' aria-label='What the picture shows' placeholder='What it shows (ranked guess)'>"
-        f"<input type='date' name='since' value='{html.escape(first('since'))}' aria-label='From date'>"
-        f"<input type='date' name='until' value='{html.escape(first('until'))}' aria-label='To date'>"
-        f"<select name='kind' aria-label='File type'><option value=''>Any type</option>{kinds}</select>"
-        "<button type='submit'>Find</button></form>"
-        f"{notes}{body}{dupe_html}<p><a href='/'>Back to search</a></p>" + close_shell() + "</body></html>"
-    )
-    return page.encode()
-
-
 def thumb_response(site, query: dict) -> tuple[int, bytes, str]:
     try:
         return 200, photo_thumbnail(site.docs, query.get("f", [""])[0]), "image/jpeg"
@@ -425,9 +343,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
-        if parts.path in ("/photos", "/photos/index"):
-            page = render_index(self.site, query.get("notice", [""])[0][:200]) if parts.path == "/photos/index" else render_photos(self.site, query)
-            return self._send(200, page)
+        if parts.path == "/photos":
+            return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
+        if parts.path == "/photos/index":
+            return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200]))
         if parts.path == "/apple":
             return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self.site.docs))
         if parts.path == "/photos/timeline":
@@ -444,13 +363,13 @@ class Handler(BaseHTTPRequestHandler):
             internet = bool(state.get("enabled")) if state is not None else None
             return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet))
         if parts.path == "/mail":
-            return self._send(200, mail_web.search_page(self.site.mail, query))
+            return self._send(303, b"", "text/plain", {"Location": "/mail/drafts"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
         if parts.path == "/voice":
             return self._send(200, voice_web.voice_page(self.site.speech))
         if parts.path == "/mail/gmail":
-            return self._send(200, mail_gmail_web.search_page(self.site.mail_connect, query))
+            return self._send(303, b"", "text/plain", {"Location": "/home"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/mail/gmail/read":
             return self._send(200, mail_gmail_web.read_page(self.site.mail_connect, query))
         if parts.path == "/mail/drafts":

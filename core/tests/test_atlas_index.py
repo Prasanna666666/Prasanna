@@ -4,7 +4,6 @@ All images are synthetic and generated in the test; nothing real is read."""
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import parse_qs
 
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
@@ -24,7 +23,7 @@ from atlas_index import (
     summarize,
 )
 from atlas_photos import search
-from atlas_web import render_index, render_photos
+from atlas_web import render_index
 
 
 @pytest.fixture(autouse=True)
@@ -166,15 +165,6 @@ def test_the_library_page_shows_status_counts_and_proposals(folder):
     assert "Proposals only" in body and "Stop scan" not in body and "Scan all photos" in body
 
 
-def test_labels_show_in_search_and_can_be_filtered(folder):
-    change_label(folder, "red.jpg", "beach holiday", add=True)
-    site = SimpleNamespace(docs=folder, save_topics=False, lock=__import__("threading").Lock())
-    body = render_photos(site, parse_qs("label=holiday")).decode()
-    assert "red.jpg" in body and "label: beach holiday" in body
-    body_none = render_photos(site, parse_qs("label=family")).decode()
-    assert "red.jpg" not in body_none and "No photos match" in body_none
-
-
 def test_a_second_scan_cannot_start_while_one_is_running():
     job = ScanJob()
     assert job.begin() is True
@@ -199,10 +189,3 @@ def test_a_scan_with_the_picture_model_saves_the_visual_data_too(folder):
     again.begin()
     run_scan(folder, again, use_clip=True)
     assert again.computed == 0 and again.reused == 3
-
-
-def test_a_photo_in_an_event_is_shown_once_on_the_search_page(folder):
-    gps_jpeg(folder / "one.jpg", "2025:07:14 10:00:00", (52.0, 22.0, 3.6), (4.0, 54.0, 15.6), colour=40)
-    site = SimpleNamespace(docs=folder, save_topics=False, lock=__import__("threading").Lock())
-    body = render_photos(site, {}).decode()
-    assert body.count("alt='one.jpg'") == 1
