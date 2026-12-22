@@ -19,7 +19,7 @@ from typing import Any
 
 from .errors import CoreError
 from .mail_compose import DraftStore, check_message
-from .memory import OWNER_KINDS, MemoryStore
+from .memory import OWNER_KINDS, MemoryPort
 
 OCCASION = "occasion"
 PREFERENCE = "person"
@@ -72,7 +72,7 @@ def _topic(*parts: str) -> str:
     return "|".join(parts)
 
 
-def remember_date(memory: MemoryStore, person: str, kind: str, on: date, *, yearly: bool = True) -> dict[str, Any]:
+def remember_date(memory: MemoryPort, person: str, kind: str, on: date, *, yearly: bool = True) -> dict[str, Any]:
     """Store one owner-approved date (a birthday, an anniversary, a promised visit) as an open commitment."""
     who, what = _person(person), _kind(kind)
     if not isinstance(on, date):
@@ -82,7 +82,7 @@ def remember_date(memory: MemoryStore, person: str, kind: str, on: date, *, year
     return memory.remember(text, topic=_topic(OCCASION, who, what, on.isoformat(), every), category="commitment")
 
 
-def remember_preference(memory: MemoryStore, person: str, preference: str) -> dict[str, Any]:
+def remember_preference(memory: MemoryPort, person: str, preference: str) -> dict[str, Any]:
     """Store one owner-stated preference about a person (for example how they like to be contacted)."""
     who = _person(person)
     return memory.remember(preference, topic=_topic(PREFERENCE, who), category="preference")
@@ -101,7 +101,7 @@ def _occasion(item: dict[str, Any]) -> Occasion | None:
     return Occasion(item["memory_id"], parts[1], parts[2], first, parts[4] == "yearly")
 
 
-def commitments(memory: MemoryStore, today: date, *, within_days: int = 30) -> list[dict[str, Any]]:
+def commitments(memory: MemoryPort, today: date, *, within_days: int = 30) -> list[dict[str, Any]]:
     """Open commitments due within `within_days` (and every overdue one-off), soonest first, with the exact days left."""
     if not 0 <= within_days <= MAX_LOOKAHEAD_DAYS:
         raise CoreError("invalid_request")
@@ -126,7 +126,7 @@ def commitments(memory: MemoryStore, today: date, *, within_days: int = 30) -> l
     return sorted(out, key=lambda c: (c["days_left"], c["person"], c["kind"]))
 
 
-def preferences(memory: MemoryStore, person: str) -> list[str]:
+def preferences(memory: MemoryPort, person: str) -> list[str]:
     who = _person(person)
     return [
         item["text"]
@@ -143,7 +143,7 @@ def prepare_message(drafts: DraftStore, commitment: dict[str, Any], to: list[str
     return {"draft_id": draft_id, "for": commitment["memory_id"], "sent": False, "status": "draft"}
 
 
-def mark_done(memory: MemoryStore, memory_id: str) -> dict[str, Any]:
+def mark_done(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
     """The owner closes a one-off commitment; it leaves the open list. A yearly date is kept and simply comes round again."""
     item = memory.get(memory_id)
     found = _occasion(item)

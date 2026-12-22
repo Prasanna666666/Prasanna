@@ -4309,6 +4309,128 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions:
+    get:
+      description: Open commitments due within 30 days, plus overdue one-offs. Owner client only.
+      operationId: listOccasions
+      summary: List the owner's open commitments with exact days left, overdue first-class.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/date:
+    post:
+      description: Stores an owner-approved date as an open commitment. Owner client only.
+      operationId: recordOccasionDate
+      summary: Record a birthday, anniversary or visit date.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDateRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '201':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryRecord
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/preference:
+    post:
+      description: Stores the owner's preference. Owner client only.
+      operationId: recordOccasionPreference
+      summary: Record an owner preference about a person.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionPreferenceRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '201':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryRecord
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/done:
+    post:
+      description: Removes a one-off from the open list; a yearly date is kept. Owner client only.
+      operationId: closeOccasion
+      summary: Close a one-off commitment.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDoneRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDone
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/remember:
     post:
       description: An optional owner-named topic keeps the current fact findable after corrections.

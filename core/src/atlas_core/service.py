@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, skill_calls, skill_registry, task_outcome
+from . import ask_workforce, chat_plan, occasions, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -68,6 +68,7 @@ from .investment_preview import SnapshotError
 from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
 from .legacy_vault import unlocked_legacy_vault
+from .memory import MemoryPort
 from .migration import MigrationError, legacy_packing_preview
 from .news_desk import briefing_payload
 from .news_file import imported_feed
@@ -302,32 +303,32 @@ class WatchersPort(Protocol):
     def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
-class MemoryPort(Protocol):
-    """What the API needs for the owner's governed memory (implemented by `memory.MemoryStore`)."""
+class OccasionPort(Protocol):
+    """What the API needs for UC-024 occasions: the owner's dates, preferences, open commitments and closing one-offs. Drafts are never sent here."""
 
-    def remember(
-        self,
-        text: str,
-        *,
-        confidence: str = "confirmed",
-        source: dict[str, str] | None = None,
-        expires_at: str | None = None,
-        topic: str | None = None,
-        category: str | None = None,
-        cited: tuple[dict[str, Any], str] | None = None,
-    ) -> dict[str, Any]: ...
-    def search(
-        self, query: str = "", source_id: str | None = None, *, current_only: bool = False, exact_topic: bool = False, category: str | None = None
-    ) -> dict[str, Any]: ...
-    def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]: ...
-    def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]: ...
-    def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]: ...
-    def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
-    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
-    def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
-    def deletions(self) -> dict[str, Any]: ...
+    def commitments(self, today: date) -> list[dict[str, Any]]: ...
+    def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
+    def remember_preference(self, person: str, preference: str) -> dict[str, Any]: ...
+    def mark_done(self, memory_id: str) -> dict[str, Any]: ...
+
+
+class OccasionsAdapter:
+    """The occasion rules (occasions.py) over the owner's memory store; the API holds only this port."""
+
+    def __init__(self, memory: MemoryPort) -> None:
+        self._memory = memory
+
+    def commitments(self, today: date) -> list[dict[str, Any]]:
+        return occasions.commitments(self._memory, today)
+
+    def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        return occasions.remember_date(self._memory, person, kind, on, yearly=yearly)
+
+    def remember_preference(self, person: str, preference: str) -> dict[str, Any]:
+        return occasions.remember_preference(self._memory, person, preference)
+
+    def mark_done(self, memory_id: str) -> dict[str, Any]:
+        return occasions.mark_done(self._memory, memory_id)
 
 
 class ModePort(Protocol):

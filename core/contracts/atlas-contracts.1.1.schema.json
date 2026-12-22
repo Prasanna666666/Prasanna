@@ -115,6 +115,265 @@
       },
       "description": "What happened to a proposed action, with a code and never the text of an error."
     },
+    "ActionPlanPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan_id",
+        "count",
+        "steps"
+      ],
+      "properties": {
+        "plan_id": {
+          "type": "string",
+          "pattern": "^plan-[0-9a-f]{64}$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "action",
+              "effects",
+              "connector"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              "action": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "local_reversible",
+                    "local_irreversible",
+                    "external_write",
+                    "external_send",
+                    "financial"
+                  ]
+                }
+              },
+              "connector": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "ActionPlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "payload"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Owner-supplied action content. This field is accepted only through the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
+              }
+            }
+          }
+        }
+      }
+    },
+    "ActionPlanResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan_id",
+        "status",
+        "detail",
+        "completed",
+        "compensated",
+        "stuck",
+        "uncertain"
+      ],
+      "properties": {
+        "plan_id": {
+          "type": "string",
+          "pattern": "^plan-[0-9a-f]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "needs_approval",
+            "cancelled",
+            "failed_rolled_back",
+            "failed_partial",
+            "refused"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "",
+            "approval_required",
+            "invalid_workflow",
+            "workflow_plan_changed",
+            "workflow_running",
+            "workflow_owner_unavailable",
+            "workflow_state_unavailable",
+            "workflow_step_undone",
+            "other"
+          ]
+        },
+        "completed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+          }
+        },
+        "compensated": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+          }
+        },
+        "stuck": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+          }
+        },
+        "uncertain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+          }
+        },
+        "approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_index",
+            "approval_id"
+          ],
+          "properties": {
+            "step_index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "approval_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            "expires_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    },
+    "ActionPlanRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps",
+        "plan_id"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "payload"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Owner-supplied action content. This field is accepted only through the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
+              }
+            }
+          }
+        },
+        "plan_id": {
+          "type": "string",
+          "pattern": "^plan-[0-9a-f]{64}$"
+        },
+        "approvals": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step_index",
+              "approval_id"
+            ],
+            "properties": {
+              "step_index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              "approval_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
+              }
+            }
+          }
+        }
+      }
+    },
     "ActionReceipt": {
       "type": "object",
       "additionalProperties": false,
@@ -4533,6 +4792,242 @@
         }
       }
     },
+    "DirectMailAttachmentRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ticket",
+        "position",
+        "original_sha256"
+      ],
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "original_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
+        },
+        "scan_page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        }
+      },
+      "dependentRequired": {
+        "scan_page": [
+          "part"
+        ]
+      }
+    },
+    "DirectMailAttachmentResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "original_sha256",
+            "blocked",
+            "choices"
+          ],
+          "properties": {
+            "status": {
+              "const": "listed"
+            },
+            "original_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 96
+            },
+            "choices": {
+              "type": "array",
+              "maxItems": 96,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "part",
+                  "name"
+                ],
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "original_sha256",
+            "part",
+            "name",
+            "text",
+            "partial"
+          ],
+          "properties": {
+            "status": {
+              "const": "previewed"
+            },
+            "original_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "part": {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 12000
+            },
+            "partial": {
+              "type": "boolean"
+            },
+            "scan_pages": {
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9999
+              }
+            },
+            "image_scan": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "original_sha256",
+            "part",
+            "name"
+          ],
+          "properties": {
+            "status": {
+              "const": "unavailable"
+            },
+            "original_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "part": {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "scan_pages": {
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9999
+              }
+            },
+            "image_scan": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "original_sha256",
+            "part",
+            "name",
+            "status",
+            "scan_page",
+            "format",
+            "payload_digest",
+            "scan_bytes"
+          ],
+          "properties": {
+            "original_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "part": {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "status": {
+              "const": "scan_input"
+            },
+            "scan_page": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "format": {
+              "enum": [
+                ".pdf",
+                ".png",
+                ".jpg",
+                ".jpeg",
+                ".heic"
+              ]
+            },
+            "payload_digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "scan_bytes": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 2666668,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+            }
+          }
+        }
+      ]
+    },
     "DirectMailAuthorization": {
       "type": "object",
       "additionalProperties": false,
@@ -5357,6 +5852,191 @@
         },
         "audit_ref": {
           "$ref": "#/$defs/Opaque"
+        }
+      }
+    },
+    "FetchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "video"
+              ]
+            },
+            "since": {
+              "type": "string",
+              "pattern": "^[0-9T:+.Z-]{0,40}$"
+            },
+            "until": {
+              "type": "string",
+              "pattern": "^[0-9T:+.Z-]{0,40}$"
+            },
+            "min_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "near": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "FetchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "results",
+        "coverage"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "empty_query",
+            "withheld"
+          ]
+        },
+        "results": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "source_id",
+              "score"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "enum": [
+                  "documents",
+                  "mail",
+                  "photos"
+                ]
+              },
+              "source_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,200}$"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 300
+              },
+              "when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9T:+.Z-]{0,40}$"
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 20000
+              },
+              "evidence": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "searched",
+              "total",
+              "complete"
+            ],
+            "properties": {
+              "source_type": {
+                "type": "string",
+                "enum": [
+                  "documents",
+                  "mail",
+                  "photos",
+                  "mail_attachment",
+                  "finance",
+                  "health"
+                ]
+              },
+              "searched": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  null,
+                  "not_permitted",
+                  "filter_not_supported"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            }
+          }
         }
       }
     },
@@ -10026,6 +10706,215 @@
       },
       "description": "Mark one kept notification read, or dismiss it. Owner client only."
     },
+    "OccasionDateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "person",
+        "kind",
+        "on"
+      ],
+      "description": "Owner records a birthday, anniversary or visit date. Owner client only.",
+      "properties": {
+        "person": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$",
+          "description": "The person's name, as the owner gives it."
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,23}$",
+          "description": "For example birthday, anniversary or visit."
+        },
+        "on": {
+          "type": "string",
+          "format": "date",
+          "description": "The first date (YYYY-MM-DD); a yearly date never falls before it."
+        },
+        "yearly": {
+          "type": "boolean",
+          "description": "true for a date that comes round each year; false for a one-off."
+        }
+      }
+    },
+    "OccasionDone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "closed"
+      ],
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "pattern": "^mem-[a-f0-9]{16}$"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "yearly"
+          ]
+        }
+      }
+    },
+    "OccasionDoneRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id"
+      ],
+      "description": "Owner closes a one-off commitment. A yearly date is kept.",
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "pattern": "^mem-[0-9a-f]{16}$",
+          "description": "The memory id of a one-off commitment."
+        }
+      }
+    },
+    "OccasionList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "today",
+        "commitments"
+      ],
+      "properties": {
+        "today": {
+          "type": "string",
+          "format": "date"
+        },
+        "commitments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "memory_id",
+              "person",
+              "kind",
+              "due_on",
+              "days_left",
+              "overdue"
+            ],
+            "properties": {
+              "memory_id": {
+                "type": "string",
+                "pattern": "^mem-[a-f0-9]{16}$"
+              },
+              "person": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{1,23}$"
+              },
+              "due_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "days_left": {
+                "type": "integer"
+              },
+              "overdue": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "OccasionPreferenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "person",
+        "preference"
+      ],
+      "description": "Owner records a preference about a person. Owner client only.",
+      "properties": {
+        "person": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$",
+          "description": "The person's name, as the owner gives it."
+        },
+        "preference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[^\\u0000-\\u001f]+$",
+          "description": "The owner's own words."
+        }
+      }
+    },
+    "OfflineSampleEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "sample",
+        "question",
+        "quotes"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "verified_quotes",
+            "not_verified"
+          ]
+        },
+        "sample": {
+          "const": "The Maple Lantern invoice total is 14.27 EUR."
+        },
+        "question": {
+          "const": "What is the Maple Lantern invoice total in EUR?"
+        },
+        "quotes": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified_quotes"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "quotes": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "quotes": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "OfflineSampleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "Opaque": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{8,64}$",
@@ -10895,6 +11784,142 @@
           }
         }
       ]
+    },
+    "PickedDomainEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "original_sha256",
+        "domain",
+        "file_quotes",
+        "domain_citations"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "verified_quotes",
+            "not_verified"
+          ]
+        },
+        "original_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "finance",
+            "health"
+          ]
+        },
+        "file_quotes": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          }
+        },
+        "domain_citations": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "evidence",
+              "quote"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "evidence": {
+                "$ref": "#/$defs/EvidenceRef"
+              },
+              "quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500
+              }
+            }
+          }
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Quotes, or searched passages beyond the read limit, not shown; present only when some were left out."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified_quotes"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "file_quotes": {
+                "minItems": 1
+              },
+              "domain_citations": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "file_quotes": {
+                "maxItems": 0
+              },
+              "domain_citations": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PickedDomainQuestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "original_sha256",
+        "question",
+        "domain",
+        "grant_id"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "original_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "finance",
+            "health"
+          ]
+        },
+        "grant_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        }
+      }
     },
     "PickedTextQuestion": {
       "type": "object",
@@ -12128,6 +13153,186 @@
         }
       }
     },
+    "ProviderDomainEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "original_sha256",
+        "domain",
+        "mail_quotes",
+        "domain_citations"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "verified_quotes",
+            "not_verified"
+          ]
+        },
+        "original_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "finance",
+            "health"
+          ]
+        },
+        "mail_quotes": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          }
+        },
+        "domain_citations": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "evidence",
+              "quote"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "evidence": {
+                "$ref": "#/$defs/EvidenceRef"
+              },
+              "quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500
+              }
+            }
+          }
+        },
+        "document_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "document_quotes": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "verified_quotes"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mail_quotes": {
+                "minItems": 1
+              },
+              "domain_citations": {
+                "minItems": 1
+              },
+              "document_quotes": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "mail_quotes": {
+                "maxItems": 0
+              },
+              "domain_citations": {
+                "maxItems": 0
+              },
+              "document_quotes": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ],
+      "dependentRequired": {
+        "document_quotes": [
+          "document_sha256"
+        ],
+        "document_sha256": [
+          "document_quotes"
+        ]
+      }
+    },
+    "ProviderDomainQuestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ticket",
+        "position",
+        "original_sha256",
+        "question",
+        "domain",
+        "grant_id"
+      ],
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "original_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "finance",
+            "health"
+          ]
+        },
+        "grant_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "document_text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "document_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "dependentRequired": {
+        "document_text": [
+          "document_sha256"
+        ],
+        "document_sha256": [
+          "document_text"
+        ]
+      }
+    },
     "PublicResearchSettings": {
       "type": "object",
       "additionalProperties": false,
@@ -12547,6 +13752,39 @@
         }
       },
       "description": "Public web content returned as UNTRUSTED DATA with its provenance. It carries no authority: it cannot add a tool, a source, a grant or an action, it is not evidence for a citation, and instruction-like text in it is flagged, never obeyed."
+    },
+    "RestrictedDomainQuestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain",
+        "question",
+        "lines"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "enum": [
+            "finance",
+            "health"
+          ]
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        }
+      }
     },
     "RevealDocumentRequest": {
       "type": "object",
@@ -16140,1099 +17378,6 @@
                 "maxLength": 360
               },
               "shortened": {
-                "type": "boolean"
-              }
-            }
-          }
-        }
-      }
-    },
-    "PickedDomainQuestion": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "text",
-        "original_sha256",
-        "question",
-        "domain",
-        "grant_id"
-      ],
-      "properties": {
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 12000
-        },
-        "original_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "question": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400
-        },
-        "domain": {
-          "type": "string",
-          "enum": [
-            "finance",
-            "health"
-          ]
-        },
-        "grant_id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{8,64}$"
-        }
-      }
-    },
-    "PickedDomainEvidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "original_sha256",
-        "domain",
-        "file_quotes",
-        "domain_citations"
-      ],
-      "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "verified_quotes",
-            "not_verified"
-          ]
-        },
-        "original_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "domain": {
-          "type": "string",
-          "enum": [
-            "finance",
-            "health"
-          ]
-        },
-        "file_quotes": {
-          "type": "array",
-          "maxItems": 2,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1500
-          }
-        },
-        "domain_citations": {
-          "type": "array",
-          "maxItems": 2,
-          "items": {
-            "type": "object",
-            "required": [
-              "evidence",
-              "quote"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "evidence": {
-                "$ref": "#/$defs/EvidenceRef"
-              },
-              "quote": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1500
-              }
-            }
-          }
-        },
-        "left_out": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Quotes, or searched passages beyond the read limit, not shown; present only when some were left out."
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "status": {
-                "const": "verified_quotes"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "file_quotes": {
-                "minItems": 1
-              },
-              "domain_citations": {
-                "minItems": 1
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "file_quotes": {
-                "maxItems": 0
-              },
-              "domain_citations": {
-                "maxItems": 0
-              }
-            }
-          }
-        }
-      ]
-    },
-    "ProviderDomainQuestion": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "ticket",
-        "position",
-        "original_sha256",
-        "question",
-        "domain",
-        "grant_id"
-      ],
-      "properties": {
-        "ticket": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{32}$"
-        },
-        "position": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 8
-        },
-        "original_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "question": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400
-        },
-        "domain": {
-          "type": "string",
-          "enum": [
-            "finance",
-            "health"
-          ]
-        },
-        "grant_id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{8,64}$"
-        },
-        "document_text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 12000
-        },
-        "document_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        }
-      },
-      "dependentRequired": {
-        "document_text": [
-          "document_sha256"
-        ],
-        "document_sha256": [
-          "document_text"
-        ]
-      }
-    },
-    "ProviderDomainEvidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "original_sha256",
-        "domain",
-        "mail_quotes",
-        "domain_citations"
-      ],
-      "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "verified_quotes",
-            "not_verified"
-          ]
-        },
-        "original_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "domain": {
-          "type": "string",
-          "enum": [
-            "finance",
-            "health"
-          ]
-        },
-        "mail_quotes": {
-          "type": "array",
-          "maxItems": 2,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1500
-          }
-        },
-        "domain_citations": {
-          "type": "array",
-          "maxItems": 2,
-          "items": {
-            "type": "object",
-            "required": [
-              "evidence",
-              "quote"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "evidence": {
-                "$ref": "#/$defs/EvidenceRef"
-              },
-              "quote": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1500
-              }
-            }
-          }
-        },
-        "document_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "document_quotes": {
-          "type": "array",
-          "maxItems": 2,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1500
-          }
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "status": {
-                "const": "verified_quotes"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "mail_quotes": {
-                "minItems": 1
-              },
-              "domain_citations": {
-                "minItems": 1
-              },
-              "document_quotes": {
-                "minItems": 1
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "mail_quotes": {
-                "maxItems": 0
-              },
-              "domain_citations": {
-                "maxItems": 0
-              },
-              "document_quotes": {
-                "maxItems": 0
-              }
-            }
-          }
-        }
-      ],
-      "dependentRequired": {
-        "document_quotes": [
-          "document_sha256"
-        ],
-        "document_sha256": [
-          "document_quotes"
-        ]
-      }
-    },
-    "OfflineSampleRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {}
-    },
-    "OfflineSampleEvidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "sample",
-        "question",
-        "quotes"
-      ],
-      "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "verified_quotes",
-            "not_verified"
-          ]
-        },
-        "sample": {
-          "const": "The Maple Lantern invoice total is 14.27 EUR."
-        },
-        "question": {
-          "const": "What is the Maple Lantern invoice total in EUR?"
-        },
-        "quotes": {
-          "type": "array",
-          "maxItems": 1,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1500
-          }
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "status": {
-                "const": "verified_quotes"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "quotes": {
-                "minItems": 1
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "quotes": {
-                "maxItems": 0
-              }
-            }
-          }
-        }
-      ]
-    },
-    "DirectMailAttachmentRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "ticket",
-        "position",
-        "original_sha256"
-      ],
-      "properties": {
-        "ticket": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{32}$"
-        },
-        "position": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 8
-        },
-        "original_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "part": {
-          "type": "string",
-          "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
-        },
-        "scan_page": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9999
-        }
-      },
-      "dependentRequired": {
-        "scan_page": [
-          "part"
-        ]
-      }
-    },
-    "DirectMailAttachmentResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "status",
-            "original_sha256",
-            "blocked",
-            "choices"
-          ],
-          "properties": {
-            "status": {
-              "const": "listed"
-            },
-            "original_sha256": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "blocked": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 96
-            },
-            "choices": {
-              "type": "array",
-              "maxItems": 96,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "part",
-                  "name"
-                ],
-                "properties": {
-                  "part": {
-                    "type": "string",
-                    "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 160
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "status",
-            "original_sha256",
-            "part",
-            "name",
-            "text",
-            "partial"
-          ],
-          "properties": {
-            "status": {
-              "const": "previewed"
-            },
-            "original_sha256": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "part": {
-              "type": "string",
-              "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 160
-            },
-            "text": {
-              "type": "string",
-              "maxLength": 12000
-            },
-            "partial": {
-              "type": "boolean"
-            },
-            "scan_pages": {
-              "type": "array",
-              "maxItems": 20,
-              "uniqueItems": true,
-              "items": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9999
-              }
-            },
-            "image_scan": {
-              "const": true
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "status",
-            "original_sha256",
-            "part",
-            "name"
-          ],
-          "properties": {
-            "status": {
-              "const": "unavailable"
-            },
-            "original_sha256": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "part": {
-              "type": "string",
-              "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 160
-            },
-            "scan_pages": {
-              "type": "array",
-              "maxItems": 20,
-              "uniqueItems": true,
-              "items": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9999
-              }
-            },
-            "image_scan": {
-              "const": true
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "original_sha256",
-            "part",
-            "name",
-            "status",
-            "scan_page",
-            "format",
-            "payload_digest",
-            "scan_bytes"
-          ],
-          "properties": {
-            "original_sha256": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "part": {
-              "type": "string",
-              "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,2}){0,7}$"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 160
-            },
-            "status": {
-              "const": "scan_input"
-            },
-            "scan_page": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9999
-            },
-            "format": {
-              "enum": [
-                ".pdf",
-                ".png",
-                ".jpg",
-                ".jpeg",
-                ".heic"
-              ]
-            },
-            "payload_digest": {
-              "type": "string",
-              "pattern": "^[a-f0-9]{64}$"
-            },
-            "scan_bytes": {
-              "type": "string",
-              "minLength": 4,
-              "maxLength": 2666668,
-              "pattern": "^[A-Za-z0-9+/]+={0,2}$"
-            }
-          }
-        }
-      ]
-    },
-    "RestrictedDomainQuestion": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "domain",
-        "question",
-        "lines"
-      ],
-      "properties": {
-        "domain": {
-          "type": "string",
-          "enum": [
-            "finance",
-            "health"
-          ]
-        },
-        "question": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        },
-        "lines": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 200,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 400
-          }
-        }
-      }
-    },
-    "ActionPlanRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "steps"
-      ],
-      "properties": {
-        "steps": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "payload"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-              },
-              "payload": {
-                "type": "object",
-                "additionalProperties": true,
-                "description": "Owner-supplied action content. This field is accepted only through the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
-              }
-            }
-          }
-        }
-      }
-    },
-    "ActionPlanRun": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "steps",
-        "plan_id"
-      ],
-      "properties": {
-        "steps": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "payload"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-              },
-              "payload": {
-                "type": "object",
-                "additionalProperties": true,
-                "description": "Owner-supplied action content. This field is accepted only through the enrolled owner client, is treated as untrusted data, and is never written to logs or audit records; action audit records contain hashes only."
-              }
-            }
-          }
-        },
-        "plan_id": {
-          "type": "string",
-          "pattern": "^plan-[0-9a-f]{64}$"
-        },
-        "approvals": {
-          "type": "array",
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "step_index",
-              "approval_id"
-            ],
-            "properties": {
-              "step_index": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 7
-              },
-              "approval_id": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{16}$"
-              }
-            }
-          }
-        }
-      }
-    },
-    "ActionPlanPreview": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "plan_id",
-        "count",
-        "steps"
-      ],
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "^plan-[0-9a-f]{64}$"
-        },
-        "count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 8
-        },
-        "steps": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "index",
-              "action",
-              "effects",
-              "connector"
-            ],
-            "properties": {
-              "index": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 7
-              },
-              "action": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-              },
-              "effects": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "local_reversible",
-                    "local_irreversible",
-                    "external_write",
-                    "external_send",
-                    "financial"
-                  ]
-                }
-              },
-              "connector": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "pattern": "^[a-z][a-z0-9_-]{0,39}$"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "ActionPlanResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "plan_id",
-        "status",
-        "detail",
-        "completed",
-        "compensated",
-        "stuck",
-        "uncertain"
-      ],
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "^plan-[0-9a-f]{64}$"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "completed",
-            "needs_approval",
-            "cancelled",
-            "failed_rolled_back",
-            "failed_partial",
-            "refused"
-          ]
-        },
-        "detail": {
-          "type": "string",
-          "enum": [
-            "",
-            "approval_required",
-            "invalid_workflow",
-            "workflow_plan_changed",
-            "workflow_running",
-            "workflow_owner_unavailable",
-            "workflow_state_unavailable",
-            "workflow_step_undone",
-            "other"
-          ]
-        },
-        "completed": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-          }
-        },
-        "compensated": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-          }
-        },
-        "stuck": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-          }
-        },
-        "uncertain": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_.-]{0,79}$"
-          }
-        },
-        "approval": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "step_index",
-            "approval_id"
-          ],
-          "properties": {
-            "step_index": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 7
-            },
-            "approval_id": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{16}$"
-            },
-            "expires_at": {
-              "type": "string",
-              "format": "date-time"
-            }
-          }
-        }
-      }
-    },
-    "FetchRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "query"
-      ],
-      "properties": {
-        "query": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "filters": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "type": "string",
-              "enum": [
-                "photo",
-                "video"
-              ]
-            },
-            "since": {
-              "type": "string",
-              "pattern": "^[0-9T:+.Z-]{0,40}$"
-            },
-            "until": {
-              "type": "string",
-              "pattern": "^[0-9T:+.Z-]{0,40}$"
-            },
-            "min_bytes": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "max_bytes": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "near": {
-              "type": "array",
-              "minItems": 3,
-              "maxItems": 3,
-              "items": {
-                "type": "number"
-              }
-            }
-          }
-        }
-      }
-    },
-    "FetchResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "state",
-        "results",
-        "coverage"
-      ],
-      "properties": {
-        "state": {
-          "type": "string",
-          "enum": [
-            "ok",
-            "empty_query",
-            "withheld"
-          ]
-        },
-        "results": {
-          "type": "array",
-          "maxItems": 100,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "source_type",
-              "source_id",
-              "score"
-            ],
-            "properties": {
-              "source_type": {
-                "type": "string",
-                "enum": [
-                  "documents",
-                  "mail",
-                  "photos"
-                ]
-              },
-              "source_id": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_.:-]{1,200}$"
-              },
-              "title": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "maxLength": 300
-              },
-              "when": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "pattern": "^[0-9T:+.Z-]{0,40}$"
-              },
-              "score": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "text": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "maxLength": 20000
-              },
-              "evidence": {
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "detail": {
-                "type": [
-                  "object",
-                  "null"
-                ]
-              }
-            }
-          }
-        },
-        "coverage": {
-          "type": "array",
-          "maxItems": 32,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "source_type",
-              "searched",
-              "total",
-              "complete"
-            ],
-            "properties": {
-              "source_type": {
-                "type": "string",
-                "enum": [
-                  "documents",
-                  "mail",
-                  "photos",
-                  "mail_attachment",
-                  "finance",
-                  "health"
-                ]
-              },
-              "searched": {
-                "type": "boolean"
-              },
-              "reason": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  null,
-                  "not_permitted",
-                  "filter_not_supported"
-                ]
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "matched": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "complete": {
                 "type": "boolean"
               }
             }

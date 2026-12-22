@@ -276,7 +276,12 @@
     "ActionPlanPreview",
     "ActionPlanResult",
     "FetchRequest",
-    "FetchResult"
+    "FetchResult",
+    "OccasionDateRequest",
+    "OccasionPreferenceRequest",
+    "OccasionDoneRequest",
+    "OccasionDone",
+    "OccasionList"
   ],
   "$defs": {
     "AccountReviewRequest": {
@@ -16968,6 +16973,151 @@
                 "minimum": 0
               },
               "complete": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "OccasionDateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "person",
+        "kind",
+        "on"
+      ],
+      "description": "Owner records a birthday, anniversary or visit date. Owner client only.",
+      "properties": {
+        "person": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$",
+          "description": "The person's name, as the owner gives it."
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,23}$",
+          "description": "For example birthday, anniversary or visit."
+        },
+        "on": {
+          "type": "string",
+          "format": "date",
+          "description": "The first date (YYYY-MM-DD); a yearly date never falls before it."
+        },
+        "yearly": {
+          "type": "boolean",
+          "description": "true for a date that comes round each year; false for a one-off."
+        }
+      }
+    },
+    "OccasionPreferenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "person",
+        "preference"
+      ],
+      "description": "Owner records a preference about a person. Owner client only.",
+      "properties": {
+        "person": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$",
+          "description": "The person's name, as the owner gives it."
+        },
+        "preference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "pattern": "^[^\\u0000-\\u001f]+$",
+          "description": "The owner's own words."
+        }
+      }
+    },
+    "OccasionDoneRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id"
+      ],
+      "description": "Owner closes a one-off commitment. A yearly date is kept.",
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "pattern": "^mem-[0-9a-f]{16}$",
+          "description": "The memory id of a one-off commitment."
+        }
+      }
+    },
+    "OccasionDone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "closed"
+      ],
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "pattern": "^mem-[a-f0-9]{16}$"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "yearly"
+          ]
+        }
+      }
+    },
+    "OccasionList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "today",
+        "commitments"
+      ],
+      "properties": {
+        "today": {
+          "type": "string",
+          "format": "date"
+        },
+        "commitments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "memory_id",
+              "person",
+              "kind",
+              "due_on",
+              "days_left",
+              "overdue"
+            ],
+            "properties": {
+              "memory_id": {
+                "type": "string",
+                "pattern": "^mem-[a-f0-9]{16}$"
+              },
+              "person": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{1,23}$"
+              },
+              "due_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "days_left": {
+                "type": "integer"
+              },
+              "overdue": {
                 "type": "boolean"
               }
             }

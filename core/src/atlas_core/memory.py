@@ -29,7 +29,7 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from kit.db import connect
 
@@ -636,3 +636,39 @@ class MemoryStore:
         """Run by the Core's background tick: expired memories are deleted even if nobody reads memory."""
         with self._lock:
             return self._sweep()
+
+
+class MemoryPort(Protocol):
+    """What the API needs for the owner's governed memory (implemented by `memory.MemoryStore`)."""
+
+    def remember(
+        self,
+        text: str,
+        *,
+        confidence: str = "confirmed",
+        source: dict[str, str] | None = None,
+        expires_at: str | None = None,
+        topic: str | None = None,
+        category: str | None = None,
+        cited: tuple[dict[str, Any], str] | None = None,
+    ) -> dict[str, Any]: ...
+    def search(
+        self,
+        query: str = "",
+        source_id: str | None = None,
+        *,
+        current_only: bool = False,
+        exact_topic: bool = False,
+        category: str | None = None,
+        limit: int | None = 200,
+    ) -> dict[str, Any]: ...
+    def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]: ...
+    def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]: ...
+    def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]: ...
+    def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
+    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
+    def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
+    def deletions(self) -> dict[str, Any]: ...
+    def get(self, memory_id: str) -> dict[str, Any]: ...

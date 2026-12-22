@@ -42,6 +42,7 @@ from .service import (
     MemoryPort,
     ModePort,
     NotificationsPort,
+    OccasionPort,
     OpsPort,
     SelectedAttachmentPort,
     TaskService,
@@ -164,6 +165,11 @@ BRIEFING_PATHS = frozenset(
     {"/v1/briefing", "/v1/briefing/schedule", "/v1/briefing/priority-mail"}
 )  # API 1.1 only, an enrolled OWNER client only (UC-014, UC-029)
 WATCHER_PATHS = frozenset({"/v1/watchers", "/v1/watchers/settings"})  # API 1.1 only, an enrolled OWNER client only (UC-038)
+OCCASIONS = "/v1/occasions"
+OCCASION_DATE = "/v1/occasions/date"
+OCCASION_PREFERENCE = "/v1/occasions/preference"
+OCCASION_DONE = "/v1/occasions/done"
+OCCASION_PATHS = frozenset({OCCASIONS, OCCASION_DATE, OCCASION_PREFERENCE, OCCASION_DONE})  # UC-024: owner only, API 1.1, needs the memory store
 MEMORY_PATHS = frozenset(
     {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a memory store key
@@ -288,6 +294,7 @@ class _ApiPorts(TypedDict, total=False):
     consent: ConsentPort | None
     bootstrap: BootstrapGate | None
     mode: ModePort | None
+    occasions: OccasionPort | None
     ops: OpsPort | None
     devices: DevicesPort | None
     updates: UpdatesPort | None
@@ -355,6 +362,7 @@ class CoreApi:
         self._updates, self._connectors, self._web, self._storage = ports.get("updates"), ports.get("connectors"), ports.get("web"), ports.get("storage")
         self._notifications, self._capabilities = ports.get("notifications"), ports.get("capabilities")
         self._changes, self._backups, self._memory = ports.get("changes"), ports.get("backups"), ports.get("memory")
+        self._occasions = ports.get("occasions")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
         self._briefing_mail_mark = ports.get("briefing_mail_mark")
@@ -454,6 +462,7 @@ class CoreApi:
         if path in ATTACHMENT_REVIEW:
             return self._attachment_review(request, path, client)
         handlers.update({p: lambda: self._memory_route(request, path, client) for p in MEMORY_PATHS})
+        handlers.update({p: lambda: self._occasion_route(request, path, client) for p in OCCASION_PATHS})
         handlers.update({p: lambda: self._web_route(request, path, client) for p in WEB_PATHS})
         handler = handlers.get(path)
         return self._extension_pattern_route(request, path, client, version) if handler is None else handler()
@@ -2392,6 +2401,36 @@ class CoreApi:
         if objective is not None and objective != self._service.context_objective(task):
             found = empty
         return self._owner_reply(client, found, "MemoryList")
+
+    def _occasion_route(self, request: Request, path: str, client: str) -> Response:
+        """UC-024: the owner records dates and preferences, lists open commitments with exact days left, and closes one-offs. Owner only; the date
+        arithmetic and the draft-free rules are in occasions.py behind the port. Nothing here sends a message."""
+        port = self._occasions
+        if port is None:
+            raise CoreError("not_found")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if path == OCCASIONS:
+            if request.method != "GET" or urlsplit(request.target).query:
+                raise CoreError("invalid_request")
+            today = self._clock().date()
+            return self._owner_reply(client, {"today": today.isoformat(), "commitments": port.commitments(today)}, "OccasionList")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        if path == OCCASION_DATE:
+            validate("OccasionDateRequest", body, "1.1")
+            try:
+                on = date.fromisoformat(body["on"])
+            except ValueError:
+                raise CoreError("invalid_request") from None
+            made = port.remember_date(body["person"], body["kind"], on, yearly=body.get("yearly", True))
+            return self._owner_reply(client, made, "MemoryRecord", status=201)
+        if path == OCCASION_PREFERENCE:
+            validate("OccasionPreferenceRequest", body, "1.1")
+            return self._owner_reply(client, port.remember_preference(body["person"], body["preference"]), "MemoryRecord", status=201)
+        validate("OccasionDoneRequest", body, "1.1")
+        return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
 
     def _memory_route(self, request: Request, path: str, client: str) -> Response:
         """The owner's governed memory (UC-006, UC-028, UC-L20): remember, search, correct, set expiry, delete and the deletion audit. An enrolled OWNER client only, refused

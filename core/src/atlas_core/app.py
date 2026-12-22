@@ -83,7 +83,7 @@ from .recordstore import RecordStore, StoredRecords, StoreError
 from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
-from .service import Deps, ResearchGate, TaskService
+from .service import Deps, OccasionsAdapter, ResearchGate, TaskService
 from .source_watch import EXTERNAL_PREFIX, SourceWatchers
 from .statement_reconcile import reconcile_statement
 from .storage import StorageReport, cache_bytes, pressure_of
@@ -606,6 +606,7 @@ class Core:
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
             memory=self.memory,
+            occasions=None if self.memory is None else OccasionsAdapter(self.memory),
             workspace=Workspace(self.tasks, self.service, self.edits, lambda: self.clock().astimezone(c.timezone), self.access.grant_id),
         )
 

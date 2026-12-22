@@ -734,3 +734,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## PR #8 review item 2, closed by decision (22 Dec 2026)
 - Owner decision (recommended path): a withdrawn permission refuses the whole answer; no partial answer is published. The review's requested partial response would read or disclose around a withdrawn grant, so it is not built.
 - Coverage of the requested test: test_ask_workforce.py (withdrawal before the run, and during the run) withdraws one source while another stays permitted, confirms the revoked source is not searched again, and confirms the answer is refused with nothing disclosed.
+
+## UC-024 owner routes for occasions (22 Dec 2026, step 1)
+- Owner: build the UC-024 owner workflow, step 1 = Core routes. Recommended path taken: owner-only API 1.1 routes GET /v1/occasions, POST /v1/occasions/date, /preference, /done, served through an `OccasionPort` adapter (service.py) so the edge (api.py) imports neither occasions nor memory.
+- The memory protocol moved to memory.py (layer 1) and is re-exported through service.py; the protocol gained `get` and `search(limit)`, matching MemoryStore.
+- Contracts: the new definitions are in the 1.1 delta (x-additions); the committed 1.1 document is regenerated from base plus delta. Response string fields carry patterns, so the free-text rule holds without an allowlist entry.
+- Not built here: the website page and a draft route (the draft store is not wired into the app). UC-024 stays Partly built with that named gap.
+- Evidence: test_occasions_routes.py 4 passed; full core suite `python -m pytest tests` 4378 passed, 14 skipped, 1 xfailed (exit 0, 22 Dec 2026); mypy src: no issues in 174 files; ruff clean.

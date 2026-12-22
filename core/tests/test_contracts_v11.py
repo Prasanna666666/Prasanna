@@ -688,6 +688,10 @@ OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
     "/v1/fetch",
+    "/v1/occasions",
+    "/v1/occasions/date",
+    "/v1/occasions/preference",
+    "/v1/occasions/done",
     "/v1/provider-mail/{provider}/status",
     "/v1/provider-mail/{provider}/begin",
     "/v1/provider-mail/{provider}/disconnect",
