@@ -21,6 +21,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
+from . import apple_sources
 from .access import OSPermissionProvider, SourceAccess
 from .actions import APPROVAL_SCHEMA_VERSION, GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
@@ -296,6 +297,14 @@ class Core:
             authority.retain,
             answer=lambda item, question, current: answer_attachment_question(item, question, current, self.gateway, self.clock),
         )
+
+    def apple_sync(self) -> dict[str, object]:
+        """Copy the owner's Apple Reminders and Notes into the documents folder, only while the Core's documents grant is current."""
+        if self.config.documents is None:
+            return {"error": "no_documents_folder"}
+        _, root = self.config.documents
+        source = load_rules().document_index_source
+        return apple_sources.export(root, apple_sources.EventKitReminders(), apple_sources.AppleScriptNotes(), permitted=lambda: self.access.permitted(source))
 
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
         """One encrypted, guarded index per configured source type: documents, Mail, and the Stage 5 domains (the same exact, purgeable index as Mail, one store and one key per type)."""

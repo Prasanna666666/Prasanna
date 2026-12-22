@@ -92,3 +92,18 @@ def test_a_reminder_and_a_note_are_found_through_the_document_index(tmp_path):
         assert any("tram pass" in hit["text"] for hit in index.search("documents", "tram pass"))
     finally:
         world.close()
+
+
+def test_without_the_documents_grant_nothing_is_read_or_written(tmp_path):
+    reads = []
+
+    class Spy(FakeReminders):
+        def reminders(self):
+            reads.append("reminders")
+            return super().reminders()
+
+    report = apple.export(tmp_path, Spy([PASSPORT]), FakeNotes([TRIP]), permitted=lambda: False)
+    assert report == {"reminders": "not_permitted", "notes": "not_permitted"}
+    assert reads == [] and not (tmp_path / "Apple").exists()
+    report = apple.export(tmp_path, Spy([PASSPORT]), FakeNotes([TRIP]), permitted=lambda: True)
+    assert report == {"reminders": 1, "notes": 1} and (tmp_path / "Apple" / apple.REMINDERS_FILE).exists()

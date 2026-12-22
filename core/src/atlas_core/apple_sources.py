@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -191,9 +192,11 @@ def _due(item: object) -> str | None:  # pragma: no cover - needs EventKit date 
     return f"{components.year():04d}{components.month():02d}{components.day():02d}"
 
 
-def export(root: Path, reminders: RemindersBackend, notes: NotesBackend) -> dict[str, object]:
+def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True) -> dict[str, object]:
     """Write what the backends can read into root/Apple. A backend that is unavailable leaves its files as they were and is reported by
     reason; a file that is written is written in full, through a temporary file, so the index never sees half of one."""
+    if not permitted():  # the Core's grant for the documents source, checked before any Apple data is read
+        return {"reminders": "not_permitted", "notes": "not_permitted"}
     target = root / SUBFOLDER
     target.mkdir(parents=True, exist_ok=True)
     report: dict[str, object] = {}
