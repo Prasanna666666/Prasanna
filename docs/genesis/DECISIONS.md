@@ -558,3 +558,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner: drop the live Stats Guru feature. ESPNcricinfo refuses automated access (Akamai "Access Denied"), and browser automation to get around it is not done. No live cricket query is built.
 - Existing offline cricket statistics stay as they are (SPT-01, UC-050 remain Blocked for live sources).
 - The Atlas network environment created for this (ESPNcricinfo hosts) is no longer needed; the owner can remove it in settings.
+
+## Leak tests: exact private words refused; paraphrase gap recorded (22 Dec 2026)
+- `core/tests/test_egress.py` now checks exact private words from a passage are refused, and an unrelated control query is still sent. A reworded private fact ("cancer check") is NOT refused: the gate matches exact words only. That is recorded as a strict expected failure, not hidden. Fixing it needs a meaning-level check, which is not built.
+- Evidence: test_egress.py 85 passed, 1 xfailed.

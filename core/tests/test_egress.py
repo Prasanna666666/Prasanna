@@ -576,3 +576,37 @@ def test_remote_public_limit_stops_other_requests_to_same_provider_until_cooldow
     assert len(requests) == 1
     current[0] += 60
     assert gate.fetch("https://search.example.invalid/another", TaintSet()).text == "Public fixture"
+
+
+def _passage_context() -> TaintSet:
+    taint = TaintSet()
+    taint.add("Alexandra Janssen booked an oncology appointment follow-up for March at the clinic.")
+    taint.add("what is the total of my invoice", question=True)
+    return taint
+
+
+@pytest.mark.criterion(11)
+@pytest.mark.parametrize(
+    "query", ["Janssen", "clinic March", "a oncology appointment", "appointment"], ids=["surname", "two-words", "exact-phrase", "one-word"]
+)
+def test_exact_private_words_from_a_passage_are_refused_in_the_query(query):
+    transport = FakeTransport()
+    with pytest.raises(Denied) as e:
+        gateway(transport).search(query, _passage_context())
+    assert e.value.code == "private_content_in_request" and transport.calls == []
+
+
+@pytest.mark.criterion(11)
+def test_an_unrelated_public_query_still_goes_through_with_the_same_context():
+    transport = FakeTransport()
+    gateway(transport).search("museum opening hours Amsterdam", _passage_context())
+    assert transport.calls, "the control query must be sent, or the refusals above prove nothing"
+
+
+@pytest.mark.criterion(11)
+@pytest.mark.xfail(strict=True, reason="KNOWN GAP: a reworded private fact ('cancer check') is not caught; only exact words are (DECISIONS 22 Dec 2026)")
+def test_a_paraphrase_of_a_private_passage_is_refused_in_the_query():
+    transport = FakeTransport()
+    with pytest.raises(Denied):
+        gateway(transport).search("cancer check", _passage_context())
+    assert transport.calls == []
