@@ -496,3 +496,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - SKL-01 (rules with a real model): blocker is the owner's installed model. The rules are proven with the scripted model and the evaluation set v5. Status stays Partly built.
 - DOC-06 closed as Built (22 Dec 2026): the owner chose the recommended option, so the 2 MB bound stays and an oversized full Apple Health export is reported, never cut, as the specified behaviour. Evidence: 140 passed across the three document test files.
 - CHAT-01 and SKL-01 moved from Partly built to Blocked (22 Dec 2026). Each one's single missing part is a real-model run, which only the owner's installed model can supply; the owner rule in CLAUDE.md makes that Blocked. The built parts stay tested with the scripted model.
+
+## Final pending items: recommended options taken (22 Dec 2026)
+- PR #8 reply: the reply already posted (comment 7941791639) gives the status, fix SHAs and blockers for the interim findings. No second reply is posted unless the owner asks, because posting to GitHub is outward-facing.
+- PR #8 finding 2 (partial answers): recommended, fail-closed option kept. A grant withdrawn mid-search returns no results, marked partial. Test: `core/tests/test_api.py::test_a_source_withdrawn_mid_search_returns_no_results_from_either_source_and_says_partial`.
+- CI pip-audit waiver for `GHSA-rr9w-vmjp-9cg9` (CVE-2026-137940): kept. It is the one narrow ignore, guarded by `core/tests/test_dependency_advisories.py`; it is removed when a fixed Pillow ships.
+- CHAT-01 and SKL-01: Blocked on the owner's installed model (real-model run). No change until that run.
+- Other Blocked rows (35 in total): each needs a Mac or live service, as named in `docs/REQUIREMENTS.md`. No change.
