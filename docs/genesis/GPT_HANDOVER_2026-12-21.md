@@ -1,6 +1,6 @@
 # Handover to GPT: audit completion (21 Dec 2026)
 
-Status: current. This file supersedes the audit-status statements in `docs/genesis/HANDOVER.md` for the audit, and it is the entry point for review.
+Status: dated snapshot (21 Dec 2026). Its counts are superseded: the current counts are the Counts block in `docs/REQUIREMENTS.md` (22 Dec 2026: 225 rows; 177 Built; 0 Partly built; 0 Not built; 32 Blocked; 16 Dropped; 209 in scope). This file supersedes the audit-status statements in `docs/genesis/HANDOVER.md` for the audit, and it is the entry point for review.
 
 ## State
 - Branch `genesis-stage2-foundation`, PR #8 (draft, unmerged). Last source-affecting commit: `7ae1c410` (test-only nit fixes and redundant-import removals after it are test-only). Commits after this section was written are docs or test-only; check `git log` for the live head.
