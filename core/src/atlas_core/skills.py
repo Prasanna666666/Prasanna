@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
+SKILLS_DIR = Path(__file__).resolve().parent / "skill_files"  # inside the package, so an installed build carries it
 MANIFEST = "manifest.json"
 
 # Each enforced rule and the Core check that enforces it. A rule without an entry here cannot be claimed as enforced.
