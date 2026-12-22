@@ -620,3 +620,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: SCR-02 (home portal, now chat only), PRD-4-00 (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
 - Counts after this change: 225 total; 181 Built; 0 Partly built; 0 Not built; 32 Blocked; 12 Dropped; 213 in scope.
 - Not changed yet: rows for macOS-dependent features (APL-01 Reminders/Notes, CAL-01, DSK-02) and other rows the owner has not named. These need the owner's call before status changes.
+
+## Mac-only rows marked Dropped (22 Dec 2026)
+- Owner direction (20 Dec 2026): the Mac app is dropped. Rows whose only evidence is Mac-only code are now Dropped: APL-01 (Apple Notes and Reminders), DSK-01 and DSK-02 (desktop bridge and control), PRD-4-21 (Mac speech recogniser).
+- Not changed, needing the owner's call because their evidence mixes Mac and non-Mac code: CAL-01 (native calendar block), CON-02 and PRD-4-08 (macos.py in the connector transport), SEC-03 (desktop bridge among other listeners), UC-013 (Mac speech alongside other tests), UC-015 (native calendar block among other tests).
