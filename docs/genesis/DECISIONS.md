@@ -631,3 +631,6 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Exempt: lines with a dated statement, lines under a dated heading, historical records, `REQUIREMENTS.md` (its counts block is checked by `requirements_status.py`), `AUDIT_2026-12-20.md`, limits such as "up to 250 rows", and requirement IDs such as `SEC-06 Built`.
 - Evidence: `tests/test_doc_gate_counts.py` 3 passed (a planted stale count is reported; matching and dated lines pass; limits and IDs are not counts); `tests/test_requirements.py` 1 passed; `doc_gate --check`, `code_map --check`, `requirements_status --check` exit 0.
 - Known limit: the guard reads patterns, not meaning. A count written in an unusual form (for example "one hundred rows") is not checked.
+
+## Strict document rule (22 Dec 2026)
+- Owner: check and update documents after every change, however small. Added to `CLAUDE.md` as "Strict document rule". Enforced by `doc_gate.py` (counts, hashes, links, IDs), `code_map.py --check` and `requirements_status.py --check`.

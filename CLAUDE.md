@@ -79,3 +79,9 @@ The figures below are the 25 November record. Current counts must come from the 
 - Regenerate the counts (`python3 scripts/requirements_status.py --update`) and run `core/tests/test_requirements.py` before committing. Use `--verify` to run every Built row's evidence.
 - Report the latest numbers after each change: test counts actually run, implementation and review completion, and the hosted check state for the head.
 - No architect is active. The owner owns the register, verdicts and sign-off.
+
+## Strict document rule (owner, 22 Dec 2026): check and update documents after every change
+- After every change, however small, before committing: update every document it affects, then run `python3 scripts/doc_gate.py --check`, `python3 scripts/code_map.py --check` and `python3 scripts/requirements_status.py --check`. A commit without all three passing is not allowed.
+- Any change to a requirement status or evidence regenerates the counts (`requirements_status.py --update`) and records the new file hashes in `docs/AUDIT_2026-12-20.md`.
+- Any count, status or decision stated in a current document is checked against the register and the decisions log in the same commit. Dated history entries are added, not edited.
+- Run the affected tests and record their counts in the commit message or the decisions log.
