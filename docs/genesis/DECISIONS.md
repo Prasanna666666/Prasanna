@@ -574,3 +574,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Duplicate-logic pass in core/src (22 Dec 2026)
 - No function bodies are identical across modules (AST check).
 - Repeated helper names (`_instant`, `_row`, `_text`, `_header`, `_check`) are different validators with different rules and error types (for example `home_energy`, `calendar_plan`, `exact` and `connected_portfolio` each parse timestamps differently). Merging them would change how bad input is refused, so they are left as they are. Any merge needs its own tests per module.
+
+## API port review in api.py (22 Dec 2026)
+- All 47 optional ports in `_ApiPorts` are provided or referenced outside api.py. Vulture's "unused variable" hits in api.py are these port keys, which are looked up by name, so they are false positives.
+- `account_review` has no production provider. It is a frozen stub (MAC-DROP-01): the route answers 404 by design, and `core/tests/test_account_review.py` checks that. It stays so the API contract does not change. Removing it needs an API version decision.
