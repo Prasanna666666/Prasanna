@@ -50,7 +50,7 @@ def test_a_reminder_is_added_through_the_gateway_and_undone(core_link):
     (item,) = apple.reminders
     assert apple.reminders[item] == {"list": "Home", "title": "Renew passport", "notes": "", "done": False}
     action_id = notice.split("name='action_id' value='")[1][:16]
-    assert "removed again" in apple_web.undo(link.undo, {"action_id": action_id}) and apple.reminders == {}
+    assert "Undone" in apple_web.undo(link.undo, {"action_id": action_id}) and apple.reminders == {}
     assert client.routes == [("/v1/actions", "apple_reminders.create"), ("/v1/actions/undo", None)]
 
 
@@ -62,7 +62,7 @@ def test_a_note_is_added_and_a_blank_title_is_refused_with_nothing_changed(core_
     assert "Please give a title" in refused and apple.reminders == {}
 
 
-def test_the_link_sends_only_the_two_apple_creates_and_well_formed_undo_ids():
+def test_the_link_sends_only_the_four_apple_actions_and_well_formed_undo_ids():
     sent = []
 
     class Spy:
@@ -71,7 +71,7 @@ def test_the_link_sends_only_the_two_apple_creates_and_well_formed_undo_ids():
             return {"status": "done"}
 
     link = atlas_core_link.CoreLink(Spy())
-    for name in ("calendar.send_invitation", "notes.create", "apple_reminders.complete", "apple_notes.append"):
+    for name in ("calendar.send_invitation", "notes.create", "reminders.create", "apple_reminders.delete"):
         assert link.apple_action(name, {"title": "x"}) is None
     assert link.undo("not-an-id") is None and link.undo("0123456789abcdef") == {"status": "done"}
     assert sent == ["/v1/actions/undo"]
@@ -110,3 +110,57 @@ def test_the_website_routes_need_the_sign_in_and_add_through_the_link(tmp_path, 
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+REMINDER_ID = "x-apple-reminder://5C1E7B2A-0001"
+NOTE_ID = "x-coredata://ABCD/ICNote/p42"
+
+
+def synced(docs, apple):
+    """A sync of one open reminder, one done reminder, one reminder from an older sync (no id) and one note, into the documents folder."""
+    from test_apple_sources import FakeNotes, FakeReminders
+
+    from atlas_core import apple_sources
+
+    apple.reminders[REMINDER_ID] = {"list": "Home", "title": "Renew passport", "notes": "", "done": False}
+    apple.notes[NOTE_ID] = {"folder": "Travel", "title": "Trip ideas", "body": "Lisbon in May."}
+    reminders = [
+        apple_sources.Reminder("Renew passport", None, "", False, "Home", REMINDER_ID),
+        apple_sources.Reminder("Paid already", None, "", True, "Home", "x-apple-reminder://5C1E7B2A-0002"),
+        apple_sources.Reminder("Older sync", None, "", False, "Home"),
+    ]
+    notes = [apple_sources.Note("Trip ideas", "Lisbon in May.", "Travel", NOTE_ID)]
+    apple_sources.export(docs, FakeReminders(reminders), FakeNotes(notes))
+
+
+def test_the_page_lists_open_synced_reminders_and_notes_with_their_apple_ids(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    synced(docs, FakeApple())
+    assert apple_web.open_reminders(docs) == [{"id": REMINDER_ID, "title": "Renew passport", "list": "Home"}]
+    assert apple_web.synced_notes(docs) == [{"id": NOTE_ID, "title": "Travel / Trip ideas"}]
+    page = apple_web.apple_page(True, docs=docs).decode()
+    assert "Renew passport" in page and "Paid already" not in page and "Older sync" not in page and "/apple/done" in page and "/apple/append" in page
+    assert apple_web.open_reminders(tmp_path / "missing") == [] and apple_web.synced_notes(None) == []
+
+
+def test_marking_a_synced_reminder_done_and_adding_to_a_note_go_through_the_gateway_and_undo(tmp_path, core_link):
+    link, client, apple = core_link
+    apple.reminders[REMINDER_ID] = {"list": "Home", "title": "Renew passport", "notes": "", "done": False}
+    apple.notes[NOTE_ID] = {"folder": "Travel", "title": "Trip ideas", "body": "Lisbon in May."}
+    done = apple_web.change(link.apple_action, "done", {"id": REMINDER_ID})
+    assert "Reminder marked done." in done and apple.reminders[REMINDER_ID]["done"] is True
+    action_id = done.split("name='action_id' value='")[1][:16]
+    assert "Undone" in apple_web.undo(link.undo, {"action_id": action_id}) and apple.reminders[REMINDER_ID]["done"] is False
+    added = apple_web.change(link.apple_action, "append", {"id": NOTE_ID, "text": "Check the tram pass."})
+    assert "Text added to the note." in added and apple.notes[NOTE_ID]["body"] == "Lisbon in May.\nCheck the tram pass."
+    assert ("/v1/actions", "apple_reminders.complete") in client.routes and ("/v1/actions", "apple_notes.append") in client.routes
+
+
+def test_an_item_id_not_from_a_sync_or_empty_text_is_refused_before_anything_is_sent():
+    sent = []
+    run = lambda name, payload: sent.append(name)  # noqa: E731
+    assert "not in the last sync" in apple_web.change(run, "done", {"id": "calendar.send_invitation"})
+    assert "not in the last sync" in apple_web.change(run, "append", {"id": "x-coredata://a b", "text": "x"})
+    assert "Please type the text" in apple_web.change(run, "append", {"id": NOTE_ID, "text": "  "})
+    assert sent == []

@@ -27,7 +27,9 @@ ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/fetch", "/v1/tasks"})
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
-APPLE_ACTIONS = frozenset({"apple_reminders.create", "apple_notes.create"})  # APL-01: the only gateway actions the website may run
+APPLE_ACTIONS = frozenset(
+    {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}
+)  # APL-01: the only gateway actions the website may run
 ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
 SEED_BYTES = 32
 
@@ -88,8 +90,8 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
-    def apple_action(self, name: str, payload: dict[str, str]) -> dict[str, Any] | None:
-        """Run one Apple Reminders or Notes create through the Core's Action Gateway (APL-01). Only the names in APPLE_ACTIONS are sent,
+    def apple_action(self, name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Run one Apple Reminders or Notes change through the Core's Action Gateway (APL-01). Only the names in APPLE_ACTIONS are sent,
         each with a fresh idempotency key; every other action stays out of the website's reach."""
         if name not in APPLE_ACTIONS:
             return None

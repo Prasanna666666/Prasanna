@@ -22,7 +22,9 @@ SUBFOLDER = "Apple"  # written inside the documents folder; the scanner indexes 
 REMINDERS_FILE = "reminders.ics"
 NOTES_FOLDER = "notes"
 _UNIT, _RECORD = "\x1f", "\x1e"
-_NOTE_FIELDS = 3  # folder, title, body
+_NOTE_FIELDS = 4  # folder, title, body, id
+ITEM_ID = re.compile(r"x-(?:apple-reminder|coredata)://[A-Za-z0-9/_.:-]{1,160}")  # the only id shapes written into an export
+NOTE_ID_PREFIX = "Apple note id: "
 _NO_DATE_YEAR = 0x7FFFFFFF  # EventKit marks an unset year with NSDateComponentUndefined  # AppleScript output separators: a title or body cannot contain them
 
 
@@ -41,6 +43,7 @@ class Reminder:
     notes: str
     completed: bool
     list_name: str
+    item_id: str = ""  # the id the Mac driver addresses (x-apple-reminder://...); written as the calendar UID so the site can mark it done
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class Note:
     title: str
     body: str
     folder: str
+    item_id: str = ""  # the id the Mac driver addresses (x-coredata://...); written as the note file's last line so the site can add to it
 
 
 class RemindersBackend(Protocol):
@@ -67,7 +71,8 @@ def reminders_ics(items: list[Reminder]) -> bytes:
     """One VTODO per reminder: the summary, due date, notes, status and list. Written as a calendar file the document index reads per task."""
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Atlas//Apple Reminders export//EN"]
     for index, item in enumerate(items):
-        lines += ["BEGIN:VTODO", f"UID:atlas-reminder-{index}", f"SUMMARY:{_escape(item.title)}", f"CATEGORIES:{_escape(item.list_name)}"]
+        uid = item.item_id if ITEM_ID.fullmatch(item.item_id) else f"atlas-reminder-{index}"
+        lines += ["BEGIN:VTODO", f"UID:{uid}", f"SUMMARY:{_escape(item.title)}", f"CATEGORIES:{_escape(item.list_name)}"]
         if item.due:
             lines.append(f"DUE;VALUE=DATE:{item.due}")
         if item.notes:
@@ -79,7 +84,8 @@ def reminders_ics(items: list[Reminder]) -> bytes:
 
 def note_text(note: Note) -> bytes:
     """A note as plain text: its folder and title, then its body. Blank lines separate paragraphs, so each paragraph is one citable block."""
-    return f"{note.folder} / {note.title}\n\n{note.body.strip()}\n".encode()
+    tail = f"\n{NOTE_ID_PREFIX}{note.item_id}\n" if ITEM_ID.fullmatch(note.item_id) else ""
+    return f"{note.folder} / {note.title}\n\n{note.body.strip()}\n{tail}".encode()
 
 
 class _Text(html.parser.HTMLParser):
@@ -103,13 +109,14 @@ def plain(html_body: str) -> str:
 
 
 class AppleScriptNotes:
-    """Notes read through its AppleScript dictionary. Read-only: the script only reads name, body and container."""
+    """Notes read through its AppleScript dictionary. Read-only: the script only reads name, body, container and id."""
 
     SCRIPT = (
         'tell application "Notes"\n'
         'set output to ""\n'
         "repeat with n in notes\n"
-        "set output to output & (name of container of n) & (ASCII character 31) & (name of n) & (ASCII character 31) & (body of n) & (ASCII character 30)\n"
+        "set output to output & (name of container of n) & (ASCII character 31) & (name of n) & (ASCII character 31) & (body of n)"
+        " & (ASCII character 31) & (id of n) & (ASCII character 30)\n"
         "end repeat\n"
         "return output\n"
         "end tell"
@@ -128,7 +135,7 @@ class AppleScriptNotes:
         for record in filter(None, done.stdout.split(_RECORD)):
             fields = record.strip("\n").split(_UNIT)
             if len(fields) == _NOTE_FIELDS:
-                out.append(Note(fields[1], plain(fields[2]), fields[0]))
+                out.append(Note(fields[1], plain(fields[2]), fields[0], fields[3].strip()))
         return out
 
 
@@ -150,7 +157,8 @@ class EventKitReminders:
         fetched = _fetch(store, calendars)
         out = []
         for item in fetched:
-            out.append(Reminder(str(item.title() or ""), _due(item), str(item.notes() or ""), bool(item.isCompleted()), str(item.calendar().title())))
+            item_id = "x-apple-reminder://" + str(item.calendarItemIdentifier())  # the id AppleScript's Reminders uses for the same item
+            out.append(Reminder(str(item.title() or ""), _due(item), str(item.notes() or ""), bool(item.isCompleted()), str(item.calendar().title()), item_id))
         return out
 
 

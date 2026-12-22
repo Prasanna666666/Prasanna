@@ -148,3 +148,17 @@ def test_the_core_apple_sync_off_macos_reports_each_source_unavailable(tmp_path,
         assert not (world.docs / "Apple" / apple.REMINDERS_FILE).exists()
     finally:
         world.close()
+
+
+def test_the_sync_writes_each_items_apple_id_and_never_a_malformed_one(tmp_path):  # APL-01: the site marks done or adds to these
+    good = apple.Reminder("Renew passport", None, "", False, "Home", "x-apple-reminder://5C1E7B2A-0001")
+    bad = apple.Reminder("Odd id", None, "", False, "Home", "x-apple-reminder://a\r\nSUMMARY:injected")
+    text = apple.reminders_ics([good, bad]).decode()
+    assert "UID:x-apple-reminder://5C1E7B2A-0001\r\n" in text and "UID:atlas-reminder-1\r\n" in text and "injected" not in text.split("SUMMARY:Odd id")[0]
+    assert (
+        apple.note_text(apple.Note("Trip", "Lisbon.", "Travel", "x-coredata://ABCD/ICNote/p42"))
+        .decode()
+        .endswith("\nApple note id: x-coredata://ABCD/ICNote/p42\n")
+    )
+    assert "Apple note id" not in apple.note_text(apple.Note("Trip", "Lisbon.", "Travel", "not an id")).decode()
+    assert "Apple note id" not in apple.note_text(TRIP).decode()
