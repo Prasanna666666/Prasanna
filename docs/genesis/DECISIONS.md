@@ -562,3 +562,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Leak tests: exact private words refused; paraphrase gap recorded (22 Dec 2026)
 - `core/tests/test_egress.py` now checks exact private words from a passage are refused, and an unrelated control query is still sent. A reworded private fact ("cancer check") is NOT refused: the gate matches exact words only. That is recorded as a strict expected failure, not hidden. Fixing it needs a meaning-level check, which is not built.
 - Evidence: test_egress.py 85 passed, 1 xfailed.
+
+## Open decisions taken on the recommended path (22 Dec 2026)
+1. **Public search service:** keep the placeholder (DuckDuckGo) until WEB-03 is tested on the real Internet. Any other service needs an owner choice.
+2. **Rule-based Internet (no manual switch):** recommended and accepted in principle by the owner ("Ok"). Not built in this round: it changes chat routing and the Internet settings, so it is recorded as the next build, gated by the personal-term check and the exact-word tests in test_egress.py. Known gap: paraphrases are not caught.
+3. **Drafts:** keep drafts inside Atlas (MAIL-05 unchanged). Saving to Gmail needs a new Gmail draft write, not built.
+4. **Social media feed:** defer. Needs an X API key from the owner (outside input). Requirement row to be added when the key is given.
+5. **News feed:** recommended sources are official AI lab announcement pages first, then arXiv AI papers, then MIT Technology Review and Ars Technica. Real-time read needs public web (WEB-03). Stays Blocked under NEW-01 and UC-053.
+- Other open items unchanged: Gmail send needs the owner's Google client ID (PRD-4-19, MAIL-09); chat needs a signed model (CHAT-01); live Stats Guru dropped (d9b51c02).
