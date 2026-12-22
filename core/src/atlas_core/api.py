@@ -657,7 +657,12 @@ class CoreApi:
             except ValueError:
                 raise CoreError("invalid_request") from None
             validate("FetchRequest", body, "1.1")
-            return self._reply(200, port.fetch(body["query"], body.get("filters")), "FetchResult", "1.1")
+            return self._reply_under_sources(
+                port.fetch_scope(),
+                client,
+                lambda: self._reply(200, port.fetch(body["query"], body.get("filters")), "FetchResult", "1.1"),
+                changed=lambda: self._reply(200, {"state": "withheld", "results": [], "coverage": []}, "FetchResult", "1.1"),
+            )  # a source's grant changing before delivery withholds the whole answer
         if match.group(4):
             return self._mode_route(request)
         request_id = f"n-{client}-{nonce}"[-64:] if nonce else ""

@@ -122,6 +122,10 @@ class ConsentService:
         kept = self._access.retain_granted(grants)
         return {source: report for source, report in reports.items() if source in kept}
 
+    def fetch_scope(self) -> list[str]:
+        """The sources a fetch reads: every index the Core holds, so the route's delivery guard covers each of them."""
+        return sorted(self._indexes)
+
     def fetch(self, query: str, filters: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """The Core fetches: one search across every permitted source (documents, mail text, photos), with the sources and coverage named."""
         from .unified_search import unified_search

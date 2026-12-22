@@ -27,9 +27,9 @@ def unified_search(
 ) -> dict[str, Any]:
     """Search every permitted source. Results are ranked by how many query words they contain, then by time, newest first.
 
-    A source's grant is bound before it is read and checked again after the last read and before the answer is returned. A source whose grant
-    is gone or changed by then contributes no results and is reported as not searched, so a revocation during a multi-source search never leaves
-    earlier results or coverage in the answer."""
+    Every source that contributes data to the answer (its results, or its counts in coverage) is bound to the grant it was read under. After the last
+    read, all bound grants are checked in one atomic call; a source whose grant is gone or changed contributes no results and its counts are cleared.
+    """
     words = terms(query)
     filters = {k: v for k, v in dict(filters or {}).items() if v is not None}
     if not words and not filters:
@@ -44,6 +44,7 @@ def unified_search(
             continue
         stats = index.coverage()
         if filters and not isinstance(index, PhotoIndex):
+            bound[source_type] = _grant(access, source_type)
             coverage.append(
                 {"source_type": source_type, "searched": False, "reason": "filter_not_supported", "total": stats["total"], "complete": bool(stats["complete"])}
             )
@@ -61,14 +62,23 @@ def unified_search(
                 "complete": bool(stats["complete"]),
             }
         )
-    # the final check: after the last read, and at the point of delivery
-    still = {source_type for source_type in bound if access.permitted(source_type) and _grant(access, source_type) == bound[source_type]}
-    results = [hit for source_type in sorted(still) for hit in gathered[source_type]]
+    still = _still_granted(access, bound)  # the last check, atomic over every bound grant; then again at delivery by the route
+    results = [hit for source_type in sorted(still & set(gathered)) for hit in gathered[source_type]]
     for entry in coverage:
-        if entry["searched"] and entry["source_type"] not in still:
+        if entry["source_type"] not in still and (entry["searched"] or entry["total"]):
             entry.update(searched=False, reason="not_permitted", total=0, matched=0, complete=False)
     results.sort(key=lambda hit: (-hit["score"], -_time_key(hit), hit["source_id"]))
     return {"state": "ok", "results": results[:limit], "coverage": coverage}
+
+
+def _still_granted(access: Any, bound: Mapping[str, Any]) -> set[str]:
+    """The sources whose bound grant is still in force, decided together: one atomic check when the access object has one."""
+    retain = getattr(access, "retain_granted", None)
+    if callable(retain):
+        checked = {source: grant for source, grant in bound.items() if grant is not None}
+        retained = set(retain(checked)) if checked else set()
+        return {source for source in bound if source in retained or (bound[source] is None and access.permitted(source))}
+    return {source for source in bound if access.permitted(source) and _grant(access, source) == bound[source]}
 
 
 def _grant(access: Any, source_type: str) -> Any:

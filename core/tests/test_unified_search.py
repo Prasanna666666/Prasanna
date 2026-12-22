@@ -169,3 +169,37 @@ def test_a_grant_changed_during_the_search_is_not_answered(photos):
     result = unified_search("invoice", indexes={"documents": text}, access=ChangedGrant())
     assert result["results"] == []
     assert result["coverage"][0]["searched"] is False
+
+
+class AtomicRevocation:
+    """Every grant is current until the one atomic final check; that check then withdraws `revoked`. It records how often the check ran."""
+
+    def __init__(self, revoked):
+        self.revoked = set(revoked)
+        self.retain_calls = 0
+
+    def permitted(self, source_type):
+        return True
+
+    def grant_id(self, source_type):
+        return f"grant-{source_type}"
+
+    def retain_granted(self, observed):
+        self.retain_calls += 1
+        return {source for source in observed if source not in self.revoked}
+
+
+def test_a_filtered_source_that_reported_counts_loses_them_when_its_grant_is_withdrawn(photos):
+    text = TextIndex("documents", [{"evidence": {"source_id": "d1", "source_type": "documents"}, "text": "lease"}])
+    access = AtomicRevocation(revoked={"documents"})
+    result = unified_search("lease", indexes={"documents": text, "photos": photos}, access=access, filters={"min_bytes": 1})
+    documents = next(c for c in result["coverage"] if c["source_type"] == "documents")
+    assert documents == {"source_type": "documents", "searched": False, "reason": "not_permitted", "total": 0, "matched": 0, "complete": False}
+
+
+def test_the_final_grant_check_is_one_atomic_call_over_every_bound_source(photos):
+    text = TextIndex("documents", [{"evidence": {"source_id": "d1", "source_type": "documents"}, "text": "invoice"}])
+    access = AtomicRevocation(revoked={"documents"})
+    result = unified_search("invoice", indexes={"documents": text, "photos": photos}, access=access)
+    assert access.retain_calls == 1  # one check for all sources, not one per source
+    assert all(r["source_type"] != "documents" for r in result["results"])
