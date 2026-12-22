@@ -86,7 +86,7 @@ from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
 from .service import Deps, ResearchGate, TaskService
-from .source_watch import DEFAULT_CADENCE_MINUTES, EXTERNAL_PREFIX, SourceWatchers
+from .source_watch import EXTERNAL_PREFIX, SourceWatchers
 from .sports_centre import parse_query as parse_sports_query
 from .sports_centre import sports_report, sports_snapshot
 from .statement_reconcile import reconcile_statement
@@ -106,7 +106,6 @@ from .x_timeline import TimelineSession
 INDEX_SLICE = 20
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
-RESCAN_SECONDS = DEFAULT_CADENCE_MINUTES * 60  # how often a permitted source is listed again to notice changes, by default (each watcher has its own cadence)
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 
 
