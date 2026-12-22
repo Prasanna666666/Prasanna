@@ -480,3 +480,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner said "go with the recommended". Reads stay on the documents-folder sync routed through the Core's grant (`App.apple_sync()`). Apple is not made its own indexed source type yet: that needs a consent schema and grants, recorded as an open item.
 - Deleting Apple data is not offered (PRD §4.4 category 3 needs an owner decision). Writes stay create, complete, append, each with undo and no prompt.
 - The Pillow advisory ignore (GHSA-rr9w-vmjp-9cg9) is kept as recorded above; the owner has not separately approved it.
+
+## PR #8 finding 2 and the installed wheel, closed (22 Dec 2026)
+- Finding 2 (permission loss): the recommended, fail-closed behaviour is kept. A grant withdrawn during a search makes the whole result empty, marked partial. No revoked-source result and no permitted-source result is returned. The partial-answer alternative (returning the permitted source alone) is not built: it changes what the owner sees and needs an owner decision. Test: `core/tests/test_api.py::test_a_source_withdrawn_mid_search_returns_no_results_from_either_source_and_says_partial`.
+- Installed wheel (SKL-01): the skill bundle is inside the package. Built `core` as a wheel, installed it alone in a fresh venv with its runtime dependencies, and `atlas_core.mlx_runtime._answering_rules()` returned 949 characters from the installed package.
+- Apple as its own indexed source type: not built. It needs a consent schema and grants; it stays an open item.

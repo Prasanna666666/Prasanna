@@ -289,6 +289,26 @@ def test_a_grant_withdrawn_while_a_library_read_is_under_way_removes_that_source
     assert body["coverage"] == [{"source_type": "documents", "total": 0, "searched": 0, "complete": False}]
 
 
+def test_a_source_withdrawn_mid_search_returns_no_results_from_either_source_and_says_partial(tmp_path):
+    """Two sources, one grant withdrawn while the search runs: the Core fails closed (ecafa654 decision), so no result from the revoked source and none from the permitted source is returned, and the response says it is partial."""
+    world = World(tmp_path, [grant("documents"), grant("mail")])
+    for source in ("documents", "mail"):
+        world.service._d.coverage[source] = lambda: {"total": 3, "searched": 3, "complete": True}
+    h = Harness(world)
+    status, first = _library(h, ["documents", "mail"])
+    assert status == 200 and {r["source_type"] for r in first["results"]} == {"documents", "mail"}, "fixture must return both sources while both grants stand"
+
+    def withdraw_mail(source_type: str) -> None:
+        if source_type == "mail":
+            world.grants._grants[:] = [g for g in world.grants._grants if g["source_type"] != "mail"]
+
+    world.retriever.on_search = withdraw_mail
+    status, body = _library(h, ["documents", "mail"])
+    assert status == 200 and body["results"] == []
+    assert body["state"] == "partial_no_results"
+    assert all(c["complete"] is False for c in body["coverage"] if c["source_type"] == "mail")
+
+
 @pytest.mark.criterion(14)
 def test_open_streams_end_when_the_core_begins_to_close(h):
     """No handler may be following a task into a store that is about to close: after begin_shutdown a stream yields nothing further and returns."""
