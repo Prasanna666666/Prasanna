@@ -761,3 +761,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## R5 review: occasion eligibility requires the commitment category (22 Dec 2026)
 - An occasion record must be a commitment (category) with owner provenance; the same topic under another category is not an occasion, so the list, the draft and the close routes agree. Regression: test_a_draft_is_refused_for_an_occasion_shaped_memory_that_is_not_a_commitment.
 - Not built here (remaining UC-024): a durable draft link to the commitment, signed retrieval, edit and delete of drafts, and a structured reschedule or held-record repair.
+
+## Closure register for the independent review (22 Dec 2026)
+- Added docs/genesis/CLOSURE_REGISTER.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every one of the 225 rows is listed with its register status, evidence, code links and acceptance `not accepted`.
+- Acceptance is not set by any script or by this session. Under CLAUDE.md the owner and the independent reviewer hold the verdicts and sign-off. Accepted count: 0.
+- The reviewer's R5 split (132 gaps, 54 partial, 22 blocked, 0 accepted) is recorded as the reviewer's classification and is not used as a register status.
