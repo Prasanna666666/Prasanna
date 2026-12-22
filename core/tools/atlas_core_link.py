@@ -24,7 +24,7 @@ FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/conse
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
-POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run"})
+POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/fetch"})
 SEED_BYTES = 32
 
 

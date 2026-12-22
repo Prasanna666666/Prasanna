@@ -30,11 +30,11 @@ import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
-import atlas_library_web as library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_search_web as search_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
 from atlas_index import (  # noqa: E402
@@ -468,9 +468,9 @@ class Handler(BaseHTTPRequestHandler):
         added = query.get("added", [""])[0]
         notice = f"Added {safe_name(added) or 'your document'}." if added else ""
         core_html = None
-        if text and self.site.core_post is not None:  # the Core searches the documents it was given; the local folder is the fallback
-            reply = library_web.search(self.site.core_post, text)
-            core_html = library_web.render(text, reply) if reply is not None else None
+        if text and self.site.core_post is not None:  # the Core fetches across every permitted source; the local folder is the fallback
+            reply = self.site.core_post("/v1/fetch", {"query": text})
+            core_html = search_web.results_html(text, reply) if reply is not None else None
         local = self.site.search(text) if text and core_html is None else None
         self._send(200, render(self.site, text, local, notice, core_html))
 
