@@ -605,3 +605,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Added `PRIVATE_TOPICS` in `egress.py`: fixed word lists for health and money. A public query that uses a word of a topic the private context touches is refused (`private_content_in_request`). Tests: test_egress.py (three paraphrase cases now refused; unrelated queries still sent). 126 related tests passed.
 - Known gap: a fixed list only covers the words written in it. A synonym not on the list still passes. A meaning-level check needs a local model judge or embeddings, which depend on the model setup (blocked). The list is a floor, not the final check.
 - The earlier strict known-gap marker was removed because the case now passes.
+
+## Paraphrase layer reverted (22 Dec 2026)
+- Owner: no hardcoded word lists in the app. The fixed PRIVATE_TOPICS lists were removed from egress.py and test_egress.py. The reworded-fact gap is back to a strict known failure (xfail) in test_egress.py.
+- Non-hardcoded options, not built: a meaning-level judge using the local model (blocked on the signed model), or embeddings (also needs a model). Both need the model setup first.
