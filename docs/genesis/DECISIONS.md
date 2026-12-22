@@ -724,3 +724,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Capped coverage and malformed lookup sources: already fixed in ecafa65; the end-to-end capped test (test_ask_workforce.py) covers the service path.
 - Permission loss (review item 2): NOT changed. The recorded decision (refuse the whole answer after a withdrawal, fail closed) conflicts with the review's requested partial answer. Partial answers would mean reading or disclosing around a withdrawn grant. Owner decision needed before any change.
 - Sandbox threads (3 unresolved, sandbox.py): NOT changed in this batch; release-blocking least-privilege work.
+
+## macOS sandbox fails closed by default (22 Dec 2026)
+- Owner: fix the sandbox threads by failing closed. On macOS the default worker launch (`sandbox.launch_prefix`) and the document worker launch (`sandbox.document_launch_prefix`) now refuse to start with `macos_profile_not_verified` / `macos_document_profile_not_verified`. The allow-by-default profiles are no longer launched.
+- Consequence on a Mac: the model worker reports unavailable and the document worker cannot extract text, so chat answers and document search do not work there until a least-privilege profile is verified on a Mac. The opt-in strict candidate profiles are unchanged.
+- The three PR #8 sandbox threads (4659049555, 4692206149, 5005374563) stay open: this is a fail-closed mitigation, not the verified least-privilege profile the threads require (F-11 remains release-blocking).
+- Evidence: test_isolated (updated plus a new fail-closed test), test_document_worker, test_document_worker_deferral, and the worker and release tests: 98 passed, 6 skipped; mypy src: no issues in 174 files.

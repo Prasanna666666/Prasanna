@@ -253,8 +253,8 @@ def test_the_filter_program_fails_closed_on_an_unknown_architecture_and_names_th
 def test_the_macos_launch_prefix_denies_network_and_says_where_it_is_verified(monkeypatch):
     monkeypatch.setattr("atlas_core.sandbox.sys.platform", "darwin")
     monkeypatch.setattr("atlas_core.sandbox.os.access", lambda *a: True)
-    prefix = sandbox.launch_prefix()
-    assert prefix[0] == "/usr/bin/sandbox-exec" and "(deny network*)" in prefix[2] and "(deny file-write*)" in prefix[2] and "(deny file-read-data" in prefix[2]
+    with pytest.raises(sandbox.SandboxUnavailable, match="macos_profile_not_verified"):  # fail closed (22 Dec 2026): the default profile is never launched
+        sandbox.launch_prefix()
     assert "hosted macOS CI is not a gate" in (sandbox.__doc__ or "")  # audit finding 9 (21 Dec): the docstring no longer cites hosted macOS CI as proof
 
 
@@ -738,3 +738,15 @@ def test_mlx_candidate_cannot_retry_with_the_broader_profile(monkeypatch, tmp_pa
     assert commands[0][0] == sandbox_exec
     assert "(deny default)" in commands[0][2]
     assert "(allow default)" not in commands[0][2]
+
+
+def test_on_macos_the_default_worker_and_document_launch_fail_closed(monkeypatch):
+    """PR #8 sandbox threads (owner decision, 22 Dec 2026): the allow-by-default macOS profiles are refused until a least-privilege profile is verified on a Mac."""
+    from atlas_core import sandbox
+
+    monkeypatch.setattr(sandbox.sys, "platform", "darwin")
+    monkeypatch.setattr(sandbox.os, "access", lambda path, mode: True)
+    with pytest.raises(sandbox.SandboxUnavailable, match="macos_profile_not_verified"):
+        sandbox.launch_prefix()
+    with pytest.raises(sandbox.SandboxUnavailable, match="macos_document_profile_not_verified"):
+        sandbox.document_launch_prefix([], [], sys.executable)

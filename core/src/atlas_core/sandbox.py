@@ -277,7 +277,8 @@ def document_launch_prefix(read_roots: Sequence[str], read_files: Sequence[str],
         exe = "/usr/bin/sandbox-exec"
         if not os.access(exe, os.X_OK):
             raise SandboxUnavailable("sandbox-exec")
-        return [exe, "-p", mac_document_profile(read_roots, read_files, python)]
+        # Fail closed (owner decision, 22 Dec 2026): the document worker also uses an allow-by-default profile; refused until verified on a Mac.
+        raise SandboxUnavailable("macos_document_profile_not_verified")
     return launch_prefix()
 
 
@@ -369,7 +370,9 @@ def launch_prefix(
             if owner_scope is None:
                 raise SandboxUnavailable("unbounded_cpu_worker_scope")
             return [exe, "-p", mac_cpu_candidate_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python or sys.executable)]
-        return [exe, "-p", mac_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python)]
+        # Fail closed (owner decision, 22 Dec 2026): the allow-by-default profile is not an accepted isolation boundary (PR #8 sandbox threads).
+        # The worker is refused until a least-privilege profile is verified on a Mac; the strict candidates above stay opt-in.
+        raise SandboxUnavailable("macos_profile_not_verified")
     if strict_mlx_candidate:
         raise SandboxUnavailable("strict_mlx_candidate_requires_macos")
     if strict_cpu_candidate:
