@@ -514,3 +514,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner chose the complete option. The plan no longer narrows the sources: every permitted source is searched, and the plan only supplies a query for each. A source the plan leaves out is searched with the owner's question. The earlier source-picking decision above is superseded.
 - Reason: a narrowed search can miss a source and give an answer that looks complete. The AI's job is the queries, the reading and the answer; the Core's permission checks are unchanged.
 - Evidence: `core/tests/test_chat_plan.py`, `core/tests/test_planner.py`, `test_workforce_partial`, `test_ask_workforce`, `test_skill_loop`, `test_capped_service`, `test_api`: 78 passed. `ruff check` passes.
+
+## Owner approval: approve all, fix partial (22 Dec 2026)
+- Owner said "approve all". Approved as recorded: the Pillow CI waiver (`GHSA-rr9w-vmjp-9cg9`), and fail-closed handling of a source revoked mid-question (no partial answer).
+- "Fix partial": there are no Partly built rows (0). CHAT-01 and SKL-01 are Blocked on the owner's installed model, so nothing buildable remains for them.
+- Permission re-checks after the reads stay in code. They guard against grants changing during a question, which a model cannot see.
