@@ -676,3 +676,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Internet switch kept (22 Dec 2026)
 - Owner: keep the Internet on/off switch on the home page. It stays off by default and public searches run only when it is on and `ATLAS_SEARCH_TEMPLATE` is set. No code change.
 - The "Search and memory" rows (SRC-, UC-0xx) are unchanged; the chat's retrieval from your files is still needed to answer.
+
+## Separate photo folder (22 Dec 2026)
+- Owner: photos are 500 GB in their own folders on an external drive; documents are in iCloud. One folder cannot hold both. Symbolic links are refused by the app on purpose, so they are not a workaround.
+- Added an optional photo folder: `--photos` on the website, and an optional prompt in `scripts/start_atlas.command` (saved in `~/.atlas_photos_folder`; blank means the documents folder). The launcher passes the path as a quoted argument so folder names with spaces work.
+- Photo listing, scan, thumbnails and labels read the photo folder; documents and uploads keep the documents folder.
+- Evidence: website and index tests 95 passed, 1 skipped (test_atlas_index includes a separate-folder test and a default test); launcher tests 7 passed.

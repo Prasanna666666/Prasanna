@@ -87,8 +87,9 @@ def safe_name(raw: str) -> str | None:
 class Site:
     """The owner's document folder. Search reads the files each time (no index, no cache), so the folder is the only state."""
 
-    def __init__(self, docs: Path, save_topics: bool = True) -> None:
+    def __init__(self, docs: Path, save_topics: bool = True, photos: Path | None = None) -> None:
         self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
+        self.photos = photos or docs  # the photo folder (may hold sub-folders); the documents folder when none is given
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
@@ -119,7 +120,7 @@ def label_text(photo, labels: dict) -> str:
 
 def _all_photos(site) -> list:
     with site.lock:
-        return photo_search(site.docs).photos
+        return photo_search(site.photos).photos
 
 
 def read_form(handler) -> dict:
@@ -162,7 +163,7 @@ def render_index(site, notice: str = "") -> bytes:
         else "<form method='post' action='/photos/scan'><button type='submit'>Scan all photos</button></form>"
     )
     photos = _all_photos(site)
-    records = build_records(site.docs, photos)
+    records = build_records(site.photos, photos)
     counts = summarize(records, photos, job["unreadable"], job["skipped"])
     proposals = propose_albums(photos, records)
     if not records:
@@ -217,7 +218,7 @@ def render_index(site, notice: str = "") -> bytes:
 
 def thumb_response(site, query: dict) -> tuple[int, bytes, str]:
     try:
-        return 200, photo_thumbnail(site.docs, query.get("f", [""])[0]), "image/jpeg"
+        return 200, photo_thumbnail(site.photos, query.get("f", [""])[0]), "image/jpeg"
     except (ValueError, OSError):
         return 404, b"Not found", "text/plain"
 
@@ -464,14 +465,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
 
         if path == "/photos/scan":
-            started = start_scan(self.site.docs, self.site.scan, use_clip=self.site.save_topics)
+            started = start_scan(self.site.photos, self.site.scan, use_clip=self.site.save_topics)
             return back("Scan started. It saves as it goes and can be stopped." if started else "A scan is already running.")
         if path == "/photos/stop":
             self.site.scan.stop_requested.set()
             return back("Stopping after the current chunk. Finished work is kept.")
         try:
             form = read_form(self)
-            change_label(self.site.docs, form.get("file", ""), form.get("label", ""), add=form.get("action") == "add")
+            change_label(self.site.photos, form.get("file", ""), form.get("label", ""), add=form.get("action") == "add")
         except (LabelError, ValueError) as error:
             return back(str(error))
         back("Label saved." if form.get("action") == "add" else "Label removed.")
@@ -495,12 +496,16 @@ def main() -> int:
     parser.add_argument("--records", help="the folder of exported Health and Finance files (plain-records, from scripts/export_local_records.py)")
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
+    parser.add_argument("--photos", help="the photo folder, which may hold sub-folders (default: the documents folder)")
     options = parser.parse_args()
     if bool(options.core_socket) != bool(options.core_key):
         parser.error("--core-socket and --core-key go together")
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
-    site = Site(docs, save_topics=not options.no_index)
+    photos = Path(options.photos).resolve() if options.photos else None
+    if photos is not None:
+        photos.mkdir(parents=True, exist_ok=True)
+    site = Site(docs, save_topics=not options.no_index, photos=photos)
     site.speech = _mac_speech()
     site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch()))
     try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off

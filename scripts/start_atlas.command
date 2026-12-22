@@ -45,9 +45,19 @@ else
   if [ -z "$DOCS" ]; then echo "No folder given."; read -r -p "Press Return to close."; exit 1; fi
   printf '%s' "$DOCS" > "$SAVED"
 fi
+PHOTOS_SAVED="$HOME/.atlas_photos_folder"
+if [ -f "$PHOTOS_SAVED" ]; then
+  PHOTOS="$(cat "$PHOTOS_SAVED")"
+else
+  read -r -p "Photo folder (drag it here, or press Return to use the documents folder): " PHOTOS
+  PHOTOS="${PHOTOS%\"}"; PHOTOS="${PHOTOS#\"}"; PHOTOS="${PHOTOS%"${PHOTOS##*[! ]}"}"; PHOTOS="${PHOTOS#"${PHOTOS%%[! ]*}"}"
+  if [ -n "$PHOTOS" ]; then printf '%s' "$PHOTOS" > "$PHOTOS_SAVED"; fi
+fi
+PHOTO_ARGS=()
+if [ -n "$PHOTOS" ]; then PHOTO_ARGS=(--photos "$PHOTOS"); echo "Using photo folder: $PHOTOS"; fi
 echo "Using folder: $DOCS"
 echo "Starting Atlas. Open the link it prints once. Close this window to stop."
 RECORDS_ARG=""
 if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARG="--records $ATLAS_RECORDS_DIR"; fi
 CORE_DATA="$HOME/Library/Application Support/Atlas/Core"
-"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" $RECORDS_ARG
+"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" $RECORDS_ARG

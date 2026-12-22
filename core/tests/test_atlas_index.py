@@ -159,7 +159,7 @@ def test_summary_and_proposals_come_from_the_saved_records(folder):
 
 def test_the_library_page_shows_status_counts_and_proposals(folder):
     job = job_run(folder)
-    site = SimpleNamespace(docs=folder, scan=job, lock=__import__("threading").Lock(), save_topics=False)
+    site = SimpleNamespace(docs=folder, photos=folder, scan=job, lock=__import__("threading").Lock(), save_topics=False)
     body = render_index(site).decode()
     assert "Scan: done" in body and "3 of 3 photos checked" in body
     assert "Proposals only" in body and "Stop scan" not in body and "Scan all photos" in body
@@ -189,3 +189,26 @@ def test_a_scan_with_the_picture_model_saves_the_visual_data_too(folder):
     again.begin()
     run_scan(folder, again, use_clip=True)
     assert again.computed == 0 and again.reused == 3
+
+
+def test_a_separate_photo_folder_is_the_one_scanned_and_listed(tmp_path):
+    # Owner decision (22 Dec 2026): photos can sit in their own folder (e.g. an external drive), separate from the documents folder.
+    from atlas_web import Site, _all_photos
+    from PIL import Image
+
+    documents = tmp_path / "documents"
+    photos = tmp_path / "photos"
+    (photos / "2019" / "beach").mkdir(parents=True)
+    documents.mkdir()
+    Image.new("RGB", (16, 16), (200, 0, 0)).save(photos / "2019" / "beach" / "shell.jpg", "JPEG")
+    site = Site(documents, save_topics=False, photos=photos)
+    assert site.photos == photos and site.docs == documents
+    assert [p.file for p in _all_photos(site)] == ["2019/beach/shell.jpg"]
+
+
+def test_without_a_photo_folder_the_documents_folder_is_used(tmp_path):
+    from atlas_web import Site
+
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    assert Site(documents, save_topics=False).photos == documents
