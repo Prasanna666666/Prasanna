@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from atlas_shell import SECTIONS, close_shell, empty_state, open_shell
+from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_style import SECTION_ACCENTS
 
@@ -128,48 +128,23 @@ def _row(name: str) -> str:
     return f"<tr><td><span class='kind'>{_e(kind)}</span></td><td>{_e(name)}</td><td><a href='/'>Find in Documents</a></td></tr>"
 
 
-def home_page(site: Any, notice: str = "") -> bytes:
-    docs, files = site.docs, site.files()
-    cards = "".join(
-        _card(key, label, path, icon, wide=(key in ("search", "travel"))) for key, label, path, icon in SECTIONS if key not in ("home", "search")
-    )  # the chat box above is the one way in; no separate search section
-    recent_items = recent(docs, files)
-    rows = "".join(_row(name) for name in recent_items)
+def home_page(site: Any, notice: str = "", core_html: str | None = None) -> bytes:
+    """The home page is the chat and nothing else: the question box, the answer, and (only when the Core is connected) the one indexing action."""
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     index_button = (
         "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>" if getattr(site, "core_link", None) is not None else ""
     )  # one indexing action for the whole app: only when the Core is connected
+    answer = core_html or ""
     page = (
         "<div class='home'><section class='hero'>"
-        "<svg class='hero-art' viewBox='0 0 480 420' aria-hidden='true' focusable='false'>"
-        "<defs><linearGradient id='g1' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#8f9bff'/><stop offset='1' stop-color='#3f4fd6'/></linearGradient>"
-        "<linearGradient id='g2' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#5eead4'/><stop offset='1' stop-color='#0f766e'/></linearGradient>"
-        "<linearGradient id='g3' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#f9a8d4'/><stop offset='1' stop-color='#be185d'/></linearGradient></defs>"
-        "<rect x='40' y='70' width='300' height='210' rx='28' fill='url(#g1)' opacity='.92' transform='rotate(-8 190 175)'/>"
-        "<rect x='150' y='120' width='290' height='200' rx='28' fill='url(#g2)' opacity='.85' transform='rotate(6 295 220)'/>"
-        "<rect x='100' y='230' width='270' height='150' rx='26' fill='url(#g3)' opacity='.8' transform='rotate(-3 235 305)'/>"
-        "<circle cx='400' cy='60' r='34' fill='#fde68a' opacity='.75'/><circle cx='70' cy='360' r='18' fill='#c4b5fd' opacity='.9'/>"
-        "<path d='M60 150 Q 160 90 260 150 T 460 150' stroke='#f6f7fb' stroke-opacity='.35' stroke-width='2' fill='none'/></svg>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
-        "<h1 class='rise d2'>Everything you keep, <em>in one place.</em></h1>"
-        "<p class='lede rise d3'>Ask a question about your documents, mail, photos, health, money and trips. Nothing leaves this computer. <a href='/apple' style='color:inherit;text-decoration:underline'>Add a reminder or a note</a>.</p>"
+        "<h1 class='rise d2'>Ask about <em>your files.</em></h1>"
+        "<p class='lede rise d3'>Nothing leaves this computer.</p>"
         "<form class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
-        f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
         "<input type='text' name='q' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
-        f"{alert}{index_button}"
-        f"<ul class='facts'><li><b>{len(files)}</b><span>documents in your folder</span></li>"
-        f"<li><b>{len(recent_items)}</b><span>recently added</span></li>"
-        "<li><b>Local</b><span>no outside model, no cloud</span></li></ul></section>"
-        "<section class='block'><div class='head'><h2>Sections</h2><span>Pick where to go</span></div>"
-        f"<ul class='bento'>{cards}</ul></section>"
-        "<section class='block'><div class='head'><h2>Recently added</h2><span>Your newest documents</span></div>"
-        + (
-            f"<table class='table'><thead><tr><th>Type</th><th>Name</th><th></th></tr></thead><tbody>{rows}</tbody></table>"
-            if rows
-            else empty_state("Nothing added yet", "Add a document from Documents and it will show here.", "/", "Go to Documents")
-        )
-        + "</section></div>"
+        f"{alert}{answer}{index_button}"
+        "</section></div>"
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

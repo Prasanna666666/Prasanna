@@ -20,13 +20,12 @@ class _Site:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file())
 
 
-def test_home_links_to_the_six_screens_and_no_spaces_or_tasks(tmp_path):
+def test_home_is_the_chat_only_with_no_sections_documents_or_spaces(tmp_path):
     (tmp_path / "boiler.txt").write_text("synthetic", encoding="utf-8")
     page = atlas_home_web.home_page(_Site(tmp_path)).decode()
-    for href in ("href='/'", "href='/photos'", "href='/health'", "href='/finance'", "href='/travel'", "href='/mail'"):
-        assert href in page
-    assert "Spaces" not in page and "/tasks" not in page and "/spaces" not in page
-    assert "boiler.txt" in page and "documents in your folder" in page
+    assert "action='/chat'" in page and "name='q'" in page
+    for gone in ("Recently added", "boiler.txt", "documents in your folder", "Spaces", "/tasks", "/spaces"):
+        assert gone not in page, gone
 
 
 def test_the_spaces_and_tasks_routes_are_gone(tmp_path):

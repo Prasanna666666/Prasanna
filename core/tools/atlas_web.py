@@ -60,7 +60,6 @@ from atlas_photos import events as photo_events  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 from atlas_query import MAX_QUERY_CHARS, QueryError, matches  # noqa: E402
-from atlas_search import search as folder_search  # noqa: E402
 
 from atlas_core.macos import KeychainError  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
@@ -77,10 +76,13 @@ FONT_FILES = {
     "/static/fonts/fraunces-latin-wght.woff2": ROOT / "tools" / "static" / "fonts" / "fraunces-latin-wght.woff2",
 }
 MAX_UPLOAD = 20 * 1024 * 1024
-MAX_SHOWN_HITS = 200  # the page shows at most this many matching lines; the total is always stated
 ALLOWED = {".txt", ".md", ".pdf", ".docx"}
 COOKIE = "atlas_token"
 PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try again, or restart Atlas if it keeps happening."
+
+
+MAX_FORM_BYTES = 4096
+PROPOSAL_PREVIEW = 8
 
 
 def safe_name(raw: str) -> str | None:
@@ -112,62 +114,8 @@ class Site:
     def files(self) -> list[str]:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
 
-    def search(self, query: str):
-        with self.lock:
-            return folder_search(self.docs, query)
-
     def close(self) -> None:
         return
-
-
-def render_results(query: str, result) -> str:
-    if result.state == "refused":
-        return f"<h2>Results for “{html.escape(query)}”</h2><p role='alert'><strong>Search not run:</strong> {html.escape(result.reason)}</p>"
-    shown = result.hits[:MAX_SHOWN_HITS]
-    items = (
-        "".join(
-            f"<li><strong>{html.escape(h.file)}</strong>, {html.escape(h.where)} {html.escape(str(h.line))}<br>{html.escape(h.excerpt)}</li>" for h in shown
-        )
-        or "<li>No matches.</li>"
-    )
-    if len(result.hits) > MAX_SHOWN_HITS:
-        items += f"<li><em>Showing the first {MAX_SHOWN_HITS} of {len(result.hits)} matching lines. Add words or use quotes to narrow the search.</em></li>"
-    notes = ""
-    if result.unreadable:
-        notes += "<p><small>Could not read as text: " + html.escape(", ".join(result.unreadable)) + "</small></p>"
-    if result.skipped:
-        notes += "<p><small>Too large, skipped: " + html.escape(", ".join(result.skipped)) + "</small></p>"
-    return f"<h2>Results for “{html.escape(query)}”</h2>{notes}<ul>{items}</ul>"
-
-
-def render(site: Site, query: str, result: dict | None, notice: str, core_html: str | None = None) -> bytes:
-    files = "".join(f"<li class='card'>{html.escape(n)}</li>" for n in site.files()) or "<li class='empty'>No documents yet. Add one below.</li>"
-    shown = core_html if core_html is not None else (render_results(query, result) if result is not None else "")
-    banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""
-    page = (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas</title><style>"
-        + _CSS
-        + "</style></head><body>"
-        + open_shell("search")
-        + "<h1>Search</h1><p class='lead'>Find the passages in your own documents, with where each one is. No AI model is used.</p>"
-        f"{banner}<search><form method='get' action='/' role='search'><input type='search' name='q' value='{html.escape(query)}' aria-label='Search your documents' autofocus>"
-        " <button type='submit'>Search</button></form></search>"
-        f"{shown}<h2>Your documents</h2><ul class='list'>{files}</ul>"
-        "<h2>Add a document</h2><div class='card'><p><small>Text, Markdown, PDF or Word, up to 20 MB.</small></p>"
-        "<input type='file' id='f' accept='.txt,.md,.pdf,.docx' aria-label='Choose a document'> <button id='u'>Add</button> <span id='s' role='status'></span></div>"
-        "<script>document.getElementById('u').onclick=async()=>{const f=document.getElementById('f').files[0],s=document.getElementById('s');"
-        "if(!f){s.textContent='Choose a file first.';return}s.textContent='Adding...';"
-        "const r=await fetch('/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});"
-        "if(r.ok){location.href='/?added='+encodeURIComponent(f.name)}else{s.textContent='Could not add it: '+(await r.text())}};</script>"
-        + close_shell()
-        + "</body></html>"
-    )
-    return page.encode()
-
-
-MAX_FORM_BYTES = 4096
-PROPOSAL_PREVIEW = 8
 
 
 def label_text(photo, labels: dict) -> str:
@@ -408,8 +356,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The question is too large or not valid.", "text/plain")
         task_id = chat_web.start(self.site.core_link, str(form.get("q", "")))
         if task_id is None:
-            return self._send(303, b"", "text/plain", {"Location": "/?" + urlencode({"notice": "The Core did not take the question."})})
-        self._send(303, b"", "text/plain", {"Location": "/?" + urlencode({"task": task_id})})
+            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
     def _index_run_post(self) -> None:
         link = self.site.core_link
@@ -471,7 +419,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/health", "/finance", "/travel"):
             return self._send(200, self._domain_page(parts.path))
         if parts.path == "/home":
-            return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200]))
+            core_html = None
+            task_id = query.get("task", [""])[0]
+            if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
+                core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
+            return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html))
         if parts.path == "/mail":
             return self._send(200, mail_web.search_page(self.site.mail, query))
         if parts.path == "/mail/connect":
@@ -494,15 +446,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, consent_web.page(state, link is not None, notice).encode())
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
-        text = query.get("q", [""])[0].strip()[:300]
-        added = query.get("added", [""])[0]
-        notice = f"Added {safe_name(added) or 'your document'}." if added else ""
-        core_html = None
-        task_id = query.get("task", [""])[0]
-        if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
-            core_html = chat_web.block(self.site.core_link, task_id, page="/?task=" + task_id)
-        local = self.site.search(text) if text and core_html is None else None
-        self._send(200, render(self.site, text, local, notice, core_html))
+        return self._send(
+            303, b"", "text/plain", {"Location": "/home" + ("?" + parts.query if parts.query else "")}
+        )  # no document search page: the chat is the home page
 
     def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():

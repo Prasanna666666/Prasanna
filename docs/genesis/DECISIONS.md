@@ -538,3 +538,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Separate search section removed from the home page (22 Dec 2026)
 - Owner said no separate search box is needed. The home page's chat box is the one way in; the Search card in the Sections grid is removed. The search page itself stays reachable by its address. Evidence: 23 website tests passed (`test_home_web`, `test_consent_web`, `test_atlas_web_fonts`).
+
+## Document search page removed; the home page is the chat only (22 Dec 2026)
+- Owner: remove the search page entirely; the home page has only the chat. The landing address (`/`) now redirects to `/home`. The document search code (`render`, `render_results`, `Site.search`, the page limit) is deleted from `core/tools/atlas_web.py`. The search index helper stays, because the scale tests use it.
+- The side navigation (Photos, Mail, Health, Finance, Travel) is kept on every page; it is how those screens are reached. Only the search content is removed.
+- Tests updated: the home test checks the chat only; the failure tests inject the failure on the home page; the two search-page tests are removed.
+- Evidence: 49 passed, 1 skipped across the home, consent, fonts, web, failures and library web tests. Lint and format pass. Doc gate hashes recorded below.
