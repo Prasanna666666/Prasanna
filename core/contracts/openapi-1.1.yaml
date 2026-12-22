@@ -1746,61 +1746,6 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
-  /v1/interests/sports-schedule/preview:
-    post:
-      operationId: sportsSchedulePreview
-      summary: Preview owner-selected dated sports fixtures without fetching links, inferring results, or saving a schedule.
-      x-atlas-status: served by the Core for an authenticated owner (API 1.1 additive)
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [version, checked_at, fixtures]
-      responses:
-        '200':
-          description: Sorted fixtures, supplied timestamps, and explicit snapshot status
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/SportsSchedulePreview
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/interests/cricket-history:
-    post:
-      operationId: cricketHistory
-      summary: Owner-only local query over a sourced historical men's Test snapshot. Returns its bounds, not a live result.
-      x-atlas-status: served by the Core from the bounded historical snapshot (API 1.1 additive)
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/CricketHistoryRequest
-      responses:
-        '200':
-          description: The bounded historical answer, or no supported result
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/CricketHistoryResponse
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
   /v1/shopping/purchase-preview:
     post:
       operationId: previewShoppingPurchase
@@ -1827,62 +1772,6 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/interests/test-stats:
-    post:
-      operationId: queryCricketStats
-      summary: Owner-only Test result counts and bounded match lists using the selected local snapshot, not a live feed.
-      x-atlas-status: served by the Core from the bounded historical snapshot (API 1.1 additive)
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/CricketHistoryRequest
-      responses:
-        '200':
-          description: Snapshot-only result or a specific reason there is no count
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/CricketStatsResponse
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/interests/test-stats/import:
-    post:
-      operationId: importCricketArchive
-      summary: Replace the private historical Test results only after validating an owner-selected local Cricsheet archive.
-      x-atlas-status: served by the Core for the owner; no download, live feed or remote transfer
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/CricketImportRequest
-      responses:
-        '200':
-          description: The validated local matches and dates actually imported
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/CricketImportResult
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/tasks/{task_id}/found:
     get:
@@ -4232,35 +4121,6 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/TravelWorkflowResult
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '404':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/interests/sports-centre:
-    post:
-      operationId: connectedSportsCentre
-      summary: Answer a supported local sports question against one explicitly linked read-only feed or an explicitly selected offline snapshot.
-      x-atlas-status: served by the Core for an enrolled owner client; API 1.1
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/SportsCentreRequest
-      responses:
-        '200':
-          description: The selected source reports facts with timestamp and coverage, or the exact unavailable state.
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/SportsCentreResult
         '400':
           $ref: '#/components/responses/ErrorVersioned'
         '401':

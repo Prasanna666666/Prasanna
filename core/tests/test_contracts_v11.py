@@ -561,18 +561,6 @@ ALLOWED_FREE_TEXT = {
     "ConnectedWorkProjects/properties/projects/items/properties/blocker",
     "PreparationWorkflowRequest/properties/title",  # explicit owner local record title, not logged or echoed
     "PreparationWorkflowRequest/properties/note",  # explicit owner local note, not logged or echoed
-    "SportsCentreRequest/properties/question",
-    "SportsCentreSource/properties/publisher",
-    "SportsCentreMatch/properties/competition",
-    "SportsCentreMatch/properties/home",
-    "SportsCentreMatch/properties/away",
-    "SportsCentreMatch/properties/score_context/oneOf/0",
-    "SportsCentreStanding/properties/competition",
-    "SportsCentreStanding/properties/team",
-    "SportsCentreStat/properties/competition",
-    "SportsCentreStat/properties/subject",
-    "SportsCentreComparison/properties/first_team",
-    "SportsCentreComparison/properties/second_team",
     "TravelWorkflowCalendar/properties/title",
     "TripPackingImportRequest/properties/place",  # private trip selector, never echoed
     "TripPackingImportRequest/properties/key",  # signed local owner-only request, write-only and never logged or stored
@@ -591,10 +579,6 @@ ALLOWED_FREE_TEXT = {
     "FinanceSummary/properties/recurring_charges/items/properties/merchant",  # private, signed owner read only
     "OwnerWellnessPlan/properties/meals",  # private, bounded owner text, not logged or indexed
     "OwnerWellnessPlan/properties/fitness",
-    # Bounded place labels from the owner's chosen local snapshot; only on the signed owner read.
-    "CricketStatsResponse/oneOf/1/properties/series/properties/label",
-    "CricketStatsResponse/oneOf/2/properties/rows/items/properties/venue",
-    "CricketStatsResponse/oneOf/2/properties/rows/items/properties/city",
     "TravelWorkflowOffer/properties/itinerary",  # exact selected vendor offer display, never in logs
     "MemorySourcePreview/properties/text",  # exact bounded owner-only source passage
     "PassageText/properties/text",
@@ -744,10 +728,6 @@ NEW_PATHS = {
     "/v1/index/unreadable/{file_id}",
     "/v1/tasks/{task_id}/citations/{index}",
     "/v1/compute",
-    "/v1/interests/cricket-history",
-    "/v1/interests/sports-schedule/preview",
-    "/v1/interests/test-stats",
-    "/v1/interests/test-stats/import",
     "/v1/shopping/purchase-preview",
     "/v1/finance/portfolio/preview",
     "/v1/finance/statement-reconcile",
@@ -805,7 +785,6 @@ NEW_PATHS = {
     "/v1/actions/pending/review",
     "/v1/actions/decisions",
     "/v1/investments/connected",
-    "/v1/interests/sports-centre",
     "/v1/actions/policy",
     "/v1/sync",
     "/v1/devices",

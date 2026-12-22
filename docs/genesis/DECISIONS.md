@@ -647,3 +647,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Content word lists (41 hits in the audit report): not moved in this step. Needs a line-by-line review first; open item.
 - Evidence: `tests/test_architecture.py`, `test_api_v11.py`, `test_contracts_v11.py` 277 passed; `test_egress.py`, `test_research.py`, `test_research_boundary.py`, `test_web_task.py`, `test_model_guardrails.py`, `test_web.py`, `test_standalone_research.py`, `test_research_settings_module.py` 155 passed, 1 skipped, 1 xfailed; `requirements_status --check`, `code_map --check`, `doc_gate --check` exit 0.
 - Full core suite (22 Dec 2026, second run after the fixtures): 4347 passed, 14 skipped, 1 xfailed; first run had 6 failures, one (test_explicit_sensitive_scope) did not repeat.
+
+## Cricket and sports removed from the 1.1 contract (22 Dec 2026)
+- The 1.1 additions for the dropped cricket and sports routes are removed: five paths from `openapi-1.1.yaml`, 13 definitions from both 1.1 schema files, and their names from the delta's `x-additions`. The 1.1 document is still exactly the merge of 1.0 and the delta (tests pass).
+- These were 1.1 additions, not 1.0 paths, so no published 1.0 contract changes. Decision: this is a 1.1 change made before 1.1 is released to any client; no version bump.
+- `core/docs/TEST_CRICKET_STATS.md` removed with the feature.
+- Evidence: `test_contracts_v11.py`, `test_api_v11.py`, `test_architecture.py`: 277 passed.
