@@ -15,6 +15,7 @@ SECTIONS = (
     ("health", "Health", "/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
     ("finance", "Finance", "/finance", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
     ("travel", "Travel", "/travel", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"),
+    ("settings", "Settings", "/settings", "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3m0 14v3M2 12h3m14 0h3"),
 )
 PALETTE_ITEMS = tuple((label, path) for _key, label, path, _icon in SECTIONS)
 

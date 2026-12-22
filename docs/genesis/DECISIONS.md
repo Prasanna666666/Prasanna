@@ -693,3 +693,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The launcher no longer asks for folders. Until the folders are saved it uses `~/Atlas` (created, empty) and opens the Folders page on start.
 - Photo index: saved photo data lives in `.atlas-cache` inside the photo folder, so an index already on the drive is reused when that drive folder is the photo folder. It is sealed with the Keychain key; without that key the saved data stays off. Not tested on the owner's Mac.
 - Evidence: Folders page tests (new, `test_atlas_setup_web.py`) plus launcher, index and website tests: 91 passed, 1 skipped.
+
+## Settings page (22 Dec 2026)
+- Owner: a Settings page with general options, styled like the rest of the app. The Folders page is now Settings (`/settings`, with `/setup` still working). It has three cards: your folders, the Internet switch (same action as before), and a link to privacy and sources. Settings is in the sidebar.
+- Folders change the website at once. The chat still reads the Core's document folder, which is set when Atlas starts, so a restart is still needed for the chat. Making that immediate needs a Core change, which is not built yet.
+- Evidence: Settings, launcher, index, website and wider tests 103 passed, 1 skipped (plus 79 passed in the architecture, mail, consent, Apple, accessibility, timeline and scan test files).

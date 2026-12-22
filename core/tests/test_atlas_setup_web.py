@@ -60,5 +60,5 @@ def test_typed_text_is_cleaned(raw, expected):
 
 def test_the_page_prefills_the_current_folders(tmp_path):
     site = _site(tmp_path)
-    page = setup_web.setup_page(site).decode()
-    assert "name='docs'" in page and str(site.docs) in page and "action='/setup/save'" in page
+    page = setup_web.settings_page(site).decode()
+    assert "name='docs'" in page and str(site.docs) in page and "action='/setup/save'" in page and "Public lookups" in page

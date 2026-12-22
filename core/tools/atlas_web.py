@@ -345,8 +345,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
-        if parts.path == "/setup":
-            return self._send(200, atlas_setup_web.setup_page(self.site, query.get("notice", [""])[0][:200]))
+        if parts.path in ("/settings", "/setup"):
+            link = self.site.core_link
+            state = link.fetch(INTERNET_PATH) if link is not None else None
+            internet = bool(state.get("enabled")) if state is not None else None
+            return self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet))
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/photos/index":
@@ -413,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._apple_post(parts.path)
         if parts.path == "/setup/save":
             _ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
-            return self._send(303, b"", "text/plain", {"Location": "/setup?notice=" + quote(notice[:200])})
+            return self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
         if parts.path == "/consent/enable":
             return self._consent_post()
         if parts.path == "/index/run":
@@ -535,7 +538,7 @@ def main() -> int:
     if options.open:  # the Mac launcher opens the site in the browser, so the owner does not copy the link
         import webbrowser
 
-        webbrowser.open(link.replace("/?token=", "/setup?token=") if options.setup else link)
+        webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
