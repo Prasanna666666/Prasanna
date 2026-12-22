@@ -68,8 +68,9 @@ class ExportedRecords:
         self._health, self._money = health, money
 
     def fetch(self, path: str) -> dict[str, Any] | None:
-        if path == HEALTH_PATH and self._health is not None:
-            return health_payload(self._health)
+        # R8-HLT-01 / G-021: the signed path serves Health only under a current owner grant (api.py _restricted_summary, service.health_summary).
+        # This fallback has no grant source (the Core's designation store is not readable here, and an export is a stale copy that
+        # cannot see a revocation), so it refuses Health: the page shows not connected. health_payload is kept for a grant-checked caller.
         if path == FINANCE_PATH and self._money is not None:
             return finance_payload(self._money)
         return None
@@ -88,4 +89,4 @@ def open_exports(folder: Path | None) -> ExportedRecords:
     """Read the exports from the folder, if one was given. Without a folder, Health and Finance say not connected and Travel still works."""
     if folder is None:
         return ExportedRecords(None, None)
-    return ExportedRecords(load_export(folder, HEALTH_DOMAIN), load_export(folder, MONEY_DOMAIN))
+    return ExportedRecords(None, load_export(folder, MONEY_DOMAIN))  # Health is never read here (R8-HLT-01: no Core grant)

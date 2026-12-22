@@ -649,17 +649,20 @@ def test_remote_undo_is_bound_to_original_connection_across_restart_and_relink(t
         core = world.build()
         assert core.connectors is not None
         core.connectors.install("home", bridge)
+        assert call(world, core, "POST", "/v1/connectors/home/check")[0] == 409  # R8-P1-1: installing an adapter revokes the link; the owner connects again
+        assert call(world, core, "POST", "/v1/connectors/home/connect", {"fields": fields})[0] == 200
         assert call(world, core, "POST", "/v1/connectors/home/check")[1]["state"] == "connected"
         route = "/v1/actions/undo"
-        assert call(world, core, "POST", route, {"action_id": first["action_id"]})[1]["status"] == "done"
-        assert bridge.state == "off" and bridge.calls == 2
+        # R8-P1-1: the reinstall revoked the original connection, so an undo through it is refused and the device is left as it was
+        assert call(world, core, "POST", route, {"action_id": first["action_id"]})[1]["status"] == "refused"
+        assert bridge.state == "on" and bridge.calls == 1
         _, second = action(world, core, "home.control_device", {"light": "on"}, "second-control")
-        assert second["status"] == "done" and bridge.calls == 3
+        assert second["status"] == "done" and bridge.calls == 2 and bridge.state == "on"
         assert call(world, core, "POST", "/v1/connectors/home/connect", {"fields": fields})[0] == 200  # same address/token still make a new authority
         assert call(world, core, "POST", route, {"action_id": second["action_id"]})[1]["code"] == "undo_conflict"
         _, receipts = call(world, core, "GET", "/v1/actions/receipts")
         assert next(row for row in receipts["receipts"] if row["action_id"] == second["action_id"])["undo"] == "unavailable"
-        assert bridge.state == "on" and bridge.calls == 3
+        assert bridge.state == "on" and bridge.calls == 2
     finally:
         world.close()
 

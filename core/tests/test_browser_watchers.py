@@ -90,7 +90,10 @@ def test_a_press_needs_its_own_approval_sends_only_once_and_the_approval_cannot_
     first = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session)
     assert first.status == "needs_approval" and browser.sent == []
     approval = first.outcomes[-1].approval_id
-    assert first.outcomes[-1].exact_payload == {"host": "shop.example.invalid", "selector": "order", "fields": {"email": "owner@example.invalid"}}
+    payload = dict(first.outcomes[-1].exact_payload)
+    form = payload.pop("form")  # the approved form's action, method and a digest of its terms (R8-P1-2)
+    assert payload == {"host": "shop.example.invalid", "selector": "order", "fields": {"email": "owner@example.invalid"}}
+    assert form["method"] == "POST" and len(form["terms"]) == 64
     assert g.grant(approval, by_owner=True)
     done = run(browser, steps, allowed_hosts=ALLOWED, gateway=g, session=session, approvals={2: approval})
     assert done.status == "completed"

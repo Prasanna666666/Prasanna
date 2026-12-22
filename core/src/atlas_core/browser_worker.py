@@ -19,6 +19,7 @@ def main() -> int:
         "open": lambda url: list(engine.open(url)),
         "fill": engine.fill,
         "press": lambda selector: list(engine.press(selector)),
+        "form": lambda selector: list(engine.form(selector)),
         "close": lambda: None,
     }
     try:

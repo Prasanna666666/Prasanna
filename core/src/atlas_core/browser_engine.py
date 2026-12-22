@@ -53,6 +53,7 @@ class BrowserBlocked(Exception):
 
 
 CONTROL_TIMEOUT_MS = 5000
+STATIC_LOADS = frozenset({"script", "stylesheet", "image", "font", "media"})  # resource types a page needs to render; never a send
 
 
 def pinned_fetch(url: str, ip: str, method: str, headers: dict[str, str], body: bytes | None) -> tuple[int, dict[str, str], bytes]:
@@ -107,6 +108,7 @@ class PlaywrightBrowser:
         self.blocked = 0
         self.final: str | None = None
         self._sending = False  # true only while an approved press is running
+        self._opening = False  # true only while the owner's own open() navigation runs
         self._page: Any = None
         self._pw = sync_playwright().start()
         args = ["--no-sandbox"] if no_sandbox else []
@@ -135,6 +137,11 @@ class PlaywrightBrowser:
             self.blocked += 1
             route.abort()
             return
+        if self._leaves_with_data(route.request):
+            # R8-P1-3 (UC-L28): a GET whose query string carries data (a page's /send?text=...) is an outbound send, not a read.
+            self.blocked += 1
+            route.abort()
+            return
         try:
             for _hop in range(MAX_REDIRECTS + 1):
                 if not allowed(url, self.hosts, self.schemes):
@@ -152,6 +159,17 @@ class PlaywrightBrowser:
         except Exception:  # noqa: BLE001  (a refusal or a failure: the request is dropped, nothing is returned)
             self.blocked += 1
             route.abort()
+
+    def _leaves_with_data(self, request: Any) -> bool:
+        """A GET or HEAD with a query string may carry data out. Allowed only for the owner's own open or approved press (the main-frame navigation, and nothing the page's scripts start during it),
+        and for same-host static resources the page needs (cache-busted scripts, styles, images, fonts, media)."""
+        if not urlsplit(request.url).query:
+            return False
+        if request.is_navigation_request() and request.frame == self._page.main_frame:
+            return not (self._sending or self._opening)
+        page_host = urlsplit(self._page.main_frame.url or "").hostname
+        same_host = urlsplit(request.url).hostname == page_host
+        return not (same_host and request.resource_type in STATIC_LOADS)
 
     def _fetch(self, route: Any, url: str) -> tuple[int, dict[str, str], bytes]:
         """With pins, this process connects to the checked address itself (nothing resolves the name again); without, Playwright makes the request."""
@@ -172,6 +190,17 @@ class PlaywrightBrowser:
             self._page.fill(selector, value, timeout=CONTROL_TIMEOUT_MS)
         except Exception:  # noqa: BLE001  (a missing or unusable control is a code, never the text)
             raise BrowserBlocked("control_not_found") from None
+
+    def form(self, selector: str) -> tuple[str, str, str]:
+        """Read-only: the action and method of the form that holds one control, and the page's visible text. Sends nothing."""
+        try:
+            action, method = self._page.eval_on_selector(
+                selector,
+                "el => { const f = el.form; return [f ? f.action : '', f ? (f.method || 'get') : '']; }",
+            )
+        except Exception:  # noqa: BLE001  (a missing control is a code, never the text)
+            raise BrowserBlocked("control_not_found") from None
+        return str(action), str(method), self._page.inner_text("body")[:MAX_TEXT]
 
     def press(self, selector: str) -> tuple[str, str]:
         """Press one control on the current page. Only the owner's approved action calls this. Its navigation may POST to
@@ -195,11 +224,14 @@ class PlaywrightBrowser:
         if not allowed(url, self.hosts, self.schemes):
             raise BrowserBlocked("destination_not_allowed")
         self.final = None
+        self._opening = True
         try:
             self._page.goto(url)
         except Exception:  # noqa: BLE001  (a navigation that failed or was aborted by the gate: a code, never the text)
             self._fresh_page()  # a refused navigation leaves the page on the browser's error page: start from a clean one
             raise BrowserBlocked("navigation_failed") from None
+        finally:
+            self._opening = False
         final = self.final or self._page.url
         if not allowed(final, self.hosts, self.schemes):
             raise BrowserBlocked("redirected_off_allow_list")
@@ -299,6 +331,10 @@ class WorkerBrowser:
     def press(self, selector: str) -> tuple[str, str]:
         final, text = self._call("press", selector)
         return str(final), str(text)
+
+    def form(self, selector: str) -> tuple[str, str, str]:
+        action, method, text = self._call("form", selector)
+        return str(action), str(method), str(text)
 
     def open(self, url: str) -> tuple[str, str]:
         final, text = self._call("open", url)

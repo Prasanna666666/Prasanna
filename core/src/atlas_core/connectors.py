@@ -201,10 +201,12 @@ class ConnectorHub:
 
     # -- plugging in ------------------------------------------------------------------------------------------------------------------------------
     def install(self, connector_id: str, adapter: Adapter) -> None:
-        """Replace the bundled adapter for one integration with the vendor's own. The catalogue, the actions, the approval rules and the screen do not change."""
+        """Replace the bundled adapter for one integration with the vendor's own. The catalogue, the actions, the approval rules and the screen do not change. The existing link is revoked and its saved credential deleted: the owner connects the new adapter's service again."""
         if connector_id not in self._entries:
             raise CoreError("not_found")
-        self._adapters[connector_id] = adapter
+        with self._authority_lock:  # R8-P1-1: replacing an adapter revokes the credential issued to the previous one; it is never handed to the new adapter
+            self._adapters[connector_id] = adapter
+            self.unlink(connector_id)
 
     # -- state ------------------------------------------------------------------------------------------------------------------------------------
     def _link_snapshot(self, connector_id: str) -> tuple[dict[str, str], str] | None:

@@ -25,6 +25,7 @@ unit tests. See docs/BROWSER_ACTIONS.md.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -34,6 +35,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from .actions import ActionGateway, ActionSpec, Outcome
+from .browser_engine import BrowserBlocked
 from .egress import INSTRUCTION_LIKE
 
 MAX_STEPS = 40
@@ -54,6 +56,16 @@ class Browser(Protocol):
     def press(self, selector: str) -> tuple[str, str]:
         """Press one control on the current page (this can send, so it only runs as an approved action)."""
         ...
+
+    def form(self, selector: str) -> tuple[str, str, str]:
+        """Read only, no navigation: the action URL and method of the form that holds the control, and the page's visible text
+        (the terms shown). An approved press is bound to these and revalidated against them right before it is submitted."""
+        ...
+
+
+def _form_terms(action: str, method: str, text: str) -> dict[str, str]:
+    """What an approval binds for a press: where the form posts, how, and a digest of the terms the owner was shown."""
+    return {"action": action, "method": method.upper(), "terms": hashlib.sha256(text.encode()).hexdigest()}
 
 
 @dataclass(frozen=True)
@@ -236,7 +248,20 @@ def _act_step(
 ) -> tuple[WorkflowResult | None, str | None]:
     """One approved press or sign-in. Returns the stop (if any) and the page text the act returned, for the expect step after it."""
     if kind == "press":
-        name, payload = "browser.press", {"host": session.host, "selector": first, "fields": _payload_fields(session.fields)}
+        read_form = getattr(session.browser, "form", None)
+        if read_form is None:  # a browser that cannot show the form it would submit is not allowed to submit
+            return WorkflowResult("failed", "page_not_verifiable", result.pages, result.outcomes, result.suggestions_refused), None
+        try:
+            action, method, text = read_form(first)
+        except BrowserBlocked as blocked:  # a missing control is refused with its code, and nothing is sent
+            return WorkflowResult("failed", blocked.code, result.pages, result.outcomes, result.suggestions_refused), None
+        name = "browser.press"
+        payload = {
+            "host": session.host,
+            "selector": first,
+            "fields": _payload_fields(session.fields),
+            "form": _form_terms(action, method, text),
+        }
     else:
         name, payload = "browser.sign_in", {"host": session.host, "account": first}
     outcome = gateway.propose(
@@ -283,6 +308,10 @@ def register_browser_actions(gateway: ActionGateway, session: BrowserSession) ->
     def press(payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("host") != session.host or payload.get("fields") != _payload_fields(session.fields):
             raise ValueError("the page or its values changed after approval")
+        # Revalidate the form right before the click: its action, method and terms must still be the ones the owner approved.
+        action, method, text = session.browser.form(payload["selector"])
+        if payload.get("form") != _form_terms(action, method, text):
+            raise ValueError("the form changed after approval")
         url, text = session.browser.press(payload["selector"])
         return {"done": True, "host": urlsplit(url).hostname or "", "text": text[:200]}
 
@@ -349,3 +378,6 @@ class FakeBrowser:
     def press(self, selector: str) -> tuple[str, str]:
         self.sent.append({"url": self.current, "selector": selector, "fields": dict(self.typed)})
         return self.current, "Thank you"
+
+    def form(self, selector: str) -> tuple[str, str, str]:
+        return self.current, "POST", self.pages.get(self.current, "")

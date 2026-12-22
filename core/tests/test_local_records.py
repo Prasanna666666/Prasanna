@@ -43,10 +43,9 @@ def write_exports(folder: Path, health=None, money=None) -> Path:
 
 
 def test_health_and_finance_summaries_are_computed_from_the_exports(tmp_path):
+    # R8-HLT-01: the export fallback has no Core grant to check, so Health is refused, never shown from a file.
     site = open_exports(write_exports(tmp_path, health=[HEALTH_ROW], money=MONEY_ROWS))
-    health = site.fetch("/v1/health/summary")
-    assert health["state"] == "ready" and health["reading_count"] == 1
-    assert health["measures"][0]["measure"] == "steps"
+    assert site.fetch("/v1/health/summary") is None
     finance = site.fetch("/v1/finance/summary")
     assert finance["state"] == "ready" and finance["transaction_count"] == 2
     assert finance["currency"] == "EUR" and finance["computed_by_code"] is True
@@ -105,4 +104,4 @@ def test_the_health_and_finance_pages_show_the_exported_figures(tmp_path):
     finance = atlas_finance_web.finance_page(atlas_finance_web.finance_summary(site.fetch)).decode()
     assert "Transactions: 2" in finance and "Figures are computed by code on this computer" in finance
     health = atlas_health_web.health_page(atlas_health_web.health_summary(site.fetch)).decode()
-    assert "steps" in health
+    assert "steps" not in health  # R8-HLT-01: no Core grant, so no Health figures from the export

@@ -95,7 +95,10 @@ def test_a_press_is_not_sent_without_approval_and_is_sent_once_with_it(world):
     first = run(browser, steps, allowed_hosts=allowed(server), gateway=gateway, session=session, is_public=lambda h: True, schemes=frozenset({"http"}))
     assert first.status == "needs_approval" and server.posts == []
     approval = first.outcomes[-1].approval_id
-    assert first.outcomes[-1].exact_payload == {"host": "127.0.0.1", "selector": "#order", "fields": {"#email": "owner@example.invalid"}}
+    payload = dict(first.outcomes[-1].exact_payload)
+    form = payload.pop("form")  # the approved form's action, method and a digest of its terms (R8-P1-2)
+    assert payload == {"host": "127.0.0.1", "selector": "#order", "fields": {"#email": "owner@example.invalid"}}
+    assert form["method"] == "POST" and len(form["terms"]) == 64
     assert gateway.grant(approval, by_owner=True)
     done = run(
         browser,
@@ -169,21 +172,11 @@ def test_sign_in_sends_the_owners_password_only_after_approval_and_never_records
 
 
 def test_a_missing_control_is_refused_and_nothing_is_sent(world):
+    # The form behind a missing control cannot be read, so the press is refused before any approval is asked for (R8-P1-2).
     server, browser, session, gateway = world
     steps = [("open", f"{server.base}/form"), ("fill", "#email", "x"), ("press", "#no-such-button")]
-    pending = run(browser, steps, allowed_hosts=allowed(server), gateway=gateway, session=session, is_public=lambda h: True, schemes=frozenset({"http"}))
-    gateway.grant(pending.outcomes[-1].approval_id, by_owner=True)
-    result = run(
-        browser,
-        steps,
-        allowed_hosts=allowed(server),
-        gateway=gateway,
-        session=session,
-        approvals={2: pending.outcomes[-1].approval_id},
-        is_public=lambda h: True,
-        schemes=frozenset({"http"}),
-    )
-    assert result.status == "failed" and server.posts == []
+    result = run(browser, steps, allowed_hosts=allowed(server), gateway=gateway, session=session, is_public=lambda h: True, schemes=frozenset({"http"}))
+    assert result.status == "failed" and result.code == "control_not_found" and server.posts == []
 
 
 def test_a_page_that_sends_by_itself_is_still_not_allowed_to_send(world):
