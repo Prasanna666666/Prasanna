@@ -496,6 +496,7 @@ def main() -> int:
     parser.add_argument("--records", help="the folder of exported Health and Finance files (plain-records, from scripts/export_local_records.py)")
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
+    parser.add_argument("--open", action="store_true", help="open the sign-in link in the browser when the site starts")
     parser.add_argument("--photos", help="the photo folder, which may hold sub-folders (default: the documents folder)")
     options = parser.parse_args()
     if bool(options.core_socket) != bool(options.core_key):
@@ -522,7 +523,12 @@ def main() -> int:
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"Atlas is running. Open this link once:  http://{HOST}:{PORT}/?token={site.token}\nYour documents folder: {docs}\nStop with Ctrl-C.")
+    link = f"http://{HOST}:{PORT}/?token={site.token}"
+    print(f"Atlas is running. Open this link once:  {link}\nYour documents folder: {docs}\nStop with Ctrl-C.")
+    if options.open:  # the Mac launcher opens the site in the browser, so the owner does not copy the link
+        import webbrowser
+
+        webbrowser.open(link)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

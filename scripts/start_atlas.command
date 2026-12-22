@@ -36,22 +36,24 @@ if [ -z "$ATLAS_NO_SETUP" ]; then
     echo "Set-up finished."
   fi
 fi
+# Pick a folder with the normal Mac window (no typing or pasting). Prints the path; empty when cancelled.
+pick_folder() {
+  osascript -e "POSIX path of (choose folder with prompt \"$1\")" 2>/dev/null | sed 's:/$::'
+}
 SAVED="$HOME/.atlas_docs_folder"
 if [ -f "$SAVED" ]; then
   DOCS="$(cat "$SAVED")"
 else
-  read -r -p "Drag your documents or photo folder here, then press Return: " DOCS
-  DOCS="${DOCS%\"}"; DOCS="${DOCS#\"}"; DOCS="${DOCS%"${DOCS##*[! ]}"}"; DOCS="${DOCS#"${DOCS%%[! ]*}"}"
-  if [ -z "$DOCS" ]; then echo "No folder given."; read -r -p "Press Return to close."; exit 1; fi
+  DOCS="$(pick_folder "Choose the folder with your statements, reports and documents for Atlas")"
+  if [ -z "$DOCS" ]; then echo "No documents folder chosen. Double-click this file again to choose one."; read -r -p "Press Return to close."; exit 1; fi
   printf '%s' "$DOCS" > "$SAVED"
 fi
 PHOTOS_SAVED="$HOME/.atlas_photos_folder"
 if [ -f "$PHOTOS_SAVED" ]; then
   PHOTOS="$(cat "$PHOTOS_SAVED")"
 else
-  read -r -p "Photo folder (drag it here, or press Return to use the documents folder): " PHOTOS
-  PHOTOS="${PHOTOS%\"}"; PHOTOS="${PHOTOS#\"}"; PHOTOS="${PHOTOS%"${PHOTOS##*[! ]}"}"; PHOTOS="${PHOTOS#"${PHOTOS%%[! ]*}"}"
-  if [ -n "$PHOTOS" ]; then printf '%s' "$PHOTOS" > "$PHOTOS_SAVED"; fi
+  PHOTOS="$(pick_folder "Choose the folder with your photos (it can be on an external drive). Cancel to use the documents folder.")"
+  printf '%s' "$PHOTOS" > "$PHOTOS_SAVED"  # an empty file means: use the documents folder for photos
 fi
 PHOTO_ARGS=()
 if [ -n "$PHOTOS" ]; then PHOTO_ARGS=(--photos "$PHOTOS"); echo "Using photo folder: $PHOTOS"; fi
@@ -60,4 +62,4 @@ echo "Starting Atlas. Open the link it prints once. Close this window to stop."
 RECORDS_ARG=""
 if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARG="--records $ATLAS_RECORDS_DIR"; fi
 CORE_DATA="$HOME/Library/Application Support/Atlas/Core"
-"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" $RECORDS_ARG
+"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" $RECORDS_ARG --open

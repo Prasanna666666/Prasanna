@@ -682,3 +682,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Added an optional photo folder: `--photos` on the website, and an optional prompt in `scripts/start_atlas.command` (saved in `~/.atlas_photos_folder`; blank means the documents folder). The launcher passes the path as a quoted argument so folder names with spaces work.
 - Photo listing, scan, thumbnails and labels read the photo folder; documents and uploads keep the documents folder.
 - Evidence: website and index tests 95 passed, 1 skipped (test_atlas_index includes a separate-folder test and a default test); launcher tests 7 passed.
+
+## Folder picker and automatic browser (22 Dec 2026)
+- Owner: no Terminal typing or pasting. The Mac launcher now opens the normal macOS folder window for the documents folder and then for the photo folder (cancel = use the documents folder; remembered in `~/.atlas_photos_folder`).
+- `atlas_web.py --open` opens the sign-in link in the browser when the site starts. The launcher passes it.
+- Evidence: launcher and website tests 38 passed, 1 skipped. The macOS folder window (`osascript`) is not run on Linux; it is untested on the owner's Mac.
