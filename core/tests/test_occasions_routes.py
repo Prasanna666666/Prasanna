@@ -136,6 +136,7 @@ def test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_
         "memory_id": "mem-0123456789abcdef",
         "text": "Birthday of Sam: 2026-12-01 (yearly)",
         "topic": "occasion|Sam|birthday|2026-12-01|yearly",
+        "category": "commitment",
         "provenance": {"kind": "owner_statement"},
     }
     after = {**before, "text": "Edited text", "topic": "occasion|Sam|birthday|2026-12-01|yearly"}
@@ -152,3 +153,19 @@ def test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_
     out = occasions.listing(store, date(2026, 11, 20))
     assert store.reads == 1  # one read: rows and held count come from the same snapshot
     assert out["commitments"][0]["days_left"] == 11 and out["needs_review"] == 0
+
+
+def test_a_draft_is_refused_for_an_occasion_shaped_memory_that_is_not_a_commitment(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        made = store.remember(
+            "Birthday of Sam: 2026-12-01 (yearly)",
+            topic="occasion|Sam|birthday|2026-12-01|yearly",
+            category="preference",
+        )
+        base = {"to": ["sam@example.com"], "subject": "Hi", "body": "Text"}
+        assert owner.json("POST", "/v1/occasions/draft", {**base, "memory_id": made["memory_id"]}, version="1.1")[0] == 404
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        assert listed["commitments"] == []
+    finally:
+        store.close()

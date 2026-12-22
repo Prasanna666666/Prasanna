@@ -758,3 +758,6 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## R4 review: one snapshot for the occasion listing (22 Dec 2026)
 - The listing reads the store once; the rows and the held count are computed from that single snapshot (occasions._rows). Regression: test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_the_answer (fails on the two-read code).
+## R5 review: occasion eligibility requires the commitment category (22 Dec 2026)
+- An occasion record must be a commitment (category) with owner provenance; the same topic under another category is not an occasion, so the list, the draft and the close routes agree. Regression: test_a_draft_is_refused_for_an_occasion_shaped_memory_that_is_not_a_commitment.
+- Not built here (remaining UC-024): a durable draft link to the commitment, signed retrieval, edit and delete of drafts, and a structured reschedule or held-record repair.

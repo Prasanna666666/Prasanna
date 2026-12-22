@@ -97,8 +97,8 @@ def _occasion(item: dict[str, Any]) -> Occasion | None:
     parts = (item.get("topic") or "").split("|")
     if len(parts) != 5 or parts[0] != OCCASION or parts[4] not in {"yearly", "once"}:  # noqa: PLR2004 - the fixed topic layout
         return None
-    if item.get("provenance", {}).get("kind") not in OWNER_KINDS:
-        return None  # only the owner's own statement (or correction) is an approved date
+    if item.get("category") != "commitment" or item.get("provenance", {}).get("kind") not in OWNER_KINDS:
+        return None  # an occasion is an owner-approved commitment; the same topic under another category or source is not one
     if not isinstance(parts[1], str) or not _NAME.fullmatch(parts[1]) or not _KIND.fullmatch(parts[2]):
         return None  # a saved topic that the dedicated name and kind rules would refuse is not listed
     try:
