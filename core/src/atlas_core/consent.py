@@ -20,6 +20,7 @@ from .designation import DesignationError, DesignationStore, OnboardingDecision,
 from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
 from .errors import CoreError
 from .policy import PermissionRevoked
+from .rules import load_rules
 
 _Report = TypeVar("_Report")
 UNREADABLE_PAGE_SIZE = 50
@@ -122,15 +123,22 @@ class ConsentService:
         kept = self._access.retain_granted(grants)
         return {source: report for source, report in reports.items() if source in kept}
 
+    def _fetchable(self) -> dict[str, Any]:
+        """Every index a fetch may read: never a restricted domain. Finance and Health are read only through their own purpose-bound
+        routes under G-021 (the same rule as an ordinary question's scope, App._open_scope)."""
+        rules = load_rules()
+        return {source_type: index for source_type, index in self._indexes.items() if not rules.is_restricted(source_type)}
+
     def fetch_scope(self) -> list[str]:
-        """The sources a fetch reads: every index the Core holds, so the route's delivery guard covers each of them."""
-        return sorted(self._indexes)
+        """The sources a fetch reads, so the route's delivery guard covers each of them."""
+        return sorted(self._fetchable())
 
     def fetch(self, query: str, filters: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        """The Core fetches: one search across every permitted source (documents, mail text, photos), with the sources and coverage named."""
+        """The Core fetches: one search across every permitted unrestricted source (documents, mail text, photos, notes ...), with the sources
+        and coverage named. Finance and Health are not searched here and are not named in the coverage."""
         from .unified_search import unified_search
 
-        return unified_search(query, indexes=self._indexes, access=self._access, filters=filters)
+        return unified_search(query, indexes=self._fetchable(), access=self._access, filters=filters)
 
     def request_index_run(self) -> dict[str, Any]:
         """Ask every index the owner can still access to scan at the next round, then report the status. Nothing is read here."""
