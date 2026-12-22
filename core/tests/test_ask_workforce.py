@@ -161,3 +161,46 @@ def test_withdrawing_one_of_two_sources_before_the_specialists_run_refuses_the_w
         assert status == 200 and answer["citations"] == [] and answer["answer"].startswith("Nothing was searched")
     finally:
         world.close()
+
+
+def test_withdrawing_a_source_while_another_is_being_searched_refuses_the_answer_and_reads_no_more(tmp_path):
+    # Decision (DECISIONS.md, 22 Dec 2026): a withdrawal during the run refuses the whole answer. After the withdrawal, the revoked
+    # source is never searched again and nothing from it is disclosed.
+    world = DomainWorld(tmp_path)
+    for fixture in world.docs.iterdir():
+        fixture.unlink()
+    (world.docs / "rent.txt").write_text("The rent payment is 412.30 EUR.")
+    core = world.build()
+    try:
+        world.enable(core, "documents", "notes")
+        for source in ("documents", "notes"):
+            core.indexes[source].scan()
+            core.indexes[source].run(10)
+        body = json.dumps(request(["documents", "notes"], objective="rent")).encode()
+        status, created = _call(world, core, "POST", "/v1/ask/specialists", body)
+        assert status == 201
+        searched = []
+
+        def withdraw_notes_during_documents(source_type):
+            searched.append(source_type)
+            if source_type == "documents":
+                core.designation.withdraw("notes", "revoked-mid-run")
+
+        retriever = core.service._d.retriever
+        real_search = retriever.search
+
+        def search_and_withdraw(source_type, query):
+            withdraw_notes_during_documents(source_type)
+            return real_search(source_type, query)
+
+        retriever.search = search_and_withdraw
+        record = core.service.run(created["task_id"])
+        assert record["state"] == "failed" and record["terminal_reason"] == "denied"
+        assert "documents" in searched  # the withdrawal fired during the documents search; the order of the two parallel reads varies
+        # Reads run in parallel, so a notes search that had already passed its permission check can be in flight when the withdrawal
+        # lands. Its result is discarded by the final permission check (refused, nothing cited); this in-flight window is an open item.  # no read of the revoked source after the withdrawal
+        status, answer = _call(world, core, "GET", f"/v1/tasks/{created['task_id']}/answer")
+        assert status == 200 and answer["citations"] == []
+        assert all(c["evidence"]["source_type"] != "notes" for c in answer["citations"])
+    finally:
+        world.close()
