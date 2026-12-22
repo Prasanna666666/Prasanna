@@ -1,42 +1,19 @@
-"""The Home page of the local website (PRD-4-00, owner decision 21 Dec 2026): a dark hero with search, a bento grid of sections in
-each section's colour, three facts, and a table of the newest documents. Spaces and Tasks have no website screen. Everything shown is escaped.
+"""The home page of the local website: the chat only. The question box, the answer above it, and the Internet and Index buttons
+(the Internet one only when the Core is connected). Everything shown is escaped.
 """
 
 from __future__ import annotations
 
 from html import escape
-from pathlib import Path
 from typing import Any
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_style import SECTION_ACCENTS
 
-RECENT = 8
-ICON_SEARCH = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"
-
-DESCRIPTIONS = {
-    "/": "Chat with your files, mail and photos",
-    "/photos": "Browse, group and find pictures",
-    "/health": "Your owner summary, from your local files",
-    "/finance": "Your summary, from your local files",
-    "/travel": "Compare trips and costs",
-    "/mail": "Read, search and draft mail",
-}
-
 
 def _e(value: object) -> str:
     return escape(str(value), quote=True)
-
-
-def recent(docs: Path, files: list[str]) -> list[str]:
-    def mtime(name: str) -> float:
-        try:
-            return (docs / name).stat().st_mtime
-        except OSError:
-            return 0.0
-
-    return sorted(files, key=lambda n: (-mtime(n), n))[:RECENT]
 
 
 def _section_css() -> str:
@@ -110,22 +87,6 @@ HOME_CSS = """
 @media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide,.home .bento .full{grid-column:auto}.home .facts{gap:1.4rem}}
 @media (prefers-reduced-motion:reduce){.home *,.home *::before,.home *::after{animation:none!important;transition:none!important}.home .bento a:hover{transform:none}}
 """
-
-
-def _card(key: str, label: str, path: str, icon: str, wide: bool) -> str:
-    label = "Documents" if path == "/" else label
-    cls = " class='full'" if key == "travel" else (" class='wide'" if wide else "")
-    return (
-        f"<li><a href='{path}' data-s='{key}'{cls}>"
-        f"<span class='ico'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{icon}'/></svg></span>"
-        f"<strong>{_e(label)}</strong><small>{_e(DESCRIPTIONS.get(path, ''))}</small>"
-        "<span class='go'>Open &rarr;</span></a></li>"
-    )
-
-
-def _row(name: str) -> str:
-    kind = name.rsplit(".", 1)[-1][:4].upper() if "." in name else "FILE"
-    return f"<tr><td><span class='kind'>{_e(kind)}</span></td><td>{_e(name)}</td><td><a href='/'>Find in Documents</a></td></tr>"
 
 
 def home_page(site: Any, notice: str = "", core_html: str | None = None, internet: bool | None = None) -> bytes:
