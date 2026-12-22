@@ -16,7 +16,7 @@ RECENT = 8
 ICON_SEARCH = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"
 
 DESCRIPTIONS = {
-    "/": "Search the passages in your own files",
+    "/": "Chat with your files, mail and photos",
     "/photos": "Browse, group and find pictures",
     "/health": "Your owner summary, from your local files",
     "/finance": "Your summary, from your local files",
@@ -150,11 +150,11 @@ def home_page(site: Any, notice: str = "") -> bytes:
         "<path d='M60 150 Q 160 90 260 150 T 460 150' stroke='#f6f7fb' stroke-opacity='.35' stroke-width='2' fill='none'/></svg>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Everything you keep, <em>in one place.</em></h1>"
-        "<p class='lede rise d3'>Search your documents, browse photos, read mail, and check health, money and trips. Nothing leaves this computer.</p>"
-        "<form class='bar rise d4' method='get' action='/' role='search'>"
+        "<p class='lede rise d3'>Ask a question about your documents, mail, photos, health, money and trips. Nothing leaves this computer.</p>"
+        "<form class='bar rise d4' method='get' action='/' role='form' aria-label='Chat'>"
         f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
-        "<input type='search' name='q' aria-label='Search your documents' placeholder='Search your documents, for example lease or boiler'>"
-        "<button type='submit'>Search</button></form>"
+        "<input type='text' name='q' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
+        "<button type='submit'>Ask</button></form>"
         f"{alert}{index_button}"
         f"<ul class='facts'><li><b>{len(files)}</b><span>documents in your folder</span></li>"
         f"<li><b>{len(recent_items)}</b><span>recently added</span></li>"
