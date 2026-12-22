@@ -48,6 +48,11 @@
       "label": "your photos",
       "sensitivity": "high",
       "requires_adapter": true
+    },
+    "public_web": {
+      "label": "public web search (off unless you turn it on)",
+      "sensitivity": "public",
+      "requires_adapter": true
     }
   },
   "photo_timeline_source": "photos",

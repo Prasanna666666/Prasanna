@@ -50,3 +50,11 @@ def test_a_plan_with_extra_fields_is_rejected_whole():
     text = json.dumps({"lookups": [{"source": "mail", "query": "boiler", "action": "send"}]})
     plan = chat_plan.validate(text, PERMITTED, "boiler")
     assert plan.proposed is False and plan.reason == "bad_entry"
+
+
+def test_public_web_is_denied_on_a_fresh_install_and_cannot_be_designated_yet(tmp_path):
+    from test_designation import Env
+
+    env = Env(tmp_path)
+    assert env.access.permitted("public_web") is False
+    assert "public_web" not in env.store.designable()
