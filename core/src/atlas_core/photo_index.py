@@ -12,6 +12,7 @@ import json
 import math
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from .photo_folder import file_details, read_entries
 
 FIND_LIMIT = 500  # most photos one search returns
 EARTH_RADIUS_KM = 6371.0
+KM_PER_DEGREE = 111.2  # about, for the bounding box only; the exact distance is checked after it
 SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
 
 SCHEMA = """
@@ -61,6 +63,22 @@ class PhotoIndex:
             self._conn.execute("ALTER TABLE photos ADD COLUMN stat TEXT NOT NULL DEFAULT ''")
         if "details" not in columns:
             self._conn.execute("ALTER TABLE photos ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
+        for column in ("size_bytes INTEGER", "latitude REAL", "longitude REAL", "captured TEXT", "haystack TEXT"):
+            if column.split()[0] not in columns:
+                self._conn.execute(f"ALTER TABLE photos ADD COLUMN {column}")  # the filterable fields, so a search runs in the database
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_time ON photos (COALESCE(captured, taken), id)")  # newest first, without a sort
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_place ON photos (latitude, longitude)")  # the place box is read from the index
+        self._conn.execute("BEGIN")
+        try:
+            stale = self._conn.execute("SELECT id, taken, details FROM photos WHERE haystack IS NULL").fetchall()
+            self._conn.executemany(
+                "UPDATE photos SET size_bytes=?, latitude=?, longitude=?, captured=?, haystack=? WHERE id=?",
+                [(*_columns(taken, json.loads(raw)), source_id) for source_id, taken, raw in stale],
+            )
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
 
     def close(self) -> None:
         with self._lock:
@@ -95,7 +113,18 @@ class PhotoIndex:
                 if known.get(record.record_id) == (entry.stat_key, version):
                     continue  # same file (size and modified time) as last time: its stored details stand
                 details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
-                changed.append((record.record_id, kind, taken, version, _epoch(taken), entry.stat_key, json.dumps(details, sort_keys=True)))
+                changed.append(
+                    (
+                        record.record_id,
+                        kind,
+                        taken,
+                        version,
+                        _epoch(taken),
+                        entry.stat_key,
+                        json.dumps(details, sort_keys=True),
+                        *_columns(taken, details),
+                    )
+                )
             if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
                 return {}
             gone = [(i,) for i in known if i not in present]
@@ -104,7 +133,11 @@ class PhotoIndex:
                 return {"indexed": 0, "removed": 0}
             self._conn.execute("BEGIN")
             try:
-                self._conn.executemany("INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch, stat, details) VALUES (?, ?, ?, ?, ?, ?, ?)", changed)
+                self._conn.executemany(
+                    "INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch, stat, details, size_bytes, latitude, longitude, captured, haystack) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    changed,
+                )
                 self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
                 self._set_meta("scan_state", "done")
                 self._conn.execute("COMMIT")
@@ -145,7 +178,7 @@ class PhotoIndex:
             row = self._conn.execute("SELECT details FROM photos WHERE id=?", (source_id,)).fetchone()
         return None if row is None else json.loads(row[0])
 
-    def find(
+    def find(  # noqa: PLR0913 - one keyword per filter the owner can set
         self,
         *,
         kind: str | None = None,
@@ -154,41 +187,64 @@ class PhotoIndex:
         min_bytes: int | None = None,
         max_bytes: int | None = None,
         near: tuple[float, float, float] | None = None,
+        words: Sequence[str] = (),
         limit: int = FIND_LIMIT,
     ) -> list[dict[str, Any]]:
         """Photos that match every filter given, newest first. Time is when the photo was taken (its EXIF capture time when it has one,
         else the file's modified time). Size is the file's size in bytes. Location is (latitude, longitude, radius in km) and needs GPS in the file.
         Each result carries its file name, time, size and location, so a result can be shown without reading the file again."""
-        sql, args = "SELECT id, kind, taken, details FROM photos", []
+        clauses, args = [], []
         if kind is not None:
-            sql, args = sql + " WHERE kind=?", [kind]
+            clauses.append("kind=?")
+            args.append(kind)
+        if min_bytes is not None:
+            clauses.append("size_bytes>=?")
+            args.append(min_bytes)
+        if max_bytes is not None:
+            clauses.append("size_bytes<=?")
+            args.append(max_bytes)
+        if since is not None:
+            clauses.append("COALESCE(captured, taken)>=?")
+            args.append(since)
+        if until is not None:
+            clauses.append("COALESCE(captured, taken)<=?")
+            args.append(until)
+        if near is not None:  # a bounding box first; the exact distance is checked below
+            lat0, lon0, radius = near
+            dlat = radius / KM_PER_DEGREE
+            dlon = radius / (KM_PER_DEGREE * max(math.cos(math.radians(lat0)), 1e-6))
+            clauses.append("latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?")
+            args.extend([lat0 - dlat, lat0 + dlat, lon0 - dlon, lon0 + dlon])
+        for word in words:  # every word must appear in the photo's details, case-insensitively
+            clauses.append("instr(haystack, ?) > 0")
+            args.append(word.lower())
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        order = " ORDER BY COALESCE(captured, taken) DESC, id DESC"
+        # without a distance filter the database keeps only the newest `limit` rows; with one, the exact check comes first
+        tail, tail_args = ("", []) if near is not None else (" LIMIT ?", [limit])
         with self._lock:
-            rows = self._conn.execute(sql, args).fetchall()
+            rows = self._conn.execute(
+                "SELECT id, kind, COALESCE(captured, taken), size_bytes, latitude, longitude, details FROM photos" + where + order + tail,  # nosec B608 - fixed clauses; values are bound
+                [*args, *tail_args],
+            ).fetchall()
         found = []
-        for source_id, row_kind, taken, raw in rows:
-            details = json.loads(raw)
-            when = _taken_at(details.get("exif_datetimeoriginal"), taken)
-            size = int(details.get("size_bytes", "0") or 0)
-            lat, lon = details.get("latitude"), details.get("longitude")
-            if (since is not None and when < since) or (until is not None and when > until):
-                continue
-            if (min_bytes is not None and size < min_bytes) or (max_bytes is not None and size > max_bytes):
-                continue
-            if near is not None and (lat is None or lon is None or _km(float(lat), float(lon), near[0], near[1]) > near[2]):
+        for source_id, row_kind, when, size, lat, lon, raw in rows:
+            if near is not None and (lat is None or _km(lat, lon, near[0], near[1]) > near[2]):
                 continue
             found.append(
                 {
                     "source_id": source_id,
                     "kind": row_kind,
                     "taken": when,
-                    "file_name": details.get("file_name", ""),
-                    "size_bytes": size,
-                    "latitude": None if lat is None else float(lat),
-                    "longitude": None if lon is None else float(lon),
+                    "file_name": json.loads(raw).get("file_name", ""),
+                    "size_bytes": size or 0,
+                    "latitude": lat,
+                    "longitude": lon,
                 }
             )
-        found.sort(key=lambda item: item["taken"], reverse=True)
-        return found[:limit]
+            if len(found) >= limit:
+                break
+        return found
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
         """Photo content search is not part of this index: nothing is returned."""
@@ -220,6 +276,23 @@ class PhotoIndex:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+
+
+def _columns(taken: str, details: dict[str, str]) -> tuple[int, float | None, float | None, str | None, str]:
+    """The filterable fields of a photo: size, latitude, longitude, capture time (ISO, as written), and every detail's text in lower case."""
+    size = int(details.get("size_bytes", "0") or 0)
+    lat = _number(details.get("latitude"))
+    lon = _number(details.get("longitude"))
+    captured = _taken_at(details.get("exif_datetimeoriginal"), taken)
+    haystack = " ".join(details.values()).lower()
+    return size, lat, lon, captured, haystack
+
+
+def _number(text: str | None) -> float | None:
+    try:
+        return None if text is None else float(text)
+    except ValueError:
+        return None
 
 
 def _taken_at(capture: str | None, file_time: str) -> str:
