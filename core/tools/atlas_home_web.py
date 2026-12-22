@@ -128,22 +128,29 @@ def _row(name: str) -> str:
     return f"<tr><td><span class='kind'>{_e(kind)}</span></td><td>{_e(name)}</td><td><a href='/'>Find in Documents</a></td></tr>"
 
 
-def home_page(site: Any, notice: str = "", core_html: str | None = None) -> bytes:
-    """The home page is the chat and nothing else: the question box, the answer, and (only when the Core is connected) the one indexing action."""
+def home_page(site: Any, notice: str = "", core_html: str | None = None, internet: bool | None = None) -> bytes:
+    """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
+    public-research state from the Core (None when the Core is not connected)."""
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     index_button = (
         "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>" if getattr(site, "core_link", None) is not None else ""
     )  # one indexing action for the whole app: only when the Core is connected
-    answer = core_html or ""
+    if internet is None:
+        switch = "<p class='lede'>Internet: the Core is not connected.</p>"
+    elif internet:
+        switch = "<form method='post' action='/internet/disconnect'><button type='submit'>Internet: on (disconnect)</button></form>"
+    else:
+        switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
+    answer = f"<div class='chat-log'>{core_html}</div>" if core_html else ""
     page = (
         "<div class='home'><section class='hero'>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Ask about <em>your files.</em></h1>"
-        "<p class='lede rise d3'>Nothing leaves this computer.</p>"
+        f"{alert}{answer}"
         "<form class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         "<input type='text' name='q' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
-        f"{alert}{answer}{index_button}"
+        f"<div class='controls'>{switch}{index_button}</div>"
         "</section></div>"
     )
     html = (

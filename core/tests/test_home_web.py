@@ -42,3 +42,18 @@ def test_the_spaces_and_tasks_routes_are_gone(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_internet_switch_offers_connect_when_off_and_disconnect_when_on(tmp_path):
+    site = _Site(tmp_path)
+    off = atlas_home_web.home_page(site, internet=False).decode()
+    assert "action='/internet/connect'" in off and "Internet: off (connect)" in off
+    on = atlas_home_web.home_page(site, internet=True).decode()
+    assert "action='/internet/disconnect'" in on and "Internet: on (disconnect)" in on
+    unknown = atlas_home_web.home_page(site, internet=None).decode()
+    assert "Internet: the Core is not connected." in unknown and "/internet/" not in unknown
+
+
+def test_the_answer_sits_above_the_question_box(tmp_path):
+    page = atlas_home_web.home_page(_Site(tmp_path), core_html="<p>Rent payment: 412.30 EUR.</p>").decode()
+    assert page.index("Rent payment: 412.30 EUR.") < page.index("action='/chat'")

@@ -82,6 +82,9 @@ PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try ag
 
 
 MAX_FORM_BYTES = 4096
+INTERNET_PATH = "/v1/settings/public-research"  # the Core's public-search setting (API 1.1)
+# The public search service the Internet switch uses. Choosing the service is an owner decision: change this line to use another.
+INTERNET_SEARCH_TEMPLATE = "https://api.duckduckgo.com/?q={query}&format=json"
 PROPOSAL_PREVIEW = 8
 
 
@@ -359,6 +362,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
+    def _internet_post(self, connect: bool) -> None:
+        link = self.site.core_link
+        body = {"template": INTERNET_SEARCH_TEMPLATE if connect else None}
+        reply = link.post(INTERNET_PATH, body) if link is not None else None
+        if reply is None:
+            text = "The Core did not change the Internet setting."
+        else:
+            text = "Internet connected: public searches can now run." if connect else "Internet disconnected: no public searches run."
+        self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
+
     def _index_run_post(self) -> None:
         link = self.site.core_link
         reply = link.post("/v1/index/run", {}) if link is not None else None
@@ -423,7 +436,10 @@ class Handler(BaseHTTPRequestHandler):
             task_id = query.get("task", [""])[0]
             if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
                 core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
-            return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html))
+            link = self.site.core_link
+            state = link.fetch(INTERNET_PATH) if link is not None else None
+            internet = bool(state.get("enabled")) if state is not None else None
+            return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet))
         if parts.path == "/mail":
             return self._send(200, mail_web.search_page(self.site.mail, query))
         if parts.path == "/mail/connect":
@@ -473,6 +489,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._consent_post()
         if parts.path == "/index/run":
             return self._index_run_post()
+        if parts.path in ("/internet/connect", "/internet/disconnect"):
+            return self._internet_post(parts.path == "/internet/connect")
         if parts.path == "/chat":
             return self._chat_post()
         if parts.path != "/upload":
