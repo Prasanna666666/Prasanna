@@ -485,3 +485,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Finding 2 (permission loss): the recommended, fail-closed behaviour is kept. A grant withdrawn during a search makes the whole result empty, marked partial. No revoked-source result and no permitted-source result is returned. The partial-answer alternative (returning the permitted source alone) is not built: it changes what the owner sees and needs an owner decision. Test: `core/tests/test_api.py::test_a_source_withdrawn_mid_search_returns_no_results_from_either_source_and_says_partial`.
 - Installed wheel (SKL-01): the skill bundle is inside the package. Built `core` as a wheel, installed it alone in a fresh venv with its runtime dependencies, and `atlas_core.mlx_runtime._answering_rules()` returned 949 characters from the installed package.
 - Apple as its own indexed source type: not built. It needs a consent schema and grants; it stays an open item.
+
+## Apple as its own indexed source type: decided, not built (22 Dec 2026)
+- Recommended option taken: Apple reminders and notes stay under the documents grant (APL-01, `apple_sync()`). A separate source type would add a consent schema and new grants, widening what the owner has approved; that is not taken without a new owner decision.
+- Open for the owner: if a separate Apple grant is wanted later, it is a new requirement row, not a change to APL-01.
