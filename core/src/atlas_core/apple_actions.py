@@ -190,10 +190,13 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
         del payload
         real.note_set_body(str(result["id"]), str(result["prior_body"]))
 
-    gateway.register(ActionSpec("apple_reminders.create", frozenset({"local_reversible"}), reminders_create, undo=reminders_undo))
-    gateway.register(ActionSpec("apple_reminders.complete", frozenset({"local_reversible"}), reminders_complete, undo=reminders_complete_undo))
-    gateway.register(ActionSpec("apple_notes.create", frozenset({"local_reversible"}), notes_create, undo=notes_undo))
-    gateway.register(ActionSpec("apple_notes.append", frozenset({"local_reversible"}), notes_append, undo=notes_append_undo))
+    for name, run, undo in (
+        ("apple_reminders.create", reminders_create, reminders_undo),
+        ("apple_reminders.complete", reminders_complete, reminders_complete_undo),
+        ("apple_notes.create", notes_create, notes_undo),
+        ("apple_notes.append", notes_append, notes_append_undo),
+    ):
+        gateway.register(ActionSpec(name, frozenset({"local_reversible"}), run, undo=undo))
 
 
 __all__ = ["AppleDriver", "MacDriver", "register_apple_actions"]

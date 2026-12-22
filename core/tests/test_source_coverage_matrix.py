@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import io
+import zipfile
 
 from synthetic_files import docx, pdf
 from test_app import World
@@ -40,7 +42,31 @@ def _complete_formats() -> dict[str, tuple[bytes, str, str]]:
         "selected.odp": (odp(f"<draw:page>{odp_frame('Odpmaple at 51.00 EUR.')}</draw:page>"), "Odpmaple", "Slide 1: Odpmaple at 51.00 EUR."),
         "selected.ods": (ods(sheet(row(cell("Odsmagnolia")))), "Odsmagnolia", "[Trips!A1] Odsmagnolia"),
         "selected.pdf": (pdf([["Pdfelm at 48.00 EUR."]]), "Pdfelm", "Pdfelm at 48.00 EUR."),
+        "selected.ics": (ICS, "Icsjuniper", "BEGIN:VTODO\nSUMMARY:Icsjuniper renewal\nDUE:20261105\nEND:VTODO"),
+        "selected.qif": (b"!Type:Bank\nD10/03/26\nT-4.50\nPCafe Qifhazel\n^\n", "Qifhazel", "!Type:Bank\nD10/03/26\nT-4.50\nPCafe Qifhazel\n"),
+        "selected.ofx": (OFX, "Ofxrowan", "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261003<TRNAMT>-4.50<NAME>Ofxrowan</STMTTRN>"),
+        "selected.xml": (_health("BodyMass", "kg", "71.2"), "Mass", "2026-10-01 08:00:00 +0000 Body Mass 71.2 kg"),
+        "selected.zip": (_health_zip(_health("StepCount", "count", "8042")), "Step", "2026-10-01 08:00:00 +0000 Step Count 8042 count"),
     }
+
+
+ICS = b"BEGIN:VCALENDAR\nBEGIN:VTODO\nSUMMARY:Icsjuniper renewal\nDUE:20261105\nEND:VTODO\nEND:VCALENDAR\n"
+OFX = b"<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261003<TRNAMT>-4.50<NAME>Ofxrowan</STMTTRN></BANKTRANLIST></OFX>"
+
+
+def _health(kind: str, unit: str, value: str) -> bytes:
+    """A synthetic Apple Health export.xml with one record (the bank, calendar and health formats join the matrix, DOC-06)."""
+    return (
+        f'<?xml version="1.0"?><HealthData><Record type="HKQuantityTypeIdentifier{kind}" unit="{unit}" value="{value}" '
+        'startDate="2026-10-01 08:00:00 +0000"/></HealthData>'
+    ).encode()
+
+
+def _health_zip(export: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("apple_health_export/export.xml", export)
+    return buffer.getvalue()
 
 
 def _partial_files() -> dict[str, bytes]:
@@ -52,7 +78,7 @@ def _partial_files() -> dict[str, bytes]:
         "mixed.odp": partial_odp(),
         "mixed.ods": partial_ods(),
         "corrupt.txt": b"\xff\xfe",
-        "unsupported.zip": b"PrivateUnsupportedSentinel",
+        "unsupported.7z": b"PrivateUnsupportedSentinel",
     }
 
 
