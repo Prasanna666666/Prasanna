@@ -96,3 +96,17 @@ def test_with_no_model_the_task_still_reads_with_the_owners_question(tmp_path):
         assert sorted(searched) == [("documents", "what did the rent cost?"), ("notes", "what did the rent cost?")]
     finally:
         world.close()
+
+
+def test_a_source_the_plan_leaves_out_is_not_searched_and_is_named_as_not_planned(tmp_path):
+    plan = json.dumps({"lookups": [{"source": "documents", "query": "rent payment"}]})  # notes is permitted but not chosen
+    world, core, _, searched = _world(tmp_path, plan)
+    try:
+        record = _run(world, core)
+        assert record["state"] == "completed"
+        assert searched == [("documents", "rent payment")]  # notes is never read
+        saved = core.service._d.store.checkpoint(record["task_id"])[1]
+        assert saved["chat_plan"]["skipped"] == ["notes"]
+        assert saved["planner_skipped"] == [{"source_type": "notes", "reason_code": "not_planned"}]
+    finally:
+        world.close()

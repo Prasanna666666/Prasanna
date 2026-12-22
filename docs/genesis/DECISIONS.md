@@ -503,3 +503,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - CI pip-audit waiver for `GHSA-rr9w-vmjp-9cg9` (CVE-2026-137940): kept. It is the one narrow ignore, guarded by `core/tests/test_dependency_advisories.py`; it is removed when a fixed Pillow ships.
 - CHAT-01 and SKL-01: Blocked on the owner's installed model (real-model run). No change until that run.
 - Other Blocked rows (35 in total): each needs a Mac or live service, as named in `docs/REQUIREMENTS.md`. No change.
+
+## Source-picking step built (22 Dec 2026)
+- The chat plan chooses which permitted sources to search. An accepted plan searches only the sources it lists; the other permitted sources are skipped and named in the answer as `not_planned`. A plan that fails any check still searches every permitted source with the owner's question.
+- The plan can narrow the sources, never widen them. Permission checks are unchanged.
+- Evidence: `core/tests/test_chat_plan.py`, `core/tests/test_planner.py` (7 passed, incl. the new skip test), with `test_workforce_partial`, `test_ask_workforce`, `test_skill_loop`, `test_capped_service`, `test_api`, `test_requirements`, `test_architecture`: 97 passed. `mypy src`: no issues in 182 files; `ruff check` passes.
+- Open: the real model's plan quality is untested (CHAT-01 is Blocked on the installed model).
