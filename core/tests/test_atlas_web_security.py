@@ -51,7 +51,7 @@ def test_localhost_with_the_token_gets_the_cookie_and_then_the_page(server):
     port, site, _ = server
     status, _ = request(port, "GET", f"/?token={site.token}")
     assert status == 303
-    status, body = request(port, "GET", "/", cookie=site.token)
+    status, body = request(port, "GET", "/home", cookie=site.token)
     assert status == 200 and b"<form" in body
 
 
