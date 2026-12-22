@@ -1,0 +1,223 @@
+"""The website's UC-024 page: the owner records dates and preferences, sees open commitments and held records, reschedules,
+closes one-offs, and views, opens and discards drafts. Nothing here sends a message; every action is a signed owner call
+to the Core (`post` / `fetch`), and the Core holds the rules.
+
+Owner decisions (22 Dec 2026): a draft list shows subject, recipients, linked commitment and status only; the body is shown
+only after the owner opens one draft. A reschedule is one atomic Core operation.
+"""
+
+from __future__ import annotations
+
+import html
+from collections.abc import Callable
+from typing import Any
+
+from atlas_shell import close_shell, open_shell
+from atlas_style import CSS as _CSS
+
+Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
+Fetch = Callable[[str], dict[str, Any] | None]
+
+LIST_PATH = "/v1/occasions"
+DRAFTS_PATH = "/v1/occasions/drafts"
+DATE_PATH = "/v1/occasions/date"
+PREFERENCE_PATH = "/v1/occasions/preference"
+DONE_PATH = "/v1/occasions/done"
+RESCHEDULE_PATH = "/v1/occasions/reschedule"
+DRAFT_PATH = "/v1/occasions/draft"
+DRAFT_OPEN_PATH = "/v1/occasions/draft/open"
+DRAFT_DISCARD_PATH = "/v1/occasions/draft/discard"
+HELD_DISCARD_PATH = "/v1/occasions/held/discard"
+READ_PATHS = frozenset({LIST_PATH, DRAFTS_PATH})
+POST_PATHS = frozenset({DATE_PATH, PREFERENCE_PATH, DONE_PATH, RESCHEDULE_PATH, DRAFT_PATH, DRAFT_OPEN_PATH, DRAFT_DISCARD_PATH, HELD_DISCARD_PATH})
+ROUTES = frozenset({"/occasions"})
+
+
+def _e(value: object) -> str:
+    return html.escape("" if value is None else str(value), quote=True)
+
+
+def _notice(text: str) -> str:
+    return f"<p class='notice' role='status'>{_e(text)}</p>" if text else ""
+
+
+def _field(name: str, label: str, kind: str = "text", value: str = "", extra: str = "") -> str:
+    return f"<label>{_e(label)}<input name='{_e(name)}' type='{kind}' value='{_e(value)}' {extra}></label>"
+
+
+def _form(action: str, fields: str, button: str, cls: str = "") -> str:
+    return f"<form method='post' action='{_e(action)}' class='{_e(cls)}'>{fields}<button class='btn' type='submit'>{_e(button)}</button></form>"
+
+
+def _commitments(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return "<p class='empty'>No open commitments in the next 30 days.</p>"
+    items = []
+    for row in rows:
+        when = "overdue" if row.get("overdue") else f"{row.get('days_left')} day(s) left"
+        items.append(
+            "<li class='row'>"
+            f"<strong>{_e(row.get('person'))}</strong> &middot; {_e(row.get('kind'))} &middot; {_e(row.get('due_on'))} ({_e(when)})"
+            + _form(
+                RESCHEDULE_PATH,
+                f"<input type='hidden' name='memory_id' value='{_e(row.get('memory_id'))}'>" + _field("on", "New date", "date"),
+                "Reschedule",
+                "inline",
+            )
+            + _form(DONE_PATH, f"<input type='hidden' name='memory_id' value='{_e(row.get('memory_id'))}'>", "Close (one-off)", "inline")
+            + "</li>"
+        )
+    return "<ul class='list'>" + "".join(items) + "</ul>"
+
+
+def _held(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return "<p class='empty'>Nothing is held back.</p>"
+    items = [
+        "<li class='row'>"
+        f"A record was held back: {_e('its text no longer matches its date' if h.get('reason') == 'edited' else 'its saved details are not valid')}."
+        + _form(HELD_DISCARD_PATH, f"<input type='hidden' name='memory_id' value='{_e(h.get('memory_id'))}'>", "Remove", "inline")
+        + "</li>"
+        for h in rows
+    ]
+    return "<ul class='list'>" + "".join(items) + "</ul>"
+
+
+def _drafts(rows: list[dict[str, Any]], opened: dict[str, Any] | None) -> str:
+    if not rows:
+        return "<p class='empty'>No drafts. Nothing has been sent.</p>"
+    items = []
+    for row in rows:
+        to = ", ".join(row.get("to", []))
+        items.append(
+            "<li class='row'>"
+            f"<strong>{_e(row.get('subject'))}</strong> to {_e(to)} &middot; for {_e(row.get('for'))} &middot; draft, not sent"
+            + _form(DRAFT_OPEN_PATH, f"<input type='hidden' name='draft_id' value='{_e(row.get('draft_id'))}'>", "Open", "inline")
+            + _form(DRAFT_DISCARD_PATH, f"<input type='hidden' name='draft_id' value='{_e(row.get('draft_id'))}'>", "Discard", "inline")
+            + "</li>"
+        )
+    view = ""
+    if opened is not None:
+        view = (
+            "<section class='card'><h3>Draft (not sent)</h3>"
+            f"<p><strong>{_e(opened.get('subject'))}</strong> to {_e(', '.join(opened.get('to', [])))}</p>"
+            f"<pre class='draft-body'>{_e(opened.get('body'))}</pre></section>"
+        )
+    return "<ul class='list'>" + "".join(items) + "</ul>" + view
+
+
+def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[str, Any] | None = None) -> bytes:
+    if post is None or fetch is None:
+        body = "<p class='notice'>Sign in to the Core to use this page. Nothing is saved until the Core is connected.</p>"
+        return _wrap(body)
+    listing = fetch(LIST_PATH) or {}
+    drafts = fetch(DRAFTS_PATH) or {}
+    today = listing.get("today", "")
+    body = (
+        _notice(notice)
+        + f"<header class='content-head'><h1>Dates and commitments</h1><p class='lead'>Today is {_e(today)}. Nothing here is sent to anyone.</p></header>"
+        + "<section class='card'><h2>Record a date</h2>"
+        + _form(
+            DATE_PATH,
+            _field("person", "Person")
+            + _field("kind", "Occasion (for example birthday)")
+            + _field("on", "Date", "date")
+            + "<label><input type='checkbox' name='yearly' value='true' checked> Every year</label>",
+            "Save date",
+        )
+        + "</section>"
+        + "<section class='card'><h2>Record a preference</h2>"
+        + _form(PREFERENCE_PATH, _field("person", "Person") + _field("preference", "Preference (your words)"), "Save preference")
+        + "</section>"
+        + "<section class='card'><h2>Open commitments</h2>"
+        + _commitments(listing.get("commitments", []))
+        + "</section>"
+        + "<section class='card'><h2>Held records</h2>"
+        + _held(listing.get("held", []))
+        + "</section>"
+        + "<section class='card'><h2>Draft a message (not sent)</h2>"
+        + _form(
+            DRAFT_PATH,
+            _field("memory_id", "Commitment id (from the list above)")
+            + _field("to", "Recipient email")
+            + _field("subject", "Subject")
+            + "<label>Body<textarea name='body' rows='4'></textarea></label>",
+            "Keep draft",
+        )
+        + "</section>"
+        + "<section class='card'><h2>Drafts</h2>"
+        + _drafts(drafts.get("drafts", []), opened)
+        + "</section>"
+    )
+    return _wrap(body)
+
+
+def _wrap(body: str) -> bytes:
+    doc = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>Atlas dates</title><style>{_CSS}</style></head><body>" + open_shell("occasions") + body + close_shell() + "</body></html>"
+    )
+    return doc.encode("utf-8")
+
+
+def handle(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None) -> tuple[int, bytes]:
+    """A POST from the page: one signed Core call, then the page again with the Core's answer. Nothing is sent."""
+    if post is None:
+        return 200, page(None, None)
+    if path not in POST_PATHS:
+        return 404, b"Not found"
+    body = _body(path, form)
+    if body is None:
+        return 200, page(post, fetch, "That form is not complete or not valid. Check the fields and try again.")
+    answer = post(path, body)
+    if answer is None:
+        return 200, page(post, fetch, "The Core did not accept that. Nothing was changed.")
+    return 200, _answered(path, answer, post, fetch)
+
+
+def _answered(path: str, answer: dict[str, Any], post: Post, fetch: Fetch) -> bytes:
+    if path == DRAFT_OPEN_PATH:
+        return page(post, fetch, "Draft opened. It has not been sent.", opened=answer)
+    return page(post, fetch, _done_text(path, answer))
+
+
+REQUIRED = {
+    DATE_PATH: ("person", "kind", "on"),
+    PREFERENCE_PATH: ("person", "preference"),
+    DONE_PATH: ("memory_id",),
+    RESCHEDULE_PATH: ("memory_id", "on"),
+    DRAFT_PATH: ("memory_id", "to", "subject"),
+    DRAFT_OPEN_PATH: ("draft_id",),
+    DRAFT_DISCARD_PATH: ("draft_id",),
+    HELD_DISCARD_PATH: ("memory_id",),
+}
+BUILDERS = {
+    DATE_PATH: lambda g, f: {"person": g["person"], "kind": g["kind"].lower().replace(" ", "_"), "on": g["on"], "yearly": f.get("yearly") == "true"},
+    PREFERENCE_PATH: lambda g, f: {"person": g["person"], "preference": g["preference"]},
+    RESCHEDULE_PATH: lambda g, f: {"memory_id": g["memory_id"], "on": g["on"]},
+    DRAFT_PATH: lambda g, f: {"memory_id": g["memory_id"], "to": [g["to"]], "subject": g["subject"], "body": f.get("body", "")},
+    DRAFT_OPEN_PATH: lambda g, f: {"draft_id": g["draft_id"]},
+    DRAFT_DISCARD_PATH: lambda g, f: {"draft_id": g["draft_id"]},
+}
+
+
+def _body(path: str, form: dict[str, str]) -> dict[str, Any] | None:
+    """The Core's request body for one form, or None when a required field is empty (then nothing is sent)."""
+    get = {k: (v or "").strip() for k, v in form.items()}
+    if any(not get.get(name) for name in REQUIRED[path]):
+        return None
+    build = BUILDERS.get(path, lambda g, f: {"memory_id": g["memory_id"]})
+    return build(get, form)
+
+
+def _done_text(path: str, answer: dict[str, Any]) -> str:
+    messages = {
+        DATE_PATH: "Date saved.",
+        PREFERENCE_PATH: "Preference saved.",
+        DONE_PATH: "Done." if answer.get("closed") else "A yearly date stays on the list.",
+        RESCHEDULE_PATH: "Moved to the new date.",
+        DRAFT_PATH: "Draft kept. It has not been sent.",
+        DRAFT_DISCARD_PATH: "Draft discarded. Nothing was sent.",
+        HELD_DISCARD_PATH: "Held record removed.",
+    }
+    return messages.get(path, "Saved.")

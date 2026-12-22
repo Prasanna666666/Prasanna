@@ -766,3 +766,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Added docs/genesis/CLOSURE_REGISTER.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every one of the 225 rows is listed with its register status, evidence, code links and acceptance `not accepted`.
 - Acceptance is not set by any script or by this session. Under CLAUDE.md the owner and the independent reviewer hold the verdicts and sign-off. Accepted count: 0.
 - The reviewer's R5 split (132 gaps, 54 partial, 22 blocked, 0 accepted) is recorded as the reviewer's classification and is not used as a register status.
+
+## UC-024 owner decisions (22 Dec 2026)
+- **Draft body:** the draft list shows subject, recipients, linked commitment (`for`) and status only. The body is returned only by the owner-only signed route POST /v1/occasions/draft/open, when the owner opens one draft. Reason: the owner decided the body is revealed when a draft is opened; the list must not carry it. Nothing is sent by either route.
+- **Reschedule:** one atomic store operation (MemoryStore.replace_commitment, one BEGIN IMMEDIATE transaction). Two unprotected steps are refused. A failure injected between the insert and the removal is tested to leave exactly one active commitment and no new record (test_occasions_routes.py).
+- **Website:** the API, contracts, OpenAPI and regression tests were completed first. The website page /occasions (atlas_occasions_web.py) is delivered in the same round and calls the Core only through the signed link. Held records are listed with their reason and can be removed; drafts can be kept, opened, and discarded. Reason: the owner set UC-024 acceptance on these actions being possible from the actual website.
+- **Still open for UC-024:** a browser run against the running site is not yet recorded. The row stays Partly built until that run and the owner's acceptance.

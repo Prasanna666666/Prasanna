@@ -509,6 +509,47 @@ class MemoryStore:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
 
+    def replace_commitment(self, old_id: str, text: str, topic: str, category: str) -> dict[str, Any]:
+        """Replace one owner commitment with a new one in ONE transaction: the new record is inserted and the old record (with its history)
+        is removed, or neither happens. A crash or error between the two steps rolls both back, so exactly one active record remains.
+        The owner's own provenance is kept; the deletion receipt is written in the same transaction."""
+        text = _clean(text)
+        topic = _clean(topic)
+        if len(topic) > MAX_TOPIC or category not in MEMORY_CATEGORIES:
+            raise CoreError("invalid_request")
+        provenance = self._remember_provenance(None, None)
+        with self._lock:
+            self._sweep()
+            if self._conn.execute("SELECT 1 FROM memories WHERE memory_id=?", (old_id,)).fetchone() is None:
+                raise CoreError("not_found")
+            at = self._clock().isoformat()
+            new_id = "mem-" + secrets.token_hex(8)
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute(
+                    "INSERT INTO memories (memory_id, text, provenance, confidence, version, created_at, updated_at, expires_at, topic, category) VALUES (?,?,?,?,1,?,?,?,?,?)",
+                    (new_id, text, json.dumps(provenance, sort_keys=True), "confirmed", at, at, None, topic, category),
+                )
+                self._between_replace_steps()  # test seam: a failure here must leave the old record in place and no new one
+                prior = self._conn.execute("DELETE FROM memory_versions WHERE memory_id=?", (old_id,)).rowcount
+                self._conn.execute("DELETE FROM memories WHERE memory_id=?", (old_id,))
+                self._conn.execute(
+                    "INSERT INTO deletions (memory_id, deleted_at, versions_removed, reason) VALUES (?,?,?,?)", (old_id, at, prior + 1, "owner_request")
+                )
+                stored = self._visible_view(self._current(new_id))
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+            self._cleanup_pending = True
+            self._compact_deleted_pages()  # the receipt is already committed; a pending WAL cleanup is not a failed replacement
+            return {**stored, "replaces": old_id}
+
+    def _between_replace_steps(self) -> None:
+        """Overridden only by tests to force a failure between the insert and the removal."""
+        return None
+
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]:
         """The owner's correction: the prior value, provenance and confidence become a version in the history (never rewritten), and the corrected value is
         current, owner-confirmed, with `owner_correction` provenance. A stale version is a conflict; the same text again is a conflict (nothing to correct)."""
@@ -668,6 +709,7 @@ class MemoryPort(Protocol):
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
     def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
     def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def replace_commitment(self, old_id: str, text: str, topic: str, category: str) -> dict[str, Any]: ...
     def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
     def deletions(self) -> dict[str, Any]: ...

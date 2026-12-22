@@ -312,6 +312,11 @@ class OccasionPort(Protocol):
     def remember_preference(self, person: str, preference: str) -> dict[str, Any]: ...
     def mark_done(self, memory_id: str) -> dict[str, Any]: ...
     def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]: ...
+    def drafts(self) -> dict[str, Any]: ...
+    def open_draft(self, draft_id: str) -> dict[str, Any]: ...
+    def discard_held(self, memory_id: str) -> dict[str, Any]: ...
+    def discard_draft(self, draft_id: str) -> dict[str, Any]: ...
+    def reschedule(self, memory_id: str, on: date) -> dict[str, Any]: ...
 
 
 class OccasionsAdapter:
@@ -333,6 +338,27 @@ class OccasionsAdapter:
 
     def mark_done(self, memory_id: str) -> dict[str, Any]:
         return occasions.mark_done(self._memory, memory_id)
+
+    def drafts(self) -> dict[str, Any]:
+        if self._drafts is None:
+            raise CoreError("not_found")
+        return {"drafts": occasions.draft_list(self._drafts)}
+
+    def open_draft(self, draft_id: str) -> dict[str, Any]:
+        if self._drafts is None:
+            raise CoreError("not_found")
+        return occasions.draft_open(self._drafts, draft_id)
+
+    def discard_held(self, memory_id: str) -> dict[str, Any]:
+        return occasions.discard_held(self._memory, memory_id)
+
+    def discard_draft(self, draft_id: str) -> dict[str, Any]:
+        if self._drafts is None:
+            raise CoreError("not_found")
+        return occasions.discard_draft(self._drafts, draft_id)
+
+    def reschedule(self, memory_id: str, on: date) -> dict[str, Any]:
+        return occasions.reschedule(self._memory, memory_id, on)
 
     def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
         """A draft for one open commitment: encrypted inside Atlas and never sent from here."""

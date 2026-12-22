@@ -21,11 +21,30 @@ from atlas_client import AtlasClient, ClientError  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 WEBSITE_CLIENT = "atlas-website"
-FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/consent", "/v1/photos/timeline", "/v1/settings/public-research"})
+FETCH_PATHS = frozenset(
+    {"/v1/health/summary", "/v1/finance/summary", "/v1/consent", "/v1/photos/timeline", "/v1/settings/public-research", "/v1/occasions", "/v1/occasions/drafts"}
+)
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
-POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/index/documents-folder", "/v1/settings/public-research", "/v1/fetch", "/v1/tasks"})
+POST_PATHS = frozenset(
+    {
+        "/v1/travel/compare",
+        "/v1/index/run",
+        "/v1/index/documents-folder",
+        "/v1/settings/public-research",
+        "/v1/fetch",
+        "/v1/tasks",
+        "/v1/occasions/date",
+        "/v1/occasions/preference",
+        "/v1/occasions/done",
+        "/v1/occasions/reschedule",
+        "/v1/occasions/draft",
+        "/v1/occasions/draft/open",
+        "/v1/occasions/draft/discard",
+        "/v1/occasions/held/discard",
+    }
+)
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 APPLE_ACTIONS = frozenset(
     {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}

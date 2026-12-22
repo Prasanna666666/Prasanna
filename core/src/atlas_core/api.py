@@ -170,8 +170,24 @@ OCCASION_DATE = "/v1/occasions/date"
 OCCASION_PREFERENCE = "/v1/occasions/preference"
 OCCASION_DONE = "/v1/occasions/done"
 OCCASION_DRAFT = "/v1/occasions/draft"
+OCCASION_DRAFTS = "/v1/occasions/drafts"
+OCCASION_DISCARD = "/v1/occasions/draft/discard"
+OCCASION_RESCHEDULE = "/v1/occasions/reschedule"
+OCCASION_DRAFT_OPEN = "/v1/occasions/draft/open"
+OCCASION_HELD_DISCARD = "/v1/occasions/held/discard"
 OCCASION_PATHS = frozenset(
-    {OCCASIONS, OCCASION_DATE, OCCASION_PREFERENCE, OCCASION_DONE, OCCASION_DRAFT}
+    {
+        OCCASIONS,
+        OCCASION_DATE,
+        OCCASION_PREFERENCE,
+        OCCASION_DONE,
+        OCCASION_DRAFT,
+        OCCASION_DRAFTS,
+        OCCASION_DISCARD,
+        OCCASION_RESCHEDULE,
+        OCCASION_DRAFT_OPEN,
+        OCCASION_HELD_DISCARD,
+    }
 )  # UC-024: owner only, API 1.1, needs the memory store
 MEMORY_PATHS = frozenset(
     {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
@@ -291,6 +307,14 @@ def _memory_search(memory: MemoryPort, body: dict[str, Any]) -> dict[str, Any]:
             raise CoreError("invalid_request")
         return memory.context_preview(body["query"])
     return memory.search(body["query"], body.get("source_id"), current_only=current, exact_topic=exact, category=body.get("category"))
+
+
+def _iso_date(text: str) -> date:
+    """A calendar date in YYYY-MM-DD form; anything else is an invalid request, never a guessed date."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise CoreError("invalid_request") from None
 
 
 class _ApiPorts(TypedDict, total=False):
@@ -2406,37 +2430,63 @@ class CoreApi:
         return self._owner_reply(client, found, "MemoryList")
 
     def _occasion_route(self, request: Request, path: str, client: str) -> Response:
-        """UC-024: the owner records dates and preferences, lists open commitments with exact days left, and closes one-offs. Owner only; the date
-        arithmetic and the draft-free rules are in occasions.py behind the port. Nothing here sends a message."""
+        """UC-024: the owner records dates and preferences, lists open commitments and drafts, reschedules, discards drafts and closes one-offs.
+        Owner only; the rules are in occasions.py behind the port. Nothing here sends a message."""
         port = self._occasions
         if port is None:
             raise CoreError("not_found")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if path == OCCASIONS:
-            if request.method != "GET" or urlsplit(request.target).query:
-                raise CoreError("invalid_request")
-            return self._owner_reply(client, port.listing(), "OccasionList")
+        if request.method == "GET":
+            return self._occasion_read(request, path, client, port)
         if request.method != "POST":
             raise CoreError("invalid_request")
-        body = self._json_body(request)
+        return self._occasion_write(self._json_body(request), path, client, port)
+
+    def _occasion_read(self, request: Request, path: str, client: str, port: OccasionPort) -> Response:
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if path == OCCASIONS:
+            return self._owner_reply(client, port.listing(), "OccasionList")
+        if path == OCCASION_DRAFTS:
+            return self._owner_reply(client, port.drafts(), "OccasionDraftList")
+        raise CoreError("invalid_request")
+
+    def _occasion_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
+        if path in (OCCASION_DATE, OCCASION_PREFERENCE, OCCASION_DONE, OCCASION_RESCHEDULE):
+            return self._occasion_record_write(body, path, client, port)
+        return self._occasion_draft_write(body, path, client, port)
+
+    def _occasion_record_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
         if path == OCCASION_DATE:
             validate("OccasionDateRequest", body, "1.1")
-            try:
-                on = date.fromisoformat(body["on"])
-            except ValueError:
-                raise CoreError("invalid_request") from None
+            on = _iso_date(body["on"])
             made = port.remember_date(body["person"], body["kind"], on, yearly=body.get("yearly", True))
             return self._owner_reply(client, made, "MemoryRecord", status=201)
         if path == OCCASION_PREFERENCE:
             validate("OccasionPreferenceRequest", body, "1.1")
             return self._owner_reply(client, port.remember_preference(body["person"], body["preference"]), "MemoryRecord", status=201)
+        if path == OCCASION_RESCHEDULE:
+            validate("OccasionRescheduleRequest", body, "1.1")
+            return self._owner_reply(client, port.reschedule(body["memory_id"], _iso_date(body["on"])), "OccasionRescheduled", status=201)
+        validate("OccasionDoneRequest", body, "1.1")
+        return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
+
+    def _occasion_draft_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
         if path == OCCASION_DRAFT:
             validate("OccasionDraftRequest", body, "1.1")
             made = port.prepare_draft(body["memory_id"], body["to"], body["subject"], body["body"])
             return self._owner_reply(client, made, "OccasionDraft", status=201)
-        validate("OccasionDoneRequest", body, "1.1")
-        return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
+        if path == OCCASION_DRAFT_OPEN:
+            validate("OccasionDraftOpenRequest", body, "1.1")
+            return self._owner_reply(client, port.open_draft(body["draft_id"]), "OccasionDraftDetail")
+        if path == OCCASION_DISCARD:
+            validate("OccasionDraftDiscardRequest", body, "1.1")
+            return self._owner_reply(client, port.discard_draft(body["draft_id"]), "OccasionDraftDiscard")
+        if path == OCCASION_HELD_DISCARD:
+            validate("OccasionHeldDiscardRequest", body, "1.1")
+            return self._owner_reply(client, port.discard_held(body["memory_id"]), "OccasionHeldDiscard")
+        raise CoreError("invalid_request")
 
     def _memory_route(self, request: Request, path: str, client: str) -> Response:
         """The owner's governed memory (UC-006, UC-028, UC-L20): remember, search, correct, set expiry, delete and the deletion audit. An enrolled OWNER client only, refused

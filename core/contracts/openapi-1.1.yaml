@@ -4463,6 +4463,160 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/drafts:
+    get:
+      description: Owner client only. Each draft is shown with its commitment; nothing is sent.
+      operationId: listOccasionDrafts
+      summary: List the owner's occasion drafts for review (never sent).
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/draft/discard:
+    post:
+      description: Owner client only. Nothing was sent, so nothing is recalled.
+      operationId: discardOccasionDraft
+      summary: Throw away one occasion draft.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftDiscardRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftDiscard
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/reschedule:
+    post:
+      description: Owner client only. The new date is stored, then the old record is removed.
+      operationId: rescheduleOccasion
+      summary: Move an open occasion to a new date.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionRescheduleRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '201':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionRescheduled
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/draft/open:
+    post:
+      description: Owner client only. The body is returned only here.
+      operationId: openOccasionDraft
+      summary: Open one occasion draft to read its body (never sent).
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftOpenRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftDetail
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/held/discard:
+    post:
+      description: Owner client only. Only a record the list holds back can be removed this way.
+      operationId: discardHeldOccasion
+      summary: Remove one held occasion record.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionHeldDiscardRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The occasion result
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionHeldDiscard
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/remember:
     post:
       description: An optional owner-named topic keeps the current fact findable after corrections.

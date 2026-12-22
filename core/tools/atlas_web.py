@@ -37,6 +37,7 @@ import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_occasions_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
@@ -345,6 +346,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
+        if parts.path == "/occasions":
+            return self._send(200, atlas_occasions_web.page(self.site.core_post, self.site.core_fetch))
         if parts.path in ("/settings", "/setup"):
             link = self.site.core_link
             state = link.fetch(INTERNET_PATH) if link is not None else None
@@ -405,6 +408,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.mail_post(parts.path)
         if parts.path == "/mail/connect":
             return self._mail_connect_post()
+        if parts.path in atlas_occasions_web.POST_PATHS:
+            status, body = atlas_occasions_web.handle(parts.path, read_form(self), self.site.core_post, self.site.core_fetch)
+            return self._send(status, body)
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime  # noqa: F401
 
+import pytest
 from conftest import KEY, World
 from test_api import Harness
 
@@ -167,5 +168,81 @@ def test_a_draft_is_refused_for_an_occasion_shaped_memory_that_is_not_a_commitme
         assert owner.json("POST", "/v1/occasions/draft", {**base, "memory_id": made["memory_id"]}, version="1.1")[0] == 404
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
         assert listed["commitments"] == []
+    finally:
+        store.close()
+
+
+class _CrashBetweenSteps(MemoryStore):
+    """A store whose process fails after the new record is written and before the old one is removed."""
+
+    def _between_replace_steps(self) -> None:
+        raise RuntimeError("simulated crash between the two steps")
+
+
+def test_a_failure_between_the_two_reschedule_steps_leaves_exactly_one_active_commitment(tmp_path):
+    from atlas_core import occasions
+
+    world = World(tmp_path, [])
+    store = _CrashBetweenSteps(tmp_path / "crash.db", KEY, world.clock)
+    try:
+        original = occasions.remember_date(store, "Sam", "birthday", date(2026, 12, 1), yearly=True)
+        before = [row["memory_id"] for row in occasions.listing(store, date(2026, 11, 20))["commitments"]]
+        with pytest.raises(RuntimeError):
+            occasions.reschedule(store, original["memory_id"], date(2026, 12, 5))
+        active = store.search("", category="commitment", limit=None)["items"]
+        assert [item["memory_id"] for item in active] == [original["memory_id"]]  # the old record survives, no new one is active
+        assert [row["memory_id"] for row in occasions.listing(store, date(2026, 11, 20))["commitments"]] == before
+        assert [row["memory_id"] for row in occasions.listing(store, date(2026, 11, 20))["commitments"]] == [original["memory_id"]]
+    finally:
+        store.close()
+
+
+def test_a_reschedule_is_one_new_record_and_the_old_date_is_gone(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        status, moved = owner.json("POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05"}, version="1.1")
+        assert status == 201 and moved["replaces"] == made["memory_id"]
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        assert [(row["memory_id"], row["due_on"]) for row in listed["commitments"]] == [(moved["memory_id"], "2026-12-05")]
+        assert owner.json("POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05"}, version="1.1")[0] == 404
+    finally:
+        store.close()
+
+
+def test_a_draft_list_shows_no_body_and_only_the_open_route_reveals_it(tmp_path):
+    owner, phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        _, draft = owner.json(
+            "POST", "/v1/occasions/draft", {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Hi", "body": "BODY-TEXT"}, version="1.1"
+        )
+        _, listed = owner.json("GET", "/v1/occasions/drafts", version="1.1")
+        (row,) = listed["drafts"]
+        assert "body" not in row and row["for"] == made["memory_id"] and row["sent"] is False
+        assert phone.json("POST", "/v1/occasions/draft/open", {"draft_id": draft["draft_id"]}, version="1.1")[0] == 403
+        status, opened = owner.json("POST", "/v1/occasions/draft/open", {"draft_id": draft["draft_id"]}, version="1.1")
+        assert status == 200 and opened["body"] == "BODY-TEXT" and opened["sent"] is False
+        assert owner.json("POST", "/v1/occasions/draft/open", {"draft_id": "occasion-0123456789abcdef"}, version="1.1")[0] == 404
+        assert owner.json("POST", "/v1/occasions/draft/discard", {"draft_id": draft["draft_id"]}, version="1.1") == (
+            200,
+            {"draft_id": draft["draft_id"], "discarded": True},
+        )
+        assert owner.json("GET", "/v1/occasions/drafts", version="1.1")[1]["drafts"] == []
+    finally:
+        store.close()
+
+
+def test_a_held_record_is_listed_with_its_reason_and_the_owner_can_discard_it(tmp_path):
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        store.correct(made["memory_id"], made["version"], "Sam's birthday moved to 2 Dec")
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        assert listed["held"] == [{"memory_id": made["memory_id"], "reason": "edited"}] and listed["needs_review"] == 1
+        assert owner.json("POST", "/v1/occasions/held/discard", {"memory_id": "mem-0123456789abcdef"}, version="1.1")[0] == 404
+        status, gone = owner.json("POST", "/v1/occasions/held/discard", {"memory_id": made["memory_id"]}, version="1.1")
+        assert status == 200 and gone == {"memory_id": made["memory_id"], "discarded": True}
+        assert owner.json("GET", "/v1/occasions", version="1.1")[1]["held"] == []
     finally:
         store.close()

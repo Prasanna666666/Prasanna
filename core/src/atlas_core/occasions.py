@@ -110,14 +110,24 @@ def _occasion(item: dict[str, Any]) -> Occasion | None:
     return Occasion(item["memory_id"], parts[1], parts[2], first, parts[4] == "yearly")
 
 
-def _rows(items: list[dict[str, Any]], today: date, within_days: int) -> tuple[list[dict[str, Any]], int]:
+TOPIC_PARTS = 5  # occasion|person|kind|date|every
+
+
+def _held_reason(item: dict[str, Any]) -> str:
+    """Why an occasion-shaped record is held back: its text was edited away from its date, or its topic is not a valid occasion."""
+    parts = (item.get("topic") or "").split("|")
+    well_formed = len(parts) == TOPIC_PARTS and _NAME.fullmatch(parts[1] or "") is not None and _KIND.fullmatch(parts[2] or "") is not None
+    return "edited" if well_formed and item.get("category") == "commitment" else "malformed"
+
+
+def _rows(items: list[dict[str, Any]], today: date, within_days: int) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The open commitments in one snapshot of the records, plus how many occasion records were held back. Pure: no second read."""
-    out, held = [], 0
+    out, held = [], []
     for item in items:
         found = _occasion(item)
         if found is None:
             if (item.get("topic") or "").startswith(OCCASION + "|"):
-                held += 1
+                held.append({"memory_id": item["memory_id"], "reason": _held_reason(item)})
             continue
         due = found.next_on(today)
         left = (due - today).days
@@ -159,7 +169,16 @@ def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
     """The owner's open commitments for `today` (civil date, owner timezone) and how many occasion records are held back for review.
     One read of the store: the rows and the held count come from the same snapshot, so an edit between reads cannot split them."""
     rows, held = _rows(_snapshot(memory), today, 30)
-    return {"today": today.isoformat(), "commitments": rows, "needs_review": held}
+    return {"today": today.isoformat(), "commitments": rows, "held": held, "needs_review": len(held)}
+
+
+def discard_held(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
+    """The owner removes a held record (edited or malformed). Only a held occasion record can be removed this way."""
+    held = {h["memory_id"] for h in listing(memory, date.min)["held"]}
+    if memory_id not in held:
+        raise CoreError("not_found")
+    receipt = memory.delete([memory_id], "owner_request")
+    return {"memory_id": memory_id, "discarded": memory_id in receipt.get("deleted", [])}
 
 
 def preferences(memory: MemoryPort, person: str) -> list[str]:
@@ -172,11 +191,65 @@ def preferences(memory: MemoryPort, person: str) -> list[str]:
 
 
 def prepare_message(drafts: DraftStore, commitment: dict[str, Any], to: list[str], subject: str, body: str) -> dict[str, Any]:
-    """Keep a message for one tracked commitment as a draft only. It is never sent from here; the reply says so."""
-    message = check_message(to, subject, body)
+    """Keep a message for one tracked commitment as a draft only. It is never sent from here; the reply says so.
+    The commitment id is kept inside the sealed draft, so the owner can see which commitment each draft belongs to."""
+    message = {**check_message(to, subject, body), "for": commitment["memory_id"]}
     draft_id = "occasion-" + secrets.token_hex(8)
     drafts.save(draft_id, message)
     return {"draft_id": draft_id, "for": commitment["memory_id"], "sent": False, "status": "draft"}
+
+
+DRAFT_ID = re.compile(r"occasion-[a-f0-9]{16}")
+
+
+def draft_list(drafts: DraftStore) -> list[dict[str, Any]]:
+    """The owner's occasion drafts, for review: subject, recipients, linked commitment and status. The body is not in the list;
+    the owner opens one draft to read it (draft_open). Nothing is sent. A draft that cannot be opened is skipped, not shown."""
+    out = []
+    for draft_id in drafts.ids():
+        if not DRAFT_ID.fullmatch(draft_id):
+            continue
+        message = drafts.load(draft_id)
+        if message is None or "for" not in message:
+            continue
+        out.append({"draft_id": draft_id, "for": message["for"], "to": message["to"], "subject": message["subject"], "status": "draft", "sent": False})
+    return out
+
+
+def draft_open(drafts: DraftStore, draft_id: str) -> dict[str, Any]:
+    """The owner opens one draft and reads its body. Nothing is sent."""
+    if not DRAFT_ID.fullmatch(draft_id):
+        raise CoreError("invalid_request")
+    message = drafts.load(draft_id)
+    if message is None or "for" not in message:
+        raise CoreError("not_found")
+    return {
+        "draft_id": draft_id,
+        "for": message["for"],
+        "to": message["to"],
+        "subject": message["subject"],
+        "body": message["body"],
+        "status": "draft",
+        "sent": False,
+    }
+
+
+def discard_draft(drafts: DraftStore, draft_id: str) -> dict[str, Any]:
+    """The owner throws a draft away. Nothing was sent, so nothing is recalled."""
+    if not DRAFT_ID.fullmatch(draft_id):
+        raise CoreError("invalid_request")
+    return {"draft_id": draft_id, "discarded": bool(drafts.delete(draft_id))}
+
+
+def reschedule(memory: MemoryPort, memory_id: str, on: date) -> dict[str, Any]:
+    """Move an open occasion to a new date in one atomic store operation: the new record is written and the old one removed, or neither.
+    A crash between the two steps leaves exactly one active commitment (see MemoryStore.replace_commitment)."""
+    found = find(memory, memory_id)
+    if found is None:
+        raise CoreError("not_found")
+    every = "yearly" if found.yearly else "once"
+    text = _canonical(found.person, found.kind, on.isoformat(), every)
+    return memory.replace_commitment(memory_id, text, _topic(OCCASION, found.person, found.kind, on.isoformat(), every), "commitment")
 
 
 def mark_done(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
@@ -191,4 +264,15 @@ def mark_done(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
     return {"memory_id": memory_id, "closed": True}
 
 
-__all__ = ["Occasion", "commitments", "listing", "mark_done", "preferences", "prepare_message", "remember_date", "remember_preference"]
+__all__ = [
+    "Occasion",
+    "commitments",
+    "discard_held",
+    "draft_open",
+    "listing",
+    "mark_done",
+    "preferences",
+    "prepare_message",
+    "remember_date",
+    "remember_preference",
+]

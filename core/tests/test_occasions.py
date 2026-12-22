@@ -68,7 +68,7 @@ def test_a_message_is_prepared_as_an_encrypted_draft_and_nothing_is_sent(tmp_pat
     drafts = mail_compose.DraftStore(tmp_path / "drafts", bytes(range(32)))  # a fixed synthetic draft key
     prepared = occasions.prepare_message(drafts, due, ["ana@example.invalid"], "Happy birthday", "Happy birthday, Ana!")
     assert prepared["sent"] is False and prepared["status"] == "draft" and prepared["for"] == due["memory_id"]
-    assert drafts.load(prepared["draft_id"]) == {"to": ["ana@example.invalid"], "subject": "Happy birthday", "body": "Happy birthday, Ana!"}
+    assert drafts.load(prepared["draft_id"]) == {"to": ["ana@example.invalid"], "subject": "Happy birthday", "body": "Happy birthday, Ana!", "for": due["memory_id"]}
     [sealed] = [p for p in (tmp_path / "drafts").glob("*.draft") if p.name != "manifest.draft"]
     assert b"Happy birthday" not in sealed.read_bytes()  # kept encrypted inside Atlas
     with pytest.raises(mail_compose.ComposeError):
