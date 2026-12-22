@@ -150,7 +150,7 @@ def home_page(site: Any, notice: str = "") -> bytes:
         "<path d='M60 150 Q 160 90 260 150 T 460 150' stroke='#f6f7fb' stroke-opacity='.35' stroke-width='2' fill='none'/></svg>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Everything you keep, <em>in one place.</em></h1>"
-        "<p class='lede rise d3'>Ask a question about your documents, mail, photos, health, money and trips. Nothing leaves this computer.</p>"
+        "<p class='lede rise d3'>Ask a question about your documents, mail, photos, health, money and trips. Nothing leaves this computer. <a href='/apple'>Add a reminder or a note</a>.</p>"
         "<form class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
         "<input type='text' name='q' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import stat
 import sys
 from pathlib import Path
@@ -25,7 +26,9 @@ CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/fetch", "/v1/tasks"})
-TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")  # a task id from the Core; only this shape is ever put in a path
+TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+APPLE_ACTIONS = frozenset({"apple_reminders.create", "apple_notes.create"})  # APL-01: the only gateway actions the website may run
+ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
 SEED_BYTES = 32
 
 
@@ -81,6 +84,28 @@ class CoreLink:
             return None
         try:
             value = self._client.enable_sources([source], nonce)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def apple_action(self, name: str, payload: dict[str, str]) -> dict[str, Any] | None:
+        """Run one Apple Reminders or Notes create through the Core's Action Gateway (APL-01). Only the names in APPLE_ACTIONS are sent,
+        each with a fresh idempotency key; every other action stays out of the website's reach."""
+        if name not in APPLE_ACTIONS:
+            return None
+        body = {"action": name, "payload": dict(payload), "idempotency_key": secrets.token_urlsafe(24)}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def undo(self, action_id: str) -> dict[str, Any] | None:
+        """Undo one action this site ran; the Core's gateway decides whether it can still be undone."""
+        if not ACTION_ID.fullmatch(action_id):
+            return None
+        try:
+            value = self._client.post_json("/v1/actions/undo", {"action_id": action_id})
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

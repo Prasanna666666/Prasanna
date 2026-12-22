@@ -24,6 +24,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import atlas_apple_web as apple_web  # noqa: E402
 import atlas_cache_box  # noqa: E402
 import atlas_chat_web as chat_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
@@ -427,6 +428,18 @@ class Handler(BaseHTTPRequestHandler):
         result = "ok" if reply is not None else "refused"
         self._send(303, b"", "text/plain", {"Location": "/consent?notice=" + result})
 
+    def _apple_post(self, path: str) -> None:
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        if path == "/apple/undo":
+            notice = apple_web.undo(None if link is None else link.undo, form)
+        else:
+            notice = apple_web.add(None if link is None else link.apple_action, path.removeprefix("/apple/"), form)
+        self._send(200, apple_web.apple_page(link is not None, notice))
+
     def _travel_post(self) -> None:
         try:
             form = read_form(self)
@@ -449,6 +462,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/photos", "/photos/index"):
             page = render_index(self.site, query.get("notice", [""])[0][:200]) if parts.path == "/photos/index" else render_photos(self.site, query)
             return self._send(200, page)
+        if parts.path == "/apple":
+            return self._send(200, apple_web.apple_page(self.site.core_link is not None))
         if parts.path == "/photos/timeline":
             return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch)))
         if parts.path in ("/health", "/finance", "/travel"):
@@ -487,7 +502,7 @@ class Handler(BaseHTTPRequestHandler):
         local = self.site.search(text) if text and core_html is None else None
         self._send(200, render(self.site, text, local, notice, core_html))
 
-    def _post(self) -> None:  # noqa: PLR0911, PLR0912  (one return per route; each is a refusal or a page)
+    def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -504,6 +519,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, voice_web.read_json((status, answer)), "application/json")
         if parts.path == "/travel/compare":
             return self._travel_post()
+        if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo"):
+            return self._apple_post(parts.path)
         if parts.path == "/consent/enable":
             return self._consent_post()
         if parts.path == "/index/run":
