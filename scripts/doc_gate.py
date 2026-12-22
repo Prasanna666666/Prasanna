@@ -7,6 +7,9 @@ Checks, each a hard failure with --check:
 3. Every relative Markdown link in the repository's Markdown files resolves to an existing file.
 4. Mac-app verification caveats (the phrase form the owner rule names) do not appear in in-scope text (owner rule, 20 Dec 2026).
 5. No unused code: vulture (min confidence 90) reports nothing in core/src, core/tools, kit/src.
+6. Requirement counts quoted in current documents match the generated register counts (owner rule, 22 Dec 2026). A line with a dated
+   statement (for example "22 Dec 2026") is a dated record and is not checked; the register's own counts block is checked by
+   requirements_status.py.
 
 Run `python3 scripts/doc_gate.py` for a report; `--check` exits 1 on any failure.
 """
@@ -199,6 +202,70 @@ def check_dead_code() -> list[str]:
     ]
 
 
+COUNT_LABELS = {
+    "rows": "total",
+    "requirements": "total",
+    "in scope": "in_scope",
+    "Built": "Built",
+    "Partly built": "Partly built",
+    "Not built": "Not built",
+    "Blocked": "Blocked",
+    "Dropped": "Dropped",
+}
+COUNT_NUMBER_FIRST = re.compile(
+    r"(?<![Uu]p to )(?<![\w-])(\d+)\s+(rows|requirements|Built|Partly built|Not built|Blocked|Dropped|in scope)\b(?!\s+(?:Dec|Nov|Oct|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep)\b)"
+)
+COUNT_LABEL_FIRST = re.compile(
+    r"(?<![\w-])(rows|Built|Partly built|Not built|Blocked|Dropped|in scope)\b:?\s*\**(?<![Uu]p to )(\d+)\b(?!\s+(?:Dec|Nov|Oct|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep)\b)"
+)
+DATED = re.compile(
+    r"\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* 20\d\d\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* 20\d\d\b"
+)
+
+
+def expected_counts() -> dict[str, int]:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import requirements_status as rs
+
+    found = rs.rows(REQUIREMENTS.read_text(encoding="utf-8").split("## Appendix A")[0])
+    counts = {"total": len(found), "in_scope": 0}
+    for status in ("Built", "Partly built", "Not built", "Blocked", "Dropped"):
+        counts[status] = sum(1 for r in found if r["status"] == status)
+    counts["in_scope"] = counts["total"] - counts["Dropped"]
+    return counts
+
+
+def check_counts(expected: dict[str, int]) -> list[str]:
+    problems = []
+    for path in tracked(
+        ("docs/*.md", "docs/genesis/*.md", "core/docs/*.md", "README.md")
+    ):
+        if path.name in ("REQUIREMENTS.md", "AUDIT_2026-12-20.md") or is_historical(
+            path
+        ):
+            continue
+        dated_section = False
+        for lineno, text in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(), 1
+        ):
+            if text.startswith(
+                "#"
+            ):  # a heading with a date dates the whole section beneath it
+                dated_section = bool(DATED.search(text))
+            if dated_section or DATED.search(text):
+                continue
+            claims = [(int(n), label) for n, label in COUNT_NUMBER_FIRST.findall(text)]
+            claims += [(int(n), label) for label, n in COUNT_LABEL_FIRST.findall(text)]
+            for number, label in claims:
+                key = COUNT_LABELS.get(label)
+                if key is None or number == expected[key]:
+                    continue
+                problems.append(
+                    f"{path.relative_to(ROOT)}:{lineno}: '{label} {number}' does not match the register ({key} = {expected[key]})"
+                )
+    return problems
+
+
 def historical_files() -> list[str]:
     files = [
         p
@@ -219,6 +286,9 @@ def main() -> int:
         "3. broken relative Markdown links": check_links(),
         "4. Mac-app caveats in in-scope text": check_mac_caveats(),
         "5. dead code (vulture, confidence 90)": check_dead_code(),
+        "6. undated requirement counts that differ from the register": check_counts(
+            expected_counts()
+        ),
     }
     print(
         f"exempt historical records (banner, listed for review): {len(historical_files())}"
