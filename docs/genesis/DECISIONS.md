@@ -730,3 +730,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Consequence on a Mac: the model worker reports unavailable and the document worker cannot extract text, so chat answers and document search do not work there until a least-privilege profile is verified on a Mac. The opt-in strict candidate profiles are unchanged.
 - The three PR #8 sandbox threads (4659049555, 4692206149, 5005374563) stay open: this is a fail-closed mitigation, not the verified least-privilege profile the threads require (F-11 remains release-blocking).
 - Evidence: test_isolated (updated plus a new fail-closed test), test_document_worker, test_document_worker_deferral, and the worker and release tests: 98 passed, 6 skipped; mypy src: no issues in 174 files.
+
+## PR #8 review item 2, closed by decision (22 Dec 2026)
+- Owner decision (recommended path): a withdrawn permission refuses the whole answer; no partial answer is published. The review's requested partial response would read or disclose around a withdrawn grant, so it is not built.
+- Coverage of the requested test: test_ask_workforce.py (withdrawal before the run, and during the run) withdraws one source while another stays permitted, confirms the revoked source is not searched again, and confirms the answer is refused with nothing disclosed.
