@@ -24,7 +24,8 @@ FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/conse
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
-POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/fetch"})
+POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/fetch", "/v1/tasks"})
+TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")  # a task id from the Core; only this shape is ever put in a path
 SEED_BYTES = 32
 
 
@@ -54,6 +55,16 @@ class CoreLink:
 
     def __init__(self, client: AtlasClient) -> None:
         self._client = client
+
+    def task(self, task_id: str, part: str) -> dict[str, Any] | None:
+        """The owner's own task: its record ("" part), its answer ("answer") or what was found without a model ("found"). Signed GET only."""
+        if part not in ("", "answer", "found") or not TASK_ID.fullmatch(task_id):
+            return None
+        try:
+            value = self._client.get(f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""))
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
 
     def fetch(self, path: str) -> dict[str, Any] | None:
         if path not in FETCH_PATHS:

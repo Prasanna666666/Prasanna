@@ -109,7 +109,6 @@ LAYER = {
     "photo_timeline": 4,
     "photo_folder": 4,  # metadata reader for the photos folder; uses the records layer
     "unified_search": 4,  # one search across sources; uses the photo index and the source indexes
-    "agent_chat": 4,  # the chat agent loop; takes the fetch and the model as ports and imports nothing from the Core
     "photo_index": 4,  # encrypted, metadata-only photos index; uses the photos reader
     "screen_text_mac": 1,  # standard library only (the macOS text capture is injected)
     "speech_mac": 1,  # standard library only (the macOS recogniser is injected)

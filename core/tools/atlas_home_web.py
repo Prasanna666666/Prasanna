@@ -151,7 +151,7 @@ def home_page(site: Any, notice: str = "") -> bytes:
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Everything you keep, <em>in one place.</em></h1>"
         "<p class='lede rise d3'>Ask a question about your documents, mail, photos, health, money and trips. Nothing leaves this computer.</p>"
-        "<form class='bar rise d4' method='get' action='/' role='form' aria-label='Chat'>"
+        "<form class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICON_SEARCH}'/></svg>"
         "<input type='text' name='q' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"

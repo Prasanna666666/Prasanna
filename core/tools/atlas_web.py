@@ -17,7 +17,7 @@ import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
@@ -25,6 +25,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_cache_box  # noqa: E402
+import atlas_chat_web as chat_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
@@ -34,7 +35,6 @@ import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
-import atlas_search_web as search_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
 from atlas_index import (  # noqa: E402
@@ -399,6 +399,16 @@ class Handler(BaseHTTPRequestHandler):
             return travel_web.travel_page({}, None, connected=self.site.core_post is not None)
         return finance_web.finance_page(finance_web.finance_summary(self.site.core_fetch))
 
+    def _chat_post(self) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The question is too large or not valid.", "text/plain")
+        task_id = chat_web.start(self.site.core_link, str(form.get("q", "")))
+        if task_id is None:
+            return self._send(303, b"", "text/plain", {"Location": "/?" + urlencode({"notice": "The Core did not take the question."})})
+        self._send(303, b"", "text/plain", {"Location": "/?" + urlencode({"task": task_id})})
+
     def _index_run_post(self) -> None:
         link = self.site.core_link
         reply = link.post("/v1/index/run", {}) if link is not None else None
@@ -468,9 +478,9 @@ class Handler(BaseHTTPRequestHandler):
         added = query.get("added", [""])[0]
         notice = f"Added {safe_name(added) or 'your document'}." if added else ""
         core_html = None
-        if text and self.site.core_post is not None:  # the Core fetches across every permitted source; the local folder is the fallback
-            reply = self.site.core_post("/v1/fetch", {"query": text})
-            core_html = search_web.results_html(text, reply) if reply is not None else None
+        task_id = query.get("task", [""])[0]
+        if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
+            core_html = chat_web.block(self.site.core_link, task_id, page="/?task=" + task_id)
         local = self.site.search(text) if text and core_html is None else None
         self._send(200, render(self.site, text, local, notice, core_html))
 
@@ -495,6 +505,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._consent_post()
         if parts.path == "/index/run":
             return self._index_run_post()
+        if parts.path == "/chat":
+            return self._chat_post()
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         name = safe_name(parse_qs(parts.query).get("name", [""])[0])
