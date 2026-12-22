@@ -314,6 +314,8 @@ class OccasionPort(Protocol):
     def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]: ...
     def drafts(self) -> dict[str, Any]: ...
     def open_draft(self, draft_id: str) -> dict[str, Any]: ...
+    def edit_draft(self, draft_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]: ...
+    def preferences(self) -> dict[str, Any]: ...
     def discard_held(self, memory_id: str) -> dict[str, Any]: ...
     def discard_draft(self, draft_id: str) -> dict[str, Any]: ...
     def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]: ...
@@ -349,6 +351,17 @@ class OccasionsAdapter:
         if self._drafts is None:
             raise CoreError("not_found")
         return occasions.draft_open(self._drafts, draft_id)
+
+    def edit_draft(self, draft_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
+        if self._drafts is None:
+            raise CoreError("not_found")
+        try:
+            return occasions.draft_edit(self._drafts, draft_id, to, subject, body)
+        except ComposeError:
+            raise CoreError("invalid_request") from None
+
+    def preferences(self) -> dict[str, Any]:
+        return {"preferences": occasions.preference_list(self._memory)}
 
     def discard_held(self, memory_id: str) -> dict[str, Any]:
         return occasions.discard_held(self._memory, memory_id)

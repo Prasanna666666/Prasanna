@@ -29,8 +29,12 @@ DRAFT_PATH = "/v1/occasions/draft"
 DRAFT_OPEN_PATH = "/v1/occasions/draft/open"
 DRAFT_DISCARD_PATH = "/v1/occasions/draft/discard"
 HELD_DISCARD_PATH = "/v1/occasions/held/discard"
-READ_PATHS = frozenset({LIST_PATH, DRAFTS_PATH})
-POST_PATHS = frozenset({DATE_PATH, PREFERENCE_PATH, DONE_PATH, RESCHEDULE_PATH, DRAFT_PATH, DRAFT_OPEN_PATH, DRAFT_DISCARD_PATH, HELD_DISCARD_PATH})
+DRAFT_EDIT_PATH = "/v1/occasions/draft/edit"
+PREFERENCES_PATH = "/v1/occasions/preferences"
+READ_PATHS = frozenset({LIST_PATH, DRAFTS_PATH, PREFERENCES_PATH})
+POST_PATHS = frozenset(
+    {DATE_PATH, PREFERENCE_PATH, DONE_PATH, RESCHEDULE_PATH, DRAFT_PATH, DRAFT_OPEN_PATH, DRAFT_DISCARD_PATH, HELD_DISCARD_PATH, DRAFT_EDIT_PATH}
+)
 ROUTES = frozenset({"/occasions"})
 
 
@@ -87,6 +91,13 @@ def _commitment_select(rows: list[dict[str, Any]]) -> str:
     return f"<label>Commitment<select name='memory_id'>{options}</select></label>"
 
 
+def _preferences(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return "<p class='empty'>No preferences recorded.</p>"
+    items = [f"<li class='row'><strong>{_e(r.get('person'))}</strong> &middot; {_e(r.get('text'))} <code>{_e(r.get('memory_id'))}</code></li>" for r in rows]
+    return "<ul class='list'>" + "".join(items) + "</ul>"
+
+
 def _held(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return "<p class='empty'>Nothing is held back.</p>"
@@ -119,7 +130,16 @@ def _drafts(rows: list[dict[str, Any]], opened: dict[str, Any] | None) -> str:
         view = (
             "<section class='card'><h3>Draft (not sent)</h3>"
             f"<p><strong>{_e(opened.get('subject'))}</strong> to {_e(', '.join(opened.get('to', [])))}</p>"
-            f"<pre class='draft-body'>{_e(opened.get('body'))}</pre></section>"
+            f"<pre class='draft-body'>{_e(opened.get('body'))}</pre>"
+            + _form(
+                DRAFT_EDIT_PATH,
+                f"<input type='hidden' name='draft_id' value='{_e(opened.get('draft_id'))}'>"
+                + _field("to", "Recipient email", value=", ".join(opened.get("to", [])))
+                + _field("subject", "Subject", value=opened.get("subject", ""))
+                + f"<label>Body<textarea name='body' rows='6'>{_e(opened.get('body'))}</textarea></label>",
+                "Save draft (not sent)",
+            )
+            + "</section>"
         )
     return "<ul class='list'>" + "".join(items) + "</ul>" + view
 
@@ -130,7 +150,8 @@ def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[
         return _wrap(body)
     listing = fetch(LIST_PATH)
     drafts = fetch(DRAFTS_PATH)
-    if listing is None or drafts is None:
+    preferences = fetch(PREFERENCES_PATH)
+    if listing is None or drafts is None or preferences is None:
         return _wrap(_notice(notice) + "<p class='notice'>The Core did not answer. Nothing is shown as empty; try again once the Core is running.</p>")
     today = listing.get("today", "")
     commitments = listing.get("commitments", [])
@@ -149,6 +170,9 @@ def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[
         + "</section>"
         + "<section class='card'><h2>Record a preference</h2>"
         + _form(PREFERENCE_PATH, _field("person", "Person") + _field("preference", "Preference (your words)"), "Save preference")
+        + "</section>"
+        + "<section class='card'><h2>Recorded preferences</h2>"
+        + _preferences(preferences.get("preferences", []))
         + "</section>"
         + "<section class='card'><h2>Open commitments</h2>"
         + _commitments(commitments)
@@ -199,6 +223,8 @@ def handle(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | No
 def _answered(path: str, answer: dict[str, Any], post: Post, fetch: Fetch) -> bytes:
     if path == DRAFT_OPEN_PATH:
         return page(post, fetch, "Draft opened. It has not been sent.", opened=answer)
+    if path == DRAFT_EDIT_PATH:
+        return page(post, fetch, "Draft saved. It has not been sent.", opened=answer)
     return page(post, fetch, _done_text(path, answer))
 
 
@@ -211,12 +237,14 @@ REQUIRED = {
     DRAFT_OPEN_PATH: ("draft_id",),
     DRAFT_DISCARD_PATH: ("draft_id",),
     HELD_DISCARD_PATH: ("memory_id",),
+    DRAFT_EDIT_PATH: ("draft_id", "to", "subject"),
 }
 BUILDERS = {
     DATE_PATH: lambda g, f: {"person": g["person"], "kind": g["kind"].lower().replace(" ", "_"), "on": g["on"], "yearly": f.get("yearly") == "true"},
     PREFERENCE_PATH: lambda g, f: {"person": g["person"], "preference": g["preference"]},
     RESCHEDULE_PATH: lambda g, f: {"memory_id": g["memory_id"], "on": g["on"], "expected_version": int(g["expected_version"])},
     DRAFT_PATH: lambda g, f: {"memory_id": g["memory_id"], "to": [g["to"]], "subject": g["subject"], "body": f.get("body", "")},
+    DRAFT_EDIT_PATH: lambda g, f: {"draft_id": g["draft_id"], "to": [g["to"]], "subject": g["subject"], "body": f.get("body", "")},
     DRAFT_OPEN_PATH: lambda g, f: {"draft_id": g["draft_id"]},
     DRAFT_DISCARD_PATH: lambda g, f: {"draft_id": g["draft_id"]},
 }

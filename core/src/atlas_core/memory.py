@@ -612,6 +612,21 @@ class MemoryStore:
                 raise CoreError("timeout")  # the row is gone, but SQLite has not yet confirmed the local WAL copy is gone
             return {**receipt, "residual_copies": "none"}
 
+    def delete_at_version(self, memory_id: str, expected_version: int, reason: str = "owner_request") -> dict[str, Any]:
+        """Delete one memory only if it is still at expected_version, checked under the store lock. Every change to a memory's text bumps its
+        version, so a record corrected since the owner read it is a conflict and nothing is removed."""
+        with self._lock:
+            row = self._conn.execute("SELECT version FROM memories WHERE memory_id=?", (memory_id,)).fetchone()
+            if row is None:
+                raise CoreError("not_found")
+            if row["version"] != expected_version:
+                raise CoreError("conflict")
+            receipt = self._remove([memory_id], reason)
+            self._compact_deleted_pages()
+            if self._cleanup_pending:
+                raise CoreError("timeout")
+            return {**receipt, "residual_copies": "none"}
+
     def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Validate the reviewed source snapshot and delete under the same store lock."""
         with self._lock:
@@ -715,6 +730,7 @@ class MemoryPort(Protocol):
     def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
     def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def replace_commitment(self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None) -> dict[str, Any]: ...
+    def delete_at_version(self, memory_id: str, expected_version: int, reason: str = "owner_request") -> dict[str, Any]: ...
     def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
     def deletions(self) -> dict[str, Any]: ...

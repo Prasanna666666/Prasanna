@@ -502,7 +502,10 @@ ALLOWED_FREE_TEXT = {
     # These are signed owner-only local messages; they cannot be logged or sent over the paired-device relay.
     # The owner's own draft text: a signed owner-only local request, kept encrypted in Atlas, never sent, logged or relayed (UC-024).
     "OccasionDraftRequest/properties/body",
-    "OccasionDraftDetail/properties/body",  # the owner's own draft text, revealed only by the signed owner-only open route (UC-024)
+    "OccasionDraftDetail/properties/body",
+    "OccasionDraftEditRequest/properties/body",  # the owner's own edited draft text, sent to the Core over the local signed link only (UC-024)
+    "OccasionPreferenceList/properties/preferences/items/properties/text",  # the owner's own preference text, shown to the owner only (UC-024)
+    # the owner's own draft text, revealed only by the signed owner-only open route (UC-024)
     "DirectMailSearch/properties/query",
     "DirectMailQuestion/properties/question",
     "DirectMailEvidence/properties/quotes/items",
@@ -701,6 +704,8 @@ NEW_PATHS = {
     "/v1/occasions/reschedule",
     "/v1/occasions/draft/open",
     "/v1/occasions/held/discard",
+    "/v1/occasions/draft/edit",
+    "/v1/occasions/preferences",
     "/v1/provider-mail/{provider}/status",
     "/v1/provider-mail/{provider}/begin",
     "/v1/provider-mail/{provider}/disconnect",

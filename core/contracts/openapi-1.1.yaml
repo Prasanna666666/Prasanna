@@ -4617,6 +4617,64 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/draft/edit:
+    post:
+      description: Owner edits one occasion draft. It is not sent.
+      operationId: editOccasionDraft
+      summary: Edit one occasion draft (not sent).
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftEditRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The edited draft
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionDraftDetail
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/preferences:
+    get:
+      description: Owner-only list of the owner's recorded preferences, with the memory id of each.
+      operationId: listOccasionPreferences
+      summary: List the owner's preferences.
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The preferences
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionPreferenceList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/remember:
     post:
       description: An optional owner-named topic keeps the current fact findable after corrections.

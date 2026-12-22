@@ -303,3 +303,68 @@ def test_a_draft_whose_commitment_was_closed_is_shown_as_archived(tmp_path):
         assert [row["link"] for row in listed["drafts"]] == ["archived"]
     finally:
         store.close()
+
+
+def test_a_held_record_discard_over_a_later_change_is_a_conflict_and_removes_nothing(tmp_path):
+    from atlas_core import occasions
+    from atlas_core.errors import CoreError
+
+    world = World(tmp_path, [])
+    store = MemoryStore(tmp_path / "memory.db", KEY, world.clock)
+    try:
+        made = occasions.remember_date(store, "Sam", "birthday", date(2026, 12, 1), yearly=True)
+        held = store.correct(made["memory_id"], made["version"], "Birthday of Sam: 2026-12-01 (yearly), edited")  # now held
+        store.correct(made["memory_id"], held["version"], "Birthday of Sam: 2026-12-01 (yearly)")  # valid again, version moves on
+        with pytest.raises(CoreError) as refused:
+            store.delete_at_version(made["memory_id"], held["version"])  # the version the discard read
+        assert refused.value.code == "conflict"
+        assert [item["memory_id"] for item in store.search("", category="commitment", limit=None)["items"]] == [made["memory_id"]]
+    finally:
+        store.close()
+
+
+def test_a_held_record_is_removed_only_at_the_version_it_was_read(tmp_path):
+    from atlas_core import occasions
+
+    world = World(tmp_path, [])
+    store = MemoryStore(tmp_path / "memory.db", KEY, world.clock)
+    try:
+        made = occasions.remember_date(store, "Sam", "birthday", date(2026, 12, 1), yearly=True)
+        held = store.correct(made["memory_id"], made["version"], "Birthday of Sam: 2026-12-01 (yearly), edited")
+        out = occasions.discard_held(store, made["memory_id"])
+        assert out == {"memory_id": made["memory_id"], "discarded": True}
+        assert held["version"] == made["version"] + 1
+    finally:
+        store.close()
+
+
+def test_an_owner_edits_a_draft_and_it_stays_linked_and_unsent(tmp_path):
+    owner, phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        _, draft = owner.json(
+            "POST", "/v1/occasions/draft", {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Hi", "body": "First"}, version="1.1"
+        )
+        edit = {"draft_id": draft["draft_id"], "to": ["sam@example.org"], "subject": "Hello", "body": "EDITED-BODY"}
+        assert phone.json("POST", "/v1/occasions/draft/edit", edit, version="1.1")[0] == 403
+        status, detail = owner.json("POST", "/v1/occasions/draft/edit", edit, version="1.1")
+        assert status == 200 and detail["body"] == "EDITED-BODY" and detail["for"] == made["memory_id"] and detail["sent"] is False
+        _, listed = owner.json("GET", "/v1/occasions/drafts", version="1.1")
+        assert "body" not in listed["drafts"][0] and listed["drafts"][0]["subject"] == "Hello"
+        assert owner.json("POST", "/v1/occasions/draft/edit", {**edit, "to": ["not-an-address"]}, version="1.1")[0] == 400
+        assert owner.json("POST", "/v1/occasions/draft/edit", {**edit, "draft_id": "occasion-0123456789abcdef"}, version="1.1")[0] == 404
+    finally:
+        store.close()
+
+
+def test_the_owner_lists_recorded_preferences_with_their_ids_and_only_the_owner_sees_them(tmp_path):
+    owner, phone, store = _setup(tmp_path)
+    try:
+        owner.json("POST", "/v1/occasions/preference", {"person": "Sam", "preference": "Likes short notes"}, version="1.1")
+        assert phone.json("GET", "/v1/occasions/preferences", version="1.1")[0] == 403
+        status, listed = owner.json("GET", "/v1/occasions/preferences", version="1.1")
+        assert status == 200
+        (row,) = listed["preferences"]
+        assert row["person"] == "Sam" and row["text"] == "Likes short notes" and row["memory_id"].startswith("mem-")
+    finally:
+        store.close()

@@ -292,7 +292,9 @@
     "OccasionDraftDetail",
     "OccasionHeldDiscardRequest",
     "OccasionHeldDiscard",
-    "OccasionRescheduled"
+    "OccasionRescheduled",
+    "OccasionDraftEditRequest",
+    "OccasionPreferenceList"
   ],
   "$defs": {
     "AccountReviewRequest": {
@@ -17640,6 +17642,79 @@
           "type": "string",
           "pattern": "^mem-[a-f0-9]{16}$",
           "description": "The memory id of the record this reschedule replaced (removed in the same transaction)."
+        }
+      }
+    },
+    "OccasionDraftEditRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_id",
+        "to",
+        "subject",
+        "body"
+      ],
+      "description": "Owner edits one occasion draft (recipients, subject, body). It stays linked to its commitment and is not sent. Owner client only.",
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^occasion-[a-f0-9]{16}$"
+        },
+        "to": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      }
+    },
+    "OccasionPreferenceList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preferences"
+      ],
+      "properties": {
+        "preferences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "memory_id",
+              "person",
+              "text"
+            ],
+            "properties": {
+              "memory_id": {
+                "type": "string",
+                "pattern": "^mem-[a-f0-9]{16}$"
+              },
+              "person": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "The owner's own preference, in the owner's words. Shown to the owner only."
+              }
+            }
+          }
         }
       }
     }

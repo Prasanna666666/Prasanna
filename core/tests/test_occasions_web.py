@@ -29,6 +29,8 @@ class Core:
         self.calls = []
 
     def fetch(self, path):
+        if path == web.PREFERENCES_PATH:
+            return {"preferences": [{"memory_id": "mem-bbbbbbbbbbbbbbbb", "person": "Sam", "text": "Likes short notes"}]}
         return LIST if path == web.LIST_PATH else DRAFTS if path == web.DRAFTS_PATH else None
 
     def post(self, path, body):
@@ -178,3 +180,18 @@ def test_each_held_record_is_identifiable_by_its_id():
     core = Core()
     html = web.page(core.post, core.fetch).decode()
     assert "<code>mem-aaaaaaaaaaaaaaaa</code>" in html
+
+
+def test_the_owner_edits_an_opened_draft_and_the_edit_reaches_the_core():
+    core = Core()
+    status, html = web.handle(
+        web.DRAFT_EDIT_PATH, {"draft_id": "occasion-0123456789abcdef", "to": "sam@example.com", "subject": "Hi", "body": "EDITED"}, core.post, core.fetch
+    )
+    assert status == 200 and "Draft saved" in html.decode()
+    assert core.calls[-1][0] == web.DRAFT_EDIT_PATH and core.calls[-1][1]["body"] == "EDITED"
+
+
+def test_preferences_are_listed_with_their_ids():
+    core = Core()
+    html = web.page(core.post, core.fetch).decode()
+    assert "Recorded preferences" in html and "Likes short notes" in html and "mem-bbbbbbbbbbbbbbbb" in html

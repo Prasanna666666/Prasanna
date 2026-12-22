@@ -174,11 +174,12 @@ def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
 
 
 def discard_held(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
-    """The owner removes a held record (edited or malformed). Only a held occasion record can be removed this way."""
-    held = {h["memory_id"] for h in listing(memory, date.min)["held"]}
-    if memory_id not in held:
-        raise CoreError("not_found")
-    receipt = memory.delete([memory_id], "owner_request")
+    """The owner removes a held record (edited or malformed). Only a record that is still held is removed: the removal is checked
+    against the version read here, so a record corrected in the meantime is a conflict and is not removed."""
+    item = memory.get(memory_id)
+    if _occasion(item) is not None or (item.get("topic") or "").split("|", 1)[0] != OCCASION:
+        raise CoreError("not_found")  # not a held occasion record (it is open, or not an occasion at all)
+    receipt = memory.delete_at_version(memory_id, item["version"], "owner_request")
     return {"memory_id": memory_id, "discarded": memory_id in receipt.get("deleted", [])}
 
 
@@ -238,6 +239,37 @@ def relink_drafts(drafts: DraftStore, old_id: str, new_id: str) -> int:
             drafts.save(draft_id, {**message, "for": new_id})
             moved += 1
     return moved
+
+
+def draft_edit(drafts: DraftStore, draft_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
+    """The owner edits one draft (recipients, subject, body). It stays linked to the same commitment, is kept sealed, and is not sent."""
+    if not DRAFT_ID.fullmatch(draft_id):
+        raise CoreError("invalid_request")
+    message = drafts.load(draft_id)
+    if message is None or "for" not in message:
+        raise CoreError("not_found")
+    edited = {**check_message(to, subject, body), "for": message["for"]}
+    drafts.save(draft_id, edited)
+    return {
+        "draft_id": draft_id,
+        "for": edited["for"],
+        "to": edited["to"],
+        "subject": edited["subject"],
+        "body": edited["body"],
+        "status": "draft",
+        "sent": False,
+    }
+
+
+def preference_list(memory: MemoryPort) -> list[dict[str, Any]]:
+    """The owner's recorded preferences, one per record, with the memory id so the owner can see and refer to each one."""
+    out = []
+    for item in memory.search("", category="preference", limit=None)["items"]:
+        topic = item.get("topic") or ""
+        if not topic.startswith(PREFERENCE + "|") or item.get("provenance", {}).get("kind") not in OWNER_KINDS:
+            continue
+        out.append({"memory_id": item["memory_id"], "person": topic.split("|", 1)[1], "text": item["text"]})
+    return out
 
 
 def draft_open(drafts: DraftStore, draft_id: str) -> dict[str, Any]:

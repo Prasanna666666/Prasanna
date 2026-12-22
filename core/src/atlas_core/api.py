@@ -175,6 +175,8 @@ OCCASION_DISCARD = "/v1/occasions/draft/discard"
 OCCASION_RESCHEDULE = "/v1/occasions/reschedule"
 OCCASION_DRAFT_OPEN = "/v1/occasions/draft/open"
 OCCASION_HELD_DISCARD = "/v1/occasions/held/discard"
+OCCASION_DRAFT_EDIT = "/v1/occasions/draft/edit"
+OCCASION_PREFERENCES = "/v1/occasions/preferences"
 OCCASION_PATHS = frozenset(
     {
         OCCASIONS,
@@ -187,6 +189,8 @@ OCCASION_PATHS = frozenset(
         OCCASION_RESCHEDULE,
         OCCASION_DRAFT_OPEN,
         OCCASION_HELD_DISCARD,
+        OCCASION_DRAFT_EDIT,
+        OCCASION_PREFERENCES,
     }
 )  # UC-024: owner only, API 1.1, needs the memory store
 MEMORY_PATHS = frozenset(
@@ -2450,6 +2454,8 @@ class CoreApi:
             return self._owner_reply(client, port.listing(), "OccasionList")
         if path == OCCASION_DRAFTS:
             return self._owner_reply(client, port.drafts(), "OccasionDraftList")
+        if path == OCCASION_PREFERENCES:
+            return self._owner_reply(client, port.preferences(), "OccasionPreferenceList")
         raise CoreError("invalid_request")
 
     def _occasion_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
@@ -2479,6 +2485,9 @@ class CoreApi:
             validate("OccasionDraftRequest", body, "1.1")
             made = port.prepare_draft(body["memory_id"], body["to"], body["subject"], body["body"])
             return self._owner_reply(client, made, "OccasionDraft", status=201)
+        if path == OCCASION_DRAFT_EDIT:
+            validate("OccasionDraftEditRequest", body, "1.1")
+            return self._owner_reply(client, port.edit_draft(body["draft_id"], body["to"], body["subject"], body["body"]), "OccasionDraftDetail")
         if path == OCCASION_DRAFT_OPEN:
             validate("OccasionDraftOpenRequest", body, "1.1")
             return self._owner_reply(client, port.open_draft(body["draft_id"]), "OccasionDraftDetail")

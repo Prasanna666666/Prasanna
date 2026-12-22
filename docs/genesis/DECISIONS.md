@@ -785,3 +785,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Closure sign-off (R7 closure P1, P2):** the fingerprint covers requirement wording, category and source; a sign-off needs a reviewer, a valid date, a reviewed commit and a test receipt, on a Built row with evidence, or it is INVALID and not counted. Reason: a sign-off must follow the exact wording it was given for.
 - **Website (R7 UC-024 items 1–4):** drafts pick a listed commitment; reschedule sends the version read; an unanswered Core is shown as unanswered; held records show their id; drafts up to 10000 characters are kept (occasion forms have their own limit; a too-large form is refused in plain words).
 - **Not done (R7, open):** draft editing, preference inspection, a store-level compare-and-delete for held discard, held-record repair beyond removal, and a browser run. Each is recorded in the UC-024 row.
+
+## Review R7 follow-up: held discard, draft edit, preferences (22 Dec 2026)
+- **Held discard (R7 item 6 part):** removal is a version-checked store operation (`delete_at_version`) under the store lock. Held-ness is decided from the record read, and every text change bumps the version, so a record corrected since it was read is refused as a conflict. Tests: test_occasions_routes.py (conflict and removal at the version read).
+- **Draft edit (R7 item 3 part):** POST /v1/occasions/draft/edit edits recipients, subject and body, keeps the commitment link, never sends. Its contract is built from its own fields (a copy of the create request wrongly required memory_id).
+- **Preferences (R7 item 3 part):** GET /v1/occasions/preferences lists the owner's preferences with their memory ids, owner only.
+- **Still open:** the browser run against the running site with an enrolled owner Core; held-record repair beyond removal.

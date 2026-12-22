@@ -22,7 +22,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey 
 
 WEBSITE_CLIENT = "atlas-website"
 FETCH_PATHS = frozenset(
-    {"/v1/health/summary", "/v1/finance/summary", "/v1/consent", "/v1/photos/timeline", "/v1/settings/public-research", "/v1/occasions", "/v1/occasions/drafts"}
+    {
+        "/v1/health/summary",
+        "/v1/finance/summary",
+        "/v1/consent",
+        "/v1/photos/timeline",
+        "/v1/settings/public-research",
+        "/v1/occasions",
+        "/v1/occasions/drafts",
+        "/v1/occasions/preferences",
+    }
 )
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
@@ -43,6 +52,7 @@ POST_PATHS = frozenset(
         "/v1/occasions/draft/open",
         "/v1/occasions/draft/discard",
         "/v1/occasions/held/discard",
+        "/v1/occasions/draft/edit",
     }
 )
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
