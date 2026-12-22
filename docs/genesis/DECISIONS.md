@@ -816,3 +816,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Recorded the reviewer's R10 decisions for HLT-01 and CON-01 on head 9b44f894, with receipt PR #8 comment 7969543279 and fingerprints computed from that commit's tree. These are the reviewer's decisions, not owner acceptance.
 - The reviewer's R10 comment says "prior 16 retained". The register records only sign-offs that name a row and a receipt, so SEC-01, WEB-01, MAIL-08 and PRD-O03 stay stale until the reviewer re-signs them on the current head.
 - The reviewer's 225-row ledger is not in the repository. Not recorded here.
+
+## UC-024 website: multi-recipient draft edit (22 Dec 2026)
+- Reviewer finding (PR #8 edited comment 7932435730, at 4fef98bf): the dates website sent a two-recipient draft as one address and the Core rejected the edit with 400.
+- Fix: the website splits the recipient field on commas and sends a list of trimmed addresses (`_recipients` in atlas_occasions_web.py); an empty field sends nothing. Reason: the Core takes a list of addresses; the page must not change the addresses themselves.
+- Tests: test_occasions_web.py::test_a_draft_with_two_recipients_is_edited_as_two_addresses_not_one_string (fails without the fix, passes with it) and ::test_an_empty_recipient_list_is_refused_without_a_core_call. Occasion web, route, occasion, and contract tests: 288 passed.
+- Still open: the reviewer's owner-revocation race for UC-024 and the full workflow review.

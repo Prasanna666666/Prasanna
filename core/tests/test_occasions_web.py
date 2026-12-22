@@ -191,6 +191,27 @@ def test_the_owner_edits_an_opened_draft_and_the_edit_reaches_the_core():
     assert core.calls[-1][0] == web.DRAFT_EDIT_PATH and core.calls[-1][1]["body"] == "EDITED"
 
 
+def test_a_draft_with_two_recipients_is_edited_as_two_addresses_not_one_string():
+    # UC-024 (22 Dec 2026): the website must send each address as its own list entry, as the Core takes them.
+    core = Core()
+    status, html = web.handle(
+        web.DRAFT_EDIT_PATH,
+        {"draft_id": "occasion-0123456789abcdef", "to": "one@example.invalid, two@example.invalid", "subject": "Hi", "body": "EDITED"},
+        core.post,
+        core.fetch,
+    )
+    assert status == 200 and "Draft saved" in html.decode()
+    assert core.calls[-1][1]["to"] == ["one@example.invalid", "two@example.invalid"]
+
+
+def test_an_empty_recipient_list_is_refused_without_a_core_call():
+    core = Core()
+    _status, _html = web.handle(
+        web.DRAFT_EDIT_PATH, {"draft_id": "occasion-0123456789abcdef", "to": " , ", "subject": "Hi", "body": "x"}, core.post, core.fetch
+    )
+    assert not any(path == web.DRAFT_EDIT_PATH for path, _ in core.calls)  # nothing is sent when no address is given
+
+
 def test_preferences_are_listed_with_their_ids():
     core = Core()
     html = web.page(core.post, core.fetch).decode()

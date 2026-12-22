@@ -239,12 +239,22 @@ REQUIRED = {
     HELD_DISCARD_PATH: ("memory_id",),
     DRAFT_EDIT_PATH: ("draft_id", "to", "subject"),
 }
+
+
+def _recipients(text: str) -> list[str]:
+    """The recipient field as the list the Core takes: comma-separated addresses, each one trimmed; empty entries are dropped."""
+    addresses = [part.strip() for part in text.split(",")]
+    if not any(addresses):
+        raise ValueError("no recipient")
+    return [address for address in addresses if address]
+
+
 BUILDERS = {
     DATE_PATH: lambda g, f: {"person": g["person"], "kind": g["kind"].lower().replace(" ", "_"), "on": g["on"], "yearly": f.get("yearly") == "true"},
     PREFERENCE_PATH: lambda g, f: {"person": g["person"], "preference": g["preference"]},
     RESCHEDULE_PATH: lambda g, f: {"memory_id": g["memory_id"], "on": g["on"], "expected_version": int(g["expected_version"])},
-    DRAFT_PATH: lambda g, f: {"memory_id": g["memory_id"], "to": [g["to"]], "subject": g["subject"], "body": f.get("body", "")},
-    DRAFT_EDIT_PATH: lambda g, f: {"draft_id": g["draft_id"], "to": [g["to"]], "subject": g["subject"], "body": f.get("body", "")},
+    DRAFT_PATH: lambda g, f: {"memory_id": g["memory_id"], "to": _recipients(g["to"]), "subject": g["subject"], "body": f.get("body", "")},
+    DRAFT_EDIT_PATH: lambda g, f: {"draft_id": g["draft_id"], "to": _recipients(g["to"]), "subject": g["subject"], "body": f.get("body", "")},
     DRAFT_OPEN_PATH: lambda g, f: {"draft_id": g["draft_id"]},
     DRAFT_DISCARD_PATH: lambda g, f: {"draft_id": g["draft_id"]},
 }
