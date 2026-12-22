@@ -13,6 +13,7 @@ import datetime
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -23,8 +24,35 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import requirements_status as rs  # noqa: E402
 
 
+IMPORT = re.compile(r"^\s*(?:from|import)\s+(?:atlas_core\.|(?=\w+\b))(\w+)", re.M)
+LOCAL_DIRS = ("core/src/atlas_core", "core/tools")
+
+
+def dependencies(rel: str, root: Path = ROOT) -> set[str]:
+    """The cited file and every local module it imports, transitively (paths relative to root). A sign-off depends on all of them."""
+    seen: set[str] = set()
+    todo = [rel]
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        target = root / current
+        if not target.is_file() or target.suffix != ".py":
+            continue
+        for name in IMPORT.findall(
+            target.read_text(encoding="utf-8", errors="replace")
+        ):
+            for folder in LOCAL_DIRS:
+                candidate = f"{folder}/{name}.py"
+                if (root / candidate).is_file() and candidate not in seen:
+                    todo.append(candidate)
+    return seen
+
+
 def fingerprint(row: dict, root: Path = ROOT) -> str:
-    """A digest of the row's wording, category, source, status, evidence, code and notes, and of the content of every file it cites."""
+    """A digest of the row's wording, category, source, status, evidence, code and notes, and of the content of every file it cites
+    and every local module those files import, transitively."""
     h = hashlib.sha256()
     for part in (
         row["id"],
@@ -37,7 +65,10 @@ def fingerprint(row: dict, root: Path = ROOT) -> str:
         *row["code"],
     ):
         h.update(part.encode("utf-8") + b"\0")
+    files = set()
     for rel in (*row["evidence"], *row["code"]):
+        files |= dependencies(rel, root)
+    for rel in sorted(files):
         target = root / rel
         h.update(
             rel.encode("utf-8")
@@ -57,25 +88,73 @@ def load_signoffs(path: Path = SIGNOFFS) -> dict[str, dict]:
     return json.loads(path.read_text(encoding="utf-8")).get("accepted", {})
 
 
-SHA = re.compile(r"[0-9a-f]{7,40}")
+SHA = re.compile(
+    r"[0-9a-f]{40}"
+)  # the full commit id; an abbreviated id is not enough to name the reviewed content
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+PLACEHOLDERS = {
+    "",
+    "null",
+    "none",
+    "tbd",
+    "todo",
+    "placeholder",
+    "unknown",
+    "n/a",
+    "na",
+    "-",
+}
+PR_COMMENT_URL = re.compile(
+    r"https://github\.com/Prasanna666666/Prasanna/(pull|issues)/\d+#issuecomment-\d+"
+)
 
 
-def sign_off_problem(row: dict, sign: dict) -> str | None:
-    """Why a recorded sign-off cannot count, or None when it is well formed and eligible for this row."""
-    if not str(sign.get("reviewer", "")).strip():
+def _typed_name(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value.strip()) >= 3
+        and value.strip().lower() not in PLACEHOLDERS
+    )
+
+
+def _commit_exists(sha: str) -> bool:
+    """The reviewed commit must exist in the repository of record (ROOT), not in a fixture."""
+    if sha == "0" * 40 or not SHA.fullmatch(sha):
+        return False
+    done = subprocess.run(
+        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    )
+    return done.returncode == 0
+
+
+def _receipt_exists(receipt: object, root: Path = ROOT) -> bool:
+    """A receipt is a file in the repository that exists, or a link to a PR comment (the reviewer's own record)."""
+    if not isinstance(receipt, str) or receipt.strip().lower() in PLACEHOLDERS:
+        return False
+    if PR_COMMENT_URL.fullmatch(receipt.strip()):
+        return True
+    target = (root / receipt.strip()).resolve()
+    return root.resolve() in target.parents and target.is_file()
+
+
+def sign_off_problem(row: dict, sign: dict, root: Path = ROOT) -> str | None:
+    """Why a recorded sign-off cannot count, or None when it names a real reviewer, a real reviewed commit, a real receipt, and an eligible row."""
+    if not _typed_name(sign.get("reviewer")):
         return "no reviewer"
-    date = str(sign.get("date", ""))
-    if not ISO_DATE.fullmatch(date):
+    date = sign.get("date")
+    if not isinstance(date, str) or not ISO_DATE.fullmatch(date):
         return "no valid date"
     try:
         datetime.date.fromisoformat(date)
     except ValueError:
         return "no valid date"
-    if not SHA.fullmatch(str(sign.get("reviewed_sha", ""))):
-        return "no reviewed commit"
-    if not str(sign.get("test_receipt", "")).strip():
-        return "no test receipt"
+    if not _commit_exists(sign.get("reviewed_sha", "")):
+        return "reviewed commit does not exist"
+    if not _receipt_exists(sign.get("test_receipt"), root):
+        return "receipt is not a file in the repository or a PR comment link"
     if row["status"] != "Built" or not row["evidence"]:
         return "row is not Built with evidence"
     return None
@@ -87,7 +166,7 @@ def acceptance(row: dict, signoffs: dict[str, dict], root: Path = ROOT) -> str:
     sign = signoffs.get(row["id"])
     if sign is None:
         return "not accepted"
-    problem = sign_off_problem(row, sign)
+    problem = sign_off_problem(row, sign, root)
     if problem:
         return f"INVALID sign-off ({problem})"
     if sign.get("fingerprint") != fingerprint(row, root):

@@ -6,6 +6,7 @@ evidence checks.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -372,9 +373,11 @@ class OccasionsAdapter:
         return occasions.discard_draft(self._drafts, draft_id)
 
     def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]:
-        moved = occasions.reschedule(self._memory, memory_id, on, expected_version)
+        moved = occasions.reschedule(self._memory, memory_id, on, expected_version)  # committed: the date has moved
         if self._drafts is not None:
-            occasions.relink_drafts(self._drafts, memory_id, moved["memory_id"])  # a draft follows its commitment to the new date
+            with contextlib.suppress(OSError, ValueError, CoreError):
+                # a draft follows its commitment to the new date; if it cannot, it is shown as archived in the drafts list
+                occasions.relink_drafts(self._drafts, memory_id, moved["memory_id"])
         return moved
 
     def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:

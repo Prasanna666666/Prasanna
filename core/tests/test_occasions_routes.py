@@ -368,3 +368,54 @@ def test_the_owner_lists_recorded_preferences_with_their_ids_and_only_the_owner_
         assert row["person"] == "Sam" and row["text"] == "Likes short notes" and row["memory_id"].startswith("mem-")
     finally:
         store.close()
+
+
+def test_a_held_discard_that_races_a_repair_between_read_and_delete_is_refused(tmp_path):
+    from atlas_core import occasions
+    from atlas_core.errors import CoreError
+
+    world = World(tmp_path, [])
+    store = MemoryStore(tmp_path / "memory.db", KEY, world.clock)
+    try:
+        made = occasions.remember_date(store, "Sam", "birthday", date(2026, 12, 1), yearly=True)
+        held = store.correct(made["memory_id"], made["version"], "Birthday of Sam: 2026-12-01 (yearly), edited")  # held, version 2
+        real_get = store.get
+
+        def get_then_repair(memory_id):
+            item = real_get(memory_id)  # the discard reads the held record ...
+            store.correct(memory_id, held["version"], "Birthday of Sam: 2026-12-01 (yearly)")  # ... and the owner repairs it before the delete
+            return item
+
+        store.get = get_then_repair
+        with pytest.raises(CoreError) as refused:
+            occasions.discard_held(store, made["memory_id"])
+        assert refused.value.code == "conflict"
+        store.get = real_get
+        remaining = store.search("", category="commitment", limit=None)["items"]
+        assert [item["memory_id"] for item in remaining] == [made["memory_id"]]  # the repaired, valid record is kept
+    finally:
+        store.close()
+
+
+def test_a_failed_draft_relink_does_not_undo_or_misreport_a_committed_reschedule(tmp_path, monkeypatch):
+    from atlas_core import occasions
+
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        owner.json("POST", "/v1/occasions/draft", {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Hi", "body": "Text"}, version="1.1")
+
+        def disk_fails(*_args, **_kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(occasions, "relink_drafts", disk_fails)
+        status, moved = owner.json(
+            "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": made["version"]}, version="1.1"
+        )
+        assert status == 201 and moved["replaces"] == made["memory_id"]  # the date moved, and the reply says so
+        _, listed = owner.json("GET", "/v1/occasions", version="1.1")
+        assert [row["due_on"] for row in listed["commitments"]] == ["2026-12-05"]
+        _, drafts = owner.json("GET", "/v1/occasions/drafts", version="1.1")
+        assert [row["link"] for row in drafts["drafts"]] == ["archived"]  # the unrelinked draft is visible, not hidden
+    finally:
+        store.close()

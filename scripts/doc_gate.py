@@ -288,7 +288,7 @@ def check_closure() -> list[str]:
                 f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} is not a requirement row"
             )
             continue
-        why = cr.sign_off_problem(rows[sign_id], sign)
+        why = cr.sign_off_problem(rows[sign_id], sign, ROOT)
         if why is not None:
             problems.append(
                 f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} sign-off is invalid ({why})"
