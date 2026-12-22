@@ -122,3 +122,50 @@ def test_a_source_not_permitted_is_not_searched_and_an_incomplete_index_is_not_c
 
 def test_an_empty_query_with_no_filter_searches_nothing(photos):
     assert unified_search("   ", indexes={"photos": photos}, access=Access())["state"] == "empty_query"
+
+
+class RevokedAfterFirstRead(Access):
+    """Permitted when each source is first checked; a revocation takes effect after the first source has been read."""
+
+    def __init__(self):
+        super().__init__(allowed=("documents", "photos"))
+        self.checks = 0
+
+    def permitted(self, source_type):
+        self.checks += 1
+        if self.checks > 2:  # the first source's check and its read, then the final checks
+            return source_type != "documents"
+        return super().permitted(source_type)
+
+
+def test_a_revocation_during_a_multi_source_search_leaves_no_earlier_results(photos):
+    text = TextIndex("documents", [{"evidence": {"source_id": "d1", "source_type": "documents"}, "text": "lease renewal"}])
+    result = unified_search("lease", indexes={"documents": text, "photos": photos}, access=RevokedAfterFirstRead())
+    assert all(r["source_type"] != "documents" for r in result["results"])  # the documents read happened, its results are withheld
+    documents = next(c for c in result["coverage"] if c["source_type"] == "documents")
+    assert documents["searched"] is False and documents["reason"] == "not_permitted" and documents["matched"] == 0
+
+
+class ChangedGrant(Access):
+    """The first check binds the grant; the owner re-grants the source before the final check, so the answer is bound to a grant no longer in force."""
+
+    def __init__(self):
+        super().__init__(allowed=("documents",))
+        self.grant = "first"
+        self.checks = 0
+
+    def grant_id(self, source_type):
+        return self.grant
+
+    def permitted(self, source_type):
+        self.checks += 1
+        if self.checks > 1:
+            self.grant = "second"
+        return super().permitted(source_type)
+
+
+def test_a_grant_changed_during_the_search_is_not_answered(photos):
+    text = TextIndex("documents", [{"evidence": {"source_id": "d1", "source_type": "documents"}, "text": "invoice"}])
+    result = unified_search("invoice", indexes={"documents": text}, access=ChangedGrant())
+    assert result["results"] == []
+    assert result["coverage"][0]["searched"] is False

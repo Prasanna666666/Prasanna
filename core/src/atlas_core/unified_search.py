@@ -25,12 +25,17 @@ def terms(query: str) -> list[str]:
 def unified_search(
     query: str, *, indexes: Mapping[str, Any], access: Any, filters: Mapping[str, Any] | None = None, limit: int = RESULT_LIMIT
 ) -> dict[str, Any]:
-    """Search every permitted source. Results are ranked by how many query words they contain, then by time, newest first."""
+    """Search every permitted source. Results are ranked by how many query words they contain, then by time, newest first.
+
+    A source's grant is bound before it is read and checked again after the last read and before the answer is returned. A source whose grant
+    is gone or changed by then contributes no results and is reported as not searched, so a revocation during a multi-source search never leaves
+    earlier results or coverage in the answer."""
     words = terms(query)
     filters = {k: v for k, v in dict(filters or {}).items() if v is not None}
     if not words and not filters:
         return {"state": "empty_query", "results": [], "coverage": []}
-    results: list[dict[str, Any]] = []
+    bound: dict[str, Any] = {}
+    gathered: dict[str, list[dict[str, Any]]] = {}
     coverage: list[dict[str, Any]] = []
     for source_type in sorted(indexes):
         index = indexes[source_type]
@@ -43,8 +48,9 @@ def unified_search(
                 {"source_type": source_type, "searched": False, "reason": "filter_not_supported", "total": stats["total"], "complete": bool(stats["complete"])}
             )
             continue
+        bound[source_type] = _grant(access, source_type)
         hits = _photo_hits(index, words, filters) if isinstance(index, PhotoIndex) else _text_hits(index, source_type, query, words)
-        results.extend(hits)
+        gathered[source_type] = hits
         coverage.append(
             {
                 "source_type": source_type,
@@ -55,8 +61,20 @@ def unified_search(
                 "complete": bool(stats["complete"]),
             }
         )
+    # the final check: after the last read, and at the point of delivery
+    still = {source_type for source_type in bound if access.permitted(source_type) and _grant(access, source_type) == bound[source_type]}
+    results = [hit for source_type in sorted(still) for hit in gathered[source_type]]
+    for entry in coverage:
+        if entry["searched"] and entry["source_type"] not in still:
+            entry.update(searched=False, reason="not_permitted", total=0, matched=0, complete=False)
     results.sort(key=lambda hit: (-hit["score"], -_time_key(hit), hit["source_id"]))
     return {"state": "ok", "results": results[:limit], "coverage": coverage}
+
+
+def _grant(access: Any, source_type: str) -> Any:
+    """The grant the source was searched under, when the access object names one (the same grant must still be in force at the end)."""
+    grant_id = getattr(access, "grant_id", None)
+    return grant_id(source_type) if callable(grant_id) else None
 
 
 def _time_key(hit: dict[str, Any]) -> float:
