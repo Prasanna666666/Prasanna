@@ -20,6 +20,7 @@ from .contracts import validate
 from .evidence import CitationError, SourceStore, check_citation, resolve_stored
 from .rules import Rules, load_rules
 from .values import LanguageIn
+from .vocabulary import load as vocabulary_load
 
 SAFE_TEXT = "I could not check this answer against your sources, so I am not giving it."
 WITHHELD_TEXT = "This answer is no longer available because permission to one or more of the sources it was built from was revoked."
@@ -62,54 +63,7 @@ _FIGURE = re.compile(
 )
 _CLAUSE_END = re.compile(r"[;:!?\n()]|[.,](?![0-9])|，|(?<=\s)[–—](?=\s)")
 _WORD = re.compile(r"[^\W\d_]+")
-_FILLER = frozenset(
-    [
-        "a",
-        "an",
-        "the",
-        "is",
-        "are",
-        "was",
-        "were",
-        "be",
-        "been",
-        "being",
-        "of",
-        "at",
-        "to",
-        "for",
-        "in",
-        "on",
-        "by",
-        "now",
-        "will",
-        "would",
-        "this",
-        "that",
-        "these",
-        "those",
-        "it",
-        "its",
-        "it's",
-        "amounts",
-        "amount",
-        "comes",
-        "come",
-        "came",
-        "costs",
-        "cost",
-        "new",
-        "old",
-        "revised",
-        "updated",
-        "quoted",
-        "says",
-        "say",
-        "said",
-        "and",
-        "or",
-    ]
-)
+_FILLER = vocabulary_load("answer_filler", "frozenset")
 _YEARLIKE = re.compile(r"(?:19|20)\d{2}")
 _MIN_UNMARKED_DIGITS = 3
 _MIN_CONFLICT_VALUES = 2
@@ -121,7 +75,7 @@ _CURRENCY_UNITS = {**{code: code for code in EXPLICIT_MONEY_CODES}, "euro": "eur
 _CURRENCY_PREFIX_CODE = re.compile(r"\b(" + "|".join(sorted(EXPLICIT_MONEY_CODES)) + r")[ \t\u00a0\u202f]*$", re.IGNORECASE)
 
 
-_DECLARED_UNITS = {"kg": "kg", "g": "g", "lb": "lb", "km": "km", "m": "m", "cm": "cm", "kWh": "kWh", "Wh": "Wh", "MW": "MW", "mW": "mW", "kW": "kW"}
+_DECLARED_UNITS = vocabulary_load("answer_declared_units", "dict")
 _EXACT_WIRE = re.compile(r"-?[0-9]{1,64}(?:\.[0-9]{1,32})?\Z")
 
 
@@ -132,7 +86,7 @@ _SUBJECT_ALIASES = {
     ("eindsaldo",): ("closing", "balance"),
     ("solde", "final"): ("closing", "balance"),
 }
-_PHRASE_FILLERS = frozenset({"de", "het", "een", "bedraagt", "le", "la", "les", "est", "du", "des"})
+_PHRASE_FILLERS = vocabulary_load("answer_phrase_fillers", "frozenset")
 
 
 _RECORD_REF = re.compile(
@@ -345,36 +299,7 @@ _RECORD_STATE = re.compile(
     r"(?![\w-])",
     re.IGNORECASE,
 )
-_STATE_SPELLINGS = {
-    "partially paid": "paid_partial",
-    "unpaid": "paid_no",
-    "onbetaald": "paid_no",
-    "impayé": "paid_no",
-    "impayée": "paid_no",
-    "paid": "paid_yes",
-    "betaald": "paid_yes",
-    "payé": "paid_yes",
-    "payée": "paid_yes",
-    "refunded": "refunded",
-    "terugbetaald": "refunded",
-    "remboursé": "refunded",
-    "remboursée": "refunded",
-    "unshipped": "shipped_no",
-    "shipped": "shipped_yes",
-    "verzonden": "shipped_yes",
-    "expédié": "shipped_yes",
-    "expédiée": "shipped_yes",
-    "undelivered": "delivered_no",
-    "delivered": "delivered_yes",
-    "afgeleverd": "delivered_yes",
-    "livré": "delivered_yes",
-    "livrée": "delivered_yes",
-    "cancelled": "cancelled",
-    "canceled": "cancelled",
-    "geannuleerd": "cancelled",
-    "annulé": "cancelled",
-    "annulée": "cancelled",
-}
+_STATE_SPELLINGS = vocabulary_load("answer_state_spellings", "dict")
 _UNCERTAIN_STATE = re.compile(
     r"\b(?:if|whether|when|maybe|may|might|could|should|will|would|expected|estimated|scheduled|planned|pending|possibly|yet to be|"
     r"previously|formerly|unconfirmed|unknown|reported|claimed|no evidence|indien|mogelijk|verwacht|zal|misschien|peut[- ]être|prévu|sera|pourrait)\b",
@@ -400,35 +325,7 @@ def _asserted_record_states(text: str, *, evidence: bool) -> set[str]:
     return out
 
 
-_RECORD_DATE_LABELS = {
-    "due date": "due",
-    "payment due": "due",
-    "due on": "due",
-    "vervaldatum": "due",
-    "uiterste betaaldatum": "due",
-    "date d’échéance": "due",
-    "invoice date": "issued",
-    "issue date": "issued",
-    "issued on": "issued",
-    "factuurdatum": "issued",
-    "date de facture": "issued",
-    "delivery date": "delivered",
-    "delivered on": "delivered",
-    "leverdatum": "delivered",
-    "date de livraison": "delivered",
-    "payment date": "paid",
-    "paid on": "paid",
-    "betaaldatum": "paid",
-    "date de paiement": "paid",
-    "order date": "ordered",
-    "ordered on": "ordered",
-    "besteldatum": "ordered",
-    "date de commande": "ordered",
-    "shipment date": "shipped",
-    "shipped on": "shipped",
-    "verzenddatum": "shipped",
-    "date d’expédition": "shipped",
-}
+_RECORD_DATE_LABELS = vocabulary_load("answer_record_date_labels", "dict")
 _RECORD_DATE_PATTERN = re.compile(
     r"(?<!\w)(?P<label>"
     + "|".join(re.escape(label) for label in _RECORD_DATE_LABELS)
@@ -514,7 +411,7 @@ def _reference_attributions_supported(draft: str, cited: Sequence[str]) -> bool:
 _CLAIM_TERMINATOR = re.compile(r"[!?;。！？\n]|\.(?!\d)")
 _CLAIM_LINK = re.compile(r"\b(?:and|but|however|although|while|en|maar|et|mais|pourtant)\b|,(?![0-9])|，|(?<=\s)[–—](?=\s)")
 _CLAIM_TOKEN = re.compile(r"[^\W_]+(?:[’'][^\W_]+)?", re.UNICODE)
-_STRUCTURAL_WORDS = frozenset({"a", "an", "the", "is", "are", "was", "were", "be", "it", "there", "de", "het", "le", "la", "les"})
+_STRUCTURAL_WORDS = vocabulary_load("answer_structural_words", "frozenset")
 _CLAIM_QUALIFIERS = re.compile(
     r"\b(?:not|never|no longer|didn['’]t|isn['’]t|wasn['’]t|cannot|could not|if|unless|alleged|reportedly|"
     r"may|might|could|would|expected|proposed|planned|niet|geen|jamais|pas|peut-être|pourrait)\b",
@@ -530,7 +427,7 @@ def _has_exact_phrase(needle: tuple[str, ...], haystack: tuple[str, ...]) -> boo
     return any(haystack[offset : offset + len(needle)] == needle for offset in range(len(haystack) - len(needle) + 1))
 
 
-_NUMERIC_SYNTAX = frozenset({"total", "due", "amount", "says", "said", "as", "for", "of", "in", "on", "at"})
+_NUMERIC_SYNTAX = vocabulary_load("answer_numeric_syntax", "frozenset")
 _NUMBER_TOKEN = re.compile(r"\d+(?:[.,]\d+)*")
 
 

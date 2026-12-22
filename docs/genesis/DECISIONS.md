@@ -653,3 +653,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - These were 1.1 additions, not 1.0 paths, so no published 1.0 contract changes. Decision: this is a 1.1 change made before 1.1 is released to any client; no version bump.
 - `core/docs/TEST_CRICKET_STATS.md` removed with the feature.
 - Evidence: `test_contracts_v11.py`, `test_api_v11.py`, `test_architecture.py`: 277 passed.
+
+## Content word lists moved to data (22 Dec 2026)
+- Owner: remove the hardcoded data. 17 domain word lists moved from code into JSON data files (`core/src/atlas_core/vocab_data/`, `kit/src/kit/vocab_data/`), loaded through `vocabulary.load(name, shape)`. Values and shapes are unchanged; each list was checked against its original literal in `HEAD`. Declared in both packages' build config; the core wheel contains all 13 core files.
+- Kept in code, by decision: security rules (egress stop words, web task action verbs, sandbox paths and services), error codes and route names, format and extension lists, reason codes, protocol field names, and the exact unit conversion table (fixed physical constants). Reason in `HARDCODED_DATA_AUDIT_2026-12-22.md`, "Status after the move".
+- Evidence: `test_vocabulary.py` 15 passed; full core suite 4362 passed, 14 skipped, 1 xfailed; kit suite 177 passed; architecture 17 passed; `doc_gate`, `code_map`, `requirements_status` exit 0.

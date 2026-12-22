@@ -22,6 +22,7 @@ LAYER = {
     "models": 1,
     "coverage": 1,
     "exact": 1,
+    "vocabulary": 1,  # owner word lists loaded from data files; imports nothing
     # Pure bounded computations; API calls through TaskService and does not import these.
     "home_energy": 1,
     "home_devices": 2,

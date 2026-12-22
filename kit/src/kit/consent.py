@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+from .vocabulary import load as vocabulary_load
+
 DELETE = re.compile(r"\b(delete|remove|erase|clear|get rid|trash|throw away|verwijder|weggooien)\b")
 AFFIRM = re.compile(r"\b(yes|yep|yeah|ok|okay|confirm|confirmed|go ahead|do it|proceed|please do|sure|ja|doe maar|akkoord)\b")
 UNDO = re.compile(r"\b(undo|put (it|them) back|restore|revert|bring (it|them) back|terug|herstel)\b")
@@ -17,7 +19,7 @@ def says(pattern: re.Pattern[str], text: str) -> bool:
     return bool(pattern.search(text.lower()))
 
 
-FILLER = frozenset({"please", "thanks", "thank", "you", "it", "dank", "je", "u"})  # words that may sit beside a yes without changing it
+FILLER = vocabulary_load("consent_filler", "frozenset")  # words that may sit beside a yes without changing it
 
 
 def confirms(text: str) -> bool:

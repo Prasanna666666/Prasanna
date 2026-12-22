@@ -12,66 +12,12 @@ import re
 import sqlite3
 
 from . import log
+from .vocabulary import load as vocabulary_load
 
 CHUNK = 700
 OVERLAP = 120
 WORD = re.compile(r"[\w€₹£.,'-]{3,}", re.UNICODE)
-STOP = {
-    "the",
-    "and",
-    "for",
-    "with",
-    "what",
-    "was",
-    "how",
-    "much",
-    "did",
-    "does",
-    "are",
-    "from",
-    "about",
-    "that",
-    "this",
-    "have",
-    "van",
-    "het",
-    "een",
-    "voor",
-    "wat",
-    "hoeveel",
-    # words of asking, not of the thing asked about ("show me my Ziggo invoices" is about Ziggo)
-    "show",
-    "give",
-    "send",
-    "get",
-    "find",
-    "list",
-    "open",
-    "display",
-    "please",
-    "all",
-    "any",
-    "documents",
-    "document",
-    "files",
-    "file",
-    "pdfs",
-    "can",
-    "could",
-    "would",
-    "want",
-    "need",
-    "see",
-    "some",
-    "them",
-    "those",
-    "these",
-    "there",
-    "here",
-    "you",
-    "your",
-    "our",
-}
+STOP = vocabulary_load("rag_stop_words", "frozenset")
 MIN_WORD_CHARS = 3  # a shorter word is not searched for
 MIN_STEM_CHARS = 4  # a word is cut back to its stem only while this much is left
 

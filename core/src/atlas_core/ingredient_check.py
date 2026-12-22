@@ -6,44 +6,17 @@ import re
 import unicodedata
 from typing import Any
 
+from .vocabulary import load as vocabulary_load
+
 MAX_TEXT = 2_000
 # An intentionally small maintained vocabulary. Terms are signals for review,
 # not translations of entire labels or proof of the ingredient's origin.
-TERMS = {
-    "eggs": ("egg", "eggs", "egg white", "ei", "eieren", "eiwitpoeder", "oeuf", "œuf", "oeufs", "œufs", "अंडा", "अंडे"),
-    "fish": ("fish", "salmon", "anchovy", "anchovies", "vis", "zalm", "ansjovis", "poisson", "saumon", "anchois", "मछली"),
-    "meat": ("beef", "pork", "chicken", "lamb", "gelatin", "gelatine", "rundvlees", "varkensvlees", "kip", "lam", "gélatine", "bœuf", "poulet", "मांस"),
-    "mushrooms": ("mushroom", "mushrooms", "champignon", "champignons", "paddenstoel", "paddenstoelen", "मशरूम"),
-    "dairy": ("milk", "butter", "whey", "cheese", "melk", "boter", "wei", "kaas", "lait", "beurre", "fromage", "दूध", "मक्खन", "पनीर"),
-}
-JAPANESE = {
-    "eggs": ("卵", "鶏卵", "卵白"),
-    "fish": ("魚介", "魚肉", "さけ", "さば", "鰹", "かつお", "エビ", "海老", "カニ", "蟹"),
-    "meat": ("牛肉", "豚肉", "鶏肉", "肉エキス", "ゼラチン"),
-    "mushrooms": ("きのこ", "椎茸", "しいたけ", "マッシュルーム"),
-    "dairy": ("牛乳", "乳成分", "乳製品", "バター", "脱脂粉乳", "チーズ", "ホエイ"),
-}
+TERMS = vocabulary_load("ingredient_terms", "dict_tuples")
+JAPANESE = vocabulary_load("ingredient_japanese", "dict_tuples")
 # Selected label terms, not an allergen list. See the language editions of EU 1169/2011, Annex II, for egg, fish and milk examples.
-ADDITIONAL_EUROPEAN = {
-    "eggs": ("eier", "hühnerei", "hühnereier", "huevo", "huevos", "uovo", "uova"),
-    "fish": ("fisch", "fische", "fischgelatine", "lachs", "pescado", "anchoa", "anchoas", "pesce", "acciuga", "acciughe"),
-    "meat": (
-        "rindfleisch",
-        "schweinefleisch",
-        "hähnchenfleisch",
-        "fleischextrakt",
-        "carne de cerdo",
-        "carne de vacuno",
-        "pollo",
-        "gelatina",
-        "carne bovina",
-        "carne suina",
-    ),
-    "mushrooms": ("speisepilze", "steinpilze", "pilzextrakt", "setas", "champiñones", "funghi", "porcini"),
-    "dairy": ("milch", "milchpulver", "molke", "käse", "leche", "leche en polvo", "queso", "latte", "siero di latte", "formaggio"),
-}
+ADDITIONAL_EUROPEAN = vocabulary_load("ingredient_additional_european", "dict_tuples")
 TERMS = {group: tuple(dict.fromkeys((*terms, *JAPANESE[group], *ADDITIONAL_EUROPEAN[group]))) for group, terms in TERMS.items()}
-LANGUAGES = ("en", "nl", "fr", "hi", "ja", "de", "es", "it")
+LANGUAGES = vocabulary_load("ingredient_languages", "tuple")
 
 
 def _word(char: str) -> bool:

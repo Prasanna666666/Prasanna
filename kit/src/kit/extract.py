@@ -13,6 +13,7 @@ from datetime import date
 
 from .amounts import money_from_printed
 from .text import clean, squash
+from .vocabulary import load as vocabulary_load
 
 MONEY_FIELDS = ("total", "vat", "gross", "net", "tax", "pension", "holiday_pay")
 _STR = {"type": ["string", "null"]}
@@ -110,18 +111,10 @@ def verify_amounts(info: dict, text: str) -> dict:
 
 
 _MONTHS = {
-    **{
-        m: i
-        for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"], 1)
-    },
-    **{
-        m: i
-        for i, m in enumerate(["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"], 1)
-    },
-    **{m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)},
-    "mrt": 3,
-    "sept": 9,
-    "okt": 10,
+    **{m: i for i, m in enumerate(vocabulary_load("months_english", "list"), 1)},
+    **{m: i for i, m in enumerate(vocabulary_load("months_dutch", "list"), 1)},
+    **{m: i for i, m in enumerate(vocabulary_load("months_short", "list"), 1)},
+    **vocabulary_load("months_extra", "dict"),
 }
 _MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _DATE_PATTERNS = (

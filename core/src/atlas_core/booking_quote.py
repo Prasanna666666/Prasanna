@@ -6,10 +6,12 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from .vocabulary import load as vocabulary_load
+
 QUOTE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 # Only currency scales explicitly supported by the exact-price Mac review.
 # This is a connector quote unit, not the legacy Finance store's hundredths.
-QUOTE_CURRENCIES = frozenset({"EUR", "USD", "GBP", "INR", "CAD", "AUD", "CHF", "JPY", "KRW", "BHD", "KWD", "OMR"})
+QUOTE_CURRENCIES = vocabulary_load("booking_currencies", "frozenset")
 REQUIRED = {
     "id",
     "provider",

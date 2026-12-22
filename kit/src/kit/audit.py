@@ -11,6 +11,8 @@ import unicodedata
 from collections.abc import Iterator
 from decimal import Decimal
 
+from .vocabulary import load as vocabulary_load
+
 _MINUS = "-−"  # hyphen-minus and the Unicode minus sign
 _SMALL = 3  # a bare integer of fewer digits is a count (3 payments, 30 days), not a figure
 _GROUP_ONLY = "\u00a0\u202f\u2009'"  # no-break, narrow no-break and thin space, apostrophe: only ever thousands separators
@@ -147,49 +149,10 @@ def _first(written: str, readings: frozenset[Decimal] | None) -> Decimal:
 
 
 # Recognize only explicit conventional forms. Bare dollar/yen/pound signs do not prove an ISO currency.
-_MONEY_MARKS = {
-    "€": "EUR",
-    "eur": "EUR",
-    "euro": "EUR",
-    "euros": "EUR",
-    "евро": "EUR",
-    "₹": "INR",
-    "inr": "INR",
-    "rupee": "INR",
-    "rupees": "INR",
-    "रुपये": "INR",
-    "$": "$",
-    "usd": "USD",
-    "dollar": "$",
-    "dollars": "$",
-    "£": "£",
-    "gbp": "GBP",
-    "pound": "£",
-    "pounds": "£",
-    "¥": "¥",
-    "jpy": "JPY",
-    "円": "JPY",
-    "yen": "JPY",
-    "元": "元",
-    "cny": "CNY",
-    "chf": "CHF",
-    "cad": "CAD",
-    "aud": "AUD",
-    "bhd": "BHD",
-    "jod": "JOD",
-    "kwd": "KWD",
-    "omr": "OMR",
-    "tnd": "TND",
-    "₽": "RUB",
-    "rub": "RUB",
-    "руб": "RUB",
-    "рублей": "RUB",
-}
+_MONEY_MARKS = vocabulary_load("audit_money_marks", "dict")
 EXPLICIT_MONEY_CODES = frozenset(mark.lower() for mark in _MONEY_MARKS.values() if re.fullmatch(r"[A-Z]{3}", mark))
 _SYMBOL_SCOPE = {"$": {"$", "USD", "CAD", "AUD"}, "£": {"£", "GBP"}, "¥": {"¥", "JPY", "CNY"}, "元": {"元", "CNY"}}
-_UNIT_MARKS = frozenset(
-    {"%", "kg", "g", "mg", "lb", "oz", "km", "m", "cm", "mm", "kWh", "Wh", "MWh", "W", "kW", "MW", "mW", "GB", "MB", "GiB", "MiB", "°C", "°F", "m²", "m³"}
-)
+_UNIT_MARKS = vocabulary_load("audit_unit_marks", "frozenset")
 _CURRENCY_WORDS = "|".join(sorted((re.escape(mark) for mark in _MONEY_MARKS if mark not in _MONEY_SIGNS), key=len, reverse=True))
 _PREFIX_MONEY = re.compile(rf"([{_MONEY_SIGNS}]|\b(?:{_CURRENCY_WORDS})\b)[ \t\u00a0\u202f]*(?:[-−+]|\()?[ \t\u00a0\u202f]*\Z", re.IGNORECASE)
 _SUFFIX_MONEY = re.compile(rf"^[ \t\u00a0\u202f]*\)?[ \t\u00a0\u202f]*([{_MONEY_SIGNS}]|(?:{_CURRENCY_WORDS})(?![\w/]))", re.IGNORECASE)

@@ -190,3 +190,13 @@ Columns: location, number of strings, sample, class. The class is a rule applied
 - `core/tools/atlas_search.py:13` — URL: {http://schemas.openxmlformats.org/wordprocessingml/2006/main}
 - `core/tools/atlas_web.py:601` — URL: Atlas is running. Open this link once:  http://
 - `kit/src/kit/llm.py:58` — URL: http://127.0.0.1:11434
+
+## Status after the move (22 Dec 2026)
+- **Moved to owner-editable data files** (loaded at import, same values and shapes, verified against the original literals): 17 lists. Core: `ingredient_check.py` (terms in English, Japanese and European languages; languages), `answer.py` (filler and structural words, phrase fillers, declared units, state spellings, record date labels, numeric syntax), `booking_quote.py` (currency codes), `official_letter.py` (English months). Kit: `audit.py` (money and unit marks), `consent.py` (filler words), `rag.py` (stop words), `extract.py` (English, Dutch and short month names and abbreviations). Data files: `core/src/atlas_core/vocab_data/` and `kit/src/kit/vocab_data/`, declared in both package builds (checked in the core wheel: 13 files).
+- **Kept in code, on purpose:**
+  - `egress.py` stop words and `web_task.py` action verbs: they decide what may leave the device, so they are security rules.
+  - `sandbox.py` system paths and service names: security boundary.
+  - Error codes, route names, format and extension lists, HTML tag rules, reason codes, and protocol field names: contracts and format definitions.
+  - `exact.py` unit table: fixed physical conversion constants (for example 1 inch = 0.0254 m), not owner data.
+  - `capabilities.py` future-capability names and `legacy_vault.py` field names: product and file-format definitions.
+- Loader tests: `core/tests/test_vocabulary.py` (15 passed). Kit tests: 177 passed. Architecture tests: 17 passed.

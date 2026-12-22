@@ -18,10 +18,11 @@ from typing import Any
 
 from .errors import CoreError
 from .exact import ExactError, add_months, days_between
+from .vocabulary import load as vocabulary_load
 
 MAX_LETTER_CHARS = 50_000
 MAX_LINE_CHARS = 240
-MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+MONTHS = vocabulary_load("english_months", "tuple")
 _MONTH = "|".join(m[:3] + f"(?:{m[3:]})?" for m in MONTHS)
 _WORDY_DATE = re.compile(rf"\b([0-3]?[0-9])(?:st|nd|rd|th)?\s+({_MONTH})\.?,?\s+([0-9]{{4}})\b", re.IGNORECASE)
 _ISO_DATE = re.compile(r"\b([0-9]{4})-([0-9]{2})-([0-9]{2})\b")
