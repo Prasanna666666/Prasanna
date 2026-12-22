@@ -2,10 +2,10 @@
 
 Actions (all `local_reversible`, so they never prompt: PRD 4.4 lists creating or editing notes and the owner's own reminders as not
 approval-bound, and each one has an undo):
-  reminders.create   {"title", "list"?, "due"?, "notes"?}  -> creates a reminder; undo deletes it
-  reminders.complete {"id", "done"}                           -> marks a reminder done or not; undo restores the previous state
-  notes.create       {"title", "body", "folder"?}            -> creates a note; undo deletes it
-  notes.append       {"id", "text"}                          -> adds text to the end of a note; undo restores the previous body
+  apple_reminders.create   {"title", "list"?, "due"?, "notes"?}  -> creates a reminder; undo deletes it
+  apple_reminders.complete {"id", "done"}                           -> marks a reminder done or not; undo restores the previous state
+  apple_notes.create       {"title", "body", "folder"?}            -> creates a note; undo deletes it
+  apple_notes.append       {"id", "text"}                          -> adds text to the end of a note; undo restores the previous body
 
 Deletion is not offered here: removing data the owner has written has no reliable undo in this path (PRD 4.4 category 3), so it stays
 out until that is decided. The Mac driver runs `osascript` with fixed scripts; every value is passed as a separate argument (`on run
@@ -190,10 +190,10 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
         del payload
         real.note_set_body(str(result["id"]), str(result["prior_body"]))
 
-    gateway.register(ActionSpec("reminders.create", frozenset({"local_reversible"}), reminders_create, undo=reminders_undo))
-    gateway.register(ActionSpec("reminders.complete", frozenset({"local_reversible"}), reminders_complete, undo=reminders_complete_undo))
-    gateway.register(ActionSpec("notes.create", frozenset({"local_reversible"}), notes_create, undo=notes_undo))
-    gateway.register(ActionSpec("notes.append", frozenset({"local_reversible"}), notes_append, undo=notes_append_undo))
+    gateway.register(ActionSpec("apple_reminders.create", frozenset({"local_reversible"}), reminders_create, undo=reminders_undo))
+    gateway.register(ActionSpec("apple_reminders.complete", frozenset({"local_reversible"}), reminders_complete, undo=reminders_complete_undo))
+    gateway.register(ActionSpec("apple_notes.create", frozenset({"local_reversible"}), notes_create, undo=notes_undo))
+    gateway.register(ActionSpec("apple_notes.append", frozenset({"local_reversible"}), notes_append, undo=notes_append_undo))
 
 
 __all__ = ["AppleDriver", "MacDriver", "register_apple_actions"]

@@ -461,6 +461,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Apple Reminders and Notes: create and edit as gateway actions, no prompt (23 Dec 2026)
 - The owner asked for live access like the Mail connector: read, write, create. Created and edited reminders and notes are the owner's own data; PRD 4.4 says creating or editing notes and the owner's own reminders never prompt, so none is approval-bound.
-- Built as reversible gateway actions with undo: reminders.create, reminders.complete, notes.create, notes.append (core/src/atlas_core/apple_actions.py).
+- Built as reversible gateway actions with undo: apple_reminders.create, apple_reminders.complete, apple_notes.create, apple_notes.append (core/src/atlas_core/apple_actions.py; renamed 22 Dec 2026, see below).
 - Deletion is not offered: there is no reliable undo in this path, so it falls under PRD 4.4 category 3. Owner decision needed before it is added.
 - Not done here: the running app does not yet register these handlers (same as mail send and desktop actions), and the live read is still the documents-folder sync rather than a live search through the Core. The sync still runs outside the Core's grant gate; routing it through the Core is the next step.
+
+## Apple actions are named apple_reminders.* and apple_notes.*, and the Core registers them (22 Dec 2026)
+- Found: the Apple action `notes.create` clashed with the Core's own `notes.create` (Atlas note records, record_actions.py), so the gateway refused to register the Apple actions in a running Core ("reserved or duplicate action").
+- Decision (recommended path, safest: no existing action changes meaning): the four Apple actions are renamed `apple_reminders.create`, `apple_reminders.complete`, `apple_notes.create`, `apple_notes.append`, matching the `apple_notes` connector id. Atlas's own `notes.*` actions are unchanged.
+- The Core registers them only when `CoreConfig.apple_driver` is set; the macOS host passes the Mac driver. With no driver, no Apple action is listed, so nothing that is not wired is offered (UC-032).

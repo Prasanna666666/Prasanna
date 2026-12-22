@@ -25,6 +25,7 @@ from . import apple_sources
 from .access import OSPermissionProvider, SourceAccess
 from .actions import APPROVAL_SCHEMA_VERSION, GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
 from .api import CoreApi
+from .apple_actions import AppleDriver, register_apple_actions
 from .attachment_answer import answer_attachment_question, answer_offline_sample, answer_picked_text, answer_provider_message, compare_provider_and_picked_text
 from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
@@ -158,6 +159,7 @@ class CoreConfig:
     connector_adapters: Mapping[str, Adapter] | None = None  # vendor adapters that replace the bundled one, by integration id
     x_timeline: TimelineSession | None = None  # separately opted-in native setting; no startup, scheduled or implicit reads
     native_calendar: LocalCalendarPort | None = None
+    apple_driver: AppleDriver | None = None  # APL-01: the Reminders and Notes driver (the host passes the Mac driver); None registers no Apple actions
     os_requester: Callable[[str], None] | None = None  # asks the operating system for a source's permission when the owner turns it on
     updates: UpdateOperations | None = None  # the app's own install, when the Core manages one (the update screen is hidden without it)
     backups: BackupEngine | None = (
@@ -1154,6 +1156,8 @@ class Core:
         self.action_gateway = gateway
         gateway.configure_reversible_policy(self.edits.reversible_writes, self.edits.set_reversible_writes)
         register_record_actions(gateway, self.edits, c.outbox, c.erase)
+        if c.apple_driver is not None:
+            register_apple_actions(gateway, c.apple_driver)  # create and edit reminders and notes: reversible, no approval prompt (PRD 4.4)
         if c.native_calendar is not None:
             self.native_calendar_blocks = NativeCalendarBlocks(c.native_calendar, lambda: self.access.grant_id("calendar"))
             self.native_calendar_blocks.install(gateway)

@@ -107,3 +107,44 @@ def test_without_the_documents_grant_nothing_is_read_or_written(tmp_path):
     assert reads == [] and not (tmp_path / "Apple").exists()
     report = apple.export(tmp_path, Spy([PASSPORT]), FakeNotes([TRIP]), permitted=lambda: True)
     assert report == {"reminders": 1, "notes": 1} and (tmp_path / "Apple" / apple.REMINDERS_FILE).exists()
+
+
+def test_the_core_apple_sync_reads_only_under_the_documents_grant_and_feeds_the_document_index(tmp_path, monkeypatch):  # APL-01, app level
+    reads = []
+
+    class SpyReminders(FakeReminders):
+        def reminders(self):
+            reads.append("reminders")
+            return super().reminders()
+
+    monkeypatch.setattr(apple, "EventKitReminders", lambda: SpyReminders([PASSPORT]))
+    monkeypatch.setattr(apple, "AppleScriptNotes", lambda: FakeNotes([TRIP]))
+    world = DomainWorld(tmp_path)
+    for fixture in world.docs.iterdir():
+        fixture.unlink()
+    core = world.build()
+    try:
+        assert core.apple_sync() == {"reminders": "not_permitted", "notes": "not_permitted"}  # no documents grant yet
+        assert reads == [] and not (world.docs / "Apple").exists()
+        world.enable(core, "documents")
+        assert core.apple_sync() == {"reminders": 1, "notes": 1} and reads == ["reminders"]
+        index = core.indexes["documents"]
+        index.scan()
+        index.run(10)
+        assert any("Renew passport" in hit["text"] for hit in index.search("documents", "passport"))
+        core.designation.withdraw("documents", "withdraw-before-apple-sync")
+        assert core.apple_sync() == {"reminders": "not_permitted", "notes": "not_permitted"} and reads == ["reminders"]
+    finally:
+        world.close()
+
+
+def test_the_core_apple_sync_off_macos_reports_each_source_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(apple.sys, "platform", "linux")
+    world = DomainWorld(tmp_path)
+    core = world.build()
+    try:
+        world.enable(core, "documents")
+        assert core.apple_sync() == {"reminders": "not_macos", "notes": "not_macos"}
+        assert not (world.docs / "Apple" / apple.REMINDERS_FILE).exists()
+    finally:
+        world.close()
