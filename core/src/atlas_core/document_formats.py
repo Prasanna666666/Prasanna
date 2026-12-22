@@ -136,6 +136,119 @@ class DelimitedTextExtractor:
         return Extracted(text, tuple(blocks))
 
 
+class RecordTextExtractor:
+    """Bank downloads as text, one block per transaction: QIF records end with a line '^'; OFX transactions are the <STMTTRN> entries.
+    The text is kept exactly as the bank wrote it, so every citation is a real span of it."""
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+
+    def extract(self, data: bytes) -> Extracted:
+        text = _strict_text(data)
+        spans = _qif_spans(text) if self.kind == "qif" else _ofx_spans(text)
+        if not spans:
+            raise ExtractionError("corrupt")
+        if len(spans) > MAX_BLOCKS or any(end - start > MAX_BLOCK_CHARS for start, end in spans):
+            raise ExtractionError("oversized")
+        return Extracted(text, tuple(spans))
+
+
+def _qif_spans(text: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    start = at = 0
+    for line in text.splitlines(keepends=True):
+        if line.strip() == "^":
+            if text[start:at].strip():
+                spans.append((start, at))
+            start = at + len(line)
+        at += len(line)
+    if text[start:].strip():
+        spans.append((start, len(text)))
+    return spans
+
+
+def _ofx_spans(text: str) -> list[tuple[int, int]]:
+    marks = [m.start() for m in re.finditer(r"<STMTTRN>", text)]
+    spans: list[tuple[int, int]] = []
+    for index, begin in enumerate(marks):
+        end = marks[index + 1] if index + 1 < len(marks) else len(text)
+        closing = text.find("</STMTTRN>", begin, end)
+        spans.append((begin, closing + len("</STMTTRN>") if closing >= 0 else end))
+    return spans
+
+
+def _health_xml_from_zip(data: bytes) -> bytes:
+    """The export.xml inside an Apple Health export.zip. A zip with no such member, or with more than one, is unsupported."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if len(archive.infolist()) > MAX_ZIP_MEMBERS:
+                raise ExtractionError("corrupt")
+            names = [name for name in ("export.xml", "apple_health_export/export.xml") if any(m.filename == name for m in archive.infolist())]
+            if len(names) != 1:
+                raise ExtractionError("unsupported_format")
+            return _bounded_zip_part(archive, names[0], MAX_BYTES)
+    except zipfile.BadZipFile:
+        raise ExtractionError("corrupt") from None
+
+
+_HEALTH_PREFIX = re.compile(r"^HK(?:Quantity|Category|Workout|Activity)?(?:TypeIdentifier|ActivityType)?")
+
+
+def _words(identifier: str | None) -> str | None:
+    """'HKQuantityTypeIdentifierBodyMass' -> 'Body Mass', so a search for the words finds the record."""
+    if not identifier:
+        return None
+    name = _HEALTH_PREFIX.sub("", identifier)
+    return " ".join(re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name)) or identifier
+
+
+class HealthExportExtractor:
+    """An Apple Health export, as export.xml or as the export.zip that contains it. One block per Record or Workout, written as
+    '<date> <type> <value> <unit>'. The XML is parsed with DTDs forbidden, so entity expansion cannot be used. Any other XML or zip is
+    unsupported."""
+
+    def extract(self, data: bytes) -> Extracted:
+        if data[:4] == b"PK\x03\x04":
+            data = _health_xml_from_zip(data)
+        if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+            raise ExtractionError("corrupt")
+        try:
+            root = ElementTree.fromstring(data, forbid_dtd=True)
+        except (ParseError, DefusedXmlException):
+            raise ExtractionError("corrupt") from None
+        if root.tag != "HealthData":
+            raise ExtractionError("unsupported_format")
+        lines = []
+        for element in root.iter():
+            if element.tag == "Record":
+                lines.append(" ".join(v for v in (element.get("startDate"), _words(element.get("type")), element.get("value"), element.get("unit")) if v))
+            elif element.tag == "Workout":
+                lines.append(
+                    " ".join(
+                        v
+                        for v in (
+                            element.get("startDate"),
+                            "Workout",
+                            _words(element.get("workoutActivityType")),
+                            element.get("duration"),
+                            element.get("durationUnit"),
+                        )
+                        if v
+                    )
+                )
+        if not lines:
+            raise ExtractionError("corrupt")
+        text = "\n".join(lines)
+        blocks = []
+        at = 0
+        for line in lines:
+            blocks.append((at, at + len(line)))
+            at += len(line) + 1
+        if len(blocks) > MAX_BLOCKS or any(end - start > MAX_BLOCK_CHARS for start, end in blocks):
+            raise ExtractionError("oversized")
+        return Extracted(text, tuple(blocks))
+
+
 _CFB = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # an OLE compound file: how Office stores a password-protected .docx
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MC_ALT = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
@@ -1143,6 +1256,10 @@ EXTRACTORS: dict[str, Extractor] = {
     ".ods": OdsExtractor(),
     ".csv": DelimitedTextExtractor(","),
     ".tsv": DelimitedTextExtractor("\t"),
+    ".qif": RecordTextExtractor("qif"),
+    ".ofx": RecordTextExtractor("ofx"),
+    ".xml": HealthExportExtractor(),
+    ".zip": HealthExportExtractor(),
 }
 if _pdf_available():
     EXTRACTORS[".pdf"] = PdfExtractor()

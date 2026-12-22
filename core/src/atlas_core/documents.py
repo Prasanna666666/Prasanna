@@ -421,6 +421,8 @@ FORMAT_OF = {
     ".md": "markdown",
     ".csv": "csv",
     ".tsv": "tsv",
+    ".qif": "text",
+    ".ofx": "text",
 }
 # an internal reason as the contract's code: a link, a device or an entry that could not be examined is 'extraction_failed' (it was not read), never a new free-text reason
 TRIAGE_REASON = {

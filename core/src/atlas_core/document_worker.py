@@ -34,7 +34,9 @@ from .document_formats import EXTRACT_SECONDS, EXTRACTORS, MAX_BLOCKS, MAX_BYTES
 _CHUNK = 65536
 _MAX_REPLY = 6 * MAX_TEXT_CHARS + 256_000  # JSON may use six bytes per control character, plus block and page offsets
 _ERRORS = frozenset({"corrupt", "encrypted", "oversized", "timeout", "unreadable", "unsupported_format", "ocr_required", "unread_document_parts"})
-BINARY_FORMATS = frozenset({".docx", ".odp", ".ods", ".odt", ".pdf", ".pptx", ".xlsx"})
+BINARY_FORMATS = frozenset(
+    {".docx", ".odp", ".ods", ".odt", ".pdf", ".pptx", ".xlsx", ".xml", ".zip"}
+)  # .xml and .zip: Apple Health exports, decoded in the sandbox
 _OFFSET_PAIR = 2
 
 
