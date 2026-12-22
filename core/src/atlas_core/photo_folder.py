@@ -22,8 +22,39 @@ except ImportError:  # pragma: no cover - Pillow is a declared dependency
     ExifTags = None
     UnidentifiedImageError = OSError
 
+try:  # HEIC and HEIF (the iPhone format) are opened through pillow-heif
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except ImportError:  # pragma: no cover - pillow-heif is a declared dependency
+    pass
+
 DOMAIN = "photos"
-PHOTO_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".tif", ".tiff", ".webp"})
+PHOTO_SUFFIXES = frozenset(
+    {
+        ".jpg",
+        ".jpeg",
+        ".jpe",
+        ".jfif",
+        ".png",
+        ".heic",
+        ".heif",
+        ".avif",
+        ".gif",
+        ".tif",
+        ".tiff",
+        ".webp",
+        ".bmp",  # opened, EXIF read
+        ".dng",
+        ".cr2",
+        ".cr3",
+        ".nef",
+        ".arw",
+        ".raf",
+        ".orf",
+        ".rw2",  # camera raw: file facts and any EXIF Pillow can reach
+    }
+)
 VIDEO_SUFFIXES = frozenset({".mov", ".mp4", ".m4v"})
 MAX_FILES = 50_000  # a bound on one read; the timeline reports when it is cut (PRD-Q09)
 MAX_DETAILS = 200  # per photo: every EXIF tag up to this many, then the rest are left out

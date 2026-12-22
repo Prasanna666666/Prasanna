@@ -62,6 +62,7 @@ LAYER = {
     "evidence": 4,
     "recommendation": 5,
     "documents": 4,
+    "document_details": 4,  # best-effort properties of documents: standard library, defusedxml and pypdf only
     "document_formats": 1,
     "document_worker": 2,
     "document_service": 3,  # the replacement document reader client (not yet enabled); talks to its worker over a local pipe

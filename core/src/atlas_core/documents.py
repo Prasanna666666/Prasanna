@@ -32,6 +32,7 @@ from typing import Any, Protocol
 from kit.db import connect
 
 from .access import AccessCheck, SourceAccess
+from .document_details import document_details
 from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError
 from .document_worker import BINARY_FORMATS, OCR_MAX_PAGES_PER_DOCUMENT, ExtractionDeferred, extract_binary
 from .evidence import StoredSource, sha256_text
@@ -719,6 +720,8 @@ class DocumentIndex(IndexStore):
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._ensure_readable_schema()
+            if "details" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
+                self._conn.execute("ALTER TABLE docs ADD COLUMN details TEXT")  # every detail the file holds (document_details.py); one atomic statement
             if "pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
                 self._conn.execute(
                     "ALTER TABLE docs ADD COLUMN pages TEXT"
@@ -731,7 +734,7 @@ class DocumentIndex(IndexStore):
                     if self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='postings'").fetchone():
                         self._conn.execute("DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE lower(substr(rel_path,-4))='.pdf')")
                     self._conn.execute(
-                        "UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL WHERE status='indexed' AND lower(substr(rel_path,-4))='.pdf'"
+                        "UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, details=NULL, pages=NULL WHERE status='indexed' AND lower(substr(rel_path,-4))='.pdf'"
                     )
                     self._conn.execute("COMMIT")
                 except BaseException:
@@ -782,7 +785,7 @@ class DocumentIndex(IndexStore):
             params = (len(suffix), suffix)
             self._conn.execute(f"DELETE FROM postings WHERE key IN (SELECT rel_path FROM docs WHERE {old})", params)  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             self._conn.execute(
-                f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {old}",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, details=NULL, pages=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {old}",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 params,
             )
             self._set_meta(revision_key, "1")
@@ -869,7 +872,7 @@ class DocumentIndex(IndexStore):
     def _withhold_paths(self, paths: Sequence[tuple[str]]) -> None:
         self._conn.executemany("DELETE FROM postings WHERE key=?", paths)
         self._conn.executemany(
-            "UPDATE docs SET status='unobserved', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE rel_path=?",
+            "UPDATE docs SET status='unobserved', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, details=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE rel_path=?",
             paths,
         )
 
@@ -1065,7 +1068,13 @@ class DocumentIndex(IndexStore):
             and (grant is None or self.source_type not in self._access.retain_granted({self.source_type: grant}))
         ):
             raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
-        self._transaction(lambda: self._store(rel_path, status, reason, data, extracted, review_pages, candidates))
+        details = None
+        if raw is not None and status in ("indexed", "failed") and data is not None:
+            text = extracted.text if extracted is not None else ""
+            pages = extracted.pages if extracted is not None else ()
+            blocks = len(extracted.blocks) if extracted is not None else 0
+            details = json.dumps(document_details(PurePosixPath(rel_path).suffix.lower(), raw, text, pages, blocks), sort_keys=True)
+        self._transaction(lambda: self._store(rel_path, status, reason, data, extracted, review_pages, candidates, details))
         self._hit("doc:after_commit")
 
     def _prepare_ocr(
@@ -1099,7 +1108,7 @@ class DocumentIndex(IndexStore):
                 candidates[str(page)] = lines
         return candidates
 
-    def _store(
+    def _store(  # noqa: PLR0913 - one column per field of the stored document; the detail is the last argument
         self,
         rel_path: str,
         status: str,
@@ -1108,13 +1117,14 @@ class DocumentIndex(IndexStore):
         extracted: Extracted | None,
         review_pages: tuple[int, ...] = (),
         ocr_candidates: dict[str, list[dict[str, Any]]] | None = None,
+        details: str | None = None,
     ) -> None:
         text = json_blocks = created = pages = None
         if extracted is not None:
             text, json_blocks, created = extracted.text, json.dumps(extracted.blocks), extracted.created
             pages = json.dumps(extracted.pages) if extracted.pages else None
         changed = self._conn.execute(
-            "UPDATE docs SET status=?, reason=?, content_sha=?, text=?, blocks=?, created=?, pages=?, review_pages=?, ocr_candidates=? WHERE rel_path=? AND status='pending'",
+            "UPDATE docs SET status=?, reason=?, content_sha=?, text=?, blocks=?, created=?, pages=?, review_pages=?, ocr_candidates=?, details=? WHERE rel_path=? AND status='pending'",
             (
                 status,
                 reason,
@@ -1125,6 +1135,7 @@ class DocumentIndex(IndexStore):
                 pages,
                 json.dumps(review_pages) if review_pages else None,
                 json.dumps(ocr_candidates) if ocr_candidates else None,
+                details,
                 rel_path,
             ),
         ).rowcount
@@ -1136,7 +1147,7 @@ class DocumentIndex(IndexStore):
 
     def _discard_cached_text(self) -> None:
         self._conn.execute(
-            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {_SEARCHABLE}"  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, details=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {_SEARCHABLE}"  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         )
 
     # -- the owner revokes the designation: nothing stays behind ------------------------------------------------------------------------------------
@@ -1378,7 +1389,7 @@ class DocumentIndex(IndexStore):
 
             def remove() -> None:
                 self._conn.execute(
-                    "UPDATE docs SET status='pending',reason=NULL,content_sha=NULL,text=NULL,blocks=NULL,pages=NULL,"
+                    "UPDATE docs SET status='pending',reason=NULL,content_sha=NULL,text=NULL,blocks=NULL, details=NULL,pages=NULL,"
                     "created=NULL,review_pages=NULL,ocr_candidates=NULL WHERE source_id=? AND content_sha=?",
                     (file_id, expected_version),
                 )
@@ -1516,6 +1527,12 @@ class DocumentIndex(IndexStore):
                 )
         return found
 
+    def details(self, source_id: str) -> dict[str, str] | None:
+        """Every detail stored for one indexed document (file facts, counts and its own properties), or None when there is none."""
+        with self._lock:
+            row = self._conn.execute("SELECT details FROM docs WHERE source_id=?", (source_id,)).fetchone()
+        return None if row is None or row[0] is None else json.loads(row[0])
+
     def get(self, source_id: str) -> StoredSource | None:
         """The source as it was indexed, but only while the file on disk still has exactly the indexed bytes. Changed, deleted, replaced by a link or unreadable: None (fail closed)."""
         if not self._access.permitted(self.source_type):
@@ -1575,7 +1592,7 @@ class DocumentIndex(IndexStore):
     def _mark_unconfirmed(self, row: Any) -> None:
         """Withdraw only the matching derived version. Leave the owner's original untouched."""
         changed = self._conn.execute(
-            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+            f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, details=NULL, pages=NULL, created=NULL, review_pages=NULL, ocr_candidates=NULL "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             f"WHERE source_id=? AND content_sha=? AND seen_gen=? AND {_SEARCHABLE}",
             (row["source_id"], row["content_sha"], row["seen_gen"]),
         ).rowcount

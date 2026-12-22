@@ -430,3 +430,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Photos are not a Core source. The website keeps searching the photos folder directly, as before.
 - Not built, by this decision: the photos index, the photos key, the photos consent option. The folder reader (`core/src/atlas_core/photo_folder.py`) stays in the repo, unused by the Core.
 - Reopen when the owner asks: the index is the blocker; see the earlier entry in this file.
+
+## Every detail for photos and documents (22 Dec 2026)
+- Owner: "Every detail", for photos and for documents, with all image types and HEIC included.
+- Decision (recommended path): each photo row holds its file facts and every EXIF tag it can read (Pillow; pillow-heif for HEIC and HEIF). Each document row holds its file facts, its counts (words, characters, paragraphs, pages), a content hash, and the document's own properties: PDF info fields, and the core and app properties of Word, Excel, PowerPoint and OpenDocument packages. Details are read best-effort in `core/src/atlas_core/document_details.py`; a failure leaves a detail out and never changes whether a file is indexed.
+- Why separate from the text readers: the document extractors are reviewed code; the details reader is read-only and cannot change a file's status.
+- Not built: video metadata, camera raw decoding beyond what Pillow reaches, and content search (what is in a photo or its text, PHO-04, Blocked). Details are stored but no search route uses them yet.
+- Sensitive values (GPS, author names) are stored in the encrypted index only, as the owner chose for all local stores.
+

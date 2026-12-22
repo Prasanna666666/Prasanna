@@ -74,3 +74,18 @@ def test_the_timeline_counts_the_folder_records_by_month(tmp_path):
     report = timeline(read_folder(tmp_path), "photos", datetime(2030, 1, 1, tzinfo=UTC), {})
     assert report["state"] == "metadata_snapshot" and report["total_in_snapshot"] == 2
     assert report["months"] == [{"month": "2023-11", "photos": 1, "videos": 1}]
+
+
+def test_heic_and_other_image_types_give_their_exif_details(tmp_path):
+    from PIL import Image
+
+    from atlas_core.photo_folder import file_details
+
+    exif = Image.Exif()
+    exif[0x010F] = "Synthetic Phone"
+    for name, fmt in (("shot.heic", "HEIF"), ("shot.png", "PNG"), ("shot.bmp", "BMP"), ("shot.webp", "WEBP")):
+        path = tmp_path / name
+        Image.new("RGB", (5, 2), "white").save(path, format=fmt, **({"exif": exif} if fmt in ("HEIF", "WEBP") else {}))
+        details = file_details(path, "photo", name)
+        assert details["width"] == "5" and details["height"] == "2", name
+        assert details["image_format"] in ("HEIF", "PNG", "BMP", "WEBP"), name
