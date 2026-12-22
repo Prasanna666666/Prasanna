@@ -615,3 +615,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The public search address (a hardcoded DuckDuckGo URL) was removed from the code. It is now set by the owner with the ATLAS_SEARCH_TEMPLATE environment variable. Until it is set, the Internet connect button says no search service is set.
 - SPT-01 and UC-050 evidence rows updated to drop the removed files. Status unchanged (Blocked).
 - Evidence: 70 passed (requirements, architecture, API v1.1, cricket history, cricket stats, sports schedule tests); lint passes.
+
+## Requirements register brought in line with the drops (22 Dec 2026)
+- Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: SCR-02 (home portal, now chat only), PRD-4-00 (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
+- Counts after this change: 225 total; 181 Built; 0 Partly built; 0 Not built; 32 Blocked; 12 Dropped; 213 in scope.
+- Not changed yet: rows for macOS-dependent features (APL-01 Reminders/Notes, CAL-01, DSK-02) and other rows the owner has not named. These need the owner's call before status changes.
