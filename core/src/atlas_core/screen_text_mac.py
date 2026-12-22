@@ -11,7 +11,7 @@ The Vision module and the command runner are passed in, so the logic is tested h
 from __future__ import annotations
 
 import os
-import subprocess
+import subprocess  # nosec B404 - every call uses a fixed argument list, no shell
 import tempfile
 from collections.abc import Callable
 from contextlib import suppress

@@ -11,7 +11,7 @@ import hashlib
 import html.parser
 import os
 import re
-import subprocess
+import subprocess  # nosec B404 - every call uses a fixed argument list, no shell
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -119,7 +119,7 @@ class AppleScriptNotes:
         if sys.platform != "darwin":
             raise BackendUnavailable("not_macos")
         try:
-            done = subprocess.run(["osascript", "-e", self.SCRIPT], capture_output=True, text=True, timeout=120, check=False)  # noqa: S603, S607 - fixed script, no input
+            done = subprocess.run(["osascript", "-e", self.SCRIPT], capture_output=True, text=True, timeout=120, check=False)  # noqa: S603, S607 - fixed script, no input  # nosec B603 B607
         except (OSError, subprocess.TimeoutExpired):
             raise BackendUnavailable("notes_unreadable") from None
         if done.returncode != 0:

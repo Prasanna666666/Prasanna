@@ -14,7 +14,7 @@ is changed."""
 
 from __future__ import annotations
 
-import subprocess  # nosec B404 - fixed argument list, no shell
+import subprocess  # nosec B404 - every call uses a fixed argument list, no shell
 import sys
 from typing import Any, Protocol
 
@@ -99,7 +99,7 @@ class MacDriver:
         if sys.platform != "darwin":
             raise ActionNotPerformed("not_macos")
         try:
-            done = subprocess.run(  # noqa: S603 - fixed script, arguments as argv
+            done = subprocess.run(  # noqa: S603 - fixed script, arguments as argv  # nosec B603 B607
                 ["osascript", "-e", script, *args],  # noqa: S607 - fixed executable name
                 capture_output=True,
                 text=True,
