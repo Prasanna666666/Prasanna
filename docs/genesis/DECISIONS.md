@@ -524,3 +524,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Of the seven enforced answering rules, all six remaining are mechanical Core checks (citations, figures, withdrawn sources, unsearched sources, not-found drafts). None polices wording.
 - `no-totals-from-the-model` duplicated `no-invented-figures`: both are the same Core figure check. It is now guidance for the model (rule 4 stays as an instruction). The Core check still names any total that no cited passage holds.
 - Evidence: `core/tests/test_skills.py`, `test_answering_rules.py`, `test_skill_registry.py`, `test_chat_evals.py`, `test_skill_loop.py`: 55 passed. Manifest rewritten.
+
+## Consistency check built (22 Dec 2026)
+- `core/tests/test_consistency.py` runs every chat case of evaluation set v5 three times from the same input, and fails if the state, the searches, the answer or the citations differ between runs. Fingerprints were printed to confirm they hold real output (searches, states, answers).
+- With the scripted model this proves the pipeline is deterministic. It does not measure the owner's model. The same test measures consistency once the installed model is wired in (CHAT-01, SKL-01 stay Blocked).
+- It does not judge whether an answer is correct. Correctness needs known answers, which the evaluation set does not yet have.
+- Evidence: 6 passed.
