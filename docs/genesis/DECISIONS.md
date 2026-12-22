@@ -634,3 +634,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Strict document rule (22 Dec 2026)
 - Owner: check and update documents after every change, however small. Added to `CLAUDE.md` as "Strict document rule". Enforced by `doc_gate.py` (counts, hashes, links, IDs), `code_map.py --check` and `requirements_status.py --check`.
+
+## Hardcoded data audit run (22 Dec 2026)
+- Report: `docs/HARDCODED_DATA_AUDIT_2026-12-22.md`. 116 literal containers in 62 files; 41 classed as content, 21 security or system, 54 protocol, state or format (rule-based; needs line review). 62 URL and IP literals listed.
+- No code changed by this audit. Two findings need the owner: remove the live cricket and sports routes and modules (feature dropped); make the search gateway's default address empty.
