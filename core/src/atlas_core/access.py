@@ -136,6 +136,8 @@ class SourceAccess:
     # -- AccessCheck: what an adapter asks -----------------------------------------------------------------------------------------------------------------
     def permitted(self, source_type: str) -> bool:
         """True only if the policy engine allows the source type right now (owner grant current, ceiling, expiry) and the platform permission is currently evidenced."""
+        if self._rules.is_consent_only(source_type):
+            return False  # public web has no reader yet: a grant is recorded, but nothing may read or claim to search it (step 3 adds the reader)
         return self.grant_id(source_type) is not None
 
     def grant_id(self, source_type: str) -> str | None:

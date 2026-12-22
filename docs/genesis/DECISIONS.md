@@ -590,3 +590,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## public_web capability, step 2 of 5 (22 Dec 2026)
 - Done: public_web is consent-only (`consent_only` in policy-rules.json; `Rules.is_consent_only`; SourceAccess skips the operating-system permission check for it). It is offered for designation only when a search service is configured (`app.py` `_refresh_adapter_types`). Tests: test_model_guardrails.py (offered only when configured; granted by consent alone; denied after revocation). 177 related tests passed.
 - Not done: step 3 (chat plan may name public_web, using the grant), step 4 (retrieval through the egress gate with citations), step 5 (replace the home-page Internet switch with the grant).
+
+## public_web fix and plan gate (22 Dec 2026)
+- Fix (step 1 of the repair): a consent-only grant for public_web is recorded but `SourceAccess.permitted("public_web")` is False until its reader exists, so no chat can read or claim to search public web. This removes the false "searched" claim from step 2.
+- Planning (step 2 of the repair): the chat plan may name public_web only once its reader exists, so it is not added to the plan now. Deferred with the reader.
+- Evidence: 203 related tests passed (test_model_guardrails, test_designation, test_policy, test_architecture, test_connectors, test_web_task).
+- Still not built: the public web reader, citations, and replacing the home-page switch.

@@ -75,6 +75,8 @@ def test_public_web_is_granted_by_the_owners_consent_alone_and_denied_after_revo
     env = Env(tmp_path)
     env.store.allow_adapter_types(["public_web"])
     env.enable("public_web")
-    assert env.access.permitted("public_web") is True  # no operating-system permission exists for public web
+    # the grant is recorded, but no chat may read or claim to search public web until its reader exists (step 3)
+    assert env.access.permitted("public_web") is False
+    assert env.access.grant_id("public_web") is not None
     env.store.revoke("public_web", "owner_revoked")
     assert env.access.permitted("public_web") is False
