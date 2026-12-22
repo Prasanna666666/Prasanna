@@ -9,17 +9,10 @@ from typing import Any
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
-from atlas_style import SECTION_ACCENTS
 
 
 def _e(value: object) -> str:
     return escape(str(value), quote=True)
-
-
-def _section_css() -> str:
-    """Each section's colour sets --c (text and edge) and --glow (a faint wash) on its card. Dark theme values are used on dark surfaces."""
-    # The home page is always dark, so it always uses the bright (dark-theme) accents.
-    return "".join(f".home [data-s={k}]{{--c:{dk};--glow:{dk}3a}}" for k, (_lt, dk) in SECTION_ACCENTS.items())
 
 
 HOME_CSS = """
@@ -28,17 +21,12 @@ HOME_CSS = """
 .home h1,.home h2,.home strong,.home b{color:#f6f7fb}
 .home p,.home small,.home span.muted{color:#aab0bf}
 .home .hero{position:relative;padding:clamp(1.4rem,3.5vw,2.6rem) 0 1.2rem;overflow:hidden}
-.home .hero-art{position:absolute;right:0;top:2%;width:min(30%,400px);height:auto;opacity:.5;pointer-events:none;z-index:0}
 .home .hero>*:not(.hero-art){position:relative;z-index:1}
 .home .hero::before{content:"";position:absolute;inset:-30% -10% auto 30%;height:620px;background:radial-gradient(closest-side,#4f5fe866,transparent 70%),radial-gradient(closest-side at 70% 60%,#2dd4bf33,transparent 70%);pointer-events:none;animation:drift 14s ease-in-out infinite alternate}
 @keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-4%,3%,0) scale(1.08)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .home .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
 .home .rise.d2{animation-delay:.12s}.home .rise.d3{animation-delay:.24s}.home .rise.d4{animation-delay:.36s}
-.home .bento a{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
-.home .bento li:nth-child(2) a{animation-delay:.05s}.home .bento li:nth-child(3) a{animation-delay:.1s}.home .bento li:nth-child(4) a{animation-delay:.15s}.home .bento li:nth-child(5) a{animation-delay:.2s}.home .bento li:nth-child(6) a{animation-delay:.25s}
-.home .bento a::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--c);opacity:.85}
-.home .bento a:hover::after{opacity:1;height:4px}
 
 .home .eyebrow{display:inline-flex;align-items:center;gap:.5rem;font:600 .78rem/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#a9b4ff;margin:0 0 1.3rem}
 .home .eyebrow i{width:.45rem;height:.45rem;border-radius:50%;background:#5eead4;box-shadow:0 0 0 4px #5eead422}
@@ -52,39 +40,6 @@ HOME_CSS = """
 .home .bar input::placeholder{color:#8c94a6}
 .home .bar button{border:0;border-radius:12px;background:#8f9bff;color:#0d0e12;font:700 .98rem/1 var(--sans);padding:.95rem 1.35rem;cursor:pointer}
 .home .bar button:hover{filter:brightness(1.08)}
-.home .facts{display:flex;flex-wrap:wrap;gap:2.2rem;margin:1.4rem 0 0;padding:0;list-style:none}
-.home .facts b{display:block;font:500 2.2rem/1 var(--serif);letter-spacing:-.02em}
-.home .facts span{display:block;margin-top:.35rem;font-size:.9rem}
-.home .block{margin:1.8rem 0 0}
-.home .head{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-top:1px solid #23262f;padding-top:.8rem;margin-bottom:.8rem}
-.home .head h2{font:500 2.1rem/1.05 var(--serif);margin:0;letter-spacing:-.01em}
-.home .head span{font-size:.9rem}
-.home .bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;list-style:none;margin:0;padding:0}
-.home .bento li{display:contents}
-.home .bento a{position:relative;display:flex;flex-direction:column;gap:.75rem;min-height:8.5rem;padding:1.1rem 1.2rem;border-radius:20px;background:linear-gradient(165deg,var(--glow) 0%,#15171e 62%);border:1px solid #23262f;color:#f6f7fb;text-decoration:none;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s ease,background .25s ease}
-.home .bento a::before{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:radial-gradient(closest-side,var(--glow),transparent);pointer-events:none}
-.home .bento a:hover,.home .bento a:focus-visible{transform:translateY(-3px);border-color:var(--c);background:#191c25}
-.home .bento .ico{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#0d0e12;border:1px solid #2a2e3a;color:var(--c);position:relative;z-index:1}
-.home .bento .ico svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.home .bento strong{font:500 1.35rem/1.15 var(--serif);position:relative;z-index:1}
-.home .bento small{font-size:.92rem;line-height:1.45;position:relative;z-index:1}
-.home .bento .go{margin-top:auto;font-size:.86rem;font-weight:700;color:var(--c);position:relative;z-index:1}
-.home .bento .wide{grid-column:span 2}
-.home .bento .full{grid-column:1/-1}
-.home .table{display:table;width:100%;max-width:none;border-collapse:collapse;font-size:.96rem;background:transparent}
-.home .table th,.home .table td{background:transparent}
-.home .table th:nth-child(1),.home .table td:nth-child(1){width:6rem}
-.home .table th:nth-child(3),.home .table td:nth-child(3){width:14rem;text-align:right}
-.home .table td:nth-child(3) a{white-space:nowrap}
-.home .table td{vertical-align:middle}
-.home .table th{text-align:left;font:600 .75rem/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#8c94a6;padding:.6rem .7rem;border-bottom:1px solid #23262f}
-.home .table td{padding:.6rem .7rem;border-bottom:1px solid #1b1d25;color:#eceef4}
-.home .table tr:hover td{background:#15171e}
-.home .table .kind{font:700 .72rem/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#a9b4ff;background:#1c2033;border-radius:7px;padding:.38rem .5rem;display:inline-block}
-.home .table a{color:#a9b4ff;font-weight:600}
-@media (max-width:900px){.home .bento{grid-template-columns:repeat(2,minmax(0,1fr))}.home .hero-art{display:none}}
-@media (max-width:700px){.home .table{display:block;overflow-x:auto}}
-@media (max-width:560px){.home .bento{grid-template-columns:1fr}.home .bento .wide,.home .bento .full{grid-column:auto}.home .facts{gap:1.4rem}}
 @media (prefers-reduced-motion:reduce){.home *,.home *::before,.home *::after{animation:none!important;transition:none!important}.home .bento a:hover{transform:none}}
 """
 
@@ -116,7 +71,7 @@ def home_page(site: Any, notice: str = "", core_html: str | None = None, interne
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas home</title><style>" + _CSS + _section_css() + HOME_CSS + "</style></head>"
+        "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
         "<body>" + open_shell("home") + page + close_shell() + "</body></html>"
     )
     return html.encode()
