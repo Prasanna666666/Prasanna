@@ -672,3 +672,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - UC-026 moved to Dropped. PHO-01 (photo listing) stays Built.
 - Evidence: web tests 96 passed, 1 skipped (test_atlas_web_fonts, test_mail_web, test_atlas_index, test_home_web, test_atlas_web_security, test_atlas_web_display_access, test_atlas_web_accessibility, test_atlas_web_failures, test_mail_gmail_web). doc_gate, code_map and requirements_status exit 0.
 - Open: the internet-search switch on the home page and the local retrieval rows (SRC-, UC-0xx "Search and memory") still describe search. Not yet changed; see the open question.
+
+## Internet switch kept (22 Dec 2026)
+- Owner: keep the Internet on/off switch on the home page. It stays off by default and public searches run only when it is on and `ATLAS_SEARCH_TEMPLATE` is set. No code change.
+- The "Search and memory" rows (SRC-, UC-0xx) are unchanged; the chat's retrieval from your files is still needed to answer.
