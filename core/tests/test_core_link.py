@@ -141,3 +141,12 @@ def test_the_owner_key_file_must_be_private_and_not_a_link(tmp_path):
     with pytest.raises(LinkError):
         load_owner_key(link)
     assert load_owner_key(private).public_key() == key.public_key()
+
+
+def test_the_internet_setting_path_is_allowed_to_be_read_and_changed():
+    """Settings shows the Internet switch and the home page reads it; without these entries the switch always showed unavailable (PR #8 supplemental review, 22 Dec 2026)."""
+    import atlas_core_link
+
+    path = "/v1/settings/public-research"
+    assert path in atlas_core_link.FETCH_PATHS
+    assert path in atlas_core_link.POST_PATHS

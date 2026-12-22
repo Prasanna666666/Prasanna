@@ -712,3 +712,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner chose the simpler file-based version. The document index takes an optional folder file (`~/.atlas_docs_folder`, written by Settings) and checks it before each search. A different absolute, existing folder moves the index there; a missing file, relative path or missing folder changes nothing.
 - Trade-off recorded: any program that can write that file can change the folder the chat reads, with no owner signature. The signed Core route (`/v1/index/documents-folder`) stays in place for the owner's own request.
 - Evidence: test_documents, test_document_service, test_document_worker, test_source_reply_fence, test_architecture, test_contracts_v11: 393 passed, 1 skipped; mypy src: no issues in 174 files.
+
+## Internet switch path allowed in the Core link (22 Dec 2026)
+- PR #8 supplemental review item 1 (on 853fe06e): the Core link omitted `/v1/settings/public-research`, so the Internet switch always showed unavailable even with the Core connected. Fixed by allowing that exact path for reads and changes only; no other path added.
+- Evidence: test_core_link.py and test_internet_unavailable.py: 7 passed plus the new regression test (see commit). Other review items (UC-024 occasions) are not changed here.
