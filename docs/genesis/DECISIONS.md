@@ -509,3 +509,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The plan can narrow the sources, never widen them. Permission checks are unchanged.
 - Evidence: `core/tests/test_chat_plan.py`, `core/tests/test_planner.py` (7 passed, incl. the new skip test), with `test_workforce_partial`, `test_ask_workforce`, `test_skill_loop`, `test_capped_service`, `test_api`, `test_requirements`, `test_architecture`: 97 passed. `mypy src`: no issues in 182 files; `ruff check` passes.
 - Open: the real model's plan quality is untested (CHAT-01 is Blocked on the installed model).
+
+## Source picking reversed: search every permitted source (22 Dec 2026)
+- Owner chose the complete option. The plan no longer narrows the sources: every permitted source is searched, and the plan only supplies a query for each. A source the plan leaves out is searched with the owner's question. The earlier source-picking decision above is superseded.
+- Reason: a narrowed search can miss a source and give an answer that looks complete. The AI's job is the queries, the reading and the answer; the Core's permission checks are unchanged.
+- Evidence: `core/tests/test_chat_plan.py`, `core/tests/test_planner.py`, `test_workforce_partial`, `test_ask_workforce`, `test_skill_loop`, `test_capped_service`, `test_api`: 78 passed. `ruff check` passes.

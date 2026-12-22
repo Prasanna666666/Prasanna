@@ -905,9 +905,7 @@ class TaskService:
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no model, or the model failed: the plan is optional, so the reads still run with the owner's question
         plan = chat_plan.validate(text, token.permitted, question)
-        d.store.note(
-            task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason, "skipped": list(plan.skipped)}}, d.clock()
-        )
+        d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason}}, d.clock())
         return plan.queries
 
     def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str, queries: Mapping[str, str] | None = None) -> Retrieved:
@@ -925,10 +923,7 @@ class TaskService:
             return self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source, stopped=stopped)
 
         deadline = min(datetime.fromisoformat(d.store.record(task_id)["deadline"]), token.expires_at)
-        scope = frozenset(queries) if queries else token.permitted  # an accepted plan searches only the sources it chose
-        skipped = [{"source_type": source, "reason_code": "not_planned"} for source in sorted(token.permitted - scope)]
-        d.store.note(task_id, {"planner_skipped": skipped}, d.clock())  # reported in the answer as not searched
-        gathered, rows = ask_workforce.collect(owner, scope, deadline, d.clock, stopped, read)
+        gathered, rows = ask_workforce.collect(owner, token.permitted, deadline, d.clock, stopped, read)
         self._boundary(task_id)
         current, denied = d.policy.revalidate(token, d.clock())
         if current != token.permitted or denied:
@@ -1095,7 +1090,7 @@ class TaskService:
             saved["draft"],
             saved["citations"],
             record["source_scope"],
-            [*denied, *saved.get("specialist_unsearched", []), *saved.get("planner_skipped", [])],
+            [*denied, *saved.get("specialist_unsearched", [])],
             [p["evidence"] for p in [*passages, *saved.get("skill_passages", [])]],
             saved["truncated"],
             saved.get("partial", False),

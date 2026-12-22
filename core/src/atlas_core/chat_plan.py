@@ -1,4 +1,4 @@
-"""The chat's lookup plan: the model chooses which permitted sources to search and a query for each; this module checks it before any source is read. An accepted plan may narrow the sources, never widen them.
+"""The chat's lookup plan: the model proposes one query per permitted source, and this module checks it before any source is read.
 
 The plan is a JSON object {"lookups": [{"source": "documents", "query": "boiler repair cost"}, ...]}. It is accepted only if every source is
 one the owner permits, each source appears once, the count is within the specialists' limit, and each query is short plain text. A plan
@@ -19,10 +19,9 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 @dataclass(frozen=True)
 class Plan:
-    queries: dict[str, str]  # the sources to search -> the query to read each with (an accepted plan lists only the sources it chose)
-    proposed: bool  # True when the model's plan was accepted; False when every permitted source is searched with the owner's question
+    queries: dict[str, str]  # every permitted source -> the query to read it with
+    proposed: bool  # True when the model's plan was accepted; False when every source uses the owner's question
     reason: str  # "accepted", or the code of the first check that failed
-    skipped: tuple[str, ...] = ()  # permitted sources the accepted plan left out: not searched, and reported as such
 
 
 def _json_object(text: str) -> dict | None:
@@ -64,5 +63,4 @@ def validate(text: str, permitted: Collection[str], question: str) -> Plan:
     queries, reason = _entries(raw["lookups"], permitted)
     if queries is None:
         return Plan(fallback, False, reason)
-    skipped = tuple(sorted(set(permitted) - set(queries)))
-    return Plan(queries, True, "accepted", skipped)
+    return Plan({source: queries.get(source, question) for source in permitted}, True, "accepted")

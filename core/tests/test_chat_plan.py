@@ -20,8 +20,7 @@ def _plan(*lookups):
 def test_an_accepted_plan_gives_each_source_its_own_query_and_the_rest_the_question():
     plan = chat_plan.validate(_plan(("documents", "boiler repair invoice"), ("mail", "  boiler engineer  ")), PERMITTED, QUESTION)
     assert plan.proposed and plan.reason == "accepted"
-    assert plan.queries == {"documents": "boiler repair invoice", "mail": "boiler engineer"}  # photos is left out by the plan: skipped, not searched
-    assert plan.skipped == ("photos",)
+    assert plan.queries == {"documents": "boiler repair invoice", "mail": "boiler engineer", "photos": QUESTION}
 
 
 def test_a_plan_wrapped_in_chatter_is_still_read():
