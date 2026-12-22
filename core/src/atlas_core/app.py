@@ -129,6 +129,7 @@ class CoreConfig:
     open_bootstrap: bool = False  # DEVELOPMENT ONLY: accept the first owner with no code (what the first version did); never set it in a real run
     clients: ClientRegistry | None = None  # None: a durable registry in the data folder (the normal case); tests inject one
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, folder)
+    documents_folder_file: Path | None = None  # the Settings file that names the folder; followed before each search
     photos: tuple[str, Path] | None = None  # (source type name, the photos folder: metadata index only)
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
@@ -310,7 +311,13 @@ class Core:
             if c.documents is not None:
                 name, root = c.documents
                 indexes[name] = DocumentIndex(
-                    c.data_dir / "documents.db", c.documents_key, root, name, access=self.access, automatic_ocr=c.automatic_document_ocr
+                    c.data_dir / "documents.db",
+                    c.documents_key,
+                    root,
+                    name,
+                    access=self.access,
+                    automatic_ocr=c.automatic_document_ocr,
+                    folder_file=c.documents_folder_file,
                 )
             if c.photos is not None and c.photos_key is not None:
                 name, folder = c.photos

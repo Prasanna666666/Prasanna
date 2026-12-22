@@ -943,3 +943,25 @@ def test_moving_to_a_missing_folder_is_refused_and_keeps_the_index(tmp_path):
         index.move_to(tmp_path / "missing")
     assert any("fact" in str(r).lower() or SENTINEL in str(r) for r in index.search("documents", "invoice"))
     index.close()
+
+
+def test_the_index_follows_the_saved_folder_file_before_each_search(tmp_path):
+    """Settings writes one absolute folder path to a file; the chat's index follows it on the next search, with no restart."""
+    setting = tmp_path / "docs-setting.txt"
+    old_root = tmp_path / "docs"
+    new_root = tmp_path / "new"
+    new_root.mkdir()
+    (new_root / "fresh.txt").write_text("The new folder says TULIP.", encoding="utf-8")
+    index = DocumentIndex(tmp_path / "index.db", KEY, old_root, "documents", access=AllowAll(), folder_file=setting)
+    old_root.mkdir(exist_ok=True)
+    (old_root / "old.txt").write_text("The old folder says ORCHID.", encoding="utf-8")
+    build(index)
+    assert any("ORCHID" in h["text"] for h in index.search("documents", "orchid"))
+    setting.write_text(f"{new_root}\n", encoding="utf-8")
+    assert list(index.search("documents", "orchid")) == []
+    build(index)
+    assert all("TULIP" in h["text"] for h in index.search("documents", "tulip")) and list(index.search("documents", "tulip"))
+    setting.write_text("relative/path\n", encoding="utf-8")
+    index.search("documents", "tulip")
+    assert index.scanner.root == new_root.resolve()
+    index.close()

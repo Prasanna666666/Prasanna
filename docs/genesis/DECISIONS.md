@@ -707,3 +707,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Documents folder changes without a restart (22 Dec 2026)
 - Owner: nothing should need a restart. Settings Save now posts the folder to an owner-only Core route (`/v1/index/documents-folder`). The Core checks the documents source is still permitted, refuses a missing folder, purges the old folder's index and scans the new one. The folder path is not part of the designation record, so no new audit event is needed; the grant still covers the source.
 - Evidence: test_source_reply_fence.py, test_contracts_v11.py, test_architecture.py, test_documents.py, test_atlas_setup_web.py and website tests: 421 passed, 1 skipped (new route test included).
+
+## Chat follows the saved folder file (22 Dec 2026)
+- Owner chose the simpler file-based version. The document index takes an optional folder file (`~/.atlas_docs_folder`, written by Settings) and checks it before each search. A different absolute, existing folder moves the index there; a missing file, relative path or missing folder changes nothing.
+- Trade-off recorded: any program that can write that file can change the folder the chat reads, with no owner signature. The signed Core route (`/v1/index/documents-folder`) stays in place for the owner's own request.
+- Evidence: test_documents, test_document_service, test_document_worker, test_source_reply_fence, test_architecture, test_contracts_v11: 393 passed, 1 skipped; mypy src: no issues in 174 files.

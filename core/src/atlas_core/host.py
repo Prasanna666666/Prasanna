@@ -458,6 +458,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         model_record_key=record_key,
         runtime=runtime,
         documents=options.documents,
+        documents_folder_file=None if options.documents is None else Path.home() / ".atlas_docs_folder",  # Settings page writes this file; the index follows it
         apple_driver=MacDriver(),  # APL-01: Reminders and Notes create and edit through the gateway (this builder runs only on macOS)
         mailbox=None if options.mail is None else (options.mail[0], EmlxMailbox(options.mail[1])),
         automatic_document_ocr=_automatic_document_ocr(options.document_ocr_helper),

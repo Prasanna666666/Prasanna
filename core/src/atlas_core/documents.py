@@ -697,12 +697,14 @@ class DocumentIndex(IndexStore):
         *,
         access: AccessCheck,
         automatic_ocr: OCRWorker | None = None,
+        folder_file: Path | None = None,  # the saved folder setting (one absolute path, first line); read before each search so a change needs no restart
     ) -> None:
         rules = rules or load_rules()
         label = sensitivity or rules.sensitivity_of(source_type)
         if label not in rules.raw["sensitivity_order"]:
             raise ValueError("unknown sensitivity")
         self.source_type, self.label, self._access, self._automatic_ocr = source_type, label, access, automatic_ocr
+        self._folder_file = folder_file
         self.scanner = Scanner(root, guard=self._require)
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
@@ -1168,6 +1170,22 @@ class DocumentIndex(IndexStore):
             self._transaction(wipe, guarded=False)  # a revocation must always be able to purge
             self.scanner._max_files = MAX_FILES
 
+    def _follow_folder_file(self) -> None:
+        """Owner setting (Settings page, no restart): if the saved folder file names another existing folder, move the index there. A missing or unreadable file changes nothing."""
+        if self._folder_file is None:
+            return
+        try:
+            first = self._folder_file.read_text(encoding="utf-8").splitlines()[0].strip()
+        except (OSError, IndexError, UnicodeDecodeError):
+            return
+        wanted = Path(first)
+        if not wanted.is_absolute() or wanted.resolve() == self.scanner.root:
+            return
+        try:
+            self.move_to(wanted)
+        except ValueError:
+            return
+
     def move_to(self, root: Path) -> None:
         """Point this index at another folder (owner decision 22 Dec 2026: the chat follows the folder saved in Settings without a restart).
         The old folder's index is purged first, so nothing from the old folder is answered from the new one; the next scan indexes the new folder."""
@@ -1619,6 +1637,7 @@ class DocumentIndex(IndexStore):
         if source_type != self.source_type or not words:
             return []
         self._require()
+        self._follow_folder_file()
         ordinary = self._rank(
             words,
             self._fetch,
