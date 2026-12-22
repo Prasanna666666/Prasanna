@@ -47,6 +47,22 @@
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
       "fingerprint": "3c5d114c79ddb5d1e670d12f6b11e8e296b499b7ca7ffd4ff992ab3264d51bd9",
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
+    },
+    "HLT-01": {
+      "reviewer": "Independent reviewer (R10, PR #8 comment 7969543279, account Prasanna666666)",
+      "date": "2026-12-22",
+      "reviewed_sha": "9b44f894fb06f836b69e3cad81bb7e8bf20e4a53",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7969543279",
+      "fingerprint": "c72bf6825945787bf0a546fdadcfc1023569ea93522330021ed5edf458d96419",
+      "scope": "the exact requirement clause as stated in R10; not owner release acceptance"
+    },
+    "CON-01": {
+      "reviewer": "Independent reviewer (R10, PR #8 comment 7969543279, account Prasanna666666)",
+      "date": "2026-12-22",
+      "reviewed_sha": "9b44f894fb06f836b69e3cad81bb7e8bf20e4a53",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7969543279",
+      "fingerprint": "d122f65b8f97bf1fd01d4dab97156cddc1d61daaf87679cf624f3d562a556e93",
+      "scope": "the exact requirement clause as stated in R10; not owner release acceptance"
     }
   }
 }
