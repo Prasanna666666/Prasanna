@@ -741,3 +741,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Contracts: the new definitions are in the 1.1 delta (x-additions); the committed 1.1 document is regenerated from base plus delta. Response string fields carry patterns, so the free-text rule holds without an allowlist entry.
 - Not built here: the website page and a draft route (the draft store is not wired into the app). UC-024 stays Partly built with that named gap.
 - Evidence: test_occasions_routes.py 4 passed; full core suite `python -m pytest tests` 4378 passed, 14 skipped, 1 xfailed (exit 0, 22 Dec 2026); mypy src: no issues in 174 files; ruff clean.
+
+## R2 review: macOS limit stated in the README and the sandbox docstring (22 Dec 2026)
+- Reviewer request (R2 comment 7965344468): state that the default macOS model and document paths are unavailable, not working. Done in README.md (first-run Mac section) and sandbox.launch_prefix docstring. No code change; tests/test_isolated.py 36 passed, 5 skipped.
+- The three sandbox threads had been resolved on owner instruction; R2 asks that they stay open. Recorded here: the owner asked for them resolved; F-11 remains release-blocking in the register.

@@ -355,7 +355,9 @@ def launch_prefix(
     strict_mlx_candidate: bool = False,
 ) -> list[str]:
     """What must precede the worker's command line so the OS confines it from the start. Empty on Linux (the worker confines itself); `sandbox-exec` on macOS with a profile that lets the
-    worker read none of the private places except `read_roots` (the staged model folder) and its Python runtime (network and write denial CI-verified on a macOS runner; allow-default still permits other system-file reads)."""
+    worker read none of the private places except `read_roots` (the staged model folder) and its Python runtime (network and write denial CI-verified on a macOS runner; allow-default still permits other system-file reads).
+
+    Fail-closed (22 Dec 2026): on macOS the default profile is NOT launched; this raises `SandboxUnavailable` (`macos_profile_not_verified`) until a least-privilege profile is verified on a Mac. The macOS model and document paths are therefore unavailable, not working. The strict candidates are opt-in and still unverified."""
     if strict_cpu_candidate and strict_mlx_candidate:
         raise SandboxUnavailable("conflicting_model_sandbox_profiles")
     if sys.platform == "darwin":

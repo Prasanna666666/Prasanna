@@ -22,6 +22,8 @@ for the distinction between local evidence and a downloadable Mac app.
 
 **Mac, simplest:** double-click `scripts/start_atlas.command` in Finder. The first time it sets itself up (a few minutes, needs internet once) and asks for your documents folder; after that it starts the site directly. Close its Terminal window to stop.
 
+**Limit on a Mac (22 Dec 2026):** the on-Mac model and document-reading workers are refused until a least-privilege sandbox profile is verified on a Mac. Until then, chat answers that use the local model and document extraction are unavailable on a Mac; the site, search of already-indexed material and the settings still work. This is a fail-closed safety step, not a finished feature.
+
 **Terminal, same app:** from the repository root:
 
 ```
