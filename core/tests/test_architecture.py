@@ -109,6 +109,7 @@ LAYER = {
     "photo_timeline": 4,
     "photo_folder": 4,  # metadata reader for the photos folder; uses the records layer
     "unified_search": 4,
+    "skills": 2,  # loads the markdown rules and skills; reads files and imports nothing from the Core
     "chat_plan": 4,  # checks the model's lookup plan; imports nothing from the Core  # one search across sources; uses the photo index and the source indexes
     "photo_index": 4,  # encrypted, metadata-only photos index; uses the photos reader
     "screen_text_mac": 1,  # standard library only (the macOS text capture is injected)

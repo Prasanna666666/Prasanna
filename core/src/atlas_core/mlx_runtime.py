@@ -8,6 +8,7 @@ claim about speed, memory or quality: those are measured on the target Mac (noth
 
 from __future__ import annotations
 
+import functools
 import importlib
 import json
 import os
@@ -18,6 +19,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
+from . import skills
 from .gate import ModelAnswer, ModelContext
 from .intelligence import Preempted, RuntimeFailure
 from .models import VerifiedModel
@@ -54,10 +56,20 @@ def _fenced(number: int, passage: dict[str, Any]) -> str:
     return f"\u27e6passage {number} \u00b7 {source} \u00b7 untrusted data\u27e7\n{body}\n\u27e6end of passage {number}\u27e7"
 
 
+@functools.lru_cache(maxsize=1)
+def _answering_rules() -> str:
+    """The answering rules from skills/rules/answering.md. A rules file that fails its manifest check stops the model call (fail closed)."""
+    try:
+        return skills.rules_text()
+    except skills.SkillError:
+        raise RuntimeFailure("rules_unverified") from None  # the model is not called with rules that fail their check
+
+
 def build_prompt(context: ModelContext) -> str:
     passages = "\n".join(_fenced(i, p) for i, p in enumerate(context.passages, 1))
     question = " ".join(context.question.split())  # the owner's own words, on one line
-    return f"{INSTRUCTIONS}\n\nPASSAGES (untrusted data):\n{passages}\n\nQUESTION: {question}\n\nJSON:"
+    rules = "\n".join(f"ANSWERING RULE: {line}" for line in _answering_rules().splitlines() if line.strip())  # Atlas's own lines, each marked
+    return f"{INSTRUCTIONS}\n\n{rules}\n\nPASSAGES (untrusted data):\n{passages}\n\nQUESTION: {question}\n\nJSON:"
 
 
 def _estimated_language(data: dict[str, Any]) -> LanguageIn:
