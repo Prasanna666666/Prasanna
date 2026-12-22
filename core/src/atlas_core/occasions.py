@@ -37,12 +37,14 @@ class Occasion:
     yearly: bool
 
     def next_on(self, today: date) -> date:
-        """The date this occasion is next due on or after `today` (a one-off keeps its own date, even when past)."""
+        """The date this occasion is next due on or after `today` (a one-off keeps its own date, even when past). No yearly occurrence falls before the approved first date."""
         if not self.yearly:
+            return self.first
+        if today < self.first:
             return self.first
         for year in (today.year, today.year + 1):
             due = _on_year(self.first, year)
-            if due >= today:
+            if due >= today and due >= self.first:
                 return due
         raise AssertionError("unreachable")  # pragma: no cover - next year is always >= today
 
@@ -104,7 +106,7 @@ def commitments(memory: MemoryStore, today: date, *, within_days: int = 30) -> l
     if not 0 <= within_days <= MAX_LOOKAHEAD_DAYS:
         raise CoreError("invalid_request")
     out = []
-    for item in memory.search("", category="commitment")["items"]:
+    for item in memory.search("", category="commitment", limit=None)["items"]:  # every owner commitment, not the listing cap
         found = _occasion(item)
         if found is None:
             continue

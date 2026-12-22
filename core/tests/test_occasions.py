@@ -98,3 +98,25 @@ def test_a_one_off_commitment_is_closed_by_the_owner_and_a_yearly_one_comes_roun
 def test_malformed_names_and_kinds_are_refused(tmp_path, person, kind):
     with pytest.raises(CoreError):
         occasions.remember_date(store(tmp_path), person, kind, date(1990, 3, 1))
+
+
+def test_no_yearly_occurrence_falls_before_its_approved_first_date():
+    """PR #8 review finding: a yearly date queried before its first date returned an occurrence before that date (leap-day included)."""
+    march = occasions.Occasion("m1", "Ana Example", "birthday", date(2028, 3, 1), True)
+    leap = occasions.Occasion("m2", "Leap Example", "birthday", date(2028, 2, 29), True)
+    assert march.next_on(date(2027, 2, 20)) == date(2028, 3, 1)
+    assert leap.next_on(date(2027, 2, 20)) == date(2028, 2, 29)
+
+
+def test_an_old_overdue_commitment_is_still_listed_behind_more_than_200_newer_records(tmp_path):
+    """PR #8 review finding: the due-date query read only the capped listing, so an old urgent commitment vanished after 200 newer records."""
+    from datetime import timedelta
+
+    ticks = iter(range(10_000))
+    start = datetime(2027, 2, 20, 9, tzinfo=UTC)
+    memory = MemoryStore(tmp_path / "memory.db", KEY, lambda: start + timedelta(seconds=next(ticks)), known_source=lambda sid: sid == "doc-0001")
+    occasions.remember_date(memory, "Old Example", "visit", date(2027, 2, 18), yearly=False)  # overdue, stored first
+    for n in range(205):
+        occasions.remember_date(memory, f"Far Person{n:03d}", "birthday", date(1990, 9, 9))  # newer, outside the window
+    due = occasions.commitments(memory, TODAY, within_days=30)
+    assert [c["person"] for c in due] == ["Old Example"] and due[0]["overdue"] is True

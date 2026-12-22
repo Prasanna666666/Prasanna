@@ -716,3 +716,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Internet switch path allowed in the Core link (22 Dec 2026)
 - PR #8 supplemental review item 1 (on 853fe06e): the Core link omitted `/v1/settings/public-research`, so the Internet switch always showed unavailable even with the Core connected. Fixed by allowing that exact path for reads and changes only; no other path added.
 - Evidence: test_core_link.py and test_internet_unavailable.py: 7 passed plus the new regression test (see commit). Other review items (UC-024 occasions) are not changed here.
+
+## PR #8 review findings, batch 1 (22 Dec 2026)
+- Occasions: a yearly date never falls before its approved first date (leap day included); the due-date query reads every owner commitment, not the 200-item listing. Tests: test_occasions.py 15 passed (the two new regressions fail on the old code).
+- Register: UC-024 corrected to Partly built (the helpers exist; no owner-facing workflow records, lists, closes or drafts yet). MAIL-09 corrected to Partly built (its Gmail search pages were removed by owner decision; Gmail is not yet reachable from the chat). README updated to the current surface (one chat box, Settings).
+- Skill bundle (SKL-01): reproduced as fixed at HEAD. A fresh wheel contains the skill files; the installed copy loads the rules (949 characters) with no repository on the path. Regression test added (test_skills.py, 37 passed across the skill tests). The review's /tmp/skills run was on an older snapshot.
+- Capped coverage and malformed lookup sources: already fixed in ecafa65; the end-to-end capped test (test_ask_workforce.py) covers the service path.
+- Permission loss (review item 2): NOT changed. The recorded decision (refuse the whole answer after a withdrawal, fail closed) conflicts with the review's requested partial answer. Partial answers would mean reading or disclosing around a withdrawn grant. Owner decision needed before any change.
+- Sandbox threads (3 unresolved, sandbox.py): NOT changed in this batch; release-blocking least-privilege work.

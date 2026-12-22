@@ -128,3 +128,13 @@ def test_a_tampered_rules_file_stops_the_model_call_rather_than_using_it(tmp_pat
         assert e.value.code == "rules_unverified" if hasattr(e.value, "code") else "rules_unverified" in str(e.value)
     finally:
         mlx_runtime._answering_rules.cache_clear()
+
+
+def test_the_skill_bundle_ships_inside_the_package_not_beside_the_repository():
+    """PR #8 review SKL-01: the bundle must sit in the installed package (package data), not in a repository or /tmp folder."""
+    import atlas_core.skills as skills
+
+    package = Path(skills.__file__).resolve().parent
+    assert skills.SKILLS_DIR.resolve().is_relative_to(package)
+    assert (skills.SKILLS_DIR / "manifest.json").is_file()
+    assert skills.rules_text().strip()

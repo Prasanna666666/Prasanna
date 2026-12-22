@@ -259,7 +259,14 @@ class MemoryStore:
             return evidence
 
     def search(
-        self, query: str = "", source_id: str | None = None, *, current_only: bool = False, exact_topic: bool = False, category: str | None = None
+        self,
+        query: str = "",
+        source_id: str | None = None,
+        *,
+        current_only: bool = False,
+        exact_topic: bool = False,
+        category: str | None = None,
+        limit: int | None = MAX_LISTED,
     ) -> dict[str, Any]:
         """Find current matches; Settings may include history, while Ask reads only current fact text."""
         if category is not None and (category not in MEMORY_CATEGORIES or current_only or exact_topic):
@@ -292,7 +299,9 @@ class MemoryStore:
             visible = [view for view, cited in found if self._can_deliver(view, cited)]
             checked_at = self._clock()
             visible = [item for item in visible if item["expires_at"] is None or _when(item["expires_at"]) > checked_at]
-            return {"items": [self._public_view(item) for item in visible[:MAX_LISTED]], "truncated": len(visible) > MAX_LISTED}
+            # limit=None is for in-process callers that must see every match (the due-date query); the default keeps the listing cap.
+            shown = visible if limit is None else visible[:limit]
+            return {"items": [self._public_view(item) for item in shown], "truncated": limit is not None and len(visible) > limit}
 
     def _settings_cursor(self, memory_id: str, query: str, category: str | None) -> str:
         criteria = json.dumps([memory_id, query, category, self._conn.total_changes], ensure_ascii=True).encode("ascii")

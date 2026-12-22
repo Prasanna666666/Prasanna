@@ -30,9 +30,9 @@ python3 -m venv .venv
 .venv/bin/python3 core/tools/atlas_web.py --docs /path/to/your/documents
 ```
 
-It serves on 127.0.0.1 only and prints a sign-in link; open it once. The portal (`/home`) links Documents (search your files, `/`),
-Photos (`/photos`), Mail (`/mail`), Health, Finance and Travel. Your documents stay in the folder you name; the site never uploads them.
-The launch above starts document search, photos and the portal only. Health, Finance and Travel read the Core through its signed link
+It serves on 127.0.0.1 only and prints a sign-in link; open it once. The home page (`/home`) has one chat box that answers from your documents and photos. Sidebar links open Photos (`/photos`), Mail (`/mail`),
+Health, Finance, Travel and Settings (`/settings`, your folders and the Internet switch). Your documents stay in the folder you name; the site never uploads them.
+The launch above starts the chat, photos and the portal only. Health, Finance and Travel read the Core through its signed link
 (`core/tools/atlas_core_link.py`) and show a not-connected screen until it is set up; Mail needs a connected mail source. The launch does
 not set up either link yet (see `docs/genesis/DECISIONS.md`, finding 3, 21 Dec 2026).
 
