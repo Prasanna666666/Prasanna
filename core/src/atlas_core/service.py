@@ -891,7 +891,7 @@ class TaskService:
         confirmed = [p for p in passages if final.get(p["evidence"]["source_id"], ("", None))[0] == refs[p["evidence"]["source_id"]]]
         return Retrieved(confirmed, searched_types=(source,))
 
-    def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
+    def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str, queries: Mapping[str, str] | None = None) -> Retrieved:
         d = self._d
         owner = d.store.creator(task_id)
         if owner is None:
@@ -901,7 +901,9 @@ class TaskService:
             return d.store.stopping(task_id) or (d.owner_client_active is not None and not d.owner_client_active(owner))
 
         def read(source: str) -> Retrieved:
-            return self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock, only=source, stopped=stopped)
+            # each source is read with its planned query (chat_plan); the owner's question when no plan was accepted
+            query = (queries or {}).get(source, question)
+            return self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source, stopped=stopped)
 
         deadline = min(datetime.fromisoformat(d.store.record(task_id)["deadline"]), token.expires_at)
         gathered, rows = ask_workforce.collect(owner, token.permitted, deadline, d.clock, stopped, read)
