@@ -596,3 +596,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Planning (step 2 of the repair): the chat plan may name public_web only once its reader exists, so it is not added to the plan now. Deferred with the reader.
 - Evidence: 203 related tests passed (test_model_guardrails, test_designation, test_policy, test_architecture, test_connectors, test_web_task).
 - Still not built: the public web reader, citations, and replacing the home-page switch.
+
+## Chat web search gate: recommended option taken (22 Dec 2026)
+- Chat-linked public search stays blocked (`leak_check`, `service.py` `_public_search`) until the private-word check catches reworded private facts. Reason: a chat question carries private context, and the check is known to miss paraphrases (test_egress.py, strict expected failure). Public web steps 3 to 5 stay not built.
+- Still open, outside this decision: Gmail send (needs the Google client ID), social feed (needs an X API key), real-Internet test, signed model, Mac checks.
