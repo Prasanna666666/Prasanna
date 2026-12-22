@@ -205,3 +205,31 @@ def test_directory_listing_guard_reports_partial_without_pretending_to_have_read
     scanner = documents.Scanner(root, guard=lambda: None)
     assert scanner.walk() == ([], True)
     assert len(list(root.glob("*.txt"))) == 3
+
+
+def test_owner_moves_the_documents_folder_without_a_restart_and_only_the_new_folder_is_answered(tmp_path):
+    """Settings: changing the documents folder takes effect at once. Owner only; refused for a missing folder; old text is never answered."""
+    world = _workflow_world(tmp_path)
+    try:
+        core = world.build()
+        invoke = _api(world, core)
+        public = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
+        invoke("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": public, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        path = "/v1/index/documents-folder"
+        new = tmp_path / "new-docs"
+        new.mkdir()
+        (new / "fresh.txt").write_text("The new folder says TULIP.", encoding="utf-8")
+        invoke("POST", path, {"folder": str(new)}, status=403)  # not yet an owner-permitted source
+        world.os.set("documents", "granted")
+        invoke("POST", "/v1/consent", {"sources": ["documents"]}, status=201)
+        invoke("POST", path, {"folder": str(tmp_path / "missing")}, status=400)
+        invoke("POST", path, {"folder": ""}, status=400)
+        invoke("POST", path, {"folder": str(new)})
+        index = core.indexes["documents"]
+        assert index.scanner.root == new.resolve()
+        index.scan()
+        index.run(200)
+        hits = list(index.search("documents", "tulip"))
+        assert hits and all("TULIP" in h["text"] for h in hits)
+    finally:
+        world.close()

@@ -25,7 +25,7 @@ FETCH_PATHS = frozenset({"/v1/health/summary", "/v1/finance/summary", "/v1/conse
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
-POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/fetch", "/v1/tasks"})
+POST_PATHS = frozenset({"/v1/travel/compare", "/v1/index/run", "/v1/index/documents-folder", "/v1/fetch", "/v1/tasks"})
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 APPLE_ACTIONS = frozenset(
     {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}

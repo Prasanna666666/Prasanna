@@ -53,7 +53,7 @@ def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str
     (home / PHOTOS_FILE).write_text(photos, encoding="utf-8")  # an empty file means: use the documents folder for photos
     site.docs = Path(docs)
     site.photos = Path(photos) if photos else Path(docs)
-    return True, "Saved. The website now uses these folders. Restart Atlas so the chat reads the new documents folder."
+    return True, "Saved. The website and the chat now use these folders."
 
 
 def settings_page(site: Any, notice: str = "", internet: bool | None = None) -> bytes:

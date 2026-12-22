@@ -22,7 +22,7 @@ def test_a_typed_folder_is_saved_and_used_for_documents_and_photos(tmp_path):
     photos = tmp_path / "photos"
     photos.mkdir()
     ok, notice = setup_web.save_folders(site, {"docs": str(site.docs), "photos": f'"{photos}"'}, tmp_path)
-    assert ok and "Restart" in notice
+    assert ok and "chat now use" in notice
     assert (tmp_path / setup_web.DOCS_FILE).read_text() == str(site.docs)
     assert (tmp_path / setup_web.PHOTOS_FILE).read_text() == str(photos)
     assert site.docs == site.docs and site.photos == photos

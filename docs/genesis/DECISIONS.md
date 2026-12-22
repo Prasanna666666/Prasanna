@@ -703,3 +703,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Owner: changing the documents folder should not need a restart. `DocumentIndex.move_to(folder)` clears the old folder's index and points the scanner at the new folder; the next scan indexes it. It refuses a folder that does not exist.
 - Not yet wired: the owner-only Core route and the Settings Save call are not built, so the chat still needs a restart until they are.
 - Evidence: test_documents.py, test_document_service.py, test_document_worker.py: 136 passed, 1 skipped (including the two new move tests).
+
+## Documents folder changes without a restart (22 Dec 2026)
+- Owner: nothing should need a restart. Settings Save now posts the folder to an owner-only Core route (`/v1/index/documents-folder`). The Core checks the documents source is still permitted, refuses a missing folder, purges the old folder's index and scans the new one. The folder path is not part of the designation record, so no new audit event is needed; the grant still covers the source.
+- Evidence: test_source_reply_fence.py, test_contracts_v11.py, test_architecture.py, test_documents.py, test_atlas_setup_web.py and website tests: 421 passed, 1 skipped (new route test included).

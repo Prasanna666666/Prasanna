@@ -176,6 +176,7 @@ UNREADABLE_SCAN = "/v1/index/unreadable/scan-input"
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
 OCR_DRAFT_REVIEW = "/v1/library/scan-drafts/review"
 DOCUMENT_SCAN_BUDGET = "/v1/index/document-budget"
+DOCUMENT_FOLDER = "/v1/index/documents-folder"
 ACCESS_HISTORY = "/v1/consent/history"
 ACCOUNT_REVIEW = "/v1/consent/account-review"
 RESEARCH_SETTINGS = "/v1/settings/public-research"
@@ -480,6 +481,7 @@ class CoreApi:
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
             OCR_DRAFT_REVIEW: lambda: self._ocr_draft_review(request, client),
             DOCUMENT_SCAN_BUDGET: lambda: self._document_scan_budget(request, client),
+            DOCUMENT_FOLDER: lambda: self._document_folder(request, client),
             DIAGNOSTICS: lambda: self._diagnostic_status(request, client),
             HOST_PRESSURE: lambda: self._host_pressure_report(request, client),
             TRIP_COMPARE: lambda: self._trip_compare(request, client),
@@ -664,6 +666,19 @@ class CoreApi:
         if match.group(2) and method == "DELETE":
             return self._reply(200, port.revoke(match.group(2), request_id), "ConsentState", "1.1")
         raise CoreError("invalid_request")
+
+    def _document_folder(self, request: Request, client: str) -> Response:
+        """Owner only: the Settings page moves the documents folder. The index is purged and rescanned for the new folder; nothing restarts."""
+        if request.method != "POST" or not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        port = self._consent
+        if port is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        folder = body.get("folder")
+        if not isinstance(folder, str) or not folder:
+            raise CoreError("invalid_request")
+        return self._owner_reply(client, port.move_documents(folder), "IndexStatus")
 
     def _document_scan_budget(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):

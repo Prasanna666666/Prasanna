@@ -415,7 +415,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
         if parts.path == "/setup/save":
-            _ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
+            ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
+            if ok and self.site.core_link is not None:
+                # the chat's index moves to the new folder now, with no restart (owner-only Core route)
+                moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})
+                if moved is None:
+                    notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then save again."
             return self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
         if parts.path == "/consent/enable":
             return self._consent_post()

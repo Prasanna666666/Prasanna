@@ -13,6 +13,7 @@ import re
 import secrets
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, TypeVar
 
 from .access import SourceAccess
@@ -180,6 +181,17 @@ class ConsentService:
             "paused": "disk_pressure" if space else None,  # S4-X05: the owner is told why nothing new is coming in
             "sources": sources,
         }
+
+    def move_documents(self, folder: str) -> dict[str, Any]:
+        """Owner: point the documents index at another folder with no restart. Refused unless the documents source is still permitted."""
+        index = self._document_index()
+        if not self._access.permitted(index.source_type):
+            raise CoreError("source_denied")
+        try:
+            index.move_to(Path(folder))
+        except ValueError:
+            raise CoreError("invalid_request") from None
+        return self.index_status()
 
     def _document_index(self) -> DocumentIndex:
         index = next((index for index in self._indexes.values() if isinstance(index, DocumentIndex)), None)
