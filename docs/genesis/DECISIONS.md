@@ -570,3 +570,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 4. **Social media feed:** defer. Needs an X API key from the owner (outside input). Requirement row to be added when the key is given.
 5. **News feed:** recommended sources are official AI lab announcement pages first, then arXiv AI papers, then MIT Technology Review and Ars Technica. Real-time read needs public web (WEB-03). Stays Blocked under NEW-01 and UC-053.
 - Other open items unchanged: Gmail send needs the owner's Google client ID (PRD-4-19, MAIL-09); chat needs a signed model (CHAT-01); live Stats Guru dropped (d9b51c02).
+
+## Duplicate-logic pass in core/src (22 Dec 2026)
+- No function bodies are identical across modules (AST check).
+- Repeated helper names (`_instant`, `_row`, `_text`, `_header`, `_check`) are different validators with different rules and error types (for example `home_energy`, `calendar_plan`, `exact` and `connected_portfolio` each parse timestamps differently). Merging them would change how bad input is refused, so they are left as they are. Any merge needs its own tests per module.
