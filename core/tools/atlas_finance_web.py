@@ -41,6 +41,8 @@ BANK_STATEMENT_PATH = "/v1/finance/bank-statement"  # FIN-03: the Core's owner C
 STATEMENT_PATH = "/finance/bank-statement"
 # website path -> the Core route it calls; the website paths are the only ones this module accepts
 POST_PATHS = frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile", STATEMENT_PATH})
+# UC-L23: the owner's duplicate confirmation and its undo, both sent to the Core's entry route
+DUPLICATE_PATHS = frozenset({"/finance/duplicate", "/finance/duplicate/clear"})
 MAX_LISTS_BYTES = 256 * 1024
 MAX_STATEMENT_BYTES = 36 * 1024  # the Core's OwnerBankStatementImport caps content_base64 at 48 KiB, so the raw file is at most 36 KiB
 STATEMENT_FORMATS = ("csv", "ofx")
@@ -58,6 +60,7 @@ _AMOUNT = re.compile(r"^(?:0|[1-9][0-9]{0,11})\.[0-9]{2,6}$")
 _WHOLE = re.compile(r"^[1-9][0-9]{0,11}$")
 _ONE_PLACE = re.compile(r"^[0-9]{1,12}\.[0-9]$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
+_RECORD_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 _TEXT_CONTROL = re.compile(r"[\x00-\x1f]")
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
 _SECTIONS = (
@@ -98,6 +101,50 @@ def _duplicates(groups: object) -> str:
         "<p>These records look like one transaction recorded twice. Every one is still counted; nothing was removed or merged.</p>"
         f"<ul>{items}</ul>"
     )
+
+
+def _record_line(row: dict[str, Any]) -> str:
+    return (
+        f"{_text(row.get('date'))}, {_text(row.get('amount'))} {_text(row.get('currency'))}, {_text(row.get('description'))} "
+        f"(record {_text(row.get('record_id'))})"
+    )
+
+
+def _confirmed(records: list[dict[str, Any]]) -> str:
+    """Each confirmed repeat beside the original it repeats. Both stay stored; the repeat is not counted."""
+    known = {row.get("record_id"): row for row in records}
+    items = []
+    for row in records:
+        if "duplicate_of" not in row:
+            continue
+        original = known.get(row["duplicate_of"])
+        of = _record_line(original) if original else f"record {_text(row['duplicate_of'])}"
+        items.append(
+            f"<li>{_record_line(row)} is a confirmed repeat of {of}. Both are kept; it is counted once."
+            f"<form method='post' action='/finance/duplicate/clear'><input type='hidden' name='id' value='{_text(row.get('record_id'))}'>"
+            "<button type='submit'>Not a duplicate: count both</button></form></li>"
+        )
+    return f"<h2>Confirmed duplicates</h2><ul>{''.join(items)}</ul>" if items else ""
+
+
+def _confirm_forms(groups: object, records: list[dict[str, Any]]) -> str:
+    """One form per group of look-alikes: the owner picks the repeat and the original it repeats. Nothing is preselected."""
+    known = {row.get("record_id"): row for row in records}
+    forms = []
+    for group in groups if isinstance(groups, list) else []:
+        rows = [known[i] for i in group if i in known]
+        if not rows[1:]:  # one record cannot repeat itself
+            continue
+        options = "<option value=''>choose</option>" + "".join(f"<option value='{_text(r['record_id'])}'>{_record_line(r)}</option>" for r in rows)
+        forms.append(
+            "<form method='post' action='/finance/duplicate'>"
+            f"<label>This record is a repeat <select name='id' required>{options}</select></label>"
+            f"<label>of this original <select name='original' required>{options}</select></label>"
+            "<button type='submit'>Confirm duplicate</button></form>"
+        )
+    if not forms:
+        return ""
+    return "<p>Confirm only if both are the same purchase. Equal purchases that really happened twice stay counted.</p>" + "".join(forms)
 
 
 def _entry_fields(identity: str, values: dict[str, str]) -> str:
@@ -212,7 +259,11 @@ def finance_page(
             items = summary.get(key)
             if isinstance(items, list) and items:
                 parts.append(f"<h2>{_text(title)}</h2><table><tbody>{_rows(items)}</tbody></table>")
+        records = [r for r in summary.get("duplicate_records") or [] if isinstance(r, dict)]
         parts.append(_duplicates(summary.get("possible_duplicates")))
+        if can_write:
+            parts.append(_confirm_forms(summary.get("possible_duplicates"), records))
+        parts.append(_confirmed(records))
         if can_write:
             parts.append(_forms())
         parts.append(_reconciliation(reconciliation))
@@ -364,6 +415,27 @@ def _remove(post: Post, form: dict[str, str]) -> str:
     return "Removed." if status == "removed" else "Already removed."
 
 
+def _duplicate(post: Post, path: str, form: dict[str, str]) -> str:
+    identity = form.get("id", "")
+    original = form.get("original", "") if path == "/finance/duplicate" else None
+    if not _RECORD_ID.match(identity) or (original is not None and (not _RECORD_ID.match(original) or original == identity)):
+        return "Choose two different records. Nothing was changed."
+    expected = "cleared|already_cleared" if original is None else "marked|already_marked"
+    status = _saved(post(ENTRY_PATH, {"id": identity, "original_id": original}), expected, identity)
+    if status is None:
+        return "Not changed: the Core refused it. A duplicate must match its original's date, amount, currency, kind and description."
+    if original is None:
+        return "Both records are counted again."
+    return "Duplicate confirmed. Both records are kept and the repeat is no longer counted."
+
+
+def handle_duplicate(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None) -> tuple[int, bytes]:
+    """UC-L23: one duplicate confirmation or its undo, then the page with the Core's recalculated summary."""
+    if post is None or fetch is None:
+        return 200, _page(None, None)
+    return 200, _page(post, fetch, _duplicate(post, path, form))
+
+
 def _reconcile(post: Post, raw: str) -> tuple[str, dict[str, Any] | None]:
     try:
         lists = json.loads(raw) if len(raw.encode("utf-8")) <= MAX_LISTS_BYTES else None
@@ -385,6 +457,8 @@ def handle(
     today: date | None = None,
 ) -> tuple[int, bytes]:
     """A POST from the Finance page: validated here, then one or two signed Core calls, then the page with the Core's answer."""
+    if path in DUPLICATE_PATHS:
+        return handle_duplicate(path, form, post, fetch)
     if path not in POST_PATHS:
         return 404, b"Not found"
     if post is None or fetch is None:

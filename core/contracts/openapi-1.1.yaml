@@ -2694,7 +2694,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceEntry
+              oneOf:
+              - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceEntry
+              - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceDuplicate
       responses:
         '200':
           description: The local transaction entry status.
@@ -2702,7 +2704,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceReceipt
+                oneOf:
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceReceipt
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceDuplicateReceipt
   /v1/finance/entry/remove:
     post:
       operationId: removeOwnerTransaction

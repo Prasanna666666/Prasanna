@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import sys
 import time
+from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -94,3 +96,84 @@ def test_a_source_backed_fact_opens_its_source_and_markup_is_escaped(tmp_path):
 
 def test_without_a_core_the_page_says_so():
     assert "Core is not connected" in atlas_memory_web.page(None).decode()
+
+
+def _only(link, query):
+    (item,) = link.post(atlas_memory_web.SEARCH, {"query": query})["items"]
+    return item
+
+
+def test_categories_expiry_and_an_owner_approved_deletion_on_the_page(tmp_path):
+    """UC-028, UC-051: filter by category, see confidence and expiry, expire one, and delete one only after the owner's second step."""
+    world = MemoryWorld(tmp_path)
+    core = world.build()
+    core.start()
+    try:
+        link = atlas_core_link.CoreLink(world.client())
+
+        def send(path, form):
+            return atlas_memory_web.handle(path, form, link.post, link.fetch).decode()
+
+        for category in ("preference", "goal", "priority", "commitment"):
+            form = {"text": f"Synthetic {category} entry", "topic": f"{category} topic", "category": category, "confidence": "likely"}
+            assert "Saved." in send("/memory/remember", form)
+        page = send("/memory/search", {"query": "", "category": "goal"})
+        assert "Synthetic goal entry" in page and "Synthetic preference entry" not in page and "Synthetic commitment entry" not in page
+        assert "Category: goal." in page and "Confidence: likely." in page and "No expiry." in page and "You told Atlas this." in page
+
+        goal = _only(link, "goal")
+        form = {"memory_id": goal["memory_id"], "version": str(goal["version"]), "text": "Synthetic goal entry, corrected"}
+        assert "Correction saved." in send("/memory/correct", form)
+        goal = _only(link, "goal")
+        assert goal["category"] == "goal"
+
+        soon = (world.clock() + timedelta(hours=1)).astimezone().strftime("%Y-%m-%dT%H:%M")
+        form = {"memory_id": goal["memory_id"], "version": str(goal["version"]), "expires": soon, "expires_reviewed": ""}
+        page = send("/memory/expiry", form)
+        assert "Expiry saved." in page and "Expires " in page and "Remove expiry" in page
+        assert "Nothing changed" in send("/memory/expiry", form)  # the reviewed expiry is stale now
+        assert "Nothing changed" in send("/memory/expiry", {**form, "expires": "2001-01-01T00:00", "expires_reviewed": _only(link, "goal")["expires_at"]})
+        world.clock.advance(7200)
+        page = send("/memory/search", {"query": ""})
+        assert "Synthetic goal entry" not in page and "reason expired" in page
+        assert not link.post(atlas_memory_web.SEARCH, {"query": "goal"})["items"]
+
+        target = _only(link, "priority")
+        kept = _only(link, "preference")
+        fact = {"memory_id": target["memory_id"], "version": str(target["version"])}
+        page = send("/memory/delete", fact)
+        assert "Approve this deletion?" in page and "Nothing has been deleted yet" in page and "Synthetic priority entry" in page
+        approval = re.search(r"name='approval_id' value='([0-9a-f]{16})'", page).group(1)
+        assert _only(link, "priority")["memory_id"] == target["memory_id"]  # asking deletes nothing
+        other = {"memory_id": kept["memory_id"], "version": str(kept["version"]), "approval_id": approval}
+        assert "not waiting for this fact" in send("/memory/delete/approve", other)  # an approval is never used for another fact
+        assert "Kept. Nothing was deleted." in send("/memory/delete/keep", {**fact, "approval_id": approval})
+        assert "not waiting for this fact" in send("/memory/delete/approve", {**fact, "approval_id": approval})  # declined is final
+        assert _only(link, "priority")
+
+        page = send("/memory/delete", fact)
+        approval = re.search(r"name='approval_id' value='([0-9a-f]{16})'", page).group(1)
+        page = send("/memory/delete/approve", {**fact, "approval_id": approval})
+        assert "Deleted. The deletion audit records it." in page and "Synthetic priority entry" not in page
+        assert target["memory_id"] in {row["memory_id"] for row in link.fetch(atlas_memory_web.DELETIONS)["items"]}
+        assert _only(link, "preference") and _only(link, "commitment")
+        assert "not waiting for this fact" in send("/memory/delete/approve", {**fact, "approval_id": approval})  # single use
+    finally:
+        world.close()
+
+
+def test_a_fact_changed_after_the_review_is_not_deleted(tmp_path):
+    world = MemoryWorld(tmp_path)
+    core = world.build()
+    core.start()
+    try:
+        link = atlas_core_link.CoreLink(world.client())
+        made = link.post(atlas_memory_web.REMEMBER, {"text": "Synthetic reviewed value", "topic": "review"})
+        fact = {"memory_id": made["memory_id"], "version": "1"}
+        page = atlas_memory_web.handle("/memory/delete", fact, link.post, link.fetch).decode()
+        approval = re.search(r"name='approval_id' value='([0-9a-f]{16})'", page).group(1)
+        link.post(atlas_memory_web.CORRECT, {"memory_id": made["memory_id"], "expected_version": 1, "text": "Synthetic newer value"})
+        page = atlas_memory_web.handle("/memory/delete/approve", {**fact, "approval_id": approval}, link.post, link.fetch).decode()
+        assert "the fact changed" in page and "Synthetic newer value" in page
+    finally:
+        world.close()

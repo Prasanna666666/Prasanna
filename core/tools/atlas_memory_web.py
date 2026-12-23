@@ -1,6 +1,8 @@
 """The Memory page (UC-006, UC-007): what Atlas remembers, why it believes it, and the owner's correction.
 
 It uses only the Core's signed, owner-only memory routes. A correction keeps the earlier value in the fact's history.
+UC-028 and UC-051: categories, confidence and expiry are shown and set here. A deletion takes two owner steps: the Core holds it for approval, the page
+shows exactly what would be deleted, and only the owner's second button approves it (the existing approval route). The Core's deletion audit is shown.
 Search words and facts travel in POST bodies, never in the address bar.
 """
 
@@ -8,12 +10,28 @@ from __future__ import annotations
 
 import html
 import re
+from datetime import datetime
 from typing import Any
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
 
 SEARCH, REMEMBER, CORRECT, SOURCE = "/v1/memory/search", "/v1/memory/remember", "/v1/memory/correct", "/v1/memory/source"
+EXPIRY, DELETE, DELETIONS = "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"
+REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval route, used for a deletion only
+PATHS = (
+    "/memory/search",
+    "/memory/remember",
+    "/memory/correct",
+    "/memory/source",
+    "/memory/expiry",
+    "/memory/delete",
+    "/memory/delete/approve",
+    "/memory/delete/keep",
+)
+CATEGORIES = ("preference", "goal", "priority", "commitment", "life_context")  # the Core's closed list
+CONFIDENCE = ("confirmed", "likely", "uncertain")
+REMOVE_EXPIRY = " <button class='btn ghost' type='submit' name='clear' value='yes'>Remove expiry</button>"
 WHY = {
     "owner_statement": "You told Atlas this.",
     "owner_correction": "You corrected an earlier value.",
@@ -43,22 +61,75 @@ def _history(entries: list[dict[str, Any]]) -> str:
     return f"<details><summary>Earlier values</summary><ol>{rows}</ol></details>"
 
 
+def _options(values: tuple[str, ...], chosen: str, blank: str = "") -> str:
+    first = f"<option value=''>{_e(blank)}</option>" if blank else ""
+    return first + "".join(f"<option value='{v}'{' selected' if v == chosen else ''}>{v.replace('_', ' ')}</option>" for v in values)
+
+
+def _expiry(value: str) -> str | None:
+    """The owner's local date and time as an ISO 8601 time with this computer's offset; None when it is not one."""
+    try:
+        return datetime.fromisoformat(value).astimezone().isoformat()
+    except (ValueError, OverflowError):
+        return None
+
+
+def _hidden(**fields: object) -> str:
+    return "".join(f"<input type='hidden' name='{name}' value='{_e(value)}'>" for name, value in fields.items())
+
+
 def _record(item: dict[str, Any]) -> str:
     provenance = item.get("provenance") or {}
-    hidden = f"<input type='hidden' name='memory_id' value='{_e(item.get('memory_id'))}'><input type='hidden' name='version' value='{_e(item.get('version'))}'>"
+    hidden = _hidden(memory_id=item.get("memory_id"), version=item.get("version"))
+    category = str(item.get("category") or "").replace("_", " ") or "none"
+    expires = item.get("expires_at")
     source = ""
     if provenance.get("evidence"):
         source = f"<form method='post' action='/memory/source'>{hidden}<button class='btn ghost' type='submit'>Show the source</button></form>"
     topic = f"<p class='muted'>Topic: {_e(item['topic'])}</p>" if item.get("topic") else ""
     return (
         f"<section class='card'><p><strong>{_e(item.get('text'))}</strong></p>{topic}"
+        f"<p class='muted'>Category: {_e(category)}. {'Expires ' + _e(expires) if expires else 'No expiry'}.</p>"
         f"<p class='muted'>Why Atlas believes this: {_why(provenance)} Confidence: {_e(item.get('confidence'))}. "
         f"Version {_e(item.get('version'))}, saved {_e(item.get('created_at'))}, last changed {_e(item.get('updated_at'))}.</p>"
         f"{source}{_history(item.get('history') or [])}"
         f"<form method='post' action='/memory/correct'>{hidden}"
         f"<p><label>Correct this<br><input name='text' size='60' maxlength='2000' required value='{_e(item.get('text'))}'></label></p>"
-        "<p><button class='btn' type='submit'>Save correction</button></p></form></section>"
+        "<p><button class='btn' type='submit'>Save correction</button></p></form>"
+        f"<form method='post' action='/memory/expiry'>{hidden}{_hidden(expires_reviewed=expires or '')}"
+        "<p><label>Expire this on <input name='expires' type='datetime-local'></label> <button class='btn ghost' type='submit'>Set expiry</button>"
+        f"{REMOVE_EXPIRY if expires else ''}</p></form>"
+        f"<form method='post' action='/memory/delete'>{hidden}<p><button class='btn ghost' type='submit'>Delete…</button></p></form></section>"
     )
+
+
+def _confirmation(item: dict[str, Any], approval: str) -> str:
+    """Exactly what one approval would delete: the current value and every earlier value. Nothing is deleted until the owner presses approve."""
+    hidden = _hidden(memory_id=item.get("memory_id"), version=item.get("version"), approval_id=approval)
+    earlier = "".join(f"<li>Version {_e(old.get('version'))}: {_e(old.get('text'))}</li>" for old in item.get("history") or [])
+    topic = f"<p>Topic: {_e(item['topic'])}</p>" if item.get("topic") else ""
+    return (
+        "<section class='card' role='alert'><h2>Approve this deletion?</h2><p>Nothing has been deleted yet. Approving deletes this fact for good, "
+        "with every earlier value. It cannot be undone.</p>"
+        f"<p><strong>{_e(item.get('text'))}</strong></p>{topic}<p class='muted'>Version {_e(item.get('version'))}.</p>"
+        f"{'<p>Earlier values that are deleted too:</p><ul>' + earlier + '</ul>' if earlier else ''}"
+        f"<form method='post' action='/memory/delete/approve'>{hidden}<p><button class='btn' type='submit'>Approve and delete</button></p></form>"
+        f"<form method='post' action='/memory/delete/keep'>{hidden}<p><button class='btn ghost' type='submit'>Keep it</button></p></form></section>"
+    )
+
+
+def _audit(fetch: Any) -> str:
+    """The Core's content-free deletion audit."""
+    found = fetch(DELETIONS) if fetch is not None else None
+    items = (found or {}).get("items") or []
+    if not items:
+        return ""
+    rows = "".join(
+        f"<li>{_e(row.get('memory_id'))}: deleted {_e(row.get('deleted_at'))}, {_e(row.get('versions_removed'))} earlier value(s) removed, "
+        f"reason {_e(str(row.get('reason')).replace('_', ' '))}.</li>"
+        for row in items[:50]
+    )
+    return f"<details class='card'><summary>Deletion audit</summary><ul>{rows}</ul></details>"
 
 
 def _preview(preview: dict[str, Any]) -> str:
@@ -71,9 +142,19 @@ def _preview(preview: dict[str, Any]) -> str:
     )
 
 
-def page(post: Any, *, query: str = "", notice: str = "", preview: dict[str, Any] | None = None) -> bytes:
-    """The page: a search box, the matching facts, and a form to remember a new one."""
-    found = post(SEARCH, {"query": query, "settings_page": True}) if post is not None else None
+def page(
+    post: Any,
+    fetch: Any = None,
+    *,
+    query: str = "",
+    category: str = "",
+    notice: str = "",
+    preview: dict[str, Any] | None = None,
+    confirm: str = "",
+) -> bytes:
+    """The page: a search box, the matching facts, and a form to remember a new one. `confirm` is the card for one held deletion."""
+    search = {"query": query, "settings_page": True, **({"category": category} if category in CATEGORIES else {})}
+    found = post(SEARCH, search) if post is not None else None
     if found is None:
         facts = "<p role='alert'>Memory is unavailable: the Core is not connected.</p>"
     else:
@@ -83,14 +164,19 @@ def page(post: Any, *, query: str = "", notice: str = "", preview: dict[str, Any
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     body = (
         "<div class='content-head'><h1>Memory</h1><p class='lead'>What Atlas remembers, why, and how to correct it.</p></div>"
-        f"{alert}{_preview(preview) if preview else ''}"
+        f"{alert}{confirm}{_preview(preview) if preview else ''}"
         "<form method='post' action='/memory/search' class='card'><p><label>Find a saved fact "
-        f"<input name='query' size='40' value='{_e(query)}'></label> <button class='btn ghost' type='submit'>Search</button></p></form>"
+        f"<input name='query' size='40' value='{_e(query)}'></label> <label>Category <select name='category'>{_options(CATEGORIES, category, 'all')}</select></label> "
+        "<button class='btn ghost' type='submit'>Search</button></p></form>"
         f"{facts}"
         "<form method='post' action='/memory/remember' class='card'><h2>Remember a fact</h2>"
         "<p><label>Topic (a few words your questions will use)<br><input name='topic' size='40' maxlength='120' required></label></p>"
         "<p><label>Fact<br><input name='text' size='60' maxlength='2000' required></label></p>"
+        f"<p><label>Category <select name='category'>{_options(CATEGORIES, '', 'none')}</select></label> "
+        f"<label>Confidence <select name='confidence'>{_options(CONFIDENCE, 'confirmed')}</select></label> "
+        "<label>Expires (optional) <input name='expires' type='datetime-local'></label></p>"
         "<p><button class='btn' type='submit'>Remember</button></p></form>"
+        f"{_audit(fetch)}"
     )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -98,28 +184,110 @@ def page(post: Any, *, query: str = "", notice: str = "", preview: dict[str, Any
     ).encode()
 
 
-def handle(path: str, form: dict[str, str], post: Any) -> bytes:
+def _find(post: Any, memory_id: str) -> dict[str, Any] | None:
+    """The owner's current fact with this id, with its history."""
+    found = post(SEARCH, {"query": ""})
+    return next((item for item in (found or {}).get("items", []) if item.get("memory_id") == memory_id), None)
+
+
+def _remember(form: dict[str, str], post: Any, fetch: Any) -> bytes:
+    text = " ".join(form.get("text", "").split())
+    body = {"text": text[:2000]}
+    topic = " ".join(form.get("topic", "").split())
+    if topic:
+        body["topic"] = topic[:120]
+    if form.get("category") in CATEGORIES:
+        body["category"] = form["category"]
+    if form.get("confidence") in CONFIDENCE:
+        body["confidence"] = form["confidence"]
+    if form.get("expires"):
+        expires = _expiry(form["expires"])
+        if expires is None:
+            return page(post, fetch, notice="Nothing was saved: the expiry is not a date and time.")
+        body["expires_at"] = expires
+    saved = post(REMEMBER, body) if text else None
+    return page(post, fetch, notice="Saved." if saved else "Nothing was saved.")
+
+
+def _set_expiry(form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes:
+    """Set or clear one fact's expiry, only if the expiry the owner saw is still the stored one."""
+    expires = None if form.get("clear") else _expiry(form.get("expires", ""))
+    if expires is None and not form.get("clear"):
+        return page(post, fetch, notice="Nothing changed: choose a date and time first.")
+    body = {
+        "memory_id": form.get("memory_id", ""),
+        "expected_version": version,
+        "expires_at": expires,
+        "reviewed_expiry": {"expires_at": form.get("expires_reviewed") or None},
+    }
+    if post(EXPIRY, body) is None:
+        return page(post, fetch, notice="Nothing changed: the expiry must be in the future, or the fact has changed since you opened it.")
+    return page(post, fetch, notice="Expiry removed." if expires is None else "Expiry saved.")
+
+
+def _ask_delete(memory_id: str, version: int, post: Any, fetch: Any) -> bytes:
+    """Step one: the Core holds the deletion for approval. Nothing is deleted and the page shows what would be."""
+    item = _find(post, memory_id)
+    if item is None or item.get("version") != version:
+        return page(post, fetch, notice="Nothing was deleted: the fact has changed or is gone.")
+    held = post(DELETE, {"memory_ids": [memory_id]}) or {}
+    if held.get("status") != "needs_approval" or not held.get("approval_id"):
+        return page(post, fetch, notice="Nothing was deleted: Atlas did not offer this deletion for approval.")
+    return page(post, fetch, confirm=_confirmation(item, held["approval_id"]))
+
+
+def _decide_delete(memory_id: str, version: int, approval: str, post: Any, fetch: Any, *, approve: bool) -> bytes:
+    """Step two, the owner's button. Only a pending memory.erase for exactly this id is decided here, never another action's approval."""
+    review = post(REVIEW, {"approval_id": approval}) or {}
+    if review.get("action") != "memory.erase" or (review.get("outcome") or {}).get("exact_payload") != {"memory_ids": [memory_id]}:
+        return page(post, fetch, notice="Nothing was deleted: that approval is not waiting for this fact.")
+    item = _find(post, memory_id)
+    if not approve or item is None or item.get("version") != version:
+        post(APPROVE, {"approval_id": approval, "decision": "decline"})
+        return page(post, fetch, notice="Kept. Nothing was deleted." if not approve else "Nothing was deleted: the fact changed. Review it again.")
+    if not (post(APPROVE, {"approval_id": approval}) or {}).get("granted"):
+        return page(post, fetch, notice="Nothing was deleted: the approval was not granted.")
+    result = post(DELETE, {"memory_ids": [memory_id], "approval_id": approval}) or {}
+    if result.get("deleted") != [memory_id]:
+        return page(post, fetch, notice="The deletion was not confirmed. Check the list and the deletion audit.")
+    audit = (fetch(DELETIONS) if fetch is not None else None) or {}
+    recorded = any(row.get("memory_id") == memory_id for row in audit.get("items", []))
+    return page(post, fetch, notice="Deleted." + (" The deletion audit records it." if recorded else " The deletion audit could not be read."))
+
+
+def _correct(form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes:
+    text = " ".join(form.get("text", "").split())
+    changed = post(CORRECT, {"memory_id": form.get("memory_id", ""), "expected_version": version, "text": text[:2000]}) if text else None
+    return page(post, fetch, notice="Correction saved." if changed else "Nothing changed: the value was the same or the fact has changed since you opened it.")
+
+
+def _on_fact(path: str, form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes:
+    """A form about one saved fact, at the version the owner saw."""
+    memory_id = form.get("memory_id", "")
+    if path == "/memory/correct":
+        return _correct(form, version, post, fetch)
+    if path == "/memory/expiry":
+        return _set_expiry(form, version, post, fetch)
+    if path == "/memory/delete":
+        return _ask_delete(memory_id, version, post, fetch)
+    if path in ("/memory/delete/approve", "/memory/delete/keep"):
+        return _decide_delete(memory_id, version, form.get("approval_id", ""), post, fetch, approve=path.endswith("approve"))
+    preview = post(SOURCE, {"memory_id": memory_id, "version": version})
+    return page(post, fetch, preview=preview, notice="" if preview else "The source could not be shown: it changed or is no longer allowed.")
+
+
+def handle(path: str, form: dict[str, str], post: Any, fetch: Any = None) -> bytes:
     """One form of the page. A refusal changes nothing and says so."""
     if post is None:
         return page(post)
-    text = " ".join(form.get("text", "").split())
     if path == "/memory/search":
-        return page(post, query=form.get("query", "")[:200])
+        return page(post, fetch, query=form.get("query", "")[:200], category=form.get("category", ""))
     if path == "/memory/remember":
-        body = {"text": text[:2000]}
-        topic = " ".join(form.get("topic", "").split())
-        if topic:
-            body["topic"] = topic[:120]
-        saved = post(REMEMBER, body) if text else None
-        return page(post, notice="Saved." if saved else "Nothing was saved.")
+        return _remember(form, post, fetch)
     version = form.get("version", "")
     if not version.isdigit():
-        return page(post, notice="That request was not valid, so nothing changed.")
-    if path == "/memory/correct":
-        changed = post(CORRECT, {"memory_id": form.get("memory_id", ""), "expected_version": int(version), "text": text[:2000]}) if text else None
-        return page(post, notice="Correction saved." if changed else "Nothing changed: the value was the same or the fact has changed since you opened it.")
-    preview = post(SOURCE, {"memory_id": form.get("memory_id", ""), "version": int(version)})
-    return page(post, preview=preview, notice="" if preview else "The source could not be shown: it changed or is no longer allowed.")
+        return page(post, fetch, notice="That request was not valid, so nothing changed.")
+    return _on_fact(path, form, int(version), post, fetch)
 
 
 def _words(text: object) -> set[str]:

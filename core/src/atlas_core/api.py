@@ -1139,6 +1139,9 @@ class CoreApi:
         if request.method != "POST":
             raise CoreError("invalid_request")
         body = self._json_body(request)
+        if not remove and isinstance(body, dict) and "original_id" in body:  # UC-L23: a duplicate confirmation on the entry route
+            validate("OwnerFinanceDuplicate", body, "1.1")
+            return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceDuplicateReceipt", self._finance_entry)
         validate("OwnerFinanceRemoval" if remove else "OwnerFinanceEntry", body, "1.1")
         return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceReceipt", self._finance_entry)
 

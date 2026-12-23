@@ -498,7 +498,7 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
-        return self._send(200, atlas_memory_web.handle(path, form, self._core_poster()))
+        return self._send(200, atlas_memory_web.handle(path, form, self._core_poster(), self._fetch()))
 
     def _consent_post(self) -> None:
         try:
@@ -596,7 +596,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, b"Not found", "text/plain")
             return self._send(200, atlas_source_web.page(self.site.core_link, task_id, int(number)))
         if parts.path == "/memory":
-            return self._send(200, atlas_memory_web.page(self._core_poster()))
+            return self._send(200, atlas_memory_web.page(self._core_poster(), self._fetch()))
         if self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
@@ -641,7 +641,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, atlas_occasions_web.too_large_page(self.site.core_post, self.site.core_fetch), "text/html; charset=utf-8")
             status, body = atlas_occasions_web.handle(parts.path, form, self.site.core_post, self.site.core_fetch)
             return self._send(status, body)
-        if parts.path in ("/memory/search", "/memory/remember", "/memory/correct", "/memory/source"):
+        if parts.path in atlas_memory_web.PATHS:
             return self._memory_post(parts.path)
         if parts.path == "/voice/listen":
             return self._voice_listen()
@@ -775,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
         """The POST routes of the Health, Finance, Calendar, mail and Actions pages. Returns False for any other path."""
         if path in HEALTH_CORE_PATHS:
             self._health_post(path)
-        elif path in finance_web.POST_PATHS:
+        elif path in finance_web.POST_PATHS or path in finance_web.DUPLICATE_PATHS:
             self._finance_post(path)
         elif path == CALENDAR_CREATE:
             self._calendar_post(path)

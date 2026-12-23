@@ -22,7 +22,9 @@ def owner_finance_entry(
 ) -> dict[str, str]:
     identity = body["id"]
     try:
-        if "amount" in body:
+        if "original_id" in body:  # UC-L23: the owner's duplicate confirmation, or (null) taking it back
+            status = store.mark_finance_duplicate(identity, body["original_id"], commit_if_permitted)
+        elif "amount" in body:
             row = _record(body, today)
             added = store.add_owner_finance(row, commit_if_permitted)
             status = "saved" if added else "already_saved"

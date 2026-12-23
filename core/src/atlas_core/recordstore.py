@@ -26,7 +26,7 @@ from typing import Any
 
 from kit.db import connect
 
-from .finance_calc import MONEY_DOMAIN, CalcError, planned_bills, transactions
+from .finance_calc import DUPLICATE_OF, MONEY_DOMAIN, CalcError, all_transactions, planned_bills, transactions
 from .health_calc import HEALTH_DOMAIN
 from .mail import Listed, ListPage
 from .records import Record, RecordError, as_message, check_times
@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS heating_program (slot INTEGER PRIMARY KEY CHECK(slot=
 
 
 """
+
+DUPLICATE_ORIGIN = "owner_finance_duplicate"  # the history origin of a duplicate mark: it never makes an owner entry unremovable
 
 
 class StoreError(Exception):
@@ -613,7 +615,7 @@ class RecordStore:
         row = self._conn.execute("SELECT * FROM records WHERE record_id=?", (record.record_id,)).fetchone()
         if row is not None:
             current = _stored(row)
-            if current.record != record:
+            if _without_duplicate_mark(current.record) != record:  # the owner's duplicate mark is not a different source row (UC-L23)
                 raise StoreError("conflict")
             if not current.deleted:
                 return False
@@ -752,10 +754,64 @@ class RecordStore:
         current = _stored(row)
         if current.deleted:
             return "already_removed"
-        if current.version != 1:
+        edited = self._conn.execute("SELECT 1 FROM history WHERE record_id=? AND version>1 AND origin!=? LIMIT 1", (identity, DUPLICATE_ORIGIN)).fetchone()
+        if edited is not None or self._repeats_of(identity):  # an original with confirmed repeats stays, or they could not be counted (UC-L23)
             raise StoreError("conflict")
-        self._write_rows("delete", _dump(current.record), current.record, True, 2, "owner_finance_remove")
+        self._write_rows("delete", _dump(current.record), current.record, True, current.version + 1, "owner_finance_remove")
         return "removed"
+
+    def _repeats_of(self, identity: str) -> bool:
+        rows = self._conn.execute("SELECT fields FROM records WHERE domain=? AND deleted=0", (MONEY_DOMAIN,))
+        return any(json.loads(row["fields"]).get(DUPLICATE_OF) == identity for row in rows)
+
+    def mark_finance_duplicate(self, identity: str, original: str | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        """UC-L23: the owner says `identity` repeats `original` (None takes that back). Both records stay; only the mark changes, in one transaction."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                status = self._mark_finance_duplicate(identity, original)
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return status
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _live_finance(self, identity: str) -> Stored:
+        row = self._conn.execute("SELECT * FROM records WHERE record_id=? AND domain=? AND deleted=0", (identity, MONEY_DOMAIN)).fetchone()
+        if row is None:
+            raise StoreError("not_found")
+        return _stored(row)
+
+    def _mark_finance_duplicate(self, identity: str, original: str | None) -> str:
+        current = self._live_finance(identity)
+        marked = current.record.fields.get(DUPLICATE_OF, "")
+        if original is None:
+            if not marked:
+                return "already_cleared"
+            after = _without_duplicate_mark(current.record)
+        else:
+            if marked == original:
+                return "already_marked"
+            first = self._live_finance(original)
+            # one level only: neither record may already repeat another, and the repeat may not itself be somebody's original
+            if identity == original or marked or first.record.fields.get(DUPLICATE_OF) or self._repeats_of(identity):
+                raise StoreError("conflict")
+            try:
+                repeat, kept = all_transactions([current.record, first.record])  # both must be money moving
+            except (ValueError, KeyError, ArithmeticError):
+                raise StoreError("conflict") from None
+            if repeat.identity != kept.identity:
+                raise StoreError("conflict")
+            record = current.record
+            after = Record(identity, record.domain, record.date, record.title, {**record.fields, DUPLICATE_OF: original})
+        self._check(after)
+        self._write_rows("update", _dump(current.record), after, False, current.version + 1, DUPLICATE_ORIGIN)
+        return "cleared" if original is None else "marked"
 
     def create(self, record: Record, origin: str = "owner") -> int:
         """Returns the history sequence number of the change (for undo)."""
@@ -928,6 +984,11 @@ class RecordStore:
             return self._write(op, row["after"], after, deleted, current.version + 1, origin, also=marks)
 
 
+def _without_duplicate_mark(record: Record) -> Record:
+    fields = {name: value for name, value in record.fields.items() if name != DUPLICATE_OF}
+    return Record(record.record_id, record.domain, record.date, record.title, fields)
+
+
 class StoredRecords:
     """A durable record SOURCE over the store: it presents one domain's records through the same seam as Mail (`list_page`, `read`), newest first, so the guarded index can take them in, and it accepts
     records for a migration (`put`: create or, if the id exists with different content, refuse as a conflict). Deleted records are not listed."""
@@ -1001,6 +1062,11 @@ class StoredRecords:
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.change_bill_payment(request, grant, commit_if_permitted)
+
+    def mark_finance_duplicate(self, identity: str, original: str | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.mark_finance_duplicate(identity, original, commit_if_permitted)
 
     def remove_owner_finance(self, identity: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         if self.domain != MONEY_DOMAIN:

@@ -39,6 +39,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/calendar",  # CAL-01: the owner's calendar records, first page
         "/v1/actions/receipts",  # UC-015: what was done and what can be undone
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
+        "/v1/memory/deletions",  # UC-028: the content-free audit of deleted facts
     }
 )
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
@@ -53,6 +54,9 @@ POST_PATHS = frozenset(
         "/v1/memory/remember",
         "/v1/memory/correct",
         "/v1/memory/source",
+        "/v1/memory/expiry",  # UC-028 / UC-051: set or clear when a fact expires
+        "/v1/memory/delete",  # UC-028: held for the owner's approval; deletes only with that approval
+        "/v1/actions/pending/review",  # UC-028: what one pending approval would do, checked before the owner's approval is sent
         "/v1/evidence/reveal-file",  # DOC-04: the cited document's path; the website shows only its file name
         "/v1/index/run",
         "/v1/index/documents-folder",

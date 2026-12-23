@@ -6756,6 +6756,48 @@
           ],
           "description": "Why no figure is shown when state is failed: a duplicate mark that does not match its original (UC-L23), a transaction date that cannot be read, two budgets for one category and currency, or a statement whose period or balances cannot be read. A stable transaction ID with incompatible versions also withholds dependent totals."
         },
+        "duplicate_records": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "UC-L23: confirmed repeats with their originals, and look-alikes that are still counted. Signed owner read only.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "record_id",
+              "date",
+              "amount",
+              "currency",
+              "description"
+            ],
+            "properties": {
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "amount": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,20}(\\.[0-9]{1,12})?$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^([A-Z]{3})?$"
+              },
+              "description": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+              },
+              "duplicate_of": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
+              }
+            }
+          }
+        },
         "possible_duplicates": {
           "type": "array",
           "maxItems": 50,
@@ -11837,6 +11879,54 @@
           "enum": [
             "confirm",
             "clear"
+          ]
+        }
+      }
+    },
+    "OwnerFinanceDuplicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "original_id"
+      ],
+      "description": "UC-L23: the owner confirms that record id repeats original_id (both stay stored; the repeat is counted no more), or takes that back with null.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "original_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OwnerFinanceDuplicateReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "status": {
+          "enum": [
+            "marked",
+            "already_marked",
+            "cleared",
+            "already_cleared"
           ]
         }
       }

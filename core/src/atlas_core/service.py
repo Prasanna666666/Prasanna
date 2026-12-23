@@ -46,6 +46,7 @@ from .finance_calc import (
     by_month,
     cash_flow,
     counted_total,
+    duplicate_view,
     finance_archive_page,
     historical_documents,
     historical_holdings,
@@ -1874,6 +1875,7 @@ class TaskService:
                 | historical_holdings(records)
                 | historical_documents(records)
                 | planned_bills(records, counted, links=links, grant=grant)
+                | duplicate_view(records)
             )
         except CalcError as error:
             result = {"state": "failed", **blank, "code": error.code}  # e.g. a duplicate mark that does not match its original: no figure is shown

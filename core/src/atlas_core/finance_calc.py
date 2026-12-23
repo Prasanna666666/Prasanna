@@ -120,6 +120,35 @@ def possible_duplicates(txs: Iterable[Tx]) -> list[list[str]]:
     return sorted(sorted(ids) for ids in groups.values() if len(ids) > 1)
 
 
+DUPLICATE_VIEW_LIMIT = 100
+_RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,120}")
+_VIEW_AMOUNT = re.compile(r"-?[0-9]{1,20}(\.[0-9]{1,12})?")
+
+
+def duplicate_view(records: Iterable[Record]) -> dict[str, list[dict[str, str]]]:
+    """UC-L23: what the owner needs to confirm a duplicate and to see it afterwards: each confirmed repeat (with the record it repeats), that original,
+    and each look-alike still counted. Empty when there is neither. A record that does not fit the contract is left out, never guessed."""
+    every = all_transactions(records)
+    wanted = {identity for group in possible_duplicates(every) for identity in group}
+    wanted |= {identity for t in every if t.duplicate_of for identity in (t.record_id, t.duplicate_of)}
+    rows = []
+    for t in sorted((t for t in every if t.record_id in wanted), key=lambda t: (t.identity, t.record_id)):
+        amount = format(t.amount, "f")
+        if not _RECORD_ID.fullmatch(t.record_id) or not _VIEW_AMOUNT.fullmatch(amount):
+            continue
+        row = {
+            "record_id": t.record_id,
+            "date": t.day,
+            "amount": amount,
+            "currency": t.currency if re.fullmatch(r"[A-Z]{3}", t.currency) else "",
+            "description": "".join(c for c in t.merchant if c >= " ")[:120],
+        }
+        if t.duplicate_of and _RECORD_ID.fullmatch(t.duplicate_of):
+            row["duplicate_of"] = t.duplicate_of
+        rows.append(row)
+    return {"duplicate_records": rows[:DUPLICATE_VIEW_LIMIT]} if rows else {}
+
+
 @dataclass(frozen=True)
 class CountedTotal:
     """A total of counted transactions with its duplicate warning: the exact sum (every look-alike still counted), a status (`clear` or `possible_duplicates`)
