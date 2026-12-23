@@ -40,3 +40,26 @@ def test_a_question_with_no_match_links_to_review_with_its_words():
 def test_without_a_question_the_review_link_is_still_shown_without_words():
     html = chat._unconfirmed_link({})
     assert "href='/attachments/review'" in html
+
+
+def test_conflicting_figures_show_each_source_its_value_its_date_and_the_authority():
+    answer = {
+        "conflicts": [
+            {
+                "field": "invoice total",
+                "authority": "newer dated invoice",
+                "figures": [
+                    {"source_type": "documents", "exact_value": "14.72 EUR", "dated": "2026-12-01", "excerpt": "Total 14.72 EUR"},
+                    {"source_type": "mail", "exact_value": "15.10 EUR", "excerpt": "Total <15.10>"},
+                ],
+            }
+        ]
+    }
+    html = chat._conflicts(answer)
+    assert "Sources disagree on invoice total" in html and "Authority: newer dated invoice" in html
+    assert "14.72 EUR" in html and "dated 2026-12-01" in html and "15.10 EUR" in html
+    assert "&lt;15.10&gt;" in html
+
+
+def test_an_answer_without_conflicts_shows_no_conflict_block():
+    assert chat._conflicts({"answer": "ok"}) == ""

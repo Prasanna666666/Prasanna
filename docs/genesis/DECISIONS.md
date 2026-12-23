@@ -1010,3 +1010,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## UC-L05 no-match review link (23 Dec 2026, R22)
 - An Ask with no match shows a link to /attachments/review, with the question's words, because recognised text may not be confirmed yet. Reviewer R22 asked for this. Correction and the scan-status link remain open.
 - Tests: test_r20_review_link.py 5 pass with the chat and ask tests (50 passed, 1 xfailed). Full suite run before commit.
+
+## Ask renders conflicting figures (23 Dec 2026, R22 parallel pass item 1)
+- An Ask answer shows where the sources state different figures: each source's figure, its date when the Core gives one, its excerpt and the authority the Core names. Model identity is not shown on the answer (not in this batch).
+- Tests: test_r20_review_link.py with chat and ask tests: 52 passed, 1 xfailed.

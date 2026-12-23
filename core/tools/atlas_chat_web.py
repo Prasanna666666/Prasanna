@@ -197,11 +197,30 @@ def _unconfirmed_link(record: dict[str, Any]) -> str:
     return f"<p><small>Recognised text from scanned pages may not be confirmed yet. <a href='{href}'>Review recognised document text</a></small></p>"
 
 
+def _conflicts(answer: dict[str, Any]) -> str:
+    """Where the sources state different figures for one field, each figure with its source, date and excerpt, and the authority the Core gave."""
+    items = answer.get("conflicts") or []
+    blocks = []
+    for conflict in items:
+        if not isinstance(conflict, dict) or not isinstance(conflict.get("figures"), list):
+            continue
+        title = _e(conflict.get("field") or "a figure")
+        authority = f"<p><small>Authority: {_e(conflict.get('authority'))}</small></p>" if isinstance(conflict.get("authority"), str) else ""
+        rows = "".join(
+            f"<li><span class='pill'>{_e(fig.get('source_type'))}</span> {_e(fig.get('exact_value'))}"
+            f"{' · dated ' + _e(fig.get('dated')) if fig.get('dated') else ''}<small> {_e(fig.get('excerpt') or '')}</small></li>"
+            for fig in conflict["figures"]
+            if isinstance(fig, dict)
+        )
+        blocks.append(f"<div class='conflict'><h3>Sources disagree on {title}</h3>{authority}<ul>{rows}</ul></div>")
+    return "".join(blocks)
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_citations(answer)}{_missing(answer)}</div>"
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_citations(answer)}{_conflicts(answer)}{_missing(answer)}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found)
