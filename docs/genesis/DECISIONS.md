@@ -1056,3 +1056,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - SRC-03 spacing: the search-only excerpt paragraph preserves runs of spaces.
 - BLOCKED, owner decision: search-only excerpts still show a line break as a space. The 1.1 LibraryResult excerpt pattern bans control characters, so a line break can't be carried without changing that contract. Owner to decide whether an excerpt may carry line breaks.
 - BLOCKED (carried): document filename on model-backed citations, as recorded under DOC-04 earlier today.
+
+## UC-L26 shows completed sources too (23 Dec 2026, R30)
+- A saved answer's coverage lists completed sources ("fully checked") with the incomplete ones, so a partial answer says what was read in full (mail 2 of 2 included). Test: test_r20_review_link.py (59 chat/ask tests passed, 1 xfailed).
+- Still open, owner-decided: DOC-04 filename and SRC-03 line breaks, both awaiting the decision recorded earlier today.

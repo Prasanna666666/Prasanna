@@ -105,10 +105,12 @@ def _answer_coverage(answer: dict[str, Any]) -> str:
         return ""
     items = []
     for entry in coverage.get("sources") or []:
-        if isinstance(entry, dict) and entry.get("state") != "complete":
-            searched = entry.get("searched") or 0
-            text = "not searched" if not searched else "not finished"
-            items.append(f"{_e(entry.get('source_type'))}: {text} ({_e(searched)} of {_e(entry.get('total'))} checked)")
+        if not isinstance(entry, dict):
+            continue
+        searched, total = entry.get("searched") or 0, entry.get("total")
+        # UC-L26: a completed source is shown with the incomplete ones, so the answer says what was read in full
+        text = "fully checked" if entry.get("state") == "complete" else ("not searched" if not searched else "not finished")
+        items.append(f"{_e(entry.get('source_type'))}: {text} ({_e(searched)} of {_e(total)} checked)")
     return _limits(items)
 
 
