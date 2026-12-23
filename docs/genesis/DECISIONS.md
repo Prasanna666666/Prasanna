@@ -1014,3 +1014,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Ask renders conflicting figures (23 Dec 2026, R22 parallel pass item 1)
 - An Ask answer shows where the sources state different figures: each source's figure, its date when the Core gives one, its excerpt and the authority the Core names. Model identity is not shown on the answer (not in this batch).
 - Tests: test_r20_review_link.py with chat and ask tests: 52 passed, 1 xfailed.
+
+## Uncited Ask answers link to review (23 Dec 2026, R23)
+- An answer with no citation (for example, no usable source) shows the review link with the question's words, because recognised text may be awaiting confirmation. Cited answers are unchanged. Reviewer R23 asked for this.
+- Tests: test_r20_review_link.py with chat and ask tests: 54 passed, 1 xfailed.

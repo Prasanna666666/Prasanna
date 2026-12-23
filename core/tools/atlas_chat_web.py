@@ -220,7 +220,8 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_citations(answer)}{_conflicts(answer)}{_missing(answer)}</div>"
+        uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{uncited}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found)

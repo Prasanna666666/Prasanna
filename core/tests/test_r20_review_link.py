@@ -63,3 +63,26 @@ def test_conflicting_figures_show_each_source_its_value_its_date_and_the_authori
 
 def test_an_answer_without_conflicts_shows_no_conflict_block():
     assert chat._conflicts({"answer": "ok"}) == ""
+
+
+def test_an_answer_with_no_citation_links_to_review_too(monkeypatch):
+    record = {"objective": "boiler service date"}
+    answer = {"answer": "No usable source was found for this question, so no answer was produced.", "citations": []}
+
+    class Link:
+        def task(self, task_id, kind):
+            return answer if kind == "answer" else None
+
+    html = chat._finished(Link(), "t1", record)
+    assert "href='/attachments/review?q=boiler+service+date'" in html
+
+
+def test_an_answer_with_a_citation_has_no_unconfirmed_link():
+    record = {"objective": "invoice total"}
+    answer = {"answer": "The total is 14.72 EUR.", "citations": [{"quote": "14.72 EUR", "evidence": {"source_type": "mail"}}]}
+
+    class Link:
+        def task(self, task_id, kind):
+            return answer if kind == "answer" else None
+
+    assert "awaiting" not in chat._finished(Link(), "t1", record) and "Recognised text from scanned pages" not in chat._finished(Link(), "t1", record)
