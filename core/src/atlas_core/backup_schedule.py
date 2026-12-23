@@ -28,7 +28,7 @@ from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any, Protocol
 
-from .backup import MANIFEST, BackupError, VerifyResult, create_backup, storage_inventory, verify_backup
+from .backup import MANIFEST, BackupError, VerifyResult, create_backup, drill_proof, manifest_digest, storage_inventory, verify_backup
 
 SETTINGS_FILE = "backup-settings.json"
 DEFAULT_KEEP, MAX_KEEP = 7, 30
@@ -230,6 +230,7 @@ class BackupSchedule:
             stamp = memory_destination_stamp(Path(s["destination"]))
             if stamp is not None:
                 out["memory_destination_stamp"] = stamp
+        out["recovery"], out["restore_verified_at"] = self._recovery(state)
         if refused is not None:
             direct = {"memory_not_available", "backup_authority_ended", "backup_destination_changed"}
             out["refused"] = refused if refused in direct else f"destination_{refused}"
@@ -283,6 +284,22 @@ class BackupSchedule:
         if destination != self._state["destination"] or approved is None or approved != body.get("reviewed_destination"):
             raise BackupError("backup_destination_changed")
         return approved
+
+    def _recovery(self, state: str) -> tuple[str, str | None]:
+        """UC-L15: whether the newest backup is only integrity-checked, or also proven by a restore drill (which needs the recovery key)."""
+        s = self._state
+        if state != "ready" or s["latest_verified_at"] is None or s["last_outcome"] not in (None, "backed_up", "verified"):
+            return "none", None
+        try:
+            backups = self._backups(Path(s["destination"]).resolve())
+        except OSError:
+            return "none", None
+        if not backups or _time_of(backups[0]) != s["latest_verified_at"]:
+            return "none", None
+        proof = drill_proof(self._data_dir, self._clock)
+        if proof is not None and proof[0] == manifest_digest(backups[0]):
+            return "restore_verified", proof[1].isoformat()
+        return "integrity_only", None
 
     # ---- running ---------------------------------------------------------------------------------------------------------------------------------
     def _backups(self, destination: Path) -> list[Path]:

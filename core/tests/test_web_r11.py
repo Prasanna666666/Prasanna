@@ -327,3 +327,15 @@ def test_a_bulk_preview_escapes_record_text_and_says_when_nothing_changes():
     assert "&lt;b&gt;x&lt;/b&gt;" in html and "&lt;i&gt;b&lt;/i&gt;" in html and "<b>x</b>" not in html
     empty = _bulk_reply({**reply, "count": 0, "items": []})
     assert "No record would change." in empty
+
+
+def test_settings_backup_card_never_presents_an_integrity_check_as_a_restore_test():
+    import atlas_setup_web
+
+    made = "2026-11-23T02:00:00+00:00"
+    only = atlas_setup_web._backup_card({"recovery": "integrity_only", "latest_verified_at": made})
+    assert "checked for damage only" in only and "not been proven restorable" in only and "restore verified" not in only
+    proven = atlas_setup_web._backup_card({"recovery": "restore_verified", "latest_verified_at": made, "restore_verified_at": "2026-11-24T02:00:00+00:00"})
+    assert "restore verified" in proven and "2026-11-24" in proven and "damage only" not in proven
+    assert "no verified backup" in atlas_setup_web._backup_card({"recovery": "none"})
+    assert "unavailable" in atlas_setup_web._backup_card(None)

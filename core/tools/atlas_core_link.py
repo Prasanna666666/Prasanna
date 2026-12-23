@@ -27,6 +27,7 @@ FETCH_PATHS = frozenset(
         "/v1/health/summary",
         "/v1/finance/summary",
         "/v1/consent",
+        "/v1/backup",  # UC-L15: the backup status, read only
         "/v1/photos/timeline",
         "/v1/settings/public-research",
         "/v1/occasions",

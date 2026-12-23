@@ -56,7 +56,23 @@ def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str
     return True, "Saved. The website and the chat now use these folders."
 
 
-def settings_page(site: Any, notice: str = "", internet: bool | None = None) -> bytes:
+def _backup_card(backup: dict[str, Any] | None) -> str:
+    """UC-L15: an integrity check is not a restore test, so the two are never shown as the same thing."""
+    if backup is None or backup.get("recovery") not in ("none", "integrity_only", "restore_verified"):
+        return "<p class='muted'>Backup status is unavailable: the Core is not connected or keeps no backups.</p>"
+    made = _e(str(backup.get("latest_verified_at") or ""))
+    if backup["recovery"] == "restore_verified":
+        return f"<p>Latest backup ({made}): <strong>restore verified</strong> on {_e(str(backup.get('restore_verified_at') or ''))}.</p>"
+    if backup["recovery"] == "integrity_only":
+        return (
+            f"<p>Latest backup ({made}): <strong>checked for damage only</strong>. It has not been proven restorable.</p>"
+            "<p class='muted'>To prove it, run the restore drill with your recovery phrase: "
+            "<code>python3 -m atlas_core.maintenance drill &lt;backup folder&gt; &lt;data folder&gt;</code></p>"
+        )
+    return "<p>There is <strong>no verified backup</strong> yet.</p>"
+
+
+def settings_page(site: Any, notice: str = "", internet: bool | None = None, backup: dict[str, Any] | None = None) -> bytes:
     """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     photos_value = "" if site.photos == site.docs else _e(site.photos)
@@ -91,6 +107,7 @@ def settings_page(site: Any, notice: str = "", internet: bool | None = None) -> 
         "<p><label>Document file <input type='file' name='file' accept='.txt,.md,.pdf,.docx' required></label></p>"
         "<p><button class='btn' type='submit'>Add to documents</button></p></form></section>"
         f"<section class='card'><h2>Internet</h2>{internet_card}</section>"
+        f"<section class='card'><h2>Backups</h2>{_backup_card(backup)}</section>"
         "<section class='card'><h2>Privacy and sources</h2>"
         "<p class='muted'>See what Atlas may read and turn sources on or off.</p>"
         "<p><a class='btn ghost' href='/consent'>Open privacy and sources</a></p></section>"

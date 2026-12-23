@@ -1075,3 +1075,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Tests: test_r20_review_link.py (1 new), library, search and contract tests: 285 passed.
 - DOC-04 filename on model-backed citations is NOT done: it needs a change to the contract guard's allowlist, which was not approved. Still open.
 - test_source_coverage_matrix.py expected whitespace-collapsed excerpts; it now expects the literal passage (stricter), matching the approved behaviour.
+
+## UC-L15 integrity-only and restore-verified are shown separately (23 Dec 2026)
+- BackupStatus (1.1) gained `recovery` (none, integrity_only, restore_verified) and `restore_verified_at`. restore_verified needs a restore drill within 90 days of the same newest backup (matched by manifest digest); a drill needs the recovery phrase. Settings shows one Backups card; no redesign.
+- Not claimed: a restore on real hardware.
+- Tests: 1 new in test_backup_schedule.py, 1 new in test_web_r11.py; web, backup and maintenance tests 219 passed, 1 skipped, 4 xfailed.

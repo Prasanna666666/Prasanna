@@ -640,3 +640,21 @@ def test_manual_backup_withdrawn_after_publish_never_prunes_the_older_verified_c
     folders = backups_in(dest)
     assert len(folders) == 2 and folders[0] == previous[0]
     assert all(verify(dest / folder).ok for folder in folders)
+
+
+def test_a_backup_is_integrity_only_until_a_restore_drill_proves_that_same_backup(setup, tmp_path):
+    data, dest, clock, engine = setup
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest)})
+    assert checked(s.status())["recovery"] == "none"
+    status = checked(s.backup_now())
+    assert status["recovery"] == "integrity_only" and status["restore_verified_at"] is None
+    assert backup.run_restore_drill(dest / backups_in(dest)[-1], PASS, tmp_path / "scratch", data, clock).ok
+    status = checked(s.status())
+    assert status["recovery"] == "restore_verified" and status["restore_verified_at"] == clock.now.isoformat()
+    clock.now += timedelta(minutes=1)
+    status = checked(s.backup_now())  # a newer backup the drill did not restore
+    assert status["recovery"] == "integrity_only" and status["restore_verified_at"] is None
+    assert backup.run_restore_drill(dest / backups_in(dest)[-1], PASS, tmp_path / "scratch2", data, clock).ok
+    clock.now += timedelta(days=91)  # an old drill no longer counts
+    assert checked(s.status())["recovery"] == "integrity_only"

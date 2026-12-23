@@ -2011,6 +2011,25 @@
         "memory_destination_stamp": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "recovery": {
+          "enum": [
+            "none",
+            "integrity_only",
+            "restore_verified"
+          ],
+          "description": "UC-L15: whether the newest backup is only integrity-checked or also proven by a restore drill"
+        },
+        "restore_verified_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "description": "The owner's backups: the destination folder they chose and whether it can be used now, the daily hour (local time; null: no schedule), how many verified backups are kept, how many are, when the newest was made, and the code of the last backup or verification. A refused destination carries its code and changes nothing. Owner client only; present only when the Core has a backup engine."

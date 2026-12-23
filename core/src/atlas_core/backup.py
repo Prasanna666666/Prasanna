@@ -899,6 +899,16 @@ def _write_device_history_anchor(target: Path, made: _OwnedNodes, installed: Map
         made[marker] = _OwnedNode(_node_identity(info), _file_revision(os.fstat(stream.fileno())))
 
 
+def _digest_of(manifest: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def manifest_digest(folder: Path) -> str | None:
+    """The digest a restore drill records for this backup, or None when its manifest cannot be read."""
+    manifest = _load_manifest(folder)
+    return None if manifest is None else _digest_of(manifest)
+
+
 def _restore_into(
     folder: Path,
     target: Path,
@@ -910,7 +920,7 @@ def _restore_into(
 ) -> RestoreReport:
     made: _OwnedNodes = {}
     root = _node_identity(target.lstat())
-    digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    digest = _digest_of(manifest)
     report = RestoreReport(target, manifest_sha256=digest)
     try:
         _copy_state(folder, target, manifest, made, report, reenrol_owner=reenrol_owner)
@@ -979,17 +989,24 @@ def _write_drill_marker(data_dir: Path, digest: str, at: datetime) -> None:
 
 def drill_passed(data_dir: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> bool:
     """True if a restore drill succeeded within the last 90 days. A missing, unreadable or old marker is False."""
+    return drill_proof(data_dir, clock) is not None
+
+
+def drill_proof(data_dir: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> tuple[str, datetime] | None:
+    """Which backup (its manifest digest) the last restore drill proved, and when; None if that is missing, unreadable or over 90 days old."""
     try:
         path = data_dir / DRILL_FILE
         with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK), "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return False
+                return None
             marker = json.loads(handle.read(4096))
         at, digest, now = datetime.fromisoformat(marker["at"]), marker["manifest_sha256"], clock()
         if at.utcoffset() is None or now.utcoffset() is None:
-            return False  # a drill time must be timezone-aware
+            return None  # a drill time must be timezone-aware
         if not isinstance(digest, str) or len(digest) != SHA256_HEX_LENGTH or any(c not in "0123456789abcdef" for c in digest):
-            return False
-        return timedelta(0) <= now - at <= timedelta(days=DRILL_VALID_DAYS)  # never in the future, never older than the window
+            return None
+        if not timedelta(0) <= now - at <= timedelta(days=DRILL_VALID_DAYS):  # never in the future, never older than the window
+            return None
+        return digest, at
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
+        return None

@@ -398,7 +398,8 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
-        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet))
+        backup = link.fetch("/v1/backup") if link is not None else None
+        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup))
 
     def _consent_page(self, query: dict) -> None:
         link = self.site.core_link
