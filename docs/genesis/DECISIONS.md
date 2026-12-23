@@ -1038,3 +1038,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - A saved answer renders its own `coverage` (sources not fully read, with counts) beside its missing-sources list. The coverage comes from the answer record, not a later live index snapshot. The no-model search-only path is still a live search and is unchanged.
 - Row status is not changed by this entry; the owner-facing proof awaits reviewer verification.
 - Tests: test_r20_review_link.py: 12 passed (1 new); chat and ask tests: 57 passed, 1 xfailed.
+
+## Document quotes keep their line breaks; file name on Ask citations is blocked (23 Dec 2026, DOC-04)
+- Citation quotes in the Ask answer render with preserved line breaks and spacing (pre-wrap). The quote is already checked as an exact substring of the stored text.
+- BLOCKED, not built: the file name on an Ask document citation. The 1.1 citation schema is closed, and the contract guard `test_no_new_field_of_the_1_1_contract_can_carry_free_text` forbids a new free-text field in 1.1. A file name is free text. The guard is not weakened here. Needs an owner decision: allow a named, optional document file name on 1.1 Citation (with a guard exception), or show the file name another way.
+- Tests: test_r20_review_link.py: 13 passed (1 new); contract tests 244 passed across contract and chat files.

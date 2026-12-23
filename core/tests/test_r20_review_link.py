@@ -132,3 +132,11 @@ def test_an_answer_shows_the_coverage_it_was_made_under_not_a_later_index():
     html = chat._finished(Link(), "t1", {"objective": "x"})
     assert "photos: not finished (2 of 5 checked)" in html
     assert "documents: not" not in html  # a complete source is not listed as a limit
+
+
+def test_a_citation_quote_keeps_its_line_breaks_and_spacing():
+    quote = "Line one\n  indented   line two"
+    html = chat._citations({"citations": [{"quote": quote, "evidence": {"source_type": "documents", "locator": {"kind": "block", "block": 2}}}]})
+    assert "white-space: pre-wrap" in html
+    assert "Line one\n  indented   line two" in html  # verbatim, not collapsed to one line
+    assert "block 2" in html

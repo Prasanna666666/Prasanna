@@ -91,7 +91,7 @@ def _citations(answer: dict[str, Any]) -> str:
     if not items:
         return ""
     rows = "".join(
-        f"<li>{_e(item.get('quote') or '')}<small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}</small></li>"
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}</small></li>"  # DOC-04: the quote keeps its line breaks and spacing
         for item in items
         if isinstance(item, dict)
     )
