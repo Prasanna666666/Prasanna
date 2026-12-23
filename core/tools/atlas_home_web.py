@@ -81,7 +81,7 @@ def home_page(
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
         f"{tools}"
-        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/calendar'>Calendar</a></div>"
+        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a></div>"
         "</section></div>"
     )
     html = (

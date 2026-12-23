@@ -50,6 +50,7 @@ NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
         "/v1/travel/compare",
+        "/v1/goals/preview",  # UC-004: the read-only goal plan over the permitted sources
         "/v1/memory/search",  # UC-006 / UC-007: the owner's own saved facts, read, remember, correct and open the source
         "/v1/memory/remember",
         "/v1/memory/correct",
@@ -92,6 +93,8 @@ POST_PATHS = frozenset(
         "/v1/actions/bulk/undo",  # UC-035: undo one bulk change
     }
 )
+PLAN_PREVIEW, PLAN_RUN = "/v1/actions/plan/preview", "/v1/actions/plan/run"  # UC-030
+PLAN_ACTIONS = frozenset({"calendar.create", "notes.create"})  # UC-030: the only planned steps the website may send (local, reversible)
 TASK_CANCEL = re.compile(r"/v1/tasks/[A-Za-z0-9_-]{8,64}/cancel")  # UC-009: chat Stop asks the Core to stop one task
 CALENDAR_ACTIONS = frozenset({"calendar.create"})  # CAL-01: the only calendar change the website may run (local, reversible, no prompt)
 RECEIPT_CURSOR = re.compile(r"(?:0|[1-9][0-9]{0,8}):[a-f0-9]{20}")  # the Core's receipt-page cursor, as the Core issues it
@@ -201,6 +204,17 @@ class CoreLink:
         body = {"action": name, "payload": dict(payload), "idempotency_key": secrets.token_urlsafe(24)}
         try:
             value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def plan(self, steps: list[dict[str, Any]], plan_id: str | None = None) -> dict[str, Any] | None:
+        """UC-030: preview the steps (no plan_id) or run exactly the previewed steps. Only PLAN_ACTIONS steps are ever sent; the Core checks the rest."""
+        if not steps or any(step.get("action") not in PLAN_ACTIONS for step in steps):
+            return None
+        path, body = (PLAN_PREVIEW, {"steps": steps}) if plan_id is None else (PLAN_RUN, {"steps": steps, "plan_id": plan_id})
+        try:
+            value = self._client.post_json(path, body)
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

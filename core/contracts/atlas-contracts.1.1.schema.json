@@ -7605,6 +7605,114 @@
             "outcome_needed"
           ],
           "description": "UC-004: the one essential question when the goal is too vague to plan; the owner's client shows its catalogue text. Present only with status needs_clarification."
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task_id",
+              "role",
+              "state",
+              "owner",
+              "objective",
+              "sources",
+              "tools",
+              "budget_seconds",
+              "max_retries",
+              "deadline",
+              "expected_output",
+              "evidence",
+              "termination"
+            ],
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,39}$"
+              },
+              "role": {
+                "enum": [
+                  "planner",
+                  "reader",
+                  "research-verifier"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "expired",
+                  "skipped"
+                ]
+              },
+              "owner": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,120}$"
+              },
+              "objective": {
+                "enum": [
+                  "owner_goal",
+                  "Find supporting records",
+                  "Compare checked local evidence"
+                ],
+                "description": "owner_goal means the goal text the owner sent in this request; it is not repeated."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 5,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/SourceType"
+                }
+              },
+              "tools": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_.-]{0,39}$"
+                }
+              },
+              "budget_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 60
+              },
+              "max_retries": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "deadline": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expected_output": {
+                "enum": [
+                  "checklist",
+                  "source_results",
+                  "conflict_report"
+                ]
+              },
+              "evidence": {
+                "enum": [
+                  "fixed_template",
+                  "current_refs"
+                ]
+              },
+              "termination": {
+                "enum": [
+                  "result_cancel_or_deadline"
+                ]
+              }
+            }
+          },
+          "description": "The task contracts that were actually dispatched for this preview, with their terms. No source text is included."
         }
       },
       "required": [

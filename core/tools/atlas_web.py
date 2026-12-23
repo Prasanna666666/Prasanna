@@ -38,6 +38,7 @@ import atlas_chat_web as chat_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
+import atlas_goal_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
 import atlas_local_records  # noqa: E402
@@ -500,6 +501,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         return self._send(200, atlas_memory_web.handle(path, form, self._core_poster(), self._fetch()))
 
+    def _goal_post(self, path: str) -> None:
+        try:
+            form = read_form(self, atlas_goal_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        return self._send(200, atlas_goal_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link))
+
     def _consent_post(self) -> None:
         try:
             form = read_form(self)
@@ -597,6 +605,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_source_web.page(self.site.core_link, task_id, int(number)))
         if parts.path == "/memory":
             return self._send(200, atlas_memory_web.page(self._core_poster(), self._fetch()))
+        if parts.path == "/goal":
+            return self._send(200, atlas_goal_web.page(self.site.core_link))
         if self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
@@ -643,6 +653,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, body)
         if parts.path in atlas_memory_web.PATHS:
             return self._memory_post(parts.path)
+        if parts.path in atlas_goal_web.POST_PATHS:
+            return self._goal_post(parts.path)
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":

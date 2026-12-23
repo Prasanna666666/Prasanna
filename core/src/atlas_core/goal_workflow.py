@@ -219,7 +219,34 @@ def prepare_goal(  # noqa: PLR0913 - explicit caller identity, clock and distinc
         executors,
         RunOptions(total_seconds=12, workers=4, clock=clock, cancelled=lambda: not still_owner(), require_terms=True, context_output_check=verify_output),
     )
-    return _goal_report(report, permitted, kind, verify)
+    return {**_goal_report(report, permitted, kind, verify), "tasks": _dispatched(plan, report)}
+
+
+def _dispatched(plan: list[TaskContract], report: RunReport) -> list[dict[str, Any]]:
+    """PRD 4.7: the terms of every task that was actually started, read from its contract. The goal text itself is not repeated."""
+    rows = []
+    for contract in plan:
+        terms, task = contract.terms, report.tasks[contract.task_id]
+        if terms is None or task.attempts == 0:
+            continue
+        rows.append(
+            {
+                "task_id": contract.task_id,
+                "role": contract.role,
+                "state": task.state,
+                "owner": terms.owner,
+                "objective": "owner_goal" if contract.task_type == "plan" else contract.objective,
+                "sources": sorted(contract.sources),
+                "tools": sorted(contract.tools),
+                "budget_seconds": contract.seconds,
+                "max_retries": terms.max_retries,
+                "deadline": terms.deadline.isoformat(),
+                "expected_output": terms.expected_output,
+                "evidence": terms.evidence,
+                "termination": terms.termination,
+            }
+        )
+    return rows
 
 
 def _goal_report(report: RunReport, permitted: list[str], kind: str, verify: bool) -> dict[str, Any]:
