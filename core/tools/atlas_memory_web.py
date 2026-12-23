@@ -7,6 +7,7 @@ Search words and facts travel in POST bodies, never in the address bar.
 from __future__ import annotations
 
 import html
+import re
 from typing import Any
 
 from atlas_shell import close_shell, open_shell
@@ -87,7 +88,7 @@ def page(post: Any, *, query: str = "", notice: str = "", preview: dict[str, Any
         f"<input name='query' size='40' value='{_e(query)}'></label> <button class='btn ghost' type='submit'>Search</button></p></form>"
         f"{facts}"
         "<form method='post' action='/memory/remember' class='card'><h2>Remember a fact</h2>"
-        "<p><label>Topic (optional)<br><input name='topic' size='40' maxlength='120'></label></p>"
+        "<p><label>Topic (a few words your questions will use)<br><input name='topic' size='40' maxlength='120' required></label></p>"
         "<p><label>Fact<br><input name='text' size='60' maxlength='2000' required></label></p>"
         "<p><button class='btn' type='submit'>Remember</button></p></form>"
     )
@@ -121,19 +122,38 @@ def handle(path: str, form: dict[str, str], post: Any) -> bytes:
     return page(post, preview=preview, notice="" if preview else "The source could not be shown: it changed or is no longer allowed.")
 
 
-def saved_facts(link: Any, task_id: str) -> str:
+def _words(text: object) -> set[str]:
+    return set(re.findall(r"\w+(?:[:.,/-]\w+)*", str(text).casefold()))
+
+
+def _fact(item: dict[str, Any], answer: str) -> str:
+    """One saved fact beside an answer. A correction shows both values, and says so when the answer still states the old one."""
+    history = item.get("history") or []
+    if not history:
+        return f"<li>{_e(item.get('text'))} <span class='muted'>(saved fact, {_e(item.get('updated_at'))})</span></li>"
+    old = history[-1].get("text")
+    row = f"<li>Your correction: <strong>{_e(item.get('text'))}</strong> <span class='muted'>({_e(item.get('updated_at'))})</span><br>Earlier value: {_e(old)}"
+    if (_words(old) - _words(item.get("text"))) & _words(answer):
+        row += (
+            "<br><strong>Unresolved conflict:</strong> the answer above states the earlier value. Your source still says it; Atlas has not changed your source."
+        )
+    return row + "</li>"
+
+
+def _with_history(post: Any, item: dict[str, Any]) -> dict[str, Any]:
+    """The Core's preview never carries old values, so a corrected fact's history comes from the owner's own memory search."""
+    if (item.get("provenance") or {}).get("kind") != "owner_correction" or not item.get("topic"):
+        return item
+    found = post(SEARCH, {"query": item["topic"], "settings_page": True})
+    return next((full for full in (found or {}).get("items", []) if full.get("memory_id") == item.get("memory_id")), item)
+
+
+def saved_facts(link: Any, task_id: str, answer: str = "") -> str:
     """The owner's saved facts that bear on one question, shown beside its answer so a correction is never silently ignored."""
     post = getattr(link, "post", None)
     found = post(SEARCH, {"query": "", "current_only": True, "context_preview": True, "task_id": task_id}) if post is not None else None
     items = (found or {}).get("items") or []
     if not items:
         return ""
-    rows = "".join(
-        f"<li>{_e(item.get('text'))} <span class='muted'>({'your correction' if (item.get('provenance') or {}).get('kind') == 'owner_correction' else 'saved fact'}, "
-        f"{_e(item.get('updated_at'))})</span></li>"
-        for item in items[:5]
-    )
-    return (
-        f"<aside class='card'><p><strong>Your saved facts about this</strong></p><ul>{rows}</ul>"
-        "<p class='muted'>If the answer differs, your documents may still hold the older value. <a href='/memory'>Review or correct</a></p></aside>"
-    )
+    rows = "".join(_fact(_with_history(post, item), answer) for item in items[:5])
+    return f"<aside class='card'><p><strong>Your saved facts about this</strong></p><ul>{rows}</ul><p><a href='/memory'>Review or correct</a></p></aside>"

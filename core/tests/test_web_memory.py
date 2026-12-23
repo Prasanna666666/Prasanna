@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+import atlas_chat_web
 import atlas_core_link
 import atlas_memory_web
 from test_memory import MemoryWorld
@@ -60,7 +61,18 @@ def test_a_correction_on_the_page_keeps_history_and_is_shown_beside_a_later_ask(
         page = atlas_memory_web.handle("/memory/source", {"memory_id": saved["memory_id"], "version": "1"}, link.post).decode()
         assert "The source" in page and OLD[-4:] in page and "Atlas took this from one of your sources." in page and "Show the source" in page
         shown = atlas_memory_web.saved_facts(link, task["task_id"])
-        assert "Your saved facts about this" in shown and NEW in shown and OLD not in shown and "your correction" in shown
+        assert "Your saved facts about this" in shown and "Your correction" in shown and NEW in shown and "Earlier value: " + OLD in shown
+        assert "Unresolved conflict" not in shown  # no answer text given
+        answer = link.task(task["task_id"], "answer")["answer"]
+        assert "Unresolved conflict" in atlas_memory_web.saved_facts(link, task["task_id"], answer)
+        import atlas_source_web
+
+        detail = atlas_source_web.page(link, task["task_id"], 0).decode()
+        assert "garage.txt" in detail and str(world.docs) not in detail and "Location:" in detail and "Version:" in detail and "Why:" in detail
+        assert "Exact passage" in detail and OLD[-4:] in detail
+        assert "cannot be shown" in atlas_source_web.page(link, task["task_id"], 7).decode()
+        assert "/source?task=" + task["task_id"] + "&amp;n=0" in atlas_chat_web.block(link, task["task_id"], page="/home")
+        assert atlas_chat_web._connected(link) == ["documents"]
     finally:
         world.close()
 

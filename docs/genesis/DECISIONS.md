@@ -1086,3 +1086,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - A finished Ask answer shows the owner's saved facts that bear on the question, so a correction that disagrees with a document is disclosed. The Core returns these for published answers only; search-only results do not show them.
 - Deleting and expiring memories are not on the page (deletion needs the approval flow). UC-028 is not claimed by this change.
 - Tests: test_web_memory.py (3, over a real Core with a scripted model).
+
+## R36: saved corrections on a normal Ask, and Why / show source (23 Dec 2026, UC-006, UC-007, DOC-04)
+- The Home Ask now requests only the sources the owner has connected (from consent state). The Core's permission checks are unchanged; the earlier all-sources request hid saved facts when any source was not connected.
+- The saved-fact card shows the correction and the earlier value, and says "Unresolved conflict" when the answer states the earlier value. Atlas does not change the source.
+- Each citation has "Why / show source": file name, location, version, date, reason and the exact passage. The file name comes from the existing owner-only reveal-file route; the folder path is not shown. No contract or guard change.
+- The Memory page now requires a topic, so a saved fact can match later questions.
+- Not covered: search-only results do not show saved facts; the Home Remember form does not create a source-backed fact from a citation.
+- Tests: test_web_memory.py; web and chat tests 117 passed, 1 skipped, 4 xfailed.

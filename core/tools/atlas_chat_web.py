@@ -11,6 +11,8 @@ from typing import Any
 from urllib.parse import quote, quote_plus
 
 import atlas_memory_web
+from atlas_consent_web import active_sources
+from atlas_core_link import CONSENT_PATH
 
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
@@ -51,12 +53,19 @@ def length_notice(question: str) -> str | None:
     return f"Your question is {count} characters. The limit is {QUESTION_LIMIT}. Nothing was sent: shorten it and ask again."
 
 
+def _connected(link: Any) -> list[str]:
+    """The sources the owner has connected. Asking only these keeps their saved facts usable; the Core still checks every permission."""
+    fetch = getattr(link, "fetch", None)
+    allowed = active_sources(fetch(CONSENT_PATH)) if fetch is not None else set()
+    return [source for source in SOURCES if source in allowed] or SOURCES
+
+
 def start(link: Any, question: str) -> str | None:
     """Submit the question as a task. Returns the task id, or None when the question is empty or too long, or the Core refused or did not answer."""
     text = question.strip()
     if not text or length_notice(text):
         return None
-    body = {"objective": text, "source_scope": SOURCES, "budget": {"max_seconds": 120, "max_retries": 1}, "idempotency_key": uuid.uuid4().hex}
+    body = {"objective": text, "source_scope": _connected(link), "budget": {"max_seconds": 120, "max_retries": 1}, "idempotency_key": uuid.uuid4().hex}
     reply = link.post("/v1/tasks", body) if link is not None else None
     return str(reply["task_id"]) if reply and reply.get("task_id") else None
 
@@ -88,13 +97,13 @@ def _review_link(item: dict[str, Any]) -> str:
     return f" · <a href='/attachments/review?q={quote_plus(words)}'>Review this page</a>"
 
 
-def _citations(answer: dict[str, Any]) -> str:
+def _citations(answer: dict[str, Any], task_id: str = "") -> str:
     items = answer.get("citations") or []
     if not items:
         return ""
     rows = "".join(
-        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}</small></li>"  # DOC-04: the quote keeps its line breaks and spacing
-        for item in items
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}<br><a href='/source?task={_e(task_id)}&amp;n={index}'>Why / show source</a></small></li>"  # DOC-04: the quote keeps its line breaks and spacing
+        for index, item in enumerate(items)
         if isinstance(item, dict)
     )
     return f"<h2>Sources</h2><ol class='citations'>{rows}</ol>"
@@ -247,7 +256,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id)}{_missing(answer)}{_answer_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer, task_id)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id)

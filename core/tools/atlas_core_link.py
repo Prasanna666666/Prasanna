@@ -51,6 +51,7 @@ POST_PATHS = frozenset(
         "/v1/memory/remember",
         "/v1/memory/correct",
         "/v1/memory/source",
+        "/v1/evidence/reveal-file",  # DOC-04: the cited document's path; the website shows only its file name
         "/v1/index/run",
         "/v1/index/documents-folder",
         "/v1/settings/public-research",
@@ -116,6 +117,9 @@ def load_owner_key(path: Path) -> Ed25519PrivateKey:
     return Ed25519PrivateKey.from_private_bytes(seed)
 
 
+MAX_CITATION = 9999
+
+
 class CoreLink:
     """The three website calls. Each returns the Core's JSON object, or None when the Core cannot answer or refuses."""
 
@@ -128,6 +132,16 @@ class CoreLink:
             return None
         try:
             value = self._client.get(f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""))
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def citation(self, task_id: str, index: int) -> dict[str, Any] | None:
+        """UC-007: one cited passage of the owner's own finished answer. Signed GET only."""
+        if not TASK_ID.fullmatch(task_id) or not 0 <= index <= MAX_CITATION:
+            return None
+        try:
+            value = self._client.get(f"/v1/tasks/{task_id}/citations/{index}")
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

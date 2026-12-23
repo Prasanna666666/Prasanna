@@ -47,6 +47,7 @@ import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
 import atlas_occasions_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
+import atlas_source_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
@@ -560,6 +561,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, body, kind)
         if parts.path == "/consent":
             return self._consent_page(query)
+        if parts.path == "/source":
+            task_id, number = query.get("task", [""])[0], query.get("n", [""])[0]
+            if not (re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id) and re.fullmatch(r"[0-9]{1,4}", number)):
+                return self._send(404, b"Not found", "text/plain")
+            return self._send(200, atlas_source_web.page(self.site.core_link, task_id, int(number)))
         if parts.path == "/memory":
             return self._send(200, atlas_memory_web.page(self._core_poster()))
         if self._wired_get(parts.path, query):
