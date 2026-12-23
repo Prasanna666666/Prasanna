@@ -1018,3 +1018,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Uncited Ask answers link to review (23 Dec 2026, R23)
 - An answer with no citation (for example, no usable source) shows the review link with the question's words, because recognised text may be awaiting confirmation. Cited answers are unchanged. Reviewer R23 asked for this.
 - Tests: test_r20_review_link.py with chat and ask tests: 54 passed, 1 xfailed.
+
+## Ask can cite photos by file name (23 Dec 2026, PHO-02)
+- The photo index now answers a search: a photo whose file name or recorded details contain every word is one passage. Its text is the file name, date taken, kind and size, and it is cited whole (span only).
+- The store adapter takes a photo's citable text from the photo index, so a photo citation is checked like a document citation. An unknown photo is refused.
+- The old test that photo search returns nothing is replaced by one that checks a word matching no photo returns nothing.
+- Tests: test_pho02_ask_photos.py (3), test_photo_index.py, test_unified_search.py, test_r20_review_link.py: 40 passed.

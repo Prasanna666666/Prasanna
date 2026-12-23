@@ -77,10 +77,10 @@ def test_without_a_current_grant_nothing_is_read(tmp_path, folder):
     idx.close()
 
 
-def test_search_and_watching_are_not_part_of_this_index(tmp_path, folder):
+def test_a_word_no_photo_has_finds_nothing_and_watching_is_not_part_of_this_index(tmp_path, folder):
     idx = index(tmp_path, folder)
-    idx.run()
-    assert idx.search("photos", "a") == [] and idx.fingerprints() is None
+    idx.run()  # PHO-02: photo search now answers from file names; a word that matches no photo still returns nothing
+    assert idx.search("photos", "zzz-no-such-photo") == [] and idx.fingerprints() is None
     idx.close()
 
 

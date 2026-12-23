@@ -235,7 +235,9 @@ class _Sources:
 
     def get(self, source_id: str) -> StoredSource | None:
         for index in self._indexes.values():
-            found = index.get(source_id)
+            found = (
+                index.stored_source(source_id) if hasattr(index, "stored_source") else index.get(source_id)
+            )  # a photo's citable text is its stored_source (PHO-02)
             if found is not None:
                 return found
         return None

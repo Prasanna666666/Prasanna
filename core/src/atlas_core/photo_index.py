@@ -20,6 +20,7 @@ from typing import Any
 
 from kit.db import connect
 
+from .evidence import StoredSource, sha256_text
 from .photo_folder import MAX_FILES, file_details, read_entries
 from .records import Record, RecordError
 
@@ -35,6 +36,12 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
+
+
+def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int) -> str:
+    """The one text a photo is answered and cited from: its file name, when it was taken, its kind and its size."""
+    when = taken or "date not known"
+    return f"Photo {file_name}. Taken {when}. Kind {kind}. Size {size_bytes} bytes."
 
 
 @dataclass(frozen=True)
@@ -276,8 +283,35 @@ class PhotoIndex:
         return found
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
-        """Photo content search is not part of this index: nothing is returned."""
-        return []
+        """UC-L24 / PHO-02 for Ask: a photo whose file name or recorded details contain every word is one passage, its text the photo's
+        name, date, kind and size. The citation is the whole text (span only), checked against the same stored text by `stored_source`."""
+        words = [word for word in query.lower().split() if word]
+        if source_type != self.source_type or not words:
+            return []
+        return [
+            {
+                "evidence": {
+                    "source_id": row["source_id"],
+                    "source_type": self.source_type,
+                    "version_sha256": sha256_text(text),
+                    "locator": {"kind": "span_only"},
+                    "span": {"start": 0, "end": len(text)},
+                },
+                "text": text,
+            }
+            for row in self.find(words=words)
+            for text in (_photo_text(row["file_name"], row["taken"], row["kind"], row["size_bytes"]),)
+        ]
+
+    def stored_source(self, source_id: str) -> StoredSource | None:
+        """The stored text a photo citation is checked against: the same text `search` returns for that photo, or None if it is not indexed."""
+        with self._lock:
+            row = self._conn.execute("SELECT id, kind, COALESCE(captured, taken), size_bytes, details FROM photos WHERE id=?", (source_id,)).fetchone()
+        if row is None:
+            return None
+        name = json.loads(row[4]).get("file_name", "")
+        text = _photo_text(name, row[2], row[1], row[3] or 0)
+        return StoredSource(source_id, self.source_type, text, title=name)
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
         """Watching for changes is not used for photos: the index is rebuilt by run."""
