@@ -44,6 +44,7 @@ import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
+import atlas_memory_web  # noqa: E402
 import atlas_occasions_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
@@ -460,6 +461,17 @@ class Handler(BaseHTTPRequestHandler):
         text = "Indexing started. New and changed files appear as it runs." if reply is not None else "The Core did not start indexing."
         self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
 
+    def _core_poster(self):
+        link = self.site.core_link
+        return link.post if link is not None else None
+
+    def _memory_post(self, path: str) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        return self._send(200, atlas_memory_web.handle(path, form, self._core_poster()))
+
     def _consent_post(self) -> None:
         try:
             form = read_form(self)
@@ -548,6 +560,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, body, kind)
         if parts.path == "/consent":
             return self._consent_page(query)
+        if parts.path == "/memory":
+            return self._send(200, atlas_memory_web.page(self._core_poster()))
         if self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
@@ -592,6 +606,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, atlas_occasions_web.too_large_page(self.site.core_post, self.site.core_fetch), "text/html; charset=utf-8")
             status, body = atlas_occasions_web.handle(parts.path, form, self.site.core_post, self.site.core_fetch)
             return self._send(status, body)
+        if parts.path in ("/memory/search", "/memory/remember", "/memory/correct", "/memory/source"):
+            return self._memory_post(parts.path)
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":

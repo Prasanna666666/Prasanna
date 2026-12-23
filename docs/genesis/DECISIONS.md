@@ -1080,3 +1080,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - BackupStatus (1.1) gained `recovery` (none, integrity_only, restore_verified) and `restore_verified_at`. restore_verified needs a restore drill within 90 days of the same newest backup (matched by manifest digest); a drill needs the recovery phrase. Settings shows one Backups card; no redesign.
 - Not claimed: a restore on real hardware.
 - Tests: 1 new in test_backup_schedule.py, 1 new in test_web_r11.py; web, backup and maintenance tests 219 passed, 1 skipped, 4 xfailed.
+
+## Website Memory page (23 Dec 2026, UC-006, UC-007)
+- The website had no memory screen. Added /memory (linked from Settings, no redesign): search, remember, correct with retained history, why-believed line (origin, source, location, times, version, confidence) and Show the source. It uses only the Core's owner-only memory routes; search words and facts travel in POST bodies.
+- A finished Ask answer shows the owner's saved facts that bear on the question, so a correction that disagrees with a document is disclosed. The Core returns these for published answers only; search-only results do not show them.
+- Deleting and expiring memories are not on the page (deletion needs the approval flow). UC-028 is not claimed by this change.
+- Tests: test_web_memory.py (3, over a real Core with a scripted model).

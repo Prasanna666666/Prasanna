@@ -10,6 +10,8 @@ import uuid
 from typing import Any
 from urllib.parse import quote, quote_plus
 
+import atlas_memory_web
+
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
 
@@ -245,10 +247,10 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{_answer_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id)}{_missing(answer)}{_answer_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
-        return _found(found)
+        return _found(found) + atlas_memory_web.saved_facts(link, task_id)
     if found and found.get("state") in ("no_results", "partial_no_results"):
         return f"<p role='status'>No matches in your sources.</p>{_coverage(found)}{_unconfirmed_link(record)}"
     return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"

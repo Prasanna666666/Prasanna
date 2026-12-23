@@ -47,6 +47,10 @@ NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
         "/v1/travel/compare",
+        "/v1/memory/search",  # UC-006 / UC-007: the owner's own saved facts, read, remember, correct and open the source
+        "/v1/memory/remember",
+        "/v1/memory/correct",
+        "/v1/memory/source",
         "/v1/index/run",
         "/v1/index/documents-folder",
         "/v1/settings/public-research",

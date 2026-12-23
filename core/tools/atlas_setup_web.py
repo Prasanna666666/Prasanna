@@ -111,6 +111,8 @@ def settings_page(site: Any, notice: str = "", internet: bool | None = None, bac
         "<section class='card'><h2>Privacy and sources</h2>"
         "<p class='muted'>See what Atlas may read and turn sources on or off.</p>"
         "<p><a class='btn ghost' href='/consent'>Open privacy and sources</a></p></section>"
+        "<section class='card'><h2>Memory</h2><p class='muted'>See what Atlas remembers, why, and correct it.</p>"
+        "<p><a class='btn ghost' href='/memory'>Open memory</a></p></section>"
     )
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
