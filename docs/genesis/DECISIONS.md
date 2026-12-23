@@ -874,3 +874,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Decision:** the snapshot uses SQLite's online backup API into a keyed copy (kit.db.connect with the finance-records key), and verifies it by per-table row counts instead of a byte hash. Reason: a raw file copy cannot see WAL data; a backup taken through SQLite does. The snapshot stays encrypted; a keyed-versus-plain mismatch fails closed.
 - **Limit:** a writer running during the import is not excluded by this code (as before). The vault import path reads the finance key but has no dedicated test yet.
 - **Tests:** test_migration_snapshot_wal.py (new, failed before the fix); test_maintenance.py updated to expect the online-backup copy; related set (migration, backup, store isolation, snapshot): 260 passed.
+
+## CI security failure on 4c67cd25 (23 Dec 2026): B608 at the snapshot row count
+- **Finding:** the security job (bandit) failed on maintenance.py:530, a SQL string built from a table name.
+- **Decision:** table names are validated against a plain identifier pattern before the count query, a failure refuses the snapshot (backup_failed), and the query carries a justified `# nosec B608` in the repo's existing style. Reason: the name comes from sqlite_master, and the check makes that explicit rather than suppressing without a reason.
+- **Tests:** bandit on src and kit/src: clean after the fix; migration, maintenance and store-isolation tests: 139 passed.

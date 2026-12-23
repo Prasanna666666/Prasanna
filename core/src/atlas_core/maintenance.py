@@ -523,11 +523,19 @@ def _open_finance_copy(path: Path, key: str | None) -> sqlite3.Connection:
     return connect(path, key)
 
 
+_TABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 def _finance_table_rows(path: Path, key: str | None) -> dict[str, int]:
     conn = _open_finance_copy(path, key)
     try:
         names = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-        return {name: conn.execute('SELECT count(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0] for name in names}
+        counts: dict[str, int] = {}
+        for name in names:
+            if _TABLE_NAME.fullmatch(name) is None:  # defence in depth: only plain identifiers reach the query
+                raise MigrationError("backup_failed")
+            counts[name] = conn.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]  # nosec B608 - table name is validated against a plain identifier pattern from sqlite_master
+        return counts
     finally:
         conn.close()
 
