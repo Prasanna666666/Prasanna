@@ -25,11 +25,13 @@ class Hit:
 
 @dataclass
 class Result:
-    state: str  # "results" | "no_results" | "partial" | "refused"
+    state: str  # "results" | "no_results" | "partial" | "partial_no_results" | "refused"
     hits: list[Hit] = field(default_factory=list)
     reason: str = ""  # why a search was refused (shown to the owner)
     unreadable: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    read: int = 0  # files searched in full; unreadable, partly readable and over-limit files are never counted here
+    notice: str = ""  # shown to the owner: which files were not read and why
 
 
 def _files(folder: Path) -> list[Path]:
@@ -132,11 +134,28 @@ def search(folder: Path, query: str) -> Result:
         units, complete = read
         if not complete:  # some pages have no text layer: the file is searched as far as it can be, and the search says so
             result.unreadable.append(rel)
+        else:
+            result.read += 1
         for number, line, kind in units:
             if test(line):
                 result.hits.append(Hit(rel, number, line, kind))
-    if result.hits:
-        result.state = "results"
+    return _finish(result)
+
+
+def _finish(result: Result) -> Result:
+    """Set the state: a search that left files unread is never reported as a complete search."""
     if result.unreadable or result.skipped:
-        result.state = "partial" if result.hits else "no_results"
+        result.state = "partial" if result.hits else "partial_no_results"
+        result.notice = _notice(result.skipped, result.unreadable)
+    elif result.hits:
+        result.state = "results"
     return result
+
+
+def _notice(skipped: list[str], unreadable: list[str]) -> str:
+    parts = []
+    if skipped:
+        parts.append(f"{len(skipped)} file(s) over the size limit were not searched: {', '.join(skipped)}.")
+    if unreadable:
+        parts.append(f"{len(unreadable)} file(s) could not be read and were not searched: {', '.join(unreadable)}.")
+    return " ".join(parts)

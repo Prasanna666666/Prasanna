@@ -965,3 +965,12 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **UC-024 held repair:** POST /v1/occasions/held/repair is owner-only and 1.1-only. Request has an optional `yearly` (default true) so a one-off held record keeps its kind; the reviewer may want that field dropped if the spec is strict. The service port now offers repair_held over occasions.repair_held.
 - **UC-L05 (open):** the OCR draft helpers have no Core store and no route. A Core route to list and review drafts is needed before the website can offer the review.
 - **Tests:** full core suite 4844 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.
+
+## Batch 16 (23 Dec 2026): owner-directed speed, safest options taken
+- **Full excerpt in library reply:** kept out. The contract guard allows free text only in PassageText and the 1.0 answer; the full passage needs an owner decision on the contract. Excerpt flag stays.
+- **Coverage unsupported reason (UC-L04):** kept the exact-key coverage specs; the reason is reported through the reasons path, not a new coverage key. The new test stays an expected failure until the owner decides.
+- **UC-006/UC-007:** not reproduced through the store or Ask read path; two regression tests added. Open point for the owner: a correction drops the fact's source binding, so its source-priority hint is lost.
+- **DOC-03 (edit searchable at once):** a search-time re-read was tried and reverted. It changed document and evaluation results (five tests). The freshness test is an expected failure until a design keeps those green. PRD-Q05 kept current behaviour: a search does not index new files.
+- **SRC-02 / unreadable and oversized files:** search returns partial_no_results with a reason for each skipped file; the chat page already handles that state.
+- **UC-024:** Continue posts the approval grant, then retries the close; held repair has a page form. Both routes are in the link allow-list.
+- **UC-L05:** owner review page built (confirm or correct, in-memory per session, not encrypted at rest). It is not yet served by atlas_web.py and no ingestion feeds it.

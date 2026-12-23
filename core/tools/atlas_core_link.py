@@ -58,6 +58,8 @@ POST_PATHS = frozenset(
         "/v1/occasions/draft/open",
         "/v1/occasions/draft/discard",
         "/v1/occasions/held/discard",
+        "/v1/occasions/held/repair",  # UC-024: owner repairs a held occasion record in place
+        "/v1/actions/approve",  # UC-024: owner grants the approval a one-off close asked for, then the close is retried
         "/v1/occasions/draft/edit",
         "/v1/health/import-csv",  # HLT-02: owner CSV import
         "/v1/health/import/apple-export",  # HLT-02: owner Apple Health export import

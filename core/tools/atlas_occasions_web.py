@@ -30,10 +30,24 @@ DRAFT_OPEN_PATH = "/v1/occasions/draft/open"
 DRAFT_DISCARD_PATH = "/v1/occasions/draft/discard"
 HELD_DISCARD_PATH = "/v1/occasions/held/discard"
 DRAFT_EDIT_PATH = "/v1/occasions/draft/edit"
+REPAIR_PATH = "/v1/occasions/held/repair"
+APPROVE_PATH = "/v1/actions/approve"
 PREFERENCES_PATH = "/v1/occasions/preferences"
 READ_PATHS = frozenset({LIST_PATH, DRAFTS_PATH, PREFERENCES_PATH})
 POST_PATHS = frozenset(
-    {DATE_PATH, PREFERENCE_PATH, DONE_PATH, RESCHEDULE_PATH, DRAFT_PATH, DRAFT_OPEN_PATH, DRAFT_DISCARD_PATH, HELD_DISCARD_PATH, DRAFT_EDIT_PATH}
+    {
+        DATE_PATH,
+        PREFERENCE_PATH,
+        DONE_PATH,
+        RESCHEDULE_PATH,
+        DRAFT_PATH,
+        DRAFT_OPEN_PATH,
+        DRAFT_DISCARD_PATH,
+        HELD_DISCARD_PATH,
+        DRAFT_EDIT_PATH,
+        REPAIR_PATH,
+        APPROVE_PATH,
+    }
 )
 ROUTES = frozenset({"/occasions"})
 
@@ -98,6 +112,19 @@ def _preferences(rows: list[dict[str, Any]]) -> str:
     return "<ul class='list'>" + "".join(items) + "</ul>"
 
 
+def _repair_form(h: dict[str, Any]) -> str:
+    """Repair one held record in place: the owner gives the person, kind and date, and the version the record had when read."""
+    fields = (
+        f"<input type='hidden' name='memory_id' value='{_e(h.get('memory_id'))}'>"
+        + _field("expected_version", "Expected version", "number", value=str(h.get("version") or ""))
+        + _field("person", "Person")
+        + _field("kind", "Occasion (for example birthday)")
+        + _field("on", "Date", "date")
+        + "<label><input type='checkbox' name='yearly' value='true' checked> Every year</label>"
+    )
+    return _form(REPAIR_PATH, fields, "Repair", "inline")
+
+
 def _held(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return "<p class='empty'>Nothing is held back.</p>"
@@ -105,6 +132,7 @@ def _held(rows: list[dict[str, Any]]) -> str:
         "<li class='row'>"
         f"Held record <code>{_e(h.get('memory_id'))}</code>: {_e('its text no longer matches its date' if h.get('reason') == 'edited' else 'its saved details are not valid')}."
         + _form(HELD_DISCARD_PATH, f"<input type='hidden' name='memory_id' value='{_e(h.get('memory_id'))}'>", "Remove", "inline")
+        + _repair_form(h)
         + "</li>"
         for h in rows
     ]
@@ -152,7 +180,7 @@ def _approval_card(pending: dict[str, Any]) -> str:
         "<section class='card'><h2>Approval required</h2>"
         "<p>Closing this one-off erases its memory, which needs your approval. Nothing has been closed or erased yet.</p>"
         + _form(
-            DONE_PATH,
+            APPROVE_PATH,
             f"<input type='hidden' name='memory_id' value='{_e(pending.get('memory_id'))}'>"
             f"<input type='hidden' name='approval_id' value='{_e(pending.get('approval_id'))}'>",
             "Continue approval",
@@ -232,10 +260,24 @@ def handle(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | No
     body = _body(path, form)
     if body is None:
         return 200, page(post, fetch, "That form is not complete or not valid. Check the fields and try again.")
+    if path == APPROVE_PATH:
+        return 200, _approve_then_close(post, fetch, body)
     answer = post(path, body)
     if answer is None:
         return 200, page(post, fetch, "The Core did not accept that. Nothing was changed.")
     return 200, _answered(path, answer, post, fetch, body)
+
+
+def _approve_then_close(post: Post, fetch: Fetch, body: dict[str, Any]) -> bytes:
+    """UC-024 Continue: the owner's grant of the approval the Core issued, then one retry of the same close with that approval."""
+    granted = post(APPROVE_PATH, {"approval_id": body["approval_id"]})
+    if granted is None or granted.get("granted") is not True:
+        return page(post, fetch, "The Core did not grant that approval. Nothing has been closed or erased yet.")
+    close = {"memory_id": body["memory_id"], "approval_id": body["approval_id"]}
+    answer = post(DONE_PATH, close)
+    if answer is None:
+        return page(post, fetch, "The Core did not accept that. Nothing was changed.")
+    return _answered(DONE_PATH, answer, post, fetch, close)
 
 
 APPROVAL_NOTICE = "Approval is required before this one-off is closed. Nothing has been closed or erased yet."
@@ -262,6 +304,8 @@ REQUIRED = {
     DRAFT_DISCARD_PATH: ("draft_id",),
     HELD_DISCARD_PATH: ("memory_id",),
     DRAFT_EDIT_PATH: ("draft_id", "to", "subject"),
+    REPAIR_PATH: ("memory_id", "expected_version", "person", "kind", "on"),
+    APPROVE_PATH: ("approval_id", "memory_id"),
 }
 
 
@@ -282,6 +326,15 @@ BUILDERS = {
     DRAFT_OPEN_PATH: lambda g, f: {"draft_id": g["draft_id"]},
     DRAFT_DISCARD_PATH: lambda g, f: {"draft_id": g["draft_id"]},
     DONE_PATH: lambda g, f: {"memory_id": g["memory_id"], **({"approval_id": g["approval_id"]} if g.get("approval_id") else {})},
+    REPAIR_PATH: lambda g, f: {
+        "memory_id": g["memory_id"],
+        "expected_version": int(g["expected_version"]),
+        "person": g["person"],
+        "kind": g["kind"].lower().replace(" ", "_"),
+        "on": g["on"],
+        "yearly": f.get("yearly") == "true",
+    },
+    APPROVE_PATH: lambda g, f: {"approval_id": g["approval_id"], "memory_id": g["memory_id"]},
 }
 
 
@@ -306,5 +359,6 @@ def _done_text(path: str, answer: dict[str, Any]) -> str:
         DRAFT_PATH: "Draft kept. It has not been sent.",
         DRAFT_DISCARD_PATH: "Draft discarded. Nothing was sent.",
         HELD_DISCARD_PATH: "Held record removed.",
+        REPAIR_PATH: "Held record repaired.",
     }
     return messages.get(path, "Saved.")
