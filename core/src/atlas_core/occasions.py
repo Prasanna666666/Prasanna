@@ -173,14 +173,32 @@ def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
     return {"today": today.isoformat(), "commitments": rows, "held": held, "needs_review": len(held)}
 
 
-def discard_held(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
-    """The owner removes a held record (edited or malformed). Only a record that is still held is removed: the removal is checked
-    against the version read here, so a record corrected in the meantime is a conflict and is not removed."""
+def _held_occasion(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
     item = memory.get(memory_id)
     if _occasion(item) is not None or (item.get("topic") or "").split("|", 1)[0] != OCCASION:
         raise CoreError("not_found")  # not a held occasion record (it is open, or not an occasion at all)
-    receipt = memory.delete_at_version(memory_id, item["version"], "owner_request")
-    return {"memory_id": memory_id, "discarded": memory_id in receipt.get("deleted", [])}
+    return item
+
+
+def erases_on_done(memory: MemoryPort, memory_id: str) -> bool:
+    """True when closing this occasion removes its memory (a one-off). Raises not_found for an unknown id."""
+    found = _occasion(memory.get(memory_id))
+    if found is None:
+        raise CoreError("not_found")
+    return not found.yearly
+
+
+def erases_on_discard(memory: MemoryPort, memory_id: str) -> bool:
+    """Discarding a held record always removes it, so this only checks that it is a held occasion record (not_found otherwise)."""
+    _held_occasion(memory, memory_id)
+    return True
+
+
+def discard_held(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
+    """PRD-4-09: discarding a held record erases memory, which is category 3 (memory.erase). This function never erases: the API holds
+    the request for the memory.erase approval and the approved retry removes the record there. Refused here without that approval."""
+    _held_occasion(memory, memory_id)
+    raise CoreError("conflict")  # erasure needs the memory.erase approval; see api._occasion_erasure
 
 
 def preferences(memory: MemoryPort, person: str) -> list[str]:
@@ -309,15 +327,14 @@ def reschedule(memory: MemoryPort, memory_id: str, on: date, expected_version: i
 
 
 def mark_done(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
-    """The owner closes a one-off commitment; it leaves the open list. A yearly date is kept and simply comes round again."""
-    item = memory.get(memory_id)
-    found = _occasion(item)
+    """The owner closes a one-off commitment; it leaves the open list. A yearly date is kept and simply comes round again.
+    PRD-4-09: closing a one-off erases its memory (category 3), so it is refused here; the API holds it for the memory.erase approval."""
+    found = _occasion(memory.get(memory_id))
     if found is None:
         raise CoreError("not_found")
     if found.yearly:
         return {"memory_id": memory_id, "closed": False, "reason": "yearly"}
-    memory.delete([memory_id], "owner_request")
-    return {"memory_id": memory_id, "closed": True}
+    raise CoreError("conflict")  # erasure needs the memory.erase approval; see api._occasion_erasure
 
 
 __all__ = [
@@ -325,6 +342,8 @@ __all__ = [
     "commitments",
     "discard_held",
     "draft_open",
+    "erases_on_discard",
+    "erases_on_done",
     "listing",
     "mark_done",
     "preferences",

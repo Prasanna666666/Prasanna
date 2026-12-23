@@ -30,6 +30,15 @@ SCHEMA_VERSION = 3  # 2: tasks.creator (the client that created the task); 3: ta
 KEY_ENV, KEY_FILE_ENV = "ATLAS_TASK_KEY", "ATLAS_TASK_KEY_FILE"
 KEYCHAIN_ITEM = "atlas-task-key"  # the dedicated OS keychain item that supplies the key (provisioning script: not part of this stage)
 STEPS = ("none", "policy_checked", "retrieved", "drafted", "verified")
+
+
+def progress(checkpoint_step: str) -> dict[str, list[str]]:
+    """UC-009: the steps a task has completed and the ones it has left, from its last checkpoint. An unknown checkpoint counts nothing as done."""
+    names = [step for step in STEPS if step != "none"]
+    done = STEPS.index(checkpoint_step) if checkpoint_step in STEPS else 0
+    return {"completed": names[:done], "remaining": names[done:]}
+
+
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 CLOSING_EVENTS = frozenset({"final", "error"})  # the stream event that closes a task: its answer, or its user-safe error
 _ANY_END = {"failed", "cancelled", "expired"}

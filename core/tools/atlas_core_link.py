@@ -31,6 +31,12 @@ FETCH_PATHS = frozenset(
         "/v1/occasions",
         "/v1/occasions/drafts",
         "/v1/occasions/preferences",
+        "/v1/index/status",  # UC-039 / UC-L04: index progress for the Home page
+        "/v1/index/unreadable",  # UC-039 / UC-L04: each unreadable file and its reason code
+        "/v1/health/medication-log",  # UC-018: the owner's own medication entries (owner grant applies in the Core)
+        "/v1/records/calendar",  # CAL-01: the owner's calendar records, first page
+        "/v1/actions/receipts",  # UC-015: what was done and what can be undone
+        "/v1/actions/policy",  # UC-015: which actions are reversible and how
     }
 )
 CONSENT_PATH = "/v1/consent"
@@ -53,8 +59,23 @@ POST_PATHS = frozenset(
         "/v1/occasions/draft/discard",
         "/v1/occasions/held/discard",
         "/v1/occasions/draft/edit",
+        "/v1/health/import-csv",  # HLT-02: owner CSV import
+        "/v1/health/import/apple-export",  # HLT-02: owner Apple Health export import
+        "/v1/health/readings",  # HLT-02: owner-entered measurement
+        "/v1/health/medication-log",  # UC-018: owner medication entry
+        "/v1/health/medication-log/remove",  # UC-018: owner medication removal
+        "/v1/finance/entry",  # FIN-02: owner entry (add, and the new half of a correction)
+        "/v1/finance/entry/remove",  # FIN-02: owner removal (and the old half of a correction)
+        "/v1/finance/statement-reconcile",  # FIN-03: statement and ledger reconciliation
+        "/v1/actions/bulk/preview",  # UC-035: bulk preview, nothing written
+        "/v1/actions/bulk/execute",  # UC-035: run exactly the previewed set
+        "/v1/actions/bulk/status",  # UC-035: status of one bulk change
+        "/v1/actions/bulk/undo",  # UC-035: undo one bulk change
     }
 )
+TASK_CANCEL = re.compile(r"/v1/tasks/[A-Za-z0-9_-]{8,64}/cancel")  # UC-009: chat Stop asks the Core to stop one task
+CALENDAR_ACTIONS = frozenset({"calendar.create"})  # CAL-01: the only calendar change the website may run (local, reversible, no prompt)
+RECEIPT_CURSOR = re.compile(r"(?:0|[1-9][0-9]{0,8}):[a-f0-9]{20}")  # the Core's receipt-page cursor, as the Core issues it
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 APPLE_ACTIONS = frozenset(
     {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}
@@ -141,8 +162,36 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def calendar_act(self, name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Run one calendar change through the Core's Action Gateway (CAL-01). Only CALENDAR_ACTIONS are sent, each with a fresh idempotency key."""
+        if name not in CALENDAR_ACTIONS:
+            return None
+        body = {"action": name, "payload": dict(payload), "idempotency_key": secrets.token_urlsafe(24)}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def receipts_page(self, cursor: str = "") -> dict[str, Any] | None:
+        """UC-015: one page of the owner's action receipts. The cursor must have the Core's shape, or the first page is read."""
+        if cursor and not RECEIPT_CURSOR.fullmatch(cursor):
+            return None
+        target = "/v1/actions/receipts/page" + (f"?cursor={cursor}" if cursor else "")
+        try:
+            value = self._client.get(target)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def bulk(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """UC-035: one bulk-change call (preview, execute, status or undo). Only the four bulk paths are sent."""
+        if path not in POST_PATHS or not path.startswith("/v1/actions/bulk/"):
+            return None
+        return self.post(path, body)
+
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        if path not in POST_PATHS:
+        if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path):
             return None
         try:
             value = self._client.post_json(path, body)

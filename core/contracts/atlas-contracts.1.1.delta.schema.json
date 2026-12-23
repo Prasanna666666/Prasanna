@@ -6262,6 +6262,31 @@
               "minimum": 1
             }
           }
+        },
+        "total": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,20}\\.[0-9]{1,6}$",
+          "description": "The exact total of every counted transaction (possible duplicates are still counted)."
+        },
+        "total_status": {
+          "type": "string",
+          "enum": [
+            "clear",
+            "possible_duplicates"
+          ]
+        },
+        "duplicate_groups": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            }
+          }
         }
       },
       "description": "Spending by month and category, computed by code from the owner's Finance records (never by a model), each total the exact sum of the transactions it names. Served only under a current grant for exactly the Finance domain; otherwise `denied`. Owner client only."
@@ -8085,6 +8110,47 @@
               },
               "locator": {
                 "$ref": "#/$defs/Locator"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 260,
+                "description": "A document's file name; null for a message or record."
+              },
+              "excerpt_cut": {
+                "type": "boolean",
+                "description": "True when the excerpt shows less than the passage."
+              },
+              "citation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source_id",
+                  "source_type",
+                  "file_name",
+                  "locator"
+                ],
+                "properties": {
+                  "source_id": {
+                    "$ref": "#/$defs/Opaque"
+                  },
+                  "source_type": {
+                    "type": "string",
+                    "pattern": "^[a-z_]{2,32}$"
+                  },
+                  "file_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 260
+                  },
+                  "locator": {
+                    "$ref": "#/$defs/Locator"
+                  }
+                }
               }
             }
           }
@@ -12658,6 +12724,47 @@
               },
               "locator": {
                 "$ref": "#/$defs/Locator"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 260,
+                "description": "A document's file name; null for a message or record."
+              },
+              "excerpt_cut": {
+                "type": "boolean",
+                "description": "True when the excerpt shows less than the passage."
+              },
+              "citation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source_id",
+                  "source_type",
+                  "file_name",
+                  "locator"
+                ],
+                "properties": {
+                  "source_id": {
+                    "$ref": "#/$defs/Opaque"
+                  },
+                  "source_type": {
+                    "type": "string",
+                    "pattern": "^[a-z_]{2,32}$"
+                  },
+                  "file_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 260
+                  },
+                  "locator": {
+                    "$ref": "#/$defs/Locator"
+                  }
+                }
               }
             }
           }
@@ -17064,6 +17171,11 @@
           "type": "string",
           "pattern": "^mem-[0-9a-f]{16}$",
           "description": "The memory id of a one-off commitment."
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Optional. The memory.erase approval for closing a one-off, which erases its memory. Stripped before validation; without it the answer is needs_approval."
         }
       }
     },
@@ -17454,6 +17566,11 @@
         "memory_id": {
           "type": "string",
           "pattern": "^mem-[a-f0-9]{16}$"
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Optional. The memory.erase approval for discarding a held record, which erases its memory. Stripped before validation; without it the answer is needs_approval."
         }
       }
     },

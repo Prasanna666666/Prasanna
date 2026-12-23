@@ -209,6 +209,7 @@ def propose_send(gateway: ActionGateway, store: DraftStore, draft_id: str) -> di
         raise ComposeError(outcome.status)
     return {
         "approval_id": outcome.approval_id,
+        "draft_id": draft_id,
         "exact_message": message,
         "idempotency_key": f"send-{draft_id}",
     }

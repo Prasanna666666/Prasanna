@@ -184,7 +184,6 @@ def test_photos_lists_each_photo_with_its_name(served):
     assert status == 200 and "Saved data" not in body
 
 
-@pytest.mark.xfail(strict=True, reason="root cause outside the two files: atlas_core_link.FETCH_PATHS has no /v1/index/status")
 def test_index_status_counts_are_reachable_from_the_website(tmp_path):
     """R12 (UC-L03): the website must be able to read index coverage and pending counts. Fails today (reproduction)."""
 

@@ -16,7 +16,12 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 PATH = "/v1/photos/timeline"
-SHOWN = 20  # newest items listed under the months
+SHOWN = 100  # newest items listed under the months: the Core's page size (PHO-01: every photo the Core returns is listed, newest first)
+DATE_SOURCE = {
+    "exif": "date from the capture time in the photo",
+    "file_modified": "date is the file's modified time, not a capture date",
+    "unknown": "date unknown",
+}  # PHO-02: where each date came from, or that it is unknown
 MONTHS_SHOWN = 36  # the Core lists the newest 36 months; older ones are not in the reply (PHO-03: said on the page, never silent)
 
 NOT_CONNECTED = empty_state(
@@ -31,6 +36,13 @@ def _text(value: object) -> str:
     return escape(str(value), quote=True)
 
 
+def _row(row: dict[str, Any]) -> str:
+    when = f"{_text(row['taken_at'])}: " if row.get("taken_at") else ""
+    size = f", {_text(row['size'])}" if row.get("size") else ""
+    source = f"; {DATE_SOURCE[row['date_source']]}" if row.get("date_source") in DATE_SOURCE else ""
+    return f"<li>{when}{_text(row['kind'])}{size}{source}</li>"
+
+
 def timeline_page(report: dict[str, Any] | None) -> bytes:
     if report is None:
         body = NOT_CONNECTED
@@ -40,10 +52,8 @@ def timeline_page(report: dict[str, Any] | None) -> bytes:
         months = "".join(
             f"<tr><td>{_text(row['month'])}</td><td>{_text(row['photos'])}</td><td>{_text(row['videos'])}</td></tr>" for row in report.get("months", [])
         )
-        latest = "".join(
-            f"<li>{_text(row['taken_at'])}: {_text(row['kind'])}" + (f", {_text(row['size'])}" if row.get("size") else "") + "</li>"
-            for row in report.get("latest", [])[:SHOWN]
-        )
+        latest = "".join(_row(row) for row in report.get("latest", [])[:SHOWN])
+        more = "<p>More photos than this list shows are not listed on this page.</p>" if report.get("next_cursor") else ""
         capped = "<p>You have more photos than one timeline reads; the counts cover the newest part.</p>" if report.get("input_capped") else ""
         older = (
             f"<p>Only the newest {MONTHS_SHOWN} months are listed. Older months are not listed on this page.</p>"
@@ -57,7 +67,7 @@ def timeline_page(report: dict[str, Any] | None) -> bytes:
                 if months
                 else "<p>No photos yet.</p>"
             )
-            + (f"<h2>Newest</h2><ul>{latest}</ul>" if latest else "")
+            + (f"<h2>Newest</h2><ul>{latest}</ul>{more}" if latest else "")
         )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

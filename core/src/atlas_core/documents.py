@@ -1584,6 +1584,7 @@ class DocumentIndex(IndexStore):
             sensitivity=self.label,
             dated=_dated(row["mtime"]),
             form=FORMAT_OF.get(PurePosixPath(row["rel_path"]).suffix.lower(), "other"),
+            title=PurePosixPath(row["rel_path"]).name,  # DOC-04: the file name the owner knows the document by
         )
 
     def reveal_path(self, source_id: str, version_sha256: str) -> str | None:

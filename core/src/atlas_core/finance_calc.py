@@ -120,6 +120,22 @@ def possible_duplicates(txs: Iterable[Tx]) -> list[list[str]]:
     return sorted(sorted(ids) for ids in groups.values() if len(ids) > 1)
 
 
+@dataclass(frozen=True)
+class CountedTotal:
+    """A total of counted transactions with its duplicate warning: the exact sum (every look-alike still counted), a status (`clear` or `possible_duplicates`)
+    and the record ids of each look-alike group. The originals are never removed or merged here (UC-L23)."""
+
+    amount: Decimal
+    status: str
+    duplicate_groups: tuple[tuple[str, ...], ...]
+
+
+def counted_total(txs: Iterable[Tx]) -> CountedTotal:
+    items = list(txs)
+    groups = possible_duplicates(items)
+    return CountedTotal(total(items), "possible_duplicates" if groups else "clear", tuple(tuple(g) for g in groups))
+
+
 def _decimal_sum(values: Iterable[Decimal]) -> Decimal:
     with localcontext() as ctx:
         ctx.prec = 40

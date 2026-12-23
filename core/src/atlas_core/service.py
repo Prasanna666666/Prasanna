@@ -45,6 +45,7 @@ from .finance_calc import (
     by_category,
     by_month,
     cash_flow,
+    counted_total,
     finance_archive_page,
     historical_documents,
     historical_holdings,
@@ -87,6 +88,7 @@ from .wall_time import WallTimeError, resolve_wall_time
 HIGHLIGHTS_QUESTION = "What are the most important things in my enabled sources right now? Give a short summary with the key dates and any follow-ups."
 WATCH_REVIEW_QUESTION = "Prepare a short review of these changed local records. Cite key facts and dates. Do not infer changes from missing records."
 WATCH_EXCERPT_LIMIT = 400
+LIBRARY_TEXT_LIMIT = 4000  # the whole passage of a Library result (a block is at most this long in what a page shows)
 GOAL_SOURCE_EXCERPT_LIMIT = 400  # only whole short evidence spans, not clipped false quotes
 FINAL_STATE = {"verified": "completed", "partially_verified": "partially_completed", "unverified": "partially_completed"}
 FAIL_REASON = {"failed": "citation_failed"}
@@ -320,6 +322,8 @@ class OccasionPort(Protocol):
     def discard_held(self, memory_id: str) -> dict[str, Any]: ...
     def discard_draft(self, draft_id: str) -> dict[str, Any]: ...
     def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]: ...
+    def erases_on_done(self, memory_id: str) -> bool: ...
+    def erases_on_discard(self, memory_id: str) -> bool: ...
 
 
 MEMORY_WRITES = frozenset({"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source"})
@@ -403,6 +407,12 @@ class OccasionsAdapter:
 
     def discard_held(self, memory_id: str) -> dict[str, Any]:
         return occasions.discard_held(self._memory, memory_id)
+
+    def erases_on_done(self, memory_id: str) -> bool:
+        return occasions.erases_on_done(self._memory, memory_id)
+
+    def erases_on_discard(self, memory_id: str) -> bool:
+        return occasions.erases_on_discard(self._memory, memory_id)
 
     def discard_draft(self, draft_id: str) -> dict[str, Any]:
         if self._drafts is None:
@@ -1696,7 +1706,8 @@ class TaskService:
         saved = self._d.store.checkpoint(task_id)[1].get("grant_binding")
         original_grants = {source: tuple(grant) for source, grant in saved.items() if isinstance(grant, list)} if isinstance(saved, dict) else {}
         found = self._gated_search(self._d.store.objective(task_id), list(record["source_scope"]), original_grants=original_grants)
-        return {"answer_written": False, "reason": "model_unavailable", **found}
+        results = [{k: v for k, v in r.items() if k != "text"} for r in found["results"]]  # excerpts only: no whole passage reads as a written answer
+        return {"answer_written": False, "reason": "model_unavailable", **found, "results": results}
 
     def _gated_search(
         self, query: str, scope: list[str], *, original_grants: dict[str, tuple[str, ...]] | None = None, retain_goal_refs: bool = False
@@ -1791,13 +1802,20 @@ class TaskService:
                 stale.add(source_type)
                 continue
             seen.add(source_id)
+            whole = _tidy(excerpt, len(excerpt))
+            short = _tidy(excerpt, 300)
+            file_name = source.title  # DOC-04: a document's file name; None for a message or record
+            locator = dict(evidence["locator"])
             entry = {
                 "source_id": source_id,
                 "source_type": source_type,
                 "title": "Checked scan transcript" if source.form == "reviewed_ocr" else _title_of(source.text),
-                "excerpt": _tidy(excerpt, 300),
+                "file_name": file_name,
+                "excerpt": short,
+                "excerpt_cut": len(whole) > len(short),  # PRD-Q09/Q13: true when the excerpt shows less than the passage
                 "locator_kind": str(evidence["locator"].get("kind", "span_only")),
-                "locator": dict(evidence["locator"]),
+                "locator": locator,
+                "citation": {"source_id": source_id, "source_type": source_type, "file_name": file_name, "locator": locator},
             }
             results.append(entry)
             if len(results) == LIBRARY_LIMIT:
@@ -1888,6 +1906,7 @@ class TaskService:
         latest = _latest_finance_spending(primary, spending, month)
         others = [c for c in currencies if c != currency]
         totals = _other_finance_currencies(txs, others)
+        counted = counted_total(primary)  # UC-L23: every look-alike stays in the total; the status and its groups are reported
         budgets, omitted_budgets = _budget_view(records, txs, month)
         unusual_rows = unusual(txs)
         omitted = {
@@ -1904,6 +1923,9 @@ class TaskService:
             "more_currencies": len(others) > len(totals),
             "transaction_count": len(txs),
             "possible_duplicates": possible_duplicates(txs),  # reported for the owner to confirm; every one of them is still counted
+            "total": str(counted.amount),
+            "total_status": counted.status,
+            "duplicate_groups": [list(group) for group in counted.duplicate_groups],
             "unusual": [  # computed by code: more than three times the median of the earlier expenses in the same category (still counted)
                 {
                     "record_id": u.record_id,

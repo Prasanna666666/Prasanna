@@ -213,6 +213,35 @@ def is_quoted(body: str, start: int, end: int, forward_at: int) -> bool:
     return start >= forward_at or (bool(lines) and all(line.lstrip().startswith(">") for line in lines))
 
 
+def body_runs(body: str) -> list[tuple[int, int, bool]]:
+    """(start, end, quoted) spans of a body. Paragraphs are split further at every line whose attribution differs (UC-047), so the
+    sender's own lines and the quoted lines inside one paragraph are each labelled on their own. Spans are trimmed and never empty."""
+    forward_at = quoted_from(body)
+    runs: list[tuple[int, int, bool]] = []
+    for para_start, para_end in paragraph_blocks(body):
+        current: tuple[int, int, bool] | None = None
+        pos = para_start
+        for line in body[para_start:para_end].split("\n"):
+            line_start, line_end = pos, pos + len(line)
+            pos = line_end + 1
+            quoted = is_quoted(body, line_start, line_end, forward_at)
+            if current is not None and current[2] == quoted:
+                current = (current[0], line_end, quoted)
+                continue
+            if current is not None:
+                runs.append(current)
+            current = (line_start, line_end, quoted)
+        if current is not None:
+            runs.append(current)
+    trimmed: list[tuple[int, int, bool]] = []
+    for start, end, quoted in runs:
+        piece = body[start:end]
+        low, high = start + len(piece) - len(piece.lstrip()), start + len(piece.rstrip())
+        if high > low:
+            trimmed.append((low, high, quoted))
+    return trimmed
+
+
 def _field(raw: dict[str, Any], key: str, *, multiline: bool = False, limit: int = MAX_FIELD_CHARS) -> str:
     value = raw.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -817,9 +846,8 @@ class MailIndex(IndexStore):
         parsed = Parsed(row["message_id"], row["sender"], row["date"], row["subject"], row["body"], row["sort_ts"] or 0.0)
         text, version = parsed.text(), sha256_text(parsed.text())
         body_start = parsed.parts()["body"][0]
-        forward_at = quoted_from(parsed.body)
         spans = [("headers", a, b, False) for a, b in parsed.header_spans()] + [
-            ("body", body_start + a, body_start + b, is_quoted(parsed.body, a, b, forward_at)) for a, b in paragraph_blocks(parsed.body)
+            ("body", body_start + a, body_start + b, quoted) for a, b, quoted in body_runs(parsed.body)
         ]
         return [
             {

@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime  # noqa: F401
 import pytest
 from conftest import KEY, World
 from test_api import Harness
+from test_api_v11 import govern_erasure
 
 from atlas_core.mail_compose import DraftStore
 from atlas_core.memory import MemoryStore
@@ -20,7 +21,16 @@ def _setup(tmp_path):
     owner.api._memory = phone.api._memory = store
     drafts = DraftStore(tmp_path / "drafts", bytes(range(32)))
     owner.api._occasions = phone.api._occasions = OccasionsAdapter(store, lambda: world.clock().date(), drafts)
+    govern_erasure(owner)  # the memory.erase gate, as the app runs it: an erase is held until approved
     return owner, phone, store
+
+
+def _approved(owner, path, body):
+    """An erasing occasion route: the held answer (needs_approval, nothing erased), the owner's approval, then the retry with approval_id."""
+    status, held = owner.json("POST", path, body, version="1.1")
+    assert status == 200 and held["status"] == "needs_approval" and held["code"] == "category_3"
+    owner.json("POST", "/v1/actions/approve", {"approval_id": held["approval_id"]}, version="1.1")
+    return owner.json("POST", path, {**body, "approval_id": held["approval_id"]}, version="1.1")
 
 
 def test_occasion_routes_are_owner_only_and_need_api_1_1(tmp_path):
@@ -46,7 +56,10 @@ def test_a_recorded_birthday_is_listed_with_exact_days_left_and_a_one_off_can_be
         by_id = {row["memory_id"]: row for row in listed["commitments"]}
         assert by_id[made["memory_id"]]["days_left"] == 11 and by_id[made["memory_id"]]["overdue"] is False
         assert by_id[once["memory_id"]]["days_left"] == 5
-        status, closed = owner.json("POST", "/v1/occasions/done", {"memory_id": once["memory_id"]}, version="1.1")
+        status, held = owner.json("POST", "/v1/occasions/done", {"memory_id": once["memory_id"]}, version="1.1")
+        assert status == 200 and held["status"] == "needs_approval" and held["code"] == "category_3"  # an unapproved erase is refused
+        assert [row["memory_id"] for row in owner.json("GET", "/v1/occasions", version="1.1")[1]["commitments"]].count(once["memory_id"]) == 1
+        status, closed = _approved(owner, "/v1/occasions/done", {"memory_id": once["memory_id"]})
         assert status == 200 and closed == {"memory_id": once["memory_id"], "closed": True}
         status, kept = owner.json("POST", "/v1/occasions/done", {"memory_id": made["memory_id"]}, version="1.1")
         assert status == 200 and kept["closed"] is False and kept["reason"] == "yearly"
@@ -249,7 +262,10 @@ def test_a_held_record_is_listed_with_its_reason_and_the_owner_can_discard_it(tm
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
         assert listed["held"] == [{"memory_id": made["memory_id"], "reason": "edited"}] and listed["needs_review"] == 1
         assert owner.json("POST", "/v1/occasions/held/discard", {"memory_id": "mem-0123456789abcdef"}, version="1.1")[0] == 404
-        status, gone = owner.json("POST", "/v1/occasions/held/discard", {"memory_id": made["memory_id"]}, version="1.1")
+        status, held_answer = owner.json("POST", "/v1/occasions/held/discard", {"memory_id": made["memory_id"]}, version="1.1")
+        assert status == 200 and held_answer["status"] == "needs_approval" and held_answer["code"] == "category_3"  # refused until approved
+        assert [row["memory_id"] for row in owner.json("GET", "/v1/occasions", version="1.1")[1]["held"]] == [made["memory_id"]]
+        status, gone = _approved(owner, "/v1/occasions/held/discard", {"memory_id": made["memory_id"]})
         assert status == 200 and gone == {"memory_id": made["memory_id"], "discarded": True}
         assert owner.json("GET", "/v1/occasions", version="1.1")[1]["held"] == []
     finally:
@@ -298,7 +314,10 @@ def test_a_draft_whose_commitment_was_closed_is_shown_as_archived(tmp_path):
     try:
         _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": False}, version="1.1")
         owner.json("POST", "/v1/occasions/draft", {"memory_id": made["memory_id"], "to": ["sam@example.com"], "subject": "Hi", "body": "Text"}, version="1.1")
-        owner.json("POST", "/v1/occasions/done", {"memory_id": made["memory_id"]}, version="1.1")
+        assert owner.json("POST", "/v1/occasions/done", {"memory_id": made["memory_id"]}, version="1.1")[1]["status"] == "needs_approval"
+        _, listed = owner.json("GET", "/v1/occasions/drafts", version="1.1")
+        assert [row["link"] for row in listed["drafts"]] == ["current"]  # refused erase: the commitment is still open
+        assert _approved(owner, "/v1/occasions/done", {"memory_id": made["memory_id"]})[1]["closed"] is True
         _, listed = owner.json("GET", "/v1/occasions/drafts", version="1.1")
         assert [row["link"] for row in listed["drafts"]] == ["archived"]
     finally:
@@ -325,14 +344,23 @@ def test_a_held_record_discard_over_a_later_change_is_a_conflict_and_removes_not
 
 def test_a_held_record_is_removed_only_at_the_version_it_was_read(tmp_path):
     from atlas_core import occasions
+    from atlas_core.errors import CoreError
 
     world = World(tmp_path, [])
     store = MemoryStore(tmp_path / "memory.db", KEY, world.clock)
     try:
         made = occasions.remember_date(store, "Sam", "birthday", date(2026, 12, 1), yearly=True)
         held = store.correct(made["memory_id"], made["version"], "Birthday of Sam: 2026-12-01 (yearly), edited")
-        out = occasions.discard_held(store, made["memory_id"])
-        assert out == {"memory_id": made["memory_id"], "discarded": True}
+        with pytest.raises(CoreError) as refused:
+            occasions.discard_held(store, made["memory_id"])  # PRD-4-09: an erase is refused without the memory.erase approval
+        assert refused.value.code == "conflict"
+        listed = store.search("", category="commitment", limit=None)["items"]
+        assert [(item["memory_id"], item["version"]) for item in listed] == [(made["memory_id"], held["version"])]  # still held, nothing erased
+        with pytest.raises(CoreError) as stale:
+            store.delete_at_version(made["memory_id"], made["version"])  # a version the owner did not read is refused
+        assert stale.value.code == "conflict"
+        store.delete_at_version(made["memory_id"], held["version"])  # the version that was read: removed
+        assert store.search("", category="commitment", limit=None)["items"] == []
         assert held["version"] == made["version"] + 1
     finally:
         store.close()

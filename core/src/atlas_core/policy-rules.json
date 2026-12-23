@@ -307,6 +307,7 @@
       "fields": [
         "kind",
         "taken",
+        "date_source",
         "size",
         "favourite"
       ],
@@ -318,6 +319,10 @@
         "kind": [
           "photo",
           "video"
+        ],
+        "date_source": [
+          "exif",
+          "file_modified"
         ]
       }
     }

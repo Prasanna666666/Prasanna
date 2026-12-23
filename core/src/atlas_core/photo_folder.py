@@ -82,6 +82,26 @@ def _kind(path: Path) -> str | None:
     return None
 
 
+EXIF_DATE_ORIGINAL = 0x9003  # in the Exif block (0x8769)
+EXIF_IFD = 0x8769
+EXIF_DATE_FORMAT = "%Y:%m:%d %H:%M:%S"
+
+
+def _capture_time(path: Path) -> str | None:
+    """The EXIF capture date (DateTimeOriginal) as UTC ISO text, or None when the photo holds none this reader can read."""
+    if Image is None:
+        return None
+    try:
+        with Image.open(path) as image:
+            raw = image.getexif().get_ifd(EXIF_IFD).get(EXIF_DATE_ORIGINAL)
+        if not raw:
+            return None
+        taken = datetime.strptime(str(raw).strip(), EXIF_DATE_FORMAT).replace(tzinfo=UTC)
+    except (OSError, SyntaxError, UnidentifiedImageError, ValueError):
+        return None
+    return taken.replace(microsecond=0).isoformat() if taken <= datetime.now(UTC) else None
+
+
 def read_entries(folder: Path) -> list[Entry]:
     """Every photo and video directly or indirectly in `folder`, up to MAX_FILES, with the path needed to read its details."""
     entries: list[Entry] = []
@@ -97,10 +117,13 @@ def read_entries(folder: Path) -> list[Entry]:
             continue
         try:
             st = path.stat()
-            stamp = datetime.fromtimestamp(st.st_mtime, UTC).replace(microsecond=0).isoformat()
+            file_time = datetime.fromtimestamp(st.st_mtime, UTC).replace(microsecond=0).isoformat()
+            capture = _capture_time(path) if kind == "photo" else None
+            stamp = capture or file_time  # PHO-02: the capture date when the photo holds one
             relative = path.relative_to(folder).as_posix()
             record_id = "ph" + hashlib.sha256(relative.encode()).hexdigest()[:40]
-            record = Record(record_id, DOMAIN, stamp, path.name[:120], {"kind": kind, "taken": stamp})
+            date_source = "exif" if capture else "file_modified"  # PHO-02: which source gave the date, never guessed
+            record = Record(record_id, DOMAIN, stamp, path.name[:120], {"kind": kind, "taken": stamp, "date_source": date_source})
             entries.append(Entry(record, path, relative, f"{st.st_size}:{st.st_mtime_ns}"))
         except (OSError, RecordError, ValueError):
             continue

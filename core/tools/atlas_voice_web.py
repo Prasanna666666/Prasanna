@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from html import escape
 from typing import Any
+from urllib.parse import urlencode
 
 from atlas_mail_web import _page
 
@@ -16,6 +17,7 @@ from atlas_core.errors import CoreError
 from atlas_core.speech import MAX_AUDIO_BYTES, SpeechInput
 
 MAX_FORM_BYTES = 4096
+HTTP_OK = 200
 
 
 def _e(value: object) -> str:
@@ -77,6 +79,17 @@ def review(speech: SpeechInput | None, form: dict[str, str]) -> tuple[int, dict[
             "code": code if code in {"not_found", "conflict", "invalid_request"} else "conflict",
         }
     return 200, {"status": "accepted", **result}
+
+
+def composer_location(text: str) -> str:
+    """UC-013: the Home page with the accepted text in its editable question box, ready to send into normal chat."""
+    return "/home?" + urlencode({"draft": text[:2000]})
+
+
+def review_location(speech: SpeechInput | None, form: dict[str, str]) -> str | None:
+    """UC-013: an accepted transcript goes to the Home composer, not to a raw JSON page. None when refused."""
+    status, answer = review(speech, form)
+    return composer_location(str(answer["text"])) if status == HTTP_OK else None
 
 
 def read_json(payload: tuple[int, dict[str, Any]]) -> bytes:

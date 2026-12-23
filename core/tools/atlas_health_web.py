@@ -31,6 +31,27 @@ def _from(latest: dict[str, Any]) -> str:
     return f", from {_text(latest['source'])}" if latest.get("source") else ""
 
 
+_NOT_WRITABLE = "<p>Import and entry are not available on this site yet. Your records stay as they are.</p>"
+
+
+def _trend(item: dict[str, Any]) -> str:
+    """UC-018: the change between the first and latest reading of one unit, as the Core computed it. An ambiguous or single-day series is stated, never compared."""
+    trend = item.get("trend") or {}
+    state = trend.get("state")
+    if state == "recorded_change":
+        first = trend["first"]
+        from_source = f", from {_text(first['source'])}" if first.get("source") else ""
+        return (
+            f"Change since {_text(first['date'])} ({_text(first['basis'])}{from_source}): "
+            f"{_text(trend['change'])} {_text(item['unit'])}; latest {_text(item['latest']['basis'])}."
+        )
+    if state == "ambiguous":
+        return "Not compared: readings on an end date disagree."
+    if state == "insufficient_dates":
+        return "Not compared: not enough distinct dates yet."
+    return "No trend."
+
+
 def _measure_row(item: dict[str, Any]) -> str:
     latest = item["latest"]
     rounded = " (rounded)" if item.get("average_is_rounded") else ""
@@ -40,23 +61,98 @@ def _measure_row(item: dict[str, Any]) -> str:
         f"<td>{_text(item['measure'])}</td><td>{_text(item['unit'])}</td><td>{_text(item['count'])}</td>"
         f"<td>{_text(latest['date'])}: {_text(latest['value'])} ({_text(latest['basis'])}{_from(latest)})</td>"
         f"<td>{_text(item['minimum'])}</td><td>{_text(item['maximum'])}</td><td>{_text(item['average'])}{rounded}</td>"
-        f"<td>{bases}</td></tr>"
+        f"<td>{bases}</td><td>{_trend(item)}</td></tr>"
     )
 
 
-def health_page(summary: dict[str, Any] | None) -> bytes:
+def _medications(log: dict[str, Any], writable: bool) -> str:
+    """UC-018: the owner's own medication entries, newest first. Owner's words only: no prescription, schedule or advice."""
+    entries = log.get("entries", [])
+    if not entries:
+        rows = "<p>No medication entries.</p>"
+    else:
+        items = []
+        for entry in entries:
+            note = f"<br>{_text(entry['note'])}" if entry.get("note") else ""
+            remove = (
+                "<form method='post' action='/health/medication-log/remove'>"
+                f"<input type='hidden' name='id' value='{_text(entry['id'])}'><button type='submit'>Remove</button></form>"
+                if writable
+                else ""
+            )
+            items.append(f"<tr><td>{_text(entry['recorded_at'])}</td><td>{_text(entry['name'])}{note}</td><td>{remove}</td></tr>")
+        more = "<p>Older entries are not shown on this page.</p>" if log.get("has_earlier") else ""
+        rows = f"<table><thead><tr><th>Recorded</th><th>Name and note</th><th></th></tr></thead><tbody>{''.join(items)}</tbody></table>{more}"
+    return f"<section><h2>Medication log</h2><p>The owner's own entries, as the owner wrote them. Not a prescription, schedule or advice.</p>{rows}</section>"
+
+
+def _receipt(receipt: dict[str, Any]) -> str:
+    """HLT-02 reconciliation: what the Core saved, what was already there, and why rows were skipped. Only counts and closed codes are shown."""
+    if "status" in receipt:
+        text = {"saved": "Reading saved.", "already_saved": "Reading already saved."}.get(receipt["status"], "Reading not confirmed.")
+        return f"<p class='receipt'>{_text(text)}</p>"
+    omitted = receipt.get("omitted", {})
+    reasons = (
+        f" Skipped reasons: outside the chosen dates {_text(omitted.get('outside_period', 0))}; "
+        f"unsupported measure {_text(omitted.get('unsupported', 0))}; unreadable {_text(omitted.get('unreadable', 0))}."
+        if "omitted" in receipt
+        else ""
+    )
+    return (
+        f"<p class='receipt'>Imported {_text(receipt.get('imported', 0))}. Already saved {_text(receipt.get('duplicates', 0))}. "
+        f"Skipped {_text(receipt.get('skipped', 0))}.{reasons}</p>"
+    )
+
+
+def _forms() -> str:
+    """HLT-02 import and entry. Each form posts to a site route; the site decides whether the Core route is reachable."""
+    return (
+        "<section><h2>Import and entry</h2>"
+        "<form method='post' action='/health/import-csv' enctype='multipart/form-data'>"
+        "<label>Readings CSV <input type='file' name='file' accept='.csv,text/csv'></label> <button type='submit'>Import CSV</button></form>"
+        "<form method='post' action='/health/import/apple-export'>"
+        "<label>Apple Health export path <input name='path' required></label> "
+        "<label>From <input type='date' name='first' required></label> <label>To <input type='date' name='last' required></label> "
+        "<button type='submit'>Import export</button></form>"
+        "<form method='post' action='/health/readings'>"
+        "<label>Observed at <input name='observed_at' required></label> <label>Measure <input name='measure' required></label> "
+        "<label>Unit <input name='unit' required></label> <label>Value <input name='value' required inputmode='decimal'></label> "
+        "<label>Basis <select name='basis'><option>measured</option><option>estimated</option></select></label> "
+        "<button type='submit'>Save reading</button></form>"
+        "<form method='post' action='/health/medication-log'>"
+        "<label>Name <input name='name' required></label> <label>Recorded at <input name='recorded_at' required></label> "
+        "<label>Note <input name='note'></label> <button type='submit'>Save entry</button></form>"
+        "</section>"
+    )
+
+
+def health_page(
+    summary: dict[str, Any] | None,
+    *,
+    medications: dict[str, Any] | None = None,
+    receipt: dict[str, Any] | None = None,
+    writable: bool = False,
+) -> bytes:
     if summary is None:
         body = NOT_CONNECTED
     else:
         state = _STATES.get(summary.get("state", ""), "Unknown")
+        granted = summary.get("state") in {"ready", "empty"}  # a denied or unknown state shows no owner medication, receipt or form data
         rows = "".join(_measure_row(item) for item in summary.get("measures", []))
         table = (
-            "<table><thead><tr><th>Measure</th><th>Unit</th><th>Count</th><th>Latest</th><th>Min</th><th>Max</th><th>Average</th><th>Basis</th></tr></thead>"
+            "<table><thead><tr><th>Measure</th><th>Unit</th><th>Count</th><th>Latest</th><th>Min</th><th>Max</th><th>Average</th><th>Basis</th><th>Trend</th></tr></thead>"
             f"<tbody>{rows}</tbody></table>"
             if rows
             else ""
         )
-        body = f"<p>{_text(state)}. Readings: {_text(summary.get('reading_count', 0))}. Figures are computed by code on this computer.</p>{table}"
+        parts = [f"<p>{_text(state)}. Readings: {_text(summary.get('reading_count', 0))}. Figures are computed by code on this computer.</p>{table}"]
+        if granted:
+            if medications is not None:
+                parts.append(_medications(medications, writable))
+            if receipt is not None:
+                parts.append(_receipt(receipt))
+            parts.append(_forms() if writable else _NOT_WRITABLE)
+        body = "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Health</title><style>" + _CSS + "</style></head>"

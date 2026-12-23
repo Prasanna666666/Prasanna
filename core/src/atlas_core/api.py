@@ -249,6 +249,11 @@ OPS_PATHS = frozenset(
 )  # API 1.1 only, and only when the Core was given the owner's edits store
 
 
+def _without_approval(body: dict[str, Any]) -> dict[str, Any]:
+    """The occasion request schemas hold the memory id only; an approval_id is the gate's, so it is not validated as part of the request."""
+    return {key: value for key, value in body.items() if key != "approval_id"}
+
+
 @dataclass(frozen=True)
 class Request:
     method: str
@@ -2504,8 +2509,15 @@ class CoreApi:
             return self._owner_reply(
                 client, port.reschedule(body["memory_id"], _iso_date(body["on"]), body["expected_version"]), "OccasionRescheduled", status=201
             )
-        validate("OccasionDoneRequest", body, "1.1")
-        return self._owner_reply(client, port.mark_done(body["memory_id"]), "OccasionDone")
+        validate("OccasionDoneRequest", _without_approval(body), "1.1")
+        memory_id = body["memory_id"]
+        if port.erases_on_done(memory_id):  # PRD-4-09: a one-off's memory is erased
+            return self._occasion_erasure(body, client, memory_id, lambda result: {"memory_id": memory_id, "closed": True}, "OccasionDone")
+        return self._owner_reply(client, port.mark_done(memory_id), "OccasionDone")
+
+    def _occasion_erasure(self, body: dict[str, Any], client: str, memory_id: str, finish: Callable[[dict[str, Any]], dict[str, Any]], schema: str) -> Response:
+        """An occasion that erases memory goes through the memory.erase gate, like a memory delete: held without an approval_id."""
+        return self._erase_through_gate(client, [memory_id], None, body.get("approval_id"), "occ", finish, schema)
 
     def _occasion_draft_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
         self._occasion_owner_before_write(client)
@@ -2523,8 +2535,12 @@ class CoreApi:
             validate("OccasionDraftDiscardRequest", body, "1.1")
             return self._owner_reply(client, port.discard_draft(body["draft_id"]), "OccasionDraftDiscard")
         if path == OCCASION_HELD_DISCARD:
-            validate("OccasionHeldDiscardRequest", body, "1.1")
-            return self._owner_reply(client, port.discard_held(body["memory_id"]), "OccasionHeldDiscard")
+            validate("OccasionHeldDiscardRequest", _without_approval(body), "1.1")
+            memory_id = body["memory_id"]
+            if port.erases_on_discard(memory_id):  # PRD-4-09: a held record's memory is erased
+                finish = lambda result: {"memory_id": memory_id, "discarded": memory_id in result.get("deleted", [])}  # noqa: E731
+                return self._occasion_erasure(body, client, memory_id, finish, "OccasionHeldDiscard")
+            return self._owner_reply(client, port.discard_held(memory_id), "OccasionHeldDiscard")
         raise CoreError("invalid_request")
 
     def _memory_route(self, request: Request, path: str, client: str) -> Response:
@@ -2571,18 +2587,33 @@ class CoreApi:
     def _owner_memory_delete(self, body: dict[str, Any], client: str) -> Response:
         """PRD 4.4 category 3: deleting memories is the gateway action memory.erase (irreversible). Without an approval_id the answer is needs_approval and
         nothing is deleted; with the approval, the deletion runs once, bound to the exact memory ids and review. The owner check stays at the route."""
+        return self._erase_through_gate(
+            client, body["memory_ids"], body.get("review"), body.get("approval_id"), "memdel", lambda result: result, "MemoryDeletionResult"
+        )
+
+    def _erase_through_gate(
+        self,
+        client: str,
+        memory_ids: list[str],
+        review: dict[str, Any] | None,
+        approval: str | None,
+        key_prefix: str,
+        finish: Callable[[dict[str, Any]], dict[str, Any]],
+        schema: str,
+    ) -> Response:
+        """The one memory.erase gate (PRD 4.4 category 3). Without an approval the answer is needs_approval and nothing is erased; with the
+        approval the erase runs once, bound to the exact ids and review, and `finish` shapes the approved receipt for the route."""
         if self._ops is None or self._memory_erase_fault is None:
             raise CoreError("not_found")  # the Action Gateway is set up with the edits store; without it no deletion can be approved
-        payload: dict[str, Any] = {"memory_ids": body["memory_ids"]}
-        if body.get("review") is not None:
-            payload["review"] = body["review"]
-        approval = body.get("approval_id")
+        payload: dict[str, Any] = {"memory_ids": memory_ids}
+        if review is not None:
+            payload["review"] = review
         # A held request gets a fresh key, so a later request without an approval is never answered from an earlier outcome.
-        key = f"memdel-{approval}" if approval is not None else f"memdel-{secrets.token_hex(16)}"
+        key = f"{key_prefix}-{approval}" if approval is not None else f"{key_prefix}-{secrets.token_hex(16)}"
         self._memory_erase_fault()  # discard any refusal code left on this thread
         outcome = self._ops.act("memory.erase", payload, key, approval, owner_active=lambda: self._active_local_owner(client))
         if outcome["status"] == "done":
-            return self._owner_reply(client, outcome["result"], "MemoryDeletionResult")
+            return self._owner_reply(client, finish(outcome["result"]), schema)
         if outcome["status"] == "needs_approval":
             return self._owner_reply(client, outcome, "ActionOutcome")
         raise CoreError(self._memory_erase_fault() or "conflict")  # the handler's own refusal code keeps its HTTP status

@@ -6,12 +6,16 @@ When no mail source is connected on this computer, the pages say so and nothing 
 
 from __future__ import annotations
 
+import hashlib
 import html
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -23,7 +27,10 @@ from atlas_core import mail_search as ms
 from atlas_core.actions import ActionGateway
 
 SORT_CHOICES = (("date", "Date"), ("sender", "Sender"), ("subject", "Subject"))
+ORDER_CHOICES = (("desc", "Descending (newest, Z first)"), ("asc", "Ascending (oldest, A first)"))
 MAX_MESSAGE_FIELD = 2000
+PREVIEW_LINES = 200
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
 @dataclass
@@ -70,7 +77,9 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
         "<label>Sort by <select name='sort'>"
         + "".join(f"<option value='{k}'{' selected' if first('sort', 'date') == k else ''}>{t}</option>" for k, t in SORT_CHOICES)
         + "</select></label> "
-        f"<label><input type='checkbox' name='desc' value='1'{' checked' if first('desc', '1') == '1' else ''}> newest or Z first</label><br>"
+        "<label>Order <select name='order'>"
+        + "".join(f"<option value='{k}'{' selected' if first('order', 'desc') == k else ''}>{t}</option>" for k, t in ORDER_CHOICES)
+        + "</select></label><br>"
         f"<label>From <input type='date' name='since' value='{_e(first('since'))}'></label> "
         f"<label>To <input type='date' name='until' value='{_e(first('until'))}'></label> "
         f"<label>Sender contains <input name='sender' value='{_e(first('sender'))}'></label> "
@@ -82,13 +91,15 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
     query = first("q").strip()
     if not query:
         return _page("Mail", form + "<p>Type words to search mail and attachment text. Use quotes for exact phrases and - to leave a word out.</p>")
+    if not all(_valid_day(first(k)) for k in ("since", "until")):
+        return _page("Mail", form + _notice("Search not run: a date is not a valid day."))
     try:
         result = ms.run(
             mail.messages(),
             query,
             mail.index,
             sort=first("sort", "date"),
-            descending=first("desc", "1") == "1",
+            descending=first("order", "desc") != "asc",
             filters=ms.Filters(
                 since=first("since") or None,
                 until=first("until") or None,
@@ -103,7 +114,10 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
     rows = []
     for hit in result["hits"]:
         where = ", ".join(hit["matched_in"])
-        extra = "".join(f"<li><small>{_e(a['attachment'])}: {_e(a['line'])}</small></li>" for a in hit["attachment_hits"])
+        extra = "".join(
+            f"<li><small>{_e(a['attachment'])}: {_e(a['line'])}</small> <a href='{_e(_preview_href(hit['id'], a['attachment']))}'>Preview</a></li>"
+            for a in hit["attachment_hits"]
+        )
         rows.append(f"<li><strong>{_e(hit['subject'])}</strong> from {_e(hit['sender'])} on {_e(hit['date'][:10])} <em>({_e(where)})</em><ul>{extra}</ul></li>")
     shown = "".join(rows) or "<li>No messages match.</li>"
     total = f"<p>{result['total']} match(es){', first 200 shown' if result['truncated'] else ''}.</p>"
@@ -112,16 +126,87 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
     return _page("Mail", form + total + f"<ol>{shown}</ol>" + note)
 
 
+def _valid_day(value: str) -> bool:
+    if not value:
+        return True
+    if not _ISO_DAY.match(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _preview_href(message_id: str, name: str) -> str:
+    return "/mail/attachment?" + urlencode({"message": message_id, "name": name})
+
+
+def _entries(mail: MailSite, message: dict[str, Any]) -> list[dict[str, Any]]:
+    """The attachment entries of one message, from the encrypted index (re-read only when the message changed)."""
+    raw = message.get("raw")
+    if not raw:
+        return []
+    return mail.index.ensure(str(message["id"]), hashlib.sha256(raw).hexdigest(), raw)
+
+
+def attachment_preview(mail: MailSite | None, message_id: str, name: str) -> bytes:
+    """The text the index holds for one attachment, or the reason it was not searched. Nothing is read from Apple Mail here."""
+    if mail is None:
+        return _page("Attachment", NOT_CONNECTED)
+    message = next((m for m in mail.messages() if str(m.get("id")) == message_id[:MAX_MESSAGE_FIELD]), None)
+    if message is None:
+        return _page("Attachment", _notice("No such message."))
+    try:
+        entries = _entries(mail, message)
+    except OSError:
+        return _page("Attachment", _notice("Attachments could not be read on this computer."))
+    entry = next((e for e in entries if e["name"] == name[:MAX_MESSAGE_FIELD]), None)
+    if entry is None:
+        return _page("Attachment", _notice("No such attachment in this message."))
+    if entry["status"] != "searched":
+        return _page("Attachment", f"<p>Not searched: {_e(entry['reason'].replace('_', ' '))}.</p>")
+    lines = entry["lines"][:PREVIEW_LINES]
+    note = ""
+    if len(entry["lines"]) > len(lines) or entry["reason"]:
+        note = f"<p><small>Showing {len(lines)} of {len(entry['lines'])} lines. Lines beyond the stored limit are not searched.</small></p>"
+    body = "".join(f"<li>{_e(line)}</li>" for line in lines) or "<li>No text in this attachment.</li>"
+    return _page("Attachment", f"<p>{_e(entry['name'])}</p>{note}<ol>{body}</ol>")
+
+
+def purge_attachment_text(mail: MailSite | None) -> str:
+    """Remove every stored attachment text from the encrypted index. Messages are not touched."""
+    if mail is None:
+        return "Mail is not connected on this computer."
+    removed = mail.index.clear()
+    return f"Attachment text removed: {removed} file(s)."
+
+
+def _invalidate(mail: MailSite, draft_id: str) -> None:
+    """A changed or deleted draft cannot be sent with an approval reviewed before the change."""
+    for approval_id, proposal in list(mail.proposals.items()):
+        if proposal.get("draft_id") == draft_id:
+            mail.proposals.pop(approval_id, None)
+            mail.gateway.decline(approval_id, by_owner=True)
+
+
+def delete_draft(mail: MailSite | None, draft_id: str) -> str:
+    if mail is None:
+        return "Mail is not connected on this computer."
+    try:
+        removed = mail.drafts.delete(draft_id[:80])
+    except (mc.ComposeError, OSError):
+        return "Draft not deleted."
+    _invalidate(mail, draft_id[:80])
+    return "Draft deleted." if removed else "No such draft."
+
+
 def drafts_page(mail: MailSite | None, notice: str = "", draft_id: str = "") -> bytes:
     if mail is None:
         return _page("Drafts", NOT_CONNECTED + _notice(notice))
     current = mail.drafts.load(draft_id) if draft_id else None
     current = current or {"to": [], "subject": "", "body": ""}
-    saved = "".join(
-        f"<li><form method='post' action='/mail/propose' style='display:inline'>"
-        f"<input type='hidden' name='draft' value='{_e(d)}'><button type='submit'>Review and send {_e(d)}</button></form></li>"
-        for d in mail.drafts.ids()
-    )
+    saved = "".join(_draft_row(mail, d) for d in mail.drafts.ids())
     form = (
         "<form method='post' action='/mail/draft'>"
         f"<input type='hidden' name='id' value='{_e(draft_id)}'>"
@@ -133,6 +218,22 @@ def drafts_page(mail: MailSite | None, notice: str = "", draft_id: str = "") -> 
     return _page("Drafts", _notice(notice) + form + f"<h2>Saved drafts</h2><ul>{saved or '<li>None yet.</li>'}</ul>")
 
 
+def _draft_row(mail: MailSite, draft_id: str) -> str:
+    """One saved draft: its subject and recipients, with open, review-and-send and delete. An unreadable draft is shown as such."""
+    draft = mail.drafts.load(draft_id)
+    if draft is None:
+        return f"<li>Unreadable draft ({_e(draft_id)}).</li>"
+    label = f"{draft['subject'] or '(no subject)'} to {', '.join(draft['to']) or '(no recipient)'}"
+    return (
+        f"<li><strong>{_e(label)}</strong> "
+        f"<a href='/mail/drafts?{_e(urlencode({'id': draft_id}))}'>Open</a> "
+        "<form method='post' action='/mail/propose' style='display:inline'>"
+        f"<input type='hidden' name='draft' value='{_e(draft_id)}'><button type='submit'>Review and send {_e(draft_id)}</button></form> "
+        "<form method='post' action='/mail/draft/delete' style='display:inline'>"
+        f"<input type='hidden' name='id' value='{_e(draft_id)}'><button type='submit'>Delete</button></form></li>"
+    )
+
+
 def save_draft(mail: MailSite | None, form: dict[str, str]) -> str:
     if mail is None:
         return "Mail is not connected on this computer."
@@ -142,6 +243,7 @@ def save_draft(mail: MailSite | None, form: dict[str, str]) -> str:
         mail.drafts.save(draft_id, {"to": to, "subject": form.get("subject", ""), "body": form.get("body", "")})
     except mc.ComposeError as error:
         return f"Draft not saved: {error.code.replace('_', ' ')}."
+    _invalidate(mail, draft_id)  # an edit makes every earlier review of this draft stale
     return "Draft saved."
 
 
@@ -178,6 +280,10 @@ def approve(mail: MailSite | None, approval_id: str) -> str:
     proposal = mail.proposals.pop(approval_id, None)
     if proposal is None:
         return "That approval is not waiting. Review the message again."
+    current = mail.drafts.load(str(proposal.get("draft_id") or ""))
+    if current is None or {"to": current["to"], "subject": current["subject"], "body": current["body"]} != proposal["exact_message"]:
+        mail.gateway.decline(approval_id, by_owner=True)  # the draft changed or is gone: the reviewed text is never sent
+        return "Not sent: the draft changed after it was reviewed. Review it again."
     try:
         mc.approve_send(mail.gateway, proposal)
     except mc.ComposeError as error:

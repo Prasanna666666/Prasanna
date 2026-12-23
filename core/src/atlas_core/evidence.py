@@ -32,6 +32,7 @@ class StoredSource:
     sensitivity: str | None = None  # the TRUSTED label of this source, set by the side that stored it (never by a retriever); None means the type's default
     dated: str | None = None  # when this version of the source was made (file modification time, message date), as an ISO 8601 time; None if unknown
     form: str | None = None  # a document's file format (pdf, docx, text, markdown), set by the index that stored it; None for a message or record
+    title: str | None = None  # a document's file name (DOC-04), set by the index that stored it; None for a message or record
 
     @cached_property
     def version_sha256(self) -> str:

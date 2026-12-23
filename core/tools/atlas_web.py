@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import email
 import html
 import os
 import re
@@ -16,8 +17,11 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable
+from datetime import datetime
+from email.policy import default as email_default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from atlas_shell import close_shell, open_shell
@@ -27,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_apple_web as apple_web  # noqa: E402
 import atlas_cache_box  # noqa: E402
+import atlas_calendar_web as calendar_web  # noqa: E402
 import atlas_chat_web as chat_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
@@ -75,10 +80,21 @@ PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try ag
 
 
 MAX_FORM_BYTES = 4096
+HTTP_OK = 200
 INTERNET_PATH = "/v1/settings/public-research"  # the Core's public-search setting (API 1.1)
 # The public search service is not in the code. The owner sets it with ATLAS_SEARCH_TEMPLATE (one https URL with {query} once).
 INTERNET_SEARCH_TEMPLATE = os.environ.get("ATLAS_SEARCH_TEMPLATE", "")
 PROPOSAL_PREVIEW = 8
+CSV_UPLOAD_LIMIT = 1024 * 1024  # a readings CSV from the Health page
+# HLT-02 / UC-018: the website's Health forms and the Core route each one is sent to (the Core applies the owner's grant and validates)
+HEALTH_CORE_PATHS = {
+    "/health/import-csv": "/v1/health/import-csv",
+    "/health/import/apple-export": "/v1/health/import/apple-export",
+    "/health/readings": "/v1/health/readings",
+    "/health/medication-log": "/v1/health/medication-log",
+    "/health/medication-log/remove": "/v1/health/medication-log/remove",
+}
+CALENDAR_CREATE = "/calendar/create"
 
 
 def safe_name(raw: str) -> str | None:
@@ -86,11 +102,18 @@ def safe_name(raw: str) -> str | None:
     return name if name and Path(name).suffix.lower() in ALLOWED else None
 
 
+class FolderMoved(OSError):
+    """DOC-02: the documents path no longer names the folder that was chosen; nothing is written."""
+
+
 class Site:
     """The owner's document folder. Search reads the files each time (no index, no cache), so the folder is the only state."""
 
     def __init__(self, docs: Path, save_topics: bool = True, photos: Path | None = None) -> None:
         self.docs, self.lock, self.save_topics = docs, threading.Lock(), save_topics
+        self._pinned: tuple[int, tuple[int, int]] | None = None  # DOC-02: the chosen folder's descriptor and identity
+        if docs.is_dir():
+            self._pin()  # pinned at start, so a later move of the path cannot change which folder receives uploads
         self.photos = photos or docs  # the photo folder (may hold sub-folders); the documents folder when none is given
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
@@ -102,17 +125,36 @@ class Site:
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
 
+    def _pin(self) -> None:
+        """DOC-02: open the chosen folder once and keep its identity (device and inode). Later writes go through this descriptor."""
+        fd = os.open(self.docs, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        info = os.fstat(fd)
+        self._pinned = (fd, (info.st_dev, info.st_ino))
+
     def add(self, name: str, data: bytes) -> None:
         """Store a new document. An existing file of that name is never replaced: the exclusive create raises FileExistsError and the
-        original bytes stay as they were (DOC-02)."""
-        with self.lock, open(self.docs / name, "xb") as handle:
-            handle.write(data)
+        original bytes stay as they were (DOC-02). The folder is pinned: if the path no longer names the folder that was chosen (moved,
+        or replaced by a link), FolderMoved is raised and nothing is written. The file is created inside the pinned folder without
+        following a link at its name (O_NOFOLLOW), so a redirected write cannot leave the folder."""
+        with self.lock:
+            if self._pinned is None:
+                self._pin()
+            fd, identity = self._pinned
+            now = os.stat(self.docs)
+            if (now.st_dev, now.st_ino) != identity:
+                raise FolderMoved("The documents folder is no longer the folder you chose.")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            handle_fd = os.open(name, flags, 0o666, dir_fd=fd)
+            with os.fdopen(handle_fd, "wb") as handle:
+                handle.write(data)
 
     def files(self) -> list[str]:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
 
     def close(self) -> None:
-        return
+        if self._pinned is not None:
+            os.close(self._pinned[0])
+            self._pinned = None
 
 
 def label_text(photo, labels: dict) -> str:
@@ -231,6 +273,25 @@ UNREADABLE_REASON_TEXT = {
 }
 
 
+def _queue(status: dict) -> str:
+    """UC-L03: the document queue (items waiting to be indexed) and the coverage per source (indexed of total), from the Core's index status.
+    Counts only; a source the Core did not report is listed as not reported, never guessed."""
+    waiting = sum(int(row.get("pending") or 0) for row in status.get("sources") or [] if isinstance(row, dict))
+    rows = []
+    for row in status.get("sources") or []:
+        if not isinstance(row, dict):
+            continue
+        newest = row.get("newest_indexed") or "none"
+        rows.append(
+            f"<li>{html.escape(str(row.get('source_type')))}: {html.escape(str(row.get('state')))}, "
+            f"{html.escape(str(row.get('indexed')))} of {html.escape(str(row.get('total')))} indexed, "
+            f"{html.escape(str(row.get('pending')))} waiting; newest indexed: {html.escape(str(newest))}</li>"
+        )
+    listed = f"<ul>{''.join(rows)}</ul>" if rows else "<p><small>No source is reported by the index yet.</small></p>"
+    paused = " Taking in new items is paused: the disk is nearly full." if status.get("paused") else ""
+    return f"<h2>Document queue</h2><p role='status'>Waiting: {waiting}. Indexed: {html.escape(str(status.get('indexed')))} of {html.escape(str(status.get('total')))}.{paused}</p>{listed}"
+
+
 def index_panel(status: dict | None, unreadable: dict | None) -> str:
     """UC-039 / UC-L04: the document index's progress, and each file it could not read with its actual reason code. Empty when the Core did not answer."""
     if status is None and unreadable is None:
@@ -247,6 +308,7 @@ def index_panel(status: dict | None, unreadable: dict | None) -> str:
             f"<h2>Index</h2><p role='status'>Documents: {html.escape(str(status.get('state')))}. "
             f"{html.escape(str(status.get('indexed')))} of {html.escape(str(status.get('total')))} indexed.</p>" + (f"<ul>{failed}</ul>" if failed else "")
         )
+        parts.append(_queue(status))
     if unreadable is not None:
         rows = "".join(
             f"<li>{html.escape(UNREADABLE_REASON_TEXT.get(str(row.get('reason_code')), 'Could not be read'))} "
@@ -326,7 +388,8 @@ class Handler(BaseHTTPRequestHandler):
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
         panel = self._index_panel()
-        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel))
+        draft = query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
+        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft))
 
     def _settings(self, query: dict) -> None:
         link = self.site.core_link
@@ -342,10 +405,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def _domain_page(self, path: str) -> bytes:
         if path == "/health":
-            return health_web.health_page(health_web.health_summary(self.site.core_fetch))
+            return self._health_page()
         if path == "/travel":
             return travel_web.travel_page({}, None, connected=self.site.core_post is not None)
-        return finance_web.finance_page(finance_web.finance_summary(self.site.core_fetch))
+        return finance_web.finance_page(finance_web.finance_summary(self.site.core_fetch), can_write=self.site.core_post is not None)
+
+    def _fetch(self) -> Callable[[str], dict | None]:
+        """The signed Core read, or a read that answers nothing when the website is not signed in."""
+        return self.site.core_fetch or (lambda _path: None)
+
+    def _health_page(self, receipt: dict | None = None) -> bytes:
+        """HLT-02 / UC-018: the Health page. Forms are shown only when the website is signed in to the Core (writes need it)."""
+        fetch = self._fetch()
+        return health_web.health_page(
+            health_web.health_summary(fetch),
+            medications=fetch("/v1/health/medication-log"),
+            receipt=receipt,
+            writable=self.site.core_link is not None,
+        )
 
     def _chat_post(self) -> None:
         try:
@@ -447,7 +524,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/home":
             return self._home(query)
         if parts.path == "/mail":
-            return self._send(303, b"", "text/plain", {"Location": "/mail/drafts"})  # owner decision (22 Dec 2026): no search pages
+            return self._send(200, mail_web.search_page(self.site.mail, query))  # MAIL-01: the search page with its operators
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
         if parts.path == "/voice":
@@ -463,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, body, kind)
         if parts.path == "/consent":
             return self._consent_page(query)
+        if self._wired_get(parts.path, query):
+            return None
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
         return self._send(
@@ -499,8 +578,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":
-            status, answer = voice_web.review(self.site.speech, read_form(self))
-            return self._send(status, voice_web.read_json((status, answer)), "application/json")
+            return self._voice_review()
+        if parts.path == "/chat/stop":
+            return self._chat_stop()
         if parts.path == "/travel/compare":
             return self._travel_post()
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
@@ -515,6 +595,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._internet_post(parts.path == "/internet/connect")
         if parts.path == "/chat":
             return self._chat_post()
+        if self._wired_post(parts.path):
+            return None
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
         self._upload(parts.query)
@@ -534,7 +616,25 @@ class Handler(BaseHTTPRequestHandler):
             self.site.add(name, data)
         except FileExistsError:
             return self._send(409, b"A document with this name is already in your folder. Nothing was changed; rename the file to add it.", "text/plain")
+        except OSError:  # DOC-02: the folder moved or was replaced by a link; nothing was written
+            return self._send(
+                409, b"The documents folder is no longer the folder you chose. Nothing was changed; restart Atlas and choose it again.", "text/plain"
+            )
         self._send(200, b"ok", "text/plain")
+
+    def _voice_review(self) -> None:
+        """UC-013: an accepted transcript opens the Home composer with the text in it; a refusal answers JSON as before."""
+        status, answer = voice_web.review(self.site.speech, read_form(self))
+        if status == HTTP_OK:
+            return self._send(303, b"", "text/plain", {"Location": voice_web.composer_location(str(answer["text"]))})
+        self._send(status, voice_web.read_json((status, answer)), "application/json")
+
+    def _chat_stop(self) -> None:
+        """UC-009: ask the Core to stop a task at its next safe boundary, then return to the task's block."""
+        task_id = read_form(self).get("task", "")
+        if chat_web.stop(self.site.core_link, task_id):
+            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not stop the task."})})
 
     def _voice_listen(self) -> None:
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -566,6 +666,107 @@ class Handler(BaseHTTPRequestHandler):
         notice = mail_web.save_draft(self.site.mail, form)
         return self._send(200, mail_web.drafts_page(self.site.mail, notice, form.get("id", "")[:80]))
 
+    def _wired_get(self, path: str, query: dict) -> bool:
+        """The GET routes of the Calendar, Actions and mail attachment pages. Returns False for any other path."""
+        if path == "/calendar":
+            flat = {key: values[0] for key, values in query.items() if values}
+            self._send(200, calendar_web.view(flat, self._fetch(), datetime.now().astimezone()))
+        elif path == "/actions":
+            self._actions_get(query)
+        elif path == "/mail/attachment":
+            message_id, name = query.get("id", [""])[0], query.get("name", [""])[0]
+            self._send(200, mail_web.attachment_preview(self.site.mail, message_id, name))
+        else:
+            return False
+        return True
+
+    def _wired_post(self, path: str) -> bool:
+        """The POST routes of the Health, Finance, Calendar, mail and Actions pages. Returns False for any other path."""
+        if path in HEALTH_CORE_PATHS:
+            self._health_post(path)
+        elif path in finance_web.POST_PATHS:
+            self._finance_post(path)
+        elif path == CALENDAR_CREATE:
+            self._calendar_post(path)
+        elif path == "/mail/purge":
+            self._send(200, mail_web.drafts_page(self.site.mail, mail_web.purge_attachment_text(self.site.mail)))
+        elif path == "/mail/draft/delete":
+            self._mail_delete_post()
+        elif path == "/actions/undo" or path.startswith("/actions/bulk/"):
+            self._actions_post(path)
+        else:
+            return False
+        return True
+
+    def _health_post(self, path: str) -> None:
+        """HLT-02 / UC-018: one Health form, sent to the Core. The page shows the Core's answer as the receipt."""
+        try:
+            form = self._health_form(path)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        body = _health_body(path, form)
+        answer = self.site.core_post(HEALTH_CORE_PATHS[path], body) if body is not None and self.site.core_post is not None else None
+        self._send(200, self._health_page({"status": "not_confirmed"} if answer is None else answer))
+
+    def _health_form(self, path: str) -> dict[str, str]:
+        if path != "/health/import-csv":
+            return {key: str(value) for key, value in read_form(self).items()}
+        return {"csv": _upload_field(self, "file", CSV_UPLOAD_LIMIT)}
+
+    def _finance_post(self, path: str) -> None:
+        """FIN-02 / FIN-03: one Finance form, validated and sent by the Finance screen module (it needs the Core and the Core's summary)."""
+        limit = finance_web.MAX_LISTS_BYTES + 1024 if path == "/finance/reconcile" else MAX_FORM_BYTES
+        try:
+            form = {key: str(value) for key, value in read_form(self, limit).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        status, body = finance_web.handle(path, form, self.site.core_post, self.site.core_fetch)
+        self._send(status, body)
+
+    def _calendar_post(self, path: str) -> None:
+        """CAL-01: the create form. The Core's calendar.create is the only write; without a Core connection nothing is saved."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        act = link.calendar_act if link is not None else (lambda _name, _payload: None)
+        status, body = calendar_web.handle(path, form, self._fetch(), act, datetime.now().astimezone())
+        self._send(status, body)
+
+    def _mail_delete_post(self) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        notice = mail_web.delete_draft(self.site.mail, str(form.get("id", "")))
+        self._send(200, mail_web.drafts_page(self.site.mail, notice))
+
+    def _actions_get(self, query: dict) -> None:
+        """UC-015: the receipts page, one Core page at a time (cursor from the page's own links)."""
+        link = self.site.core_link
+        cursor = query.get("cursor", [""])[0][:64]
+        receipts = link.receipts_page(cursor) if link is not None else None
+        self._send(200, home_web.actions_page(link is not None, receipts, query.get("notice", [""])[0][:200]))
+
+    def _actions_post(self, path: str) -> None:
+        """UC-015 undo, and the UC-035 bulk steps. Each is one signed Core call; the page then shows the Core's answer."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        if path == "/actions/undo":
+            reply = link.undo(form.get("action_id", "")) if link is not None else None
+            done = reply is not None and reply.get("status") == "done"
+            text = "Undone." if done else "Not undone: the Core refused it or it cannot be undone now."
+            return self._send(303, b"", "text/plain", {"Location": "/actions?" + urlencode({"notice": text})})
+        op = path.removeprefix("/actions/bulk/")
+        body = home_web.bulk_body(op, form) if op in home_web.BULK_OPS else None
+        reply = link.bulk(home_web.BULK_OPS[op], body) if link is not None and body is not None else None
+        receipts = link.receipts_page() if link is not None else None
+        self._send(200, home_web.actions_page(link is not None, receipts, "", reply))
+
     def photos_post(self, path: str) -> None:
         def back(notice: str) -> None:
             self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
@@ -582,6 +783,36 @@ class Handler(BaseHTTPRequestHandler):
         except (LabelError, ValueError) as error:
             return back(str(error))
         back("Label saved." if form.get("action") == "add" else "Label removed.")
+
+
+def _upload_field(handler, field: str, limit: int) -> str:
+    """The text of one file field of a multipart form. Refused (ValueError) when the body is empty or larger than `limit`."""
+    length = int(handler.headers.get("Content-Length", "0") or 0)
+    if length <= 0 or length > limit:
+        raise ValueError("The file is empty or too large.")
+    raw = handler.rfile.read(length)
+    head = b"Content-Type: " + (handler.headers.get("Content-Type", "") or "").encode("ascii", "replace") + b"\r\n\r\n"
+    message = email.message_from_bytes(head + raw, policy=email_default)
+    for part in message.iter_parts():
+        if part.get_param("name", header="content-disposition") == field:
+            return part.get_payload(decode=True).decode("utf-8", "replace")
+    return ""
+
+
+def _health_body(path: str, form: dict[str, str]) -> dict[str, Any] | None:
+    """The Core's request body for one Health form. Ids are fresh per submission, so a repeat is a new record the Core checks."""
+    if path == "/health/import-csv":
+        return {"csv": form.get("csv", "")}
+    if path == "/health/import/apple-export":
+        return {"path": form.get("path", ""), "first": form.get("first", ""), "last": form.get("last", "")}
+    if path == "/health/readings":
+        keys = ("observed_at", "measure", "unit", "value")
+        return {"id": "hlt-" + secrets.token_hex(12), **{key: form.get(key, "") for key in keys}, "basis": form.get("basis", "measured")}
+    if path == "/health/medication-log":
+        return {"id": "med-" + secrets.token_hex(12), "recorded_at": form.get("recorded_at", ""), "name": form.get("name", ""), "note": form.get("note", "")}
+    if path == "/health/medication-log/remove":
+        return {"id": form.get("id", "")}
+    return None
 
 
 def _mac_speech() -> SpeechInput | None:

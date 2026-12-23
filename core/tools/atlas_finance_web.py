@@ -1,12 +1,20 @@
-"""The Finance screen of the local website (SCR-01): the Core's owner finance summary, shown as plain text.
+"""The Finance screen of the local website (SCR-01): the Core's owner finance summary, shown as plain text, with the owner's
+entry, correction, removal and statement reconciliation forms (FIN-02..04, UC-L23).
 
-The website never opens the finance store. It asks the Core, through `fetch`, for `/v1/finance/summary` (signed, enrolled owner client).
-Every figure is computed by the Core; this page only shows them, escaped. Without a Core connection the page says so.
+The website never opens the finance store. It asks the Core, through `fetch` and `post` (signed, enrolled owner client), for
+`/v1/finance/summary` and the finance routes. Every figure and every decision is made by the Core; this page validates the
+shape of a form so a bad value is refused before a call, shows the Core's answer escaped, and never claims a save it did not get.
+Without a Core connection the page says so and offers no form.
 """
 
 from __future__ import annotations
 
+import json
+import re
+import uuid
 from collections.abc import Callable
+from datetime import date, datetime
+from decimal import Decimal
 from html import escape
 from typing import Any
 
@@ -14,6 +22,7 @@ from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 Fetch = Callable[[str], dict[str, Any] | None]
+Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
 NOT_CONNECTED = empty_state(
     "Finance is not connected",
@@ -21,6 +30,21 @@ NOT_CONNECTED = empty_state(
     "/home",
     "Back to home",
 )
+SIGN_IN = "Sign in to the Core to use this page. Nothing is saved until the Core is connected."
+SUMMARY_PATH = "/v1/finance/summary"
+ENTRY_PATH = "/v1/finance/entry"  # the Core's owner entry route (add)
+REMOVE_PATH = "/v1/finance/entry/remove"
+RECONCILE_PATH = "/v1/finance/statement-reconcile"
+# website path -> the Core route it calls; the website paths are the only ones this module accepts
+POST_PATHS = frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile"})
+MAX_LISTS_BYTES = 256 * 1024
+KINDS = ("expense", "income", "planned_bill")
+_ID = re.compile(r"^manual-fin-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_AMOUNT = re.compile(r"^(?:0|[1-9][0-9]{0,11})\.[0-9]{2,6}$")
+_WHOLE = re.compile(r"^[1-9][0-9]{0,11}$")
+_ONE_PLACE = re.compile(r"^[0-9]{1,12}\.[0-9]$")
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+_TEXT_CONTROL = re.compile(r"[\x00-\x1f]")
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
 _SECTIONS = (
     ("planned_bills", "Planned bills"),
@@ -28,6 +52,7 @@ _SECTIONS = (
     ("cash_flow", "Cash flow"),
     ("months", "Months"),
 )
+_NOT_SAVED = "Not saved: the Core refused it, so nothing was saved."
 
 
 def _text(value: object) -> str:
@@ -42,19 +67,106 @@ def _rows(items: list[Any]) -> str:
     return "".join(out)
 
 
-def finance_page(summary: dict[str, Any] | None) -> bytes:
+def _notice(text: str) -> str:
+    return f"<p class='notice' role='status'>{_text(text)}</p>" if text else ""
+
+
+def _fresh_id() -> str:
+    return f"manual-fin-{uuid.uuid4()}"
+
+
+def _duplicates(groups: object) -> str:
+    if not isinstance(groups, list) or not groups:
+        return ""
+    items = "".join(f"<li>{_text(', '.join(str(i) for i in group))}</li>" for group in groups if isinstance(group, list))
+    return (
+        "<h2>Possible duplicates</h2>"
+        "<p>These records look like one transaction recorded twice. Every one is still counted; nothing was removed or merged.</p>"
+        f"<ul>{items}</ul>"
+    )
+
+
+def _entry_fields(identity: str, values: dict[str, str]) -> str:
+    def value(name: str, default: str = "") -> str:
+        return _text(values.get(name, default))
+
+    kinds = "".join(f"<option value='{k}'{' selected' if values.get('kind', 'expense') == k else ''}>{k}</option>" for k in KINDS)
+    return (
+        f"<input type='hidden' name='id' value='{_text(identity)}'>"
+        f"<label>Date <input name='date' type='date' required value='{value('date')}'></label>"
+        f"<label>Amount <input name='amount' inputmode='decimal' required value='{value('amount')}'></label>"
+        f"<label>Currency <input name='currency' required maxlength='3' value='{value('currency', 'EUR')}'></label>"
+        f"<label>Kind <select name='kind'>{kinds}</select></label>"
+        f"<label>Category <input name='category' required maxlength='60' value='{value('category')}'></label>"
+        f"<label>Description <input name='description' required maxlength='120' value='{value('description')}'></label>"
+    )
+
+
+def _forms() -> str:
+    return (
+        "<h2>Record an entry</h2>"
+        "<form method='post' action='/finance/entry'>" + _entry_fields(_fresh_id(), {}) + "<button type='submit'>Save entry</button></form>"
+        "<h2>Correct an entry</h2><p>The corrected entry is saved first, then the old one is removed. If the old one cannot be removed, it stays counted and the page says so.</p>"
+        "<form method='post' action='/finance/edit'>"
+        "<label>Record id to replace <input name='replaces' required pattern='manual-fin-.*' placeholder='manual-fin-...'></label>"
+        + _entry_fields(_fresh_id(), {})
+        + "<button type='submit'>Save correction</button></form>"
+        "<h2>Remove an entry</h2>"
+        "<form method='post' action='/finance/remove'>"
+        "<label>Record id <input name='id' required pattern='manual-fin-.*' placeholder='manual-fin-...'></label>"
+        "<button type='submit'>Remove entry</button></form>"
+        "<h2>Reconcile a statement</h2>"
+        "<p>Paste one JSON object with two lists, &quot;statement&quot; and &quot;ledger&quot;. Each row has id, booked_on, currency, amount_minor and reference.</p>"
+        "<form method='post' action='/finance/reconcile'>"
+        "<label>Lists <textarea name='lists' rows='8' required></textarea></label>"
+        "<button type='submit'>Reconcile</button></form>"
+    )
+
+
+def _bucket(title: str, items: list[str]) -> str:
+    shown = ", ".join(_text(item) for item in items)
+    return f"<li>{_text(title)}: {len(items)}{(' (' + shown + ')') if items else ''}</li>"
+
+
+def _reconciliation(answer: dict[str, Any] | None) -> str:
+    if answer is None:
+        return ""
+    matched = answer.get("matched", [])
+    ambiguous = answer.get("ambiguous", [])
+    return (
+        "<h2>Reconciliation</h2><ul>"
+        + _bucket("Matched", [f"{m.get('statement_id')} = {m.get('ledger_id')}" for m in matched if isinstance(m, dict)])
+        + _bucket("Only in the statement", [str(i) for i in answer.get("only_statement", [])])
+        + _bucket("Only in the ledger", [str(i) for i in answer.get("only_ledger", [])])
+        + _bucket("Ambiguous (not matched)", [f"{a.get('statement_ids')} / {a.get('ledger_ids')}" for a in ambiguous if isinstance(a, dict)])
+        + "</ul>"
+    )
+
+
+def finance_page(
+    summary: dict[str, Any] | None,
+    notice: str = "",
+    *,
+    can_write: bool = False,
+    reconciliation: dict[str, Any] | None = None,
+) -> bytes:
+    parts = [_notice(notice)]
     if summary is None:
-        body = NOT_CONNECTED
+        parts.append(NOT_CONNECTED)
     else:
         state = _STATES.get(summary.get("state", ""), "Unknown")
-        parts = [
+        parts.append(
             f"<p>{_text(state)}. Currency: {_text(summary.get('currency', ''))}. Transactions: {_text(summary.get('transaction_count', 0))}. Figures are computed by code on this computer.</p>"
-        ]
+        )
         for key, title in _SECTIONS:
             items = summary.get(key)
             if isinstance(items, list) and items:
                 parts.append(f"<h2>{_text(title)}</h2><table><tbody>{_rows(items)}</tbody></table>")
-        body = "".join(parts)
+        parts.append(_duplicates(summary.get("possible_duplicates")))
+        if can_write:
+            parts.append(_forms())
+        parts.append(_reconciliation(reconciliation))
+    body = "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Finance</title><style>" + _CSS + "</style></head>"
@@ -66,7 +178,127 @@ def finance_page(summary: dict[str, Any] | None) -> bytes:
 def finance_summary(fetch: Fetch | None) -> dict[str, Any] | None:
     if fetch is None:
         return None
-    reply = fetch("/v1/finance/summary")
+    reply = fetch(SUMMARY_PATH)
     if not isinstance(reply, dict) or "state" not in reply or "computed_by_code" not in reply:
         return None
     return reply
+
+
+def _text_field(value: str, limit: int) -> str | None:
+    cleaned = " ".join(value.split())
+    if not cleaned or len(cleaned) > limit or _TEXT_CONTROL.search(cleaned):
+        return None
+    return cleaned
+
+
+def _entry_body(form: dict[str, str], today: date) -> dict[str, Any] | None:
+    try:
+        day = date.fromisoformat(form.get("date", ""))
+    except ValueError:
+        return None
+    amount = form.get("amount", "").strip()
+    if _WHOLE.match(amount):
+        amount += ".00"
+    elif _ONE_PLACE.match(amount):
+        amount += "0"
+    description = _text_field(form.get("description", ""), 120)
+    category = _text_field(form.get("category", ""), 60)
+    identity = form.get("id", "")
+    currency = form.get("currency", "").strip()
+    kind = form.get("kind", "")
+    if (
+        day > today
+        or day.isoformat() != form.get("date")
+        or not _AMOUNT.match(amount)
+        or Decimal(amount) <= 0
+        or not _ID.match(identity)
+        or not _CURRENCY.match(currency)
+        or kind not in KINDS
+        or description is None
+        or category is None
+    ):
+        return None
+    return {"id": identity, "date": day.isoformat(), "amount": amount, "currency": currency, "kind": kind, "category": category, "description": description}
+
+
+def _saved(answer: dict[str, Any] | None, expected: str, identity: str) -> str | None:
+    """The Core's receipt status when it names this record, else None (refused, or not the record asked for)."""
+    if not isinstance(answer, dict) or answer.get("id") != identity or answer.get("status") not in expected.split("|"):
+        return None
+    return str(answer["status"])
+
+
+def _page(post: Post | None, fetch: Fetch | None, notice: str = "", reconciliation: dict[str, Any] | None = None) -> bytes:
+    if post is None or fetch is None:
+        return finance_page(None, SIGN_IN)
+    return finance_page(finance_summary(fetch), notice, can_write=True, reconciliation=reconciliation)
+
+
+def _record(post: Post, form: dict[str, str], today: date) -> str:
+    body = _entry_body(form, today)
+    if body is None:
+        return "That entry is not valid, so nothing was saved. Check the fields and try again."
+    status = _saved(post(ENTRY_PATH, body), "saved|already_saved", body["id"])
+    if status is None:
+        return _NOT_SAVED
+    return "Saved." if status == "saved" else "Already saved; nothing was added."
+
+
+def _correct(post: Post, form: dict[str, str], today: date) -> str:
+    body = _entry_body(form, today)
+    replaces = form.get("replaces", "")
+    if body is None or not _ID.match(replaces) or replaces == body["id"]:
+        return "That correction is not valid, so nothing was changed. Check the fields and the record id and try again."
+    if _saved(post(ENTRY_PATH, body), "saved|already_saved", body["id"]) is None:
+        return "Not corrected: the Core refused the new entry, so the old entry is unchanged."
+    if _saved(post(REMOVE_PATH, {"id": replaces}), "removed|already_removed", replaces) is None:
+        return "The corrected entry was saved, but the old entry could not be removed, so it is still counted. Remove it below."
+    return "Corrected. The old entry was removed."
+
+
+def _remove(post: Post, form: dict[str, str]) -> str:
+    identity = form.get("id", "")
+    if not _ID.match(identity):
+        return "That record id is not valid, so nothing was removed."
+    status = _saved(post(REMOVE_PATH, {"id": identity}), "removed|already_removed", identity)
+    if status is None:
+        return "Not removed: the Core refused it, so the entry is unchanged."
+    return "Removed." if status == "removed" else "Already removed."
+
+
+def _reconcile(post: Post, raw: str) -> tuple[str, dict[str, Any] | None]:
+    try:
+        lists = json.loads(raw) if len(raw.encode("utf-8")) <= MAX_LISTS_BYTES else None
+    except ValueError:
+        lists = None
+    if not isinstance(lists, dict) or set(lists) != {"statement", "ledger"}:
+        return "The statement and ledger lists are not valid JSON, so nothing was reconciled.", None
+    answer = post(RECONCILE_PATH, lists)
+    if not isinstance(answer, dict) or not {"matched", "only_statement", "only_ledger", "ambiguous"} <= set(answer):
+        return "The Core did not reconcile the lists, so nothing was reconciled.", None
+    return "Reconciled.", answer
+
+
+def handle(
+    path: str,
+    form: dict[str, str],
+    post: Post | None,
+    fetch: Fetch | None,
+    today: date | None = None,
+) -> tuple[int, bytes]:
+    """A POST from the Finance page: validated here, then one or two signed Core calls, then the page with the Core's answer."""
+    if path not in POST_PATHS:
+        return 404, b"Not found"
+    if post is None or fetch is None:
+        return 200, _page(None, None)
+    today = today or datetime.now().astimezone().date()
+    if path == "/finance/reconcile":
+        notice, answer = _reconcile(post, form.get("lists", ""))
+        return 200, _page(post, fetch, notice, answer)
+    if path == "/finance/entry":
+        notice = _record(post, form, today)
+    elif path == "/finance/edit":
+        notice = _correct(post, form, today)
+    else:
+        notice = _remove(post, form)
+    return 200, _page(post, fetch, notice)

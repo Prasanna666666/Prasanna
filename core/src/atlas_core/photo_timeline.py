@@ -14,6 +14,7 @@ from .records import Record
 
 MAX_INPUT = 5000
 MAX_RECENT = 100
+UNKNOWN = "unknown"  # the month group of photos whose date is unknown
 PIXEL_SIZE = re.compile(r"[1-9][0-9]{0,5}x[1-9][0-9]{0,5}")
 _CURSOR = re.compile(r"(?P<offset>0|[1-9][0-9]{0,8}):(?P<stamp>[0-9a-f]{64})")
 
@@ -35,10 +36,10 @@ def timeline(
         asset = _asset(record, now)
         if asset is None:
             continue
-        month = asset["taken_at"][:7]
+        month = asset["taken_at"][:7] if asset["taken_at"] else UNKNOWN
         if (
             filters.get("item", asset["id"]) != asset["id"]
-            or ("at" in filters and asset["taken_at"].replace("+00:00", "Z") != filters["at"])
+            or ("at" in filters and (asset["taken_at"] or "").replace("+00:00", "Z") != filters["at"])
             or filters.get("month", month) != month
             or filters.get("kind", asset["kind"]) != asset["kind"]
             or (filters.get("favourite") == "true" and not asset["favourite"])
@@ -46,7 +47,7 @@ def timeline(
             continue
         months.setdefault(month, Counter())[asset["kind"]] += 1
         assets.append(asset)
-    assets.sort(key=lambda row: (row["taken_at"], row["id"]), reverse=True)
+    assets.sort(key=lambda row: (row["taken_at"] or "", row["id"]), reverse=True)
     paging = _paging(assets, filters, grant) if "item" not in filters else {}
     offset = paging.get("offset", 0)
     return {
@@ -55,8 +56,14 @@ def timeline(
         "total_in_snapshot": len(assets),
         "input_capped": input_capped,  # PRD-Q09: true when the owner has more photos than the snapshot reads; never a silent cut
         "latest": assets[offset : offset + MAX_RECENT],
-        "months": [{"month": month, "photos": counts["photo"], "videos": counts["video"]} for month, counts in sorted(months.items(), reverse=True)[:36]],
+        "months": [{"month": month, "photos": counts["photo"], "videos": counts["video"]} for month, counts in _month_order(months)],
     }
+
+
+def _month_order(months: dict[str, Counter[str]]) -> list[tuple[str, Counter[str]]]:
+    """Newest month first; photos with an unknown date are listed last, as their own group (PHO-02: never placed by a guess)."""
+    known = sorted((item for item in months.items() if item[0] != UNKNOWN), reverse=True)[:36]
+    return [*known, (UNKNOWN, months[UNKNOWN])] if UNKNOWN in months else known
 
 
 def _paging(assets: list[dict[str, Any]], filters: dict[str, str], grant: str) -> dict[str, Any]:
@@ -81,18 +88,23 @@ def _paging(assets: list[dict[str, Any]], filters: dict[str, str], grant: str) -
 
 def _asset(record: Record, now: datetime) -> dict[str, Any] | None:
     fields = record.fields
-    try:
-        when = datetime.fromisoformat(fields["taken"].replace("Z", "+00:00"))
-        if when.utcoffset() is None or when > now or fields["kind"] not in ("photo", "video"):
-            return None
-        stamp = when.astimezone(UTC).replace(microsecond=0).isoformat()
-    except (KeyError, ValueError, OverflowError):
+    if fields.get("kind") not in ("photo", "video"):
         return None
+    try:
+        when = datetime.fromisoformat(fields.get("taken", "").replace("Z", "+00:00"))
+    except (ValueError, OverflowError):
+        when = None  # missing or unreadable: the date is unknown (PHO-02), never guessed
+    if when is not None and (when.utcoffset() is None or when > now):
+        return None  # no zone or a future date: left out, as the snapshot contract has always said
+    stamp = None if when is None else when.astimezone(UTC).replace(microsecond=0).isoformat()
     size = fields.get("size", "")
-    return {
+    asset: dict[str, Any] = {
         "id": "p" + hashlib.sha256(record.record_id.encode()).hexdigest()[:24],
         "taken_at": stamp,
         "kind": fields["kind"],
         "size": size if PIXEL_SIZE.fullmatch(size) else None,
         "favourite": fields.get("favourite") == "yes",
     }
+    if stamp is None:
+        asset["date_source"] = "unknown"  # PHO-02: no readable date, or one in the future: said as unknown, never guessed
+    return asset

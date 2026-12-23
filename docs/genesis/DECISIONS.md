@@ -936,3 +936,12 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Tests:** test_web_queue_a.py (13 new; 12 failed before the fix). Targeted set (web, website regressions, chat web, connectors, CON-02): 104 passed, 1 skipped, 5 xfailed.
 - **Held, not committed:** UC-L23 Finance duplicate helper (finance_calc.counted_total). Nothing calls it yet; service.finance_summary still lacks the status. Held as a patch for later.
 - **Held, not committed:** PRD-4-09 occasion erase test (2 failing). The fix needs app.py and api.py, which are not permitted yet.
+
+## PR #8 queue batch r11 (23 Dec 2026): integration decisions
+- **Scope:** the owner permitted all core files on 23 Dec 2026. Nine agents worked disjoint file groups; one integration agent then owned the shared web wiring, and another owned the Core wiring and contracts.
+- **Occasion erasure (PRD-4-09):** done and discard now return needs_approval through the memory.erase gate (exact payload {memory_ids}). The api no longer imports occasions (architecture rule); it calls port.erases_on_done and erases_on_discard. Five occasion tests now assert the approval flow.
+- **Library text removed:** a full passage field was added to the library reply and then removed. The contract guard (test_contracts_v11) allows free text only in PassageText and the 1.0 answer, so adding it needs an owner decision on the contract. Consequence: PRD-Q09/Q13 full-excerpt display stays open; the reply carries excerpt_cut to say when the excerpt is shorter.
+- **UC-L04 coverage reason (open):** test_ask_queue_r11::test_an_unsupported_file... expects an unsupported count on each coverage entry. test_consent_api and test_source_coverage_matrix pin those entries to exact keys. The older exact-key specs are kept, so this test is an expected failure until the owner decides where the reason goes.
+- **MAIL-01 (open):** the test fixture injects a MailSite. The real launcher builds none until a mail source is connected; the Keychain and Apple Mail sources are Mac-only here. The test is marked non-strict expected-failure with that reason.
+- **Contract additions kept:** FinanceSummary total, total_status, duplicate_groups; SearchOnlyResult and LibraryResult file_name, excerpt_cut, citation; OccasionDone/HeldDiscard approval_id.
+- **Tests:** full core suite on the final tree is recorded in the commit message.

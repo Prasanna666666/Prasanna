@@ -91,9 +91,13 @@ def test_a_one_off_commitment_is_closed_by_the_owner_and_a_yearly_one_comes_roun
     memory = store(tmp_path)
     once = occasions.remember_date(memory, "Cy Example", "visit", date(2027, 2, 22), yearly=False)
     yearly = occasions.remember_date(memory, "Ana Example", "birthday", date(1990, 3, 1))
-    assert occasions.mark_done(memory, once["memory_id"]) == {"memory_id": once["memory_id"], "closed": True}
+    # PRD-4-09: closing a one-off erases its memory (category 3), so the core refuses it without the memory.erase approval and erases nothing
+    with pytest.raises(CoreError) as refused:
+        occasions.mark_done(memory, once["memory_id"])
+    assert refused.value.code == "conflict"
+    assert memory.get(once["memory_id"])["memory_id"] == once["memory_id"]
     assert occasions.mark_done(memory, yearly["memory_id"])["closed"] is False
-    assert [c["person"] for c in occasions.commitments(memory, TODAY)] == ["Ana Example"]
+    assert [c["person"] for c in occasions.commitments(memory, TODAY)] == ["Cy Example", "Ana Example"]  # the one-off is still open
 
 
 @pytest.mark.parametrize(

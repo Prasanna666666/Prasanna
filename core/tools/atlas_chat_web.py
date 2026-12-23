@@ -5,12 +5,15 @@ answers with the matching passages instead, labelled as such. Everything shown i
 from __future__ import annotations
 
 import html
+import re
 import uuid
 from typing import Any
 from urllib.parse import quote
 
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
+from atlas_core.tasks import progress
 
+TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 SOURCES = ["documents", "mail", "photos"]  # the Core grants only what the owner allowed; anything else is refused by the Core
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 REFRESH_SECONDS = 3
@@ -67,12 +70,18 @@ def _where(locator: Any) -> str:
     return ""
 
 
+def _file(item: dict[str, Any]) -> str:
+    """The file a passage or citation came from, as the Core names it (file_name); nothing is shown when the Core gave none."""
+    name = item.get("file_name")
+    return f"{_e(name)} · " if isinstance(name, str) and name else ""
+
+
 def _citations(answer: dict[str, Any]) -> str:
     items = answer.get("citations") or []
     if not items:
         return ""
     rows = "".join(
-        f"<li>{_e(item.get('quote') or '')}<small>{_where((item.get('evidence') or {}).get('locator'))}</small></li>"
+        f"<li>{_e(item.get('quote') or '')}<small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}</small></li>"
         for item in items
         if isinstance(item, dict)
     )
@@ -116,11 +125,13 @@ EXCERPT_CUT = f"Excerpts are cut at {EXCERPT_LIMIT} characters."
 def _found(found: dict[str, Any]) -> str:
     """PRD-Q09 / PRD-Q13: the search without a model shows a ranked shortlist, and says so, and says when an excerpt was cut."""
     results = [hit for hit in found.get("results", []) if isinstance(hit, dict)]
-    cut = any(len(str(hit.get("excerpt") or "")) >= EXCERPT_LIMIT for hit in results)
+    cut = any(
+        hit.get("excerpt_cut") is True or ("excerpt_cut" not in hit and len(str(hit.get("excerpt") or "")) >= EXCERPT_LIMIT) for hit in results
+    )  # the Core's flag decides when it sends one; the length is used only for a Core that does not
     shortlist = f"The ranked shortlist shows up to {SHORTLIST_CAP} matching passages; other matches are not listed."
     rows = "".join(
         f"<li><span class='pill'>{_e(hit.get('source_type'))}</span> <strong>{_e(hit.get('title'))}</strong>"
-        f"<small>{_where(hit.get('locator'))}</small><p>{_e(hit.get('excerpt'))}</p></li>"
+        f"<small>{_file(hit)}{_where(hit.get('locator'))}</small><p>{_e(hit.get('excerpt'))}</p></li>"
         for hit in found.get("results", [])
     )
     note = "No model is installed, so no answer was written. These are the matching passages from your sources."
@@ -128,8 +139,23 @@ def _found(found: dict[str, Any]) -> str:
     return f"{notes}<ul class='results'>{rows}</ul>{_coverage(found)}"
 
 
+def stop(link: Any, task_id: str) -> bool:
+    """UC-009: ask the Core to stop the task at its next safe boundary (the step in progress finishes, nothing new starts)."""
+    if not TASK_ID.fullmatch(task_id):
+        return False
+    return link is not None and link.post(f"/v1/tasks/{task_id}/cancel", {}) is not None
+
+
+def _progress(record: dict[str, Any]) -> str:
+    """UC-009: what the task completed and what it left undone, from the Core's checkpoint. Stated plainly, never as a guess."""
+    left = progress(str(record.get("checkpoint_step") or "none"))
+    done = ", ".join(_e(name).replace("_", " ") for name in left["completed"]) or "nothing"
+    todo = ", ".join(_e(name).replace("_", " ") for name in left["remaining"]) or "nothing"
+    return f"<p class='progress'><small>Done so far: {done}. Still to do: {todo}.</small></p>"
+
+
 def block(link: Any, task_id: str, *, page: str) -> str:
-    """The chat block for one task: a refresh while it runs, then the answer, the found passages, or the reason it ended."""
+    """The chat block for one task: a refresh and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
     if record is None:
         return "<p role='alert'>The Core did not answer.</p>"
@@ -137,8 +163,11 @@ def block(link: Any, task_id: str, *, page: str) -> str:
         return (
             f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
             "<p role='status'>Thinking. This page refreshes until the answer is ready.</p>"
+            + _progress(record)
+            + f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
+            "<button type='submit'>Stop after the current step</button></form>"
         )
-    return _outcome(record) + _finished(link, task_id, record)
+    return _outcome(record) + _progress(record) + _finished(link, task_id, record)
 
 
 def _outcome(record: dict[str, Any]) -> str:
