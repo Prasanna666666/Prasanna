@@ -998,3 +998,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## UC-L05 region on the review page (23 Dec 2026)
 - Each recognised line shows its position on the page (left, top, width as percentages) from the Core's region field; a line without a region says its position is not given. Reviewer R20 asked for this. Still open: review link from scan status and Ask results, and correction.
 - Tests: test_batch16_ocr.py 13 passed; full core suite 4887 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## UC-L05 review link from Ask citations (23 Dec 2026)
+- A document citation in an Ask answer links to /attachments/review, searching for the citation's own words (cut to the 200-character search limit). Reviewer R20 asked for a review link from an ordinary Ask result. Still open: a link from scan status, and correction.
+- Tests: test_r20_review_link.py (3 new); chat and ask tests 61 passed, 1 xfailed. Full core suite 4890 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.

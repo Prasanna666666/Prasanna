@@ -8,7 +8,7 @@ import html
 import re
 import uuid
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
@@ -76,12 +76,22 @@ def _file(item: dict[str, Any]) -> str:
     return f"{_e(name)} · " if isinstance(name, str) and name else ""
 
 
+def _review_link(item: dict[str, Any]) -> str:
+    """UC-L05: a document citation links to the owner review page, searching for its own words, so a recognised page can be checked."""
+    evidence = item.get("evidence") or {}
+    quote = item.get("quote")
+    if evidence.get("source_type") != "documents" or not isinstance(quote, str) or not quote.strip():
+        return ""
+    words = quote.strip()[:200]
+    return f" · <a href='/attachments/review?q={quote_plus(words)}'>Review this page</a>"
+
+
 def _citations(answer: dict[str, Any]) -> str:
     items = answer.get("citations") or []
     if not items:
         return ""
     rows = "".join(
-        f"<li>{_e(item.get('quote') or '')}<small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}</small></li>"
+        f"<li>{_e(item.get('quote') or '')}<small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}</small></li>"
         for item in items
         if isinstance(item, dict)
     )
