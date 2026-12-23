@@ -56,3 +56,24 @@ def test_the_link_accepts_a_timeline_page_only_with_a_valid_cursor():
     assert link.fetch("/v1/photos/timeline?cursor=" + GOOD) == {"state": "metadata_snapshot"}
     assert link.fetch("/v1/photos/timeline?cursor=../x") is None
     assert calls == ["/v1/photos/timeline?cursor=" + GOOD]
+
+
+def test_the_label_follows_the_date_actually_used(tmp_path):
+    from PIL import Image
+    from test_unified_search import KEY, Access
+
+    from atlas_core.photo_index import PhotoIndex
+
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    exif = Image.Exif()
+    exif[0x8769] = {36867: "2026:01:05 10:20:30"}  # DateTimeOriginal in the Exif sub-block, read as UTC like the photo folder does
+    Image.new("RGB", (8, 8), "navy").save(folder / "exif.jpg", exif=exif.tobytes())
+    Image.new("RGB", (8, 8), "green").save(folder / "plain.png")
+    index = PhotoIndex(tmp_path / "photos.db", KEY, folder, "photos", access=Access())
+    index.scan()
+    index.run()
+    by_name = {r.title: r for r in index.metadata_snapshot()}
+    assert by_name["exif.jpg"].fields["date_source"] == "exif"
+    assert by_name["exif.jpg"].fields["taken"].startswith("2026-01-05T10:20:30")
+    assert by_name["plain.png"].fields["date_source"] == "file_modified"

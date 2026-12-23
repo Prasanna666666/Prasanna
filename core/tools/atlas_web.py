@@ -525,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/apple":
             return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self._apple_docs()))
         if parts.path == "/photos/timeline":
-            return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch, query.get("cursor", [""])[0][:40])))
+            return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch, query.get("cursor", [""])[0][:80])))
         if parts.path in ("/health", "/finance", "/travel"):
             return self._send(200, self._domain_page(parts.path))
         if parts.path == "/home":

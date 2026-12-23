@@ -1048,3 +1048,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Each timeline photo carries date_source: exif (EXIF capture time with a zone), file_modified, or unknown. The snapshot records the source it used. The 1.1 PhotoTimeline item gains the enum date_source (an enum, not free text, so the free-text guard holds).
 - The website shows Older and Newer photo links from the Core's own cursors. The link sends a timeline page only with a well-formed cursor; anything else is refused.
 - Tests: test_pho01_timeline.py (4 new); photo, timeline, contract and website tests: 280 passed; full suite below.
+
+## Reviewer R28 fixes (23 Dec 2026)
+- PHO-01 provenance: the timeline date is the EXIF capture time (read as UTC, as the photo folder reads it) when that value parses, else the file's modified time. The label follows the date used. Before, an EXIF photo showed file time and the fallback PNG showed EXIF. Test: test_pho01_timeline.py real-image test (49 photo tests passed).
+- PHO-01 cursor: the website sent only 40 characters of the Core cursor, so Older photos repeated page one. It now passes 80, and the cursor is still validated before it is sent.
+- UC-L26: the saved answer's coverage is an object with a sources list. The chat now renders that list, so a source still indexing shows its counts. Test: test_r20_review_link.py (14 passed).
+- SRC-03 spacing: the search-only excerpt paragraph preserves runs of spaces.
+- BLOCKED, owner decision: search-only excerpts still show a line break as a space. The 1.1 LibraryResult excerpt pattern bans control characters, so a line break can't be carried without changing that contract. Owner to decide whether an excerpt may carry line breaks.
+- BLOCKED (carried): document filename on model-backed citations, as recorded under DOC-04 earlier today.

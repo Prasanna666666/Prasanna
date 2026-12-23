@@ -119,10 +119,18 @@ def test_an_answer_shows_the_coverage_it_was_made_under_not_a_later_index():
     answer = {
         "answer": "Partly answered from your notes.",
         "citations": [{"quote": "notes", "evidence": {"source_type": "documents"}}],
-        "coverage": [
-            {"source_type": "photos", "complete": False, "searched": 2, "total": 5},
-            {"source_type": "documents", "complete": True, "searched": 9, "total": 9},
-        ],
+        "coverage": {
+            "state": "indexing",
+            "searched": 11,
+            "total": 14,
+            "pending": [],
+            "failed": [],
+            "as_of": "2026-12-23T10:00:00Z",
+            "sources": [
+                {"source_type": "photos", "state": "indexing", "searched": 2, "total": 5},
+                {"source_type": "documents", "state": "complete", "searched": 9, "total": 9},
+            ],
+        },
     }
 
     class Link:
@@ -140,3 +148,17 @@ def test_a_citation_quote_keeps_its_line_breaks_and_spacing():
     assert "white-space: pre-wrap" in html
     assert "Line one\n  indented   line two" in html  # verbatim, not collapsed to one line
     assert "block 2" in html
+
+
+def test_a_search_only_excerpt_keeps_its_spacing_on_the_page():
+    body = chat._found(
+        {
+            "state": "results",
+            "results": [
+                {"excerpt": "moonflower   stays\n  indented", "title": "moonflower.txt", "source_type": "documents", "locator": {"kind": "block", "block": 0}}
+            ],
+            "coverage": [],
+        }
+    )
+    assert "white-space: pre-wrap" in body
+    assert "moonflower   stays" in body  # runs of spaces are not collapsed by the page

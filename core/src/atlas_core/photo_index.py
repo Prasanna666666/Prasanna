@@ -45,6 +45,14 @@ def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int, d
     return f"Photo {file_name}. Taken {when} (from {origin}). Kind {kind}. Size {size_bytes} bytes."
 
 
+def _snapshot_date(captured: str | None, taken: str, details: dict[str, Any]) -> tuple[str, str]:
+    """The date a photo is placed by and where it came from: its EXIF capture time (read as UTC, as the photo folder reads it) when that
+    value parses, else the file's modified time. The label always follows the date actually used."""
+    if captured and _date_source(details.get("exif_datetimeoriginal")) == "exif":
+        return datetime.fromisoformat(captured).replace(tzinfo=UTC).isoformat(), "exif"
+    return taken, "file_modified"
+
+
 def _date_source(capture: str | None) -> str:
     """ "exif" when the stored capture time is a usable EXIF value, else "file" (the file's time is used)."""
     if not capture:
@@ -287,13 +295,9 @@ class PhotoIndex:
             rows = self._conn.execute("SELECT id, kind, taken, captured, details FROM photos").fetchall()
         found = []
         for source_id, kind, taken, captured, raw in rows:
-            when = captured if captured and _has_zone(captured) else taken
             details = json.loads(raw)
-            fields = {
-                "kind": kind,
-                "taken": when,
-                "date_source": "exif" if captured and _has_zone(captured) else "file_modified",
-            }  # PHO-01: which source gave the date
+            when, date_source = _snapshot_date(captured, taken, details)  # PHO-01: the date used and its source, always the same choice
+            fields = {"kind": kind, "taken": when, "date_source": date_source}
             if details.get("width") and details.get("height"):
                 fields["size"] = f"{details['width']}x{details['height']}"
             try:

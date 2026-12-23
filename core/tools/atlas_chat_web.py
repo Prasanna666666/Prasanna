@@ -98,6 +98,20 @@ def _citations(answer: dict[str, Any]) -> str:
     return f"<h2>Sources</h2><ol class='citations'>{rows}</ol>"
 
 
+def _answer_coverage(answer: dict[str, Any]) -> str:
+    """UC-L26: the per-source coverage saved with a model-written answer (its own record, never the live index): each source not fully read, with counts."""
+    coverage = answer.get("coverage")
+    if not isinstance(coverage, dict):
+        return ""
+    items = []
+    for entry in coverage.get("sources") or []:
+        if isinstance(entry, dict) and entry.get("state") != "complete":
+            searched = entry.get("searched") or 0
+            text = "not searched" if not searched else "not finished"
+            items.append(f"{_e(entry.get('source_type'))}: {text} ({_e(searched)} of {_e(entry.get('total'))} checked)")
+    return _limits(items)
+
+
 def _limits(items: list[str]) -> str:
     return f"<h2>Limits</h2><ul class='limits'>{''.join(f'<li>{item}</li>' for item in items)}</ul>" if items else ""
 
@@ -141,7 +155,7 @@ def _found(found: dict[str, Any]) -> str:
     shortlist = f"The ranked shortlist shows up to {SHORTLIST_CAP} matching passages; other matches are not listed."
     rows = "".join(
         f"<li><span class='pill'>{_e(hit.get('source_type'))}</span> <strong>{_e(hit.get('title'))}</strong>"
-        f"<small>{_file(hit)}{_where(hit.get('locator'))}</small><p>{_e(hit.get('excerpt'))}</p></li>"
+        f"<small>{_file(hit)}{_where(hit.get('locator'))}</small><p style='white-space: pre-wrap'>{_e(hit.get('excerpt'))}</p></li>"  # SRC-03: the excerpt keeps its original spacing
         for hit in found.get("results", [])
     )
     note = "No model is installed, so no answer was written. These are the matching passages from your sources."
@@ -229,7 +243,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{_answer_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found)
