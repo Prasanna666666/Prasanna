@@ -99,7 +99,9 @@ def test_the_owners_own_open_and_the_approved_press_navigation_may_carry_their_q
     assert request(browser, f"https://{HOST}/done?ref=receipt", navigation=True, resource_type="document").fetched
 
 
-def test_same_host_resources_with_cache_busting_queries_and_plain_gets_still_load():
-    assert request(engine(), f"https://{HOST}/app.js?v=3", resource_type="script").fetched
-    assert request(engine(), f"https://{HOST}/style.css?v=3", resource_type="stylesheet").fetched
+def test_same_host_resources_with_cache_busting_queries_are_refused_and_plain_gets_still_load():
+    # R10 finding (UC-L28): a same-host image or script with a query can carry page data, so it is refused like any other query.
+    assert not request(engine(), f"https://{HOST}/app.js?v=3", resource_type="script").fetched
+    assert not request(engine(), f"https://{HOST}/style.css?v=3", resource_type="stylesheet").fetched
+    assert not request(engine(), f"https://{HOST}/logo.png?secret=synthetic", resource_type="image").fetched
     assert request(engine(), f"https://{HOST}/page-two", resource_type="fetch").fetched  # no query: unchanged

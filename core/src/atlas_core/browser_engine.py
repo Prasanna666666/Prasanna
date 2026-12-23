@@ -53,7 +53,6 @@ class BrowserBlocked(Exception):
 
 
 CONTROL_TIMEOUT_MS = 5000
-STATIC_LOADS = frozenset({"script", "stylesheet", "image", "font", "media"})  # resource types a page needs to render; never a send
 
 
 def pinned_fetch(url: str, ip: str, method: str, headers: dict[str, str], body: bytes | None) -> tuple[int, dict[str, str], bytes]:
@@ -167,9 +166,7 @@ class PlaywrightBrowser:
             return False
         if request.is_navigation_request() and request.frame == self._page.main_frame:
             return not (self._sending or self._opening)
-        page_host = urlsplit(self._page.main_frame.url or "").hostname
-        same_host = urlsplit(request.url).hostname == page_host
-        return not (same_host and request.resource_type in STATIC_LOADS)
+        return True  # any other query-bearing GET, even a same-host image or script, could carry page data out (R10 finding)
 
     def _fetch(self, route: Any, url: str) -> tuple[int, dict[str, str], bytes]:
         """With pins, this process connects to the checked address itself (nothing resolves the name again); without, Playwright makes the request."""
