@@ -1060,3 +1060,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## UC-L26 shows completed sources too (23 Dec 2026, R30)
 - A saved answer's coverage lists completed sources ("fully checked") with the incomplete ones, so a partial answer says what was read in full (mail 2 of 2 included). Test: test_r20_review_link.py (59 chat/ask tests passed, 1 xfailed).
 - Still open, owner-decided: DOC-04 filename and SRC-03 line breaks, both awaiting the decision recorded earlier today.
+
+## DOC-02 owner upload control on Settings (23 Dec 2026)
+- The existing raw-body /upload route had no owner-facing control. Settings now has "Add a document": a multipart form posting to /documents/upload. It uses the same rules as /upload: allowed type, at most 20 MB, a new name, and the chosen folder only. An existing file is never replaced. The result is shown on Settings.
+- Tests: test_web_r11.py (3 new): a valid upload lands and is reported; a bad type is refused and an existing file is kept; Settings offers the control. 44 website tests passed, 4 xfailed.
+- Mypy: 20 errors across the website files, the same count as before this change.

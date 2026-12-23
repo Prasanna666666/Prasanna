@@ -605,6 +605,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._setup_save()
         if parts.path == "/consent/enable":
             return self._consent_post()
+        if parts.path == "/documents/upload":  # DOC-02: the owner's own upload control (multipart), same rules as /upload
+            return self._documents_upload()
         if parts.path == "/index/run":
             return self._index_run_post()
         if parts.path in ("/internet/connect", "/internet/disconnect"):
@@ -637,6 +639,25 @@ class Handler(BaseHTTPRequestHandler):
                 409, b"The documents folder is no longer the folder you chose. Nothing was changed; restart Atlas and choose it again.", "text/plain"
             )
         self._send(200, b"ok", "text/plain")
+
+    def _documents_upload(self) -> None:
+        """DOC-02: an upload from the Settings page. The same rules as /upload: an allowed type, at most 20 MB, a new name, and a folder that is still the one chosen."""
+        try:
+            filename, data = uploaded_file(self, "file", MAX_UPLOAD)
+        except ValueError:
+            return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
+        name = safe_name(filename)
+        if name is None:
+            return self._send(400, b"That file type is not supported.", "text/plain")
+        try:
+            self.site.add(name, data)
+        except FileExistsError:
+            return self._send(409, b"A document with this name is already in your folder. Nothing was changed; rename the file to add it.", "text/plain")
+        except OSError:
+            return self._send(
+                409, b"The documents folder is no longer the folder you chose. Nothing was changed; restart Atlas and choose it again.", "text/plain"
+            )
+        self._send(303, b"", "text/plain", {"Location": "/settings?" + urlencode({"notice": f"Added {name} to your documents folder."})})
 
     def _voice_review(self) -> None:
         """UC-013: an accepted transcript opens the Home composer with the text in it; a refusal answers JSON as before."""
@@ -816,6 +837,21 @@ def _upload_field(handler, field: str, limit: int) -> str:
         if part.get_param("name", header="content-disposition") == field:
             return part.get_payload(decode=True).decode("utf-8", "replace")
     return ""
+
+
+def uploaded_file(handler, field: str, limit: int) -> tuple[str, bytes]:
+    """One file field of a multipart form: its file name as sent and its bytes. Refused (ValueError) when the body is empty or larger than `limit`."""
+    length = int(handler.headers.get("Content-Length", "0") or 0)
+    if length <= 0 or length > limit:
+        raise ValueError("The file is empty or too large.")
+    raw = handler.rfile.read(length)
+    head = b"Content-Type: " + (handler.headers.get("Content-Type", "") or "").encode("ascii", "replace") + b"\r\n\r\n"
+    message = email.message_from_bytes(head + raw, policy=email_default)
+    for part in message.iter_parts():
+        if part.get_param("name", header="content-disposition") == field:
+            payload = part.get_payload(decode=True)
+            return str(part.get_filename() or ""), payload if isinstance(payload, bytes) else b""
+    raise ValueError("No file was sent.")
 
 
 def multipart_parts(handler, limit: int) -> dict[str, bytes]:

@@ -231,3 +231,58 @@ def test_a_cut_excerpt_is_marked_only_when_the_core_says_it_was_cut():
 def test_citations_show_the_file_name_of_their_source():
     answer = {"answer": "The rent is 900.", "citations": [{"quote": "rent 900", "file_name": "lease.txt", "evidence": {"locator": None}}]}
     assert "lease.txt" in chat_web._citations(answer)
+
+
+# DOC-02: the owner's upload control on Settings (multipart), with the same rules as /upload
+
+
+def _multipart(filename: str, data: bytes) -> tuple[bytes, str]:
+    boundary = "atlasboundary"
+    body = (
+        (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()
+        + data
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def _post_form(port, path, cookie, body, content_type):
+    conn = HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request(
+        "POST", path, body=body, headers={"Host": "127.0.0.1", "Cookie": f"{COOKIE}={cookie}", "Content-Type": content_type, "Content-Length": str(len(body))}
+    )
+    response = conn.getresponse()
+    response.read()
+    location = response.getheader("Location")
+    conn.close()
+    return response.status, location
+
+
+def test_a_document_added_from_settings_lands_in_the_folder_and_is_reported(server):
+    port, site, tmp = server
+    body, ctype = _multipart("lease-2026.txt", b"synthetic lease text")
+    status, location = _post_form(port, "/documents/upload", site.token, body, ctype)
+    assert status == 303 and location.startswith("/settings?") and "lease-2026.txt" in location
+    assert (tmp / "docs" / "lease-2026.txt").read_bytes() == b"synthetic lease text"
+
+
+def test_a_settings_upload_refuses_a_bad_type_and_never_replaces_a_file(server):
+    port, site, tmp = server
+    body, ctype = _multipart("evil.exe", b"x")
+    assert _post_form(port, "/documents/upload", site.token, body, ctype)[0] == 400
+    (tmp / "docs" / "keep.txt").write_bytes(b"original")
+    body, ctype = _multipart("keep.txt", b"replacement")
+    assert _post_form(port, "/documents/upload", site.token, body, ctype)[0] == 409
+    assert (tmp / "docs" / "keep.txt").read_bytes() == b"original"
+
+
+def test_settings_offers_the_upload_control_with_the_allowed_types():
+    from atlas_setup_web import settings_page
+
+    class Site:
+        docs = "/tmp/docs"
+        photos = "/tmp/docs"
+
+    page = settings_page(Site()).decode("utf-8")
+    assert "action='/documents/upload'" in page and "enctype='multipart/form-data'" in page
+    assert "accept='.txt,.md,.pdf,.docx'" in page
