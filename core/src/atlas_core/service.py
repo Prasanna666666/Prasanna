@@ -322,6 +322,32 @@ class OccasionPort(Protocol):
     def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]: ...
 
 
+MEMORY_WRITES = frozenset({"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source"})
+DRAFT_WRITES = frozenset({"save", "delete"})
+
+
+class _OwnerCheckedWrites:
+    """Wraps a store so every write checks owner authority immediately before it runs (UC-024, R10: the effect boundary).
+    Reads pass through unchanged."""
+
+    def __init__(self, store: Any, writes: frozenset[str], current: Callable[[], bool]) -> None:
+        self._store = store
+        self._writes = writes
+        self._current = current
+
+    def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self._store, name)
+        if name not in self._writes:
+            return attribute
+
+        def checked(*args: Any, **kwargs: Any) -> Any:
+            if not self._current():
+                raise CoreError("forbidden")
+            return attribute(*args, **kwargs)
+
+        return checked
+
+
 class OccasionsAdapter:
     """The occasion rules (occasions.py) over the owner's memory store; the API holds only this port."""
 
@@ -329,6 +355,12 @@ class OccasionsAdapter:
         self._memory = memory
         self._today = today  # the owner's civil date (owner timezone), never the container's UTC date
         self._drafts = drafts
+
+    def for_owner(self, current: Callable[[], bool]) -> OccasionsAdapter:
+        """The same rules with every write checked against the requesting owner at the moment it is made."""
+        drafts: Any = _OwnerCheckedWrites(self._drafts, DRAFT_WRITES, current) if self._drafts is not None else None  # a guarded store, same interface
+        memory: Any = _OwnerCheckedWrites(self._memory, MEMORY_WRITES, current)
+        return OccasionsAdapter(memory, self._today, drafts)
 
     def listing(self) -> dict[str, Any]:
         return occasions.listing(self._memory, self._today())

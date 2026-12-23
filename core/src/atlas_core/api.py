@@ -2455,6 +2455,9 @@ class CoreApi:
             raise CoreError("not_found")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
+        scoped = getattr(port, "for_owner", None)  # R10 (UC-024): each write is checked against the owner when it is made
+        if scoped is not None:
+            port = scoped(lambda: self._active_local_owner(client))
         if request.method == "GET":
             return self._occasion_read(request, path, client, port)
         if request.method != "POST":

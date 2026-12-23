@@ -843,3 +843,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Finding (PR #8 ledger, P1):** replies were authorized when built, but no delivery guard was attached, so a revocation after serialization still sent the bytes. Reproduced on the owner read route.
 - **Decision:** `_owner_reply` and `_restricted_entry_reply` attach a delivery guard that re-checks the owner (and, for restricted domains, the exact grant). `_linked_report` re-checks the connector binding and delivers the "unavailable" report on change. The briefing route re-checks owner and briefing authority. Reason: the transport check is the last point before bytes leave.
 - **Tests:** test_occasions_routes.py::test_an_owner_reply_built_then_revoked_before_delivery_sends_no_bytes (fails without the guard, passes with it). Connector-report and briefing guards have no targeted regression yet; the restricted (health) guard is covered by the existing health suites only.
+
+## UC-024 owner revocation checked at the write (23 Dec 2026)
+- **Finding (PR #8 reviewer, P1):** the owner check ran before the occasion write, outside the memory transaction, so a revocation between the check and the effect still wrote.
+- **Decision:** wrap the occasion memory and draft stores per request (`OccasionsAdapter.for_owner`) so every write checks owner authority immediately before it runs. Reason: the effect boundary is the write call itself; the check is cheap and keeps every existing gate.
+- **Limit:** the check is immediately before the write call, not inside the same database transaction. A transaction-bound check remains an open item.
+- **Tests:** test_occasions_routes.py, test_occasions.py, test_occasions_web.py, test_api_v11.py: 88 passed.
