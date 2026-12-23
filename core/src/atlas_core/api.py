@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, TypedDict, Unpack
+from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
 from urllib.parse import SplitResult, parse_qs, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -177,6 +177,7 @@ OCCASION_DISCARD = "/v1/occasions/draft/discard"
 OCCASION_RESCHEDULE = "/v1/occasions/reschedule"
 OCCASION_DRAFT_OPEN = "/v1/occasions/draft/open"
 OCCASION_HELD_DISCARD = "/v1/occasions/held/discard"
+OCCASION_HELD_REPAIR = "/v1/occasions/held/repair"  # R14: repairs a held record in place (UC-024), owner only
 OCCASION_DRAFT_EDIT = "/v1/occasions/draft/edit"
 OCCASION_PREFERENCES = "/v1/occasions/preferences"
 OCCASION_PATHS = frozenset(
@@ -191,6 +192,7 @@ OCCASION_PATHS = frozenset(
         OCCASION_RESCHEDULE,
         OCCASION_DRAFT_OPEN,
         OCCASION_HELD_DISCARD,
+        OCCASION_HELD_REPAIR,
         OCCASION_DRAFT_EDIT,
         OCCASION_PREFERENCES,
     }
@@ -326,6 +328,13 @@ def _iso_date(text: str) -> date:
         return date.fromisoformat(text)
     except ValueError:
         raise CoreError("invalid_request") from None
+
+
+@runtime_checkable
+class HeldRepairPort(Protocol):
+    """The occasion port method behind POST /v1/occasions/held/repair (occasions.repair_held over the owner-checked store)."""
+
+    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
 
 
 class _ApiPorts(TypedDict, total=False):
@@ -2499,9 +2508,22 @@ class CoreApi:
         raise CoreError("invalid_request")
 
     def _occasion_write(self, body: dict[str, Any], path: str, client: str, port: OccasionPort) -> Response:
+        if path == OCCASION_HELD_REPAIR:
+            return self._occasion_held_repair(body, client, port)
         if path in (OCCASION_DATE, OCCASION_PREFERENCE, OCCASION_DONE, OCCASION_RESCHEDULE):
             return self._occasion_record_write(body, path, client, port)
         return self._occasion_draft_write(body, path, client, port)
+
+    def _occasion_held_repair(self, body: dict[str, Any], client: str, port: OccasionPort) -> Response:
+        """R14: the owner repairs a held occasion record in place. The port must offer repair_held; one that does not answers not_found, never a 500."""
+        self._occasion_owner_before_write(client)
+        validate("OccasionHeldRepairRequest", body, "1.1")
+        if not isinstance(port, HeldRepairPort):
+            raise CoreError("not_found")
+        repaired = port.repair_held(
+            body["memory_id"], body["expected_version"], body["person"], body["kind"], _iso_date(body["on"]), yearly=body.get("yearly", True)
+        )
+        return self._owner_reply(client, repaired, "OccasionRescheduled", status=201)
 
     def _occasion_owner_before_write(self, client: str) -> None:
         """Owner authority is checked again immediately before each occasion write, so a revocation during the request

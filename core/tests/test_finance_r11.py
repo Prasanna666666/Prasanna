@@ -211,7 +211,7 @@ def test_no_post_is_sent_without_a_core_connection():
 
 
 def test_only_the_finance_paths_are_handled():
-    assert frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile"}) == POST_PATHS
+    assert frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile", "/finance/bank-statement"}) == POST_PATHS
     core = Core()
     assert handle("/finance/other", {}, core.post, core.fetch, today=TODAY)[0] == 404
     assert core.calls == []

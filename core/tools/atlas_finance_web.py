@@ -9,6 +9,8 @@ Without a Core connection the page says so and offers no form.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import uuid
@@ -35,9 +37,21 @@ SUMMARY_PATH = "/v1/finance/summary"
 ENTRY_PATH = "/v1/finance/entry"  # the Core's owner entry route (add)
 REMOVE_PATH = "/v1/finance/entry/remove"
 RECONCILE_PATH = "/v1/finance/statement-reconcile"
+BANK_STATEMENT_PATH = "/v1/finance/bank-statement"  # FIN-03: the Core's owner CSV or OFX import
+STATEMENT_PATH = "/finance/bank-statement"
 # website path -> the Core route it calls; the website paths are the only ones this module accepts
-POST_PATHS = frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile"})
+POST_PATHS = frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile", STATEMENT_PATH})
 MAX_LISTS_BYTES = 256 * 1024
+MAX_STATEMENT_BYTES = 36 * 1024  # the Core's OwnerBankStatementImport caps content_base64 at 48 KiB, so the raw file is at most 36 KiB
+STATEMENT_FORMATS = ("csv", "ofx")
+DATE_ORDERS = ("iso", "dmy", "mdy")
+_ACCOUNT = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+_SKIP_REASONS = {
+    "bad_date": "the date was not recognised",
+    "bad_amount": "the amount was not recognised",
+    "future_date": "the date is in the future",
+    "bad_row": "the row was not understood",
+}
 KINDS = ("expense", "income", "planned_bill")
 _ID = re.compile(r"^manual-fin-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _AMOUNT = re.compile(r"^(?:0|[1-9][0-9]{0,11})\.[0-9]{2,6}$")
@@ -119,7 +133,42 @@ def _forms() -> str:
         "<p>Paste one JSON object with two lists, &quot;statement&quot; and &quot;ledger&quot;. Each row has id, booked_on, currency, amount_minor and reference.</p>"
         "<form method='post' action='/finance/reconcile'>"
         "<label>Lists <textarea name='lists' rows='8' required></textarea></label>"
-        "<button type='submit'>Reconcile</button></form>"
+        "<button type='submit'>Reconcile</button></form>" + _statement_form()
+    )
+
+
+def _statement_form() -> str:
+    formats = "".join(f"<option value='{f}'>{f.upper()}</option>" for f in STATEMENT_FORMATS)
+    orders = "".join(f"<option value='{o}'>{o}</option>" for o in DATE_ORDERS)
+    return (
+        "<h2>Import a bank statement</h2>"
+        f"<p>Choose a CSV or OFX export from your bank, or paste its text. Files up to {MAX_STATEMENT_BYTES // 1024} KiB. "
+        "Rows already saved are not added again. Skipped rows are listed by line number and reason.</p>"
+        f"<form method='post' action='{STATEMENT_PATH}' enctype='multipart/form-data'>"
+        f"<label>Format <select name='format'>{formats}</select></label>"
+        "<label>Statement file <input type='file' name='file' accept='.csv,.ofx,.qfx,text/csv'></label>"
+        "<label>Or paste the statement text <textarea name='paste' rows='6'></textarea></label>"
+        "<label>Account label <input name='account' required maxlength='80' pattern='[A-Za-z0-9._-]+'></label>"
+        "<label>Currency <input name='currency' required maxlength='3' pattern='[A-Z]{3}' value='EUR'></label>"
+        f"<label>Dates are <select name='date_order'>{orders}</select></label>"
+        "<button type='submit'>Import statement</button></form>"
+    )
+
+
+def _statement_receipt(receipt: dict[str, Any] | None) -> str:
+    if receipt is None:
+        return ""
+    skipped = receipt.get("skipped", [])
+    lines = "".join(
+        f"<li>line {_text(item.get('line'))}: {_text(_SKIP_REASONS.get(str(item.get('code')), _SKIP_REASONS['bad_row']))}</li>"
+        for item in skipped
+        if isinstance(item, dict)
+    )
+    return (
+        "<h2>Statement import</h2><ul>"
+        f"<li>Added: {_text(receipt['added'])}</li>"
+        f"<li>Already saved: {_text(receipt['already_saved'])}</li>"
+        f"<li>Skipped: {_text(len(skipped))}</li></ul>" + (f"<ul>{lines}</ul>" if lines else "")
     )
 
 
@@ -149,6 +198,7 @@ def finance_page(
     *,
     can_write: bool = False,
     reconciliation: dict[str, Any] | None = None,
+    statement: dict[str, Any] | None = None,
 ) -> bytes:
     parts = [_notice(notice)]
     if summary is None:
@@ -166,6 +216,7 @@ def finance_page(
         if can_write:
             parts.append(_forms())
         parts.append(_reconciliation(reconciliation))
+        parts.append(_statement_receipt(statement))
     body = "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -228,10 +279,57 @@ def _saved(answer: dict[str, Any] | None, expected: str, identity: str) -> str |
     return str(answer["status"])
 
 
-def _page(post: Post | None, fetch: Fetch | None, notice: str = "", reconciliation: dict[str, Any] | None = None) -> bytes:
+def _page(
+    post: Post | None,
+    fetch: Fetch | None,
+    notice: str = "",
+    reconciliation: dict[str, Any] | None = None,
+    statement: dict[str, Any] | None = None,
+) -> bytes:
     if post is None or fetch is None:
         return finance_page(None, SIGN_IN)
-    return finance_page(finance_summary(fetch), notice, can_write=True, reconciliation=reconciliation)
+    return finance_page(finance_summary(fetch), notice, can_write=True, reconciliation=reconciliation, statement=statement)
+
+
+def _statement_body(form: dict[str, str]) -> dict[str, Any] | None:
+    """The Core's OwnerBankStatementImport body, or None when the form is not valid. The file itself is never shown back."""
+    fmt, account, currency = form.get("format", ""), form.get("account", ""), form.get("currency", "").strip()
+    order = form.get("date_order", "iso") or "iso"
+    if fmt not in STATEMENT_FORMATS or not _ACCOUNT.match(account) or not _CURRENCY.match(currency) or order not in DATE_ORDERS:
+        return None
+    try:
+        raw = base64.b64decode(form.get("content_base64", ""), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not raw or len(raw) > MAX_STATEMENT_BYTES:
+        return None
+    return {
+        "format": fmt,
+        "content_base64": base64.b64encode(raw).decode("ascii"),
+        "account": account,
+        "currency": currency,
+        "date_order": order,
+    }
+
+
+def _statement_answer(answer: object) -> dict[str, Any] | None:
+    """The Core's receipt only when it has every count as a whole number and a list of skips, else None."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("skipped"), list):
+        return None
+    counts = [answer.get(key) for key in ("rows", "added", "already_saved")]
+    if not all(isinstance(c, int) and not isinstance(c, bool) and c >= 0 for c in counts):
+        return None
+    return {"added": counts[1], "already_saved": counts[2], "skipped": answer["skipped"], "rows": counts[0]}
+
+
+def _import_statement(post: Post, form: dict[str, str]) -> tuple[str, dict[str, Any] | None]:
+    body = _statement_body(form)
+    if body is None:
+        return "That statement is not valid, so nothing was saved. Check the format, account label, currency and file, then try again.", None
+    receipt = _statement_answer(post(BANK_STATEMENT_PATH, body))
+    if receipt is None:
+        return _NOT_SAVED, None
+    return "Statement imported.", receipt
 
 
 def _record(post: Post, form: dict[str, str], today: date) -> str:
@@ -295,6 +393,9 @@ def handle(
     if path == "/finance/reconcile":
         notice, answer = _reconcile(post, form.get("lists", ""))
         return 200, _page(post, fetch, notice, answer)
+    if path == STATEMENT_PATH:
+        notice, receipt = _import_statement(post, form)
+        return 200, _page(post, fetch, notice, statement=receipt)
     if path == "/finance/entry":
         notice = _record(post, form, today)
     elif path == "/finance/edit":

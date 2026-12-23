@@ -11162,6 +11162,48 @@
         }
       }
     },
+    "OccasionHeldRepairRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "expected_version",
+        "person",
+        "kind",
+        "on"
+      ],
+      "description": "Owner repairs a held occasion record in place: the corrected name, kind and date replace it in one step, only if it is still at expected_version. Owner client only.",
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "pattern": "^mem-[a-f0-9]{16}$"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version the owner read in the listing; a record changed since then is not replaced (conflict)."
+        },
+        "person": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$",
+          "description": "The person's name, as the owner gives it."
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]{1,23}$",
+          "description": "For example birthday, anniversary or visit."
+        },
+        "on": {
+          "type": "string",
+          "format": "date",
+          "description": "The corrected first date (YYYY-MM-DD)."
+        },
+        "yearly": {
+          "type": "boolean",
+          "description": "Optional. true (the default) for a date that comes round each year; false for a one-off."
+        }
+      }
+    },
     "OccasionList": {
       "type": "object",
       "additionalProperties": false,

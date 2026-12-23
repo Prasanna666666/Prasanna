@@ -959,3 +959,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **CAL-01:** a calendar create whose status is refused, failed or needs_approval shows "Not added to your calendar" with the reason; it never shows the event as saved.
 - **UC-024:** a one-off close that needs approval shows that approval is required and nothing was closed or erased, with a Continue approval control. Continue still returns needs_approval until the owner grants it through POST /v1/actions/approve, which the web link cannot call yet (atlas_core_link POST_PATHS). That route is the next step.
 - **Tests:** test_r13_display_fixes.py (13 new; 8 failed before the fix). Full core suite 4811 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.
+
+## R14 batch (23 Dec 2026)
+- **FIN-03:** Finance page imports a CSV or OFX bank statement (upload or paste, 36 KiB cap, account label never echoed) through POST /v1/finance/bank-statement. The OpenAPI path is now listed in openapi-1.1.yaml and NEW_PATHS.
+- **UC-024 held repair:** POST /v1/occasions/held/repair is owner-only and 1.1-only. Request has an optional `yearly` (default true) so a one-off held record keeps its kind; the reviewer may want that field dropped if the spec is strict. The service port now offers repair_held over occasions.repair_held.
+- **UC-L05 (open):** the OCR draft helpers have no Core store and no route. A Core route to list and review drafts is needed before the website can offer the review.
+- **Tests:** full core suite 4844 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.

@@ -67,6 +67,7 @@ POST_PATHS = frozenset(
         "/v1/finance/entry",  # FIN-02: owner entry (add, and the new half of a correction)
         "/v1/finance/entry/remove",  # FIN-02: owner removal (and the old half of a correction)
         "/v1/finance/statement-reconcile",  # FIN-03: statement and ledger reconciliation
+        "/v1/finance/bank-statement",  # FIN-03: owner CSV or OFX bank statement import (one consent-bound write)
         "/v1/actions/bulk/preview",  # UC-035: bulk preview, nothing written
         "/v1/actions/bulk/execute",  # UC-035: run exactly the previewed set
         "/v1/actions/bulk/status",  # UC-035: status of one bulk change

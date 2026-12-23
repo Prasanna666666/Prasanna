@@ -2543,6 +2543,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/finance/bank-statement:
+    post:
+      operationId: importBankStatement
+      summary: Owner-chosen CSV or OFX bank statement imported into local Finance bookkeeping; never authorizes or moves money.
+      x-atlas-status: served by the Core with active Finance consent and encrypted Finance storage (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerBankStatementImport
+      responses:
+        '200':
+          description: 'The import receipt: rows read, rows added, rows already saved and rows skipped with a reason code.'
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerBankStatementReceipt
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/entry:
     post:
       operationId: recordOwnerTransaction
@@ -4616,6 +4647,40 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/occasions/held/repair:
+    post:
+      description: Owner client only. Repairs a held occasion record in place, at the version the owner read; a changed record is a conflict and nothing is replaced.
+      operationId: repairHeldOccasion
+      summary: Repair one held occasion record (name, kind and date).
+      x-atlas-status: served by the Core when it has a memory store (occasions, UC-024); API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionHeldRepairRequest
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '201':
+          description: The repaired occasion record and the held record it replaced
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OccasionRescheduled
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/draft/edit:
     post:

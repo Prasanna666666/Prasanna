@@ -324,6 +324,7 @@ class OccasionPort(Protocol):
     def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]: ...
     def erases_on_done(self, memory_id: str) -> bool: ...
     def erases_on_discard(self, memory_id: str) -> bool: ...
+    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
 
 
 MEMORY_WRITES = frozenset({"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source"})
@@ -413,6 +414,9 @@ class OccasionsAdapter:
 
     def erases_on_discard(self, memory_id: str) -> bool:
         return occasions.erases_on_discard(self._memory, memory_id)
+
+    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        return occasions.repair_held(self._memory, memory_id, expected_version, person, kind, on, yearly=yearly)
 
     def discard_draft(self, draft_id: str) -> dict[str, Any]:
         if self._drafts is None:

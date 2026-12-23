@@ -8,6 +8,7 @@ Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import email
 import html
@@ -80,6 +81,7 @@ PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try ag
 
 
 MAX_FORM_BYTES = 4096
+STATEMENT_UPLOAD_LIMIT = finance_web.MAX_STATEMENT_BYTES + 4096  # the raw statement plus the multipart framing
 HTTP_OK = 200
 INTERNET_PATH = "/v1/settings/public-research"  # the Core's public-search setting (API 1.1)
 # The public search service is not in the code. The owner sets it with ATLAS_SEARCH_TEMPLATE (one https URL with {query} once).
@@ -715,9 +717,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _finance_post(self, path: str) -> None:
         """FIN-02 / FIN-03: one Finance form, validated and sent by the Finance screen module (it needs the Core and the Core's summary)."""
-        limit = finance_web.MAX_LISTS_BYTES + 1024 if path == "/finance/reconcile" else MAX_FORM_BYTES
         try:
-            form = {key: str(value) for key, value in read_form(self, limit).items()}
+            if path == finance_web.STATEMENT_PATH:
+                form = statement_form(self)
+            else:
+                limit = finance_web.MAX_LISTS_BYTES + 1024 if path == "/finance/reconcile" else MAX_FORM_BYTES
+                form = {key: str(value) for key, value in read_form(self, limit).items()}
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         status, body = finance_web.handle(path, form, self.site.core_post, self.site.core_fetch)
@@ -797,6 +802,31 @@ def _upload_field(handler, field: str, limit: int) -> str:
         if part.get_param("name", header="content-disposition") == field:
             return part.get_payload(decode=True).decode("utf-8", "replace")
     return ""
+
+
+def multipart_parts(handler, limit: int) -> dict[str, bytes]:
+    """Every field of a multipart form as bytes, keyed by field name. Refused (ValueError) when the body is empty or larger than `limit`."""
+    length = int(handler.headers.get("Content-Length", "0") or 0)
+    if length <= 0 or length > limit:
+        raise ValueError("The form is empty or too large.")
+    raw = handler.rfile.read(length)
+    head = b"Content-Type: " + (handler.headers.get("Content-Type", "") or "").encode("ascii", "replace") + b"\r\n\r\n"
+    message = email.message_from_bytes(head + raw, policy=email_default)
+    parts: dict[str, bytes] = {}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if isinstance(name, str):
+            parts[name] = part.get_payload(decode=True) or b""
+    return parts
+
+
+def statement_form(handler) -> dict[str, str]:
+    """FIN-03: the bank statement form. The chosen file (or the pasted text) becomes content_base64; the file's bytes are never echoed."""
+    parts = multipart_parts(handler, STATEMENT_UPLOAD_LIMIT)
+    content = parts.get("file") or parts.get("paste", b"")
+    form = {key: value.decode("utf-8", "replace") for key, value in parts.items() if key not in ("file", "paste")}
+    form["content_base64"] = base64.b64encode(content).decode("ascii") if content else ""
+    return form
 
 
 def _health_body(path: str, form: dict[str, str]) -> dict[str, Any] | None:
