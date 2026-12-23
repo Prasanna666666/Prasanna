@@ -129,6 +129,7 @@ class Site:
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
+        self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
 
     def _pin(self) -> None:
         """DOC-02: open the chosen folder once and keep its identity (device and inode). Later writes go through this descriptor."""
@@ -383,9 +384,9 @@ class Handler(BaseHTTPRequestHandler):
             return ""
         return index_panel(link.fetch("/v1/index/status"), link.fetch("/v1/index/unreadable"))
 
-    def _home(self, query: dict) -> None:
+    def _home(self, query: dict, block: str | None = None, draft: str = "", filters: dict[str, str] | None = None) -> None:
         """The home page: the chat block for a task (if one is named), the Internet switch and the index panel (UC-039)."""
-        core_html = None
+        core_html = block
         task_id = query.get("task", [""])[0]
         if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
@@ -393,8 +394,8 @@ class Handler(BaseHTTPRequestHandler):
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
         panel = self._index_panel()
-        draft = query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
-        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft))
+        draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
+        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters))
 
     def _settings(self, query: dict) -> None:
         link = self.site.core_link
@@ -439,10 +440,36 @@ class Handler(BaseHTTPRequestHandler):
         too_long = chat_web.length_notice(question)
         if too_long:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
+        filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
+        if refusal or filters:
+            block = f"<p role='alert'>{html.escape(refusal)}</p>" if refusal else chat_web.filtered_search(self.site.core_link, question, filters)
+            return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
         task_id = chat_web.start(self.site.core_link, question)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _compare_post(self, path: str) -> None:
+        """SRC-07: review one chosen document, then compare the reviewed text with the Finance records."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link, name, question = self.site.core_link, form.get("file", ""), form.get("question", "")
+        if path == "/compare/review":
+            return self._home({}, chat_web.compare_review(link, self.site.docs, name, question))
+        self._home({}, chat_web.compare_run(link, self.site.docs, name, form.get("digest", ""), question, self.site.comparisons))
+
+    def _compared_source(self, query: dict) -> None:
+        key, side, number = (query.get(name, [""])[0] for name in ("compare", "side", "n"))
+        if not re.fullmatch(r"[0-9]{1,2}", number):
+            return self._send(404, b"Not found", "text/plain")
+        kept = self.site.comparisons.get(key)
+        document = None
+        if kept is not None:
+            with contextlib.suppress(ValueError, OSError):
+                document = chat_web.document_text(self.site.docs, kept["file"])
+        self._send(200, atlas_source_web.compared(kept, side, int(number), chat_web._grants(self.site.core_link), document))
 
     def _internet_post(self, connect: bool) -> None:
         link = self.site.core_link
@@ -561,6 +588,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, body, kind)
         if parts.path == "/consent":
             return self._consent_page(query)
+        if parts.path == "/source" and "compare" in query:
+            return self._compared_source(query)
         if parts.path == "/source":
             task_id, number = query.get("task", [""])[0], query.get("n", [""])[0]
             if not (re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id) and re.fullmatch(r"[0-9]{1,4}", number)):
@@ -636,6 +665,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._internet_post(parts.path == "/internet/connect")
         if parts.path == "/chat":
             return self._chat_post()
+        if parts.path in ("/compare/review", "/compare/run"):
+            return self._compare_post(parts.path)
         if self._wired_post(parts.path):
             return None
         if parts.path != "/upload":

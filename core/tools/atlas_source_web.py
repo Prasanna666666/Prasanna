@@ -51,11 +51,45 @@ def _body(link: Any, task_id: str, index: int) -> str:
     )
 
 
-def page(link: Any, task_id: str, index: int) -> bytes:
-    body = f"<div class='content-head'><h1>Why Atlas says this</h1><p class='lead'><a href='/home?task={_e(task_id)}'>Back to the answer</a></p></div>" + _body(
-        link, task_id, index
-    )
+def _shell(body: str) -> bytes:
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas source</title><style>" + _CSS + "</style></head><body>" + open_shell("home") + body + close_shell() + "</body></html>"
     ).encode()
+
+
+def compared(kept: dict[str, Any] | None, side: str, index: int, grants: tuple[str, str], document: tuple[str, str] | None) -> bytes:
+    """SRC-07: one source of a Home comparison. Shown only while the same Finance and documents grants stand; the document only while
+    unchanged. A Finance record is shown as the Core returned it: the exact quote and the record's id, version and place."""
+    head = "<div class='content-head'><h1>Comparison source</h1><p class='lead'><a href='/home'>Back to Home</a></p></div>"
+    gone = head + "<p role='alert'>The source cannot be shown: it changed, is no longer allowed, or the comparison is no longer held.</p>"
+    if kept is None or grants != (kept["finance_grant"], kept["documents_grant"]):
+        return _shell(gone)
+    report = kept["report"]
+    items = report.get("domain_citations" if side == "finance" else "file_quotes") or []
+    if side not in ("finance", "file") or not 0 <= index < len(items):
+        return _shell(gone)
+    if side == "file":
+        if document is None or document[1] != kept["digest"]:
+            return _shell(gone)
+        return _shell(
+            head
+            + f"<section class='card'><p><strong>File:</strong> {_e(kept['file'])}</p><p><strong>Version:</strong> {_e(kept['digest'][:12])}</p>"
+            + f"<h2>Quoted passage</h2><p class='quote' style='white-space: pre-wrap'>{_e(items[index])}</p>"
+            + f"<h2>The text you reviewed</h2><p class='quote' style='white-space: pre-wrap'>{_e(document[0])}</p></section>"
+        )
+    evidence = items[index].get("evidence") or {}
+    return _shell(
+        head
+        + f"<section class='card'><p><strong>Finance record id:</strong> {_e(evidence.get('source_id'))}</p>"
+        + f"<p><strong>Location:</strong> {_e(_where(evidence.get('locator') or {}))}</p>"
+        + f"<p><strong>Version:</strong> {_e(str(evidence.get('version_sha256', ''))[:12])}</p>"
+        + f"<h2>Exact quoted text</h2><p class='quote' style='white-space: pre-wrap'>{_e(items[index].get('quote'))}</p></section>"
+    )
+
+
+def page(link: Any, task_id: str, index: int) -> bytes:
+    body = f"<div class='content-head'><h1>Why Atlas says this</h1><p class='lead'><a href='/home?task={_e(task_id)}'>Back to the answer</a></p></div>" + _body(
+        link, task_id, index
+    )
+    return _shell(body)

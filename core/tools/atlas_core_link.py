@@ -41,6 +41,8 @@ FETCH_PATHS = frozenset(
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
     }
 )
+DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
+MODEL_WAIT_SECONDS = 120.0  # the Core's local model writes during this one call
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
@@ -56,6 +58,7 @@ POST_PATHS = frozenset(
         "/v1/index/documents-folder",
         "/v1/settings/public-research",
         "/v1/fetch",
+        DOMAIN_ASK,  # SRC-07: one reviewed document compared with Finance, under the owner's existing Finance grant
         "/v1/tasks",
         "/v1/occasions/date",
         "/v1/occasions/preference",
@@ -218,8 +221,9 @@ class CoreLink:
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
         if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path):
             return None
+        client = self._client.with_timeout(MODEL_WAIT_SECONDS) if path == DOMAIN_ASK and hasattr(self._client, "with_timeout") else self._client
         try:
-            value = self._client.post_json(path, body)
+            value = client.post_json(path, body)
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

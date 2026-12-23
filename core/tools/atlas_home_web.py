@@ -8,6 +8,7 @@ import re
 from html import escape
 from typing import Any
 
+from atlas_chat_web import compare_controls, filter_controls
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -45,7 +46,15 @@ HOME_CSS = """
 """
 
 
-def home_page(site: Any, notice: str = "", core_html: str | None = None, internet: bool | None = None, panel: str = "", draft: str = "") -> bytes:
+def home_page(
+    site: Any,
+    notice: str = "",
+    core_html: str | None = None,
+    internet: bool | None = None,
+    panel: str = "",
+    draft: str = "",
+    filters: dict[str, str] | None = None,
+) -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box."""
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
@@ -59,14 +68,19 @@ def home_page(site: Any, notice: str = "", core_html: str | None = None, interne
     else:
         switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
     answer = f"<div class='chat-log'>{core_html}</div>" if core_html else ""
+    tools = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
+    if getattr(site, "core_link", None) is not None:
+        files = getattr(site, "files", None)
+        tools = filter_controls(filters or {}) + compare_controls(files() if files is not None and site.docs is not None else [])
     page = (
         "<div class='home'><section class='hero'>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Ask about <em>your files.</em></h1>"
         f"{alert}{answer}{panel}"
-        "<form class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
+        "<form id='home-ask' class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
+        f"{tools}"
         f"<div class='controls'>{switch}{index_button}<a class='btn' href='/calendar'>Calendar</a></div>"
         "</section></div>"
     )

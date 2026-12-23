@@ -9,6 +9,7 @@ path or a source's content other than the cited quote.
 from __future__ import annotations
 
 import base64
+import copy
 import http.client
 import json
 import socket
@@ -138,6 +139,12 @@ class AtlasClient:
     def get(self, target: str) -> Any:
         """A signed GET of one API 1.1 path. The caller chooses the path; this method adds nothing to it (SCR-06 limits the paths the website may use)."""
         return self._json("GET", target)
+
+    def with_timeout(self, seconds: float) -> AtlasClient:
+        """The same signed client waiting up to `seconds` for a reply: for a call during which the local model writes."""
+        patient = copy.copy(self)
+        patient._timeout = seconds
+        return patient
 
     def post_json(self, target: str, body: dict[str, Any]) -> Any:
         """A signed POST of one API 1.1 path with a JSON body. Same rule as `get`."""

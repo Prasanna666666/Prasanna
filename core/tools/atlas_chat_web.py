@@ -4,15 +4,22 @@ answers with the matching passages instead, labelled as such. Everything shown i
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
+import secrets
 import uuid
+from collections.abc import Mapping
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, urlencode
 
 import atlas_memory_web
 from atlas_consent_web import active_sources
-from atlas_core_link import CONSENT_PATH
+from atlas_core_link import CONSENT_PATH, DOMAIN_ASK
+from atlas_search import _text_units
 
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
@@ -263,3 +270,316 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     if found and found.get("state") in ("no_results", "partial_no_results"):
         return f"<p role='status'>No matches in your sources.</p>{_coverage(found)}{_unconfirmed_link(record)}"
     return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
+
+
+# ---- SRC-08: the optional filters of the Home search (POST /v1/fetch) ---------------------------------------------------------------------------
+FETCH = "/v1/fetch"
+FILTER_FIELDS = ("since", "until", "min_kb", "max_kb", "lat", "lon", "radius_km")
+SEARCH_SOURCES = ("documents", "mail", "photos")  # what /v1/fetch can search; Finance and Health are never among them
+SOURCE_NAMES = {"documents": "Documents", "mail": "Mail", "photos": "Photos", "finance": "Finance records", "health": "Health records"}
+PHOTO_CAP = 500  # mirrors atlas_core.photo_index.FIND_LIMIT: a photo count at this cap means "at least"
+BYTES_PER_KB = 1024
+_KB = re.compile(r"[0-9]{1,12}")
+_NUMBER = re.compile(r"-?[0-9]{1,6}(?:\.[0-9]{1,8})?")
+_PLACE_LIMITS = {"lat": 90.0, "lon": 180.0, "radius_km": 20040.0}
+
+
+def filters_from_form(form: Mapping[str, str]) -> tuple[dict[str, Any], str | None]:
+    """The Core's filters from the Home form, or a notice. A filter that cannot be read refuses the whole search: it is never silently dropped."""
+    text = {name: str(form.get(name, "")).strip() for name in FILTER_FIELDS}
+    filters: dict[str, Any] = {}
+    for name, key, clock in (("since", "since", ""), ("until", "until", "T23:59:59+00:00")):  # "until" includes the whole day
+        if text[name]:
+            try:
+                day = date.fromisoformat(text[name]).isoformat()
+            except ValueError:
+                return {}, "Give each date as YYYY-MM-DD. Nothing was searched."
+            filters[key] = day + clock
+    for name, key in (("min_kb", "min_bytes"), ("max_kb", "max_bytes")):
+        if text[name]:
+            if not _KB.fullmatch(text[name]):
+                return {}, "Give each size as a whole number of KB. Nothing was searched."
+            filters[key] = int(text[name]) * BYTES_PER_KB
+    if filters.get("since", "") > filters.get("until", "9999") or filters.get("min_bytes", 0) > filters.get("max_bytes", float("inf")):
+        return {}, "A filter starts after it ends. Nothing was searched."
+    place = [text[name] for name in _PLACE_LIMITS]
+    if any(place):
+        refusal = "For a place give latitude, longitude and a radius in km. Nothing was searched."
+        if not all(_NUMBER.fullmatch(value) for value in place):
+            return {}, refusal
+        near = [float(value) for value in place]
+        if any(abs(value) > limit for value, limit in zip(near, _PLACE_LIMITS.values(), strict=True)) or near[2] <= 0:
+            return {}, refusal
+        filters["near"] = near
+    return filters, None
+
+
+def _filter_words(filters: Mapping[str, Any]) -> list[tuple[str, str]]:
+    words = []
+    if "since" in filters or "until" in filters:
+        words.append(("time", f"taken {filters.get('since', 'any day')[:10]} to {filters.get('until', 'any day')[:10]} (UTC days, both included)"))
+    if "min_bytes" in filters or "max_bytes" in filters:
+        low, high = filters.get("min_bytes"), filters.get("max_bytes")
+        words.append(("size", f"size {'any' if low is None else low} to {'any' if high is None else high} bytes"))
+    if "near" in filters:
+        lat, lon, radius = filters["near"]
+        words.append(("place", f"within {radius:g} km of {lat:g}, {lon:g}"))
+    return words
+
+
+def _search_status(source: str, entry: Mapping[str, Any] | None, filters: Mapping[str, Any]) -> str:
+    """One source's line: searched or why not, and whether its index is complete. Completed sources are shown too."""
+    name = SOURCE_NAMES.get(source, source)
+    if entry is None:
+        return f"{_e(name)}: not searched, not set up in this Core."
+    index = f"index {'complete' if entry.get('complete') else 'not complete'}, {_e(entry.get('total'))} items"
+    if entry.get("searched"):
+        matched = entry.get("matched", 0)
+        count = f"at least {matched}" if source == "photos" and isinstance(matched, int) and matched >= PHOTO_CAP else str(matched)
+        return f"{_e(name)}: searched, {_e(count)} matched; {index}."
+    if entry.get("reason") == "filter_not_supported":
+        unsupported = " and ".join(kind for kind, _ in _filter_words(filters))
+        return f"{_e(name)}: skipped, it cannot apply the {_e(unsupported)} filter; {index}."
+    return f"{_e(name)}: not searched, you have not allowed this source."
+
+
+def _hit(hit: Mapping[str, Any]) -> str:
+    source = str(hit.get("source_type"))
+    raw = hit.get("detail")
+    detail: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    facts = []
+    if hit.get("when"):
+        dated = {"exif": "taken", "file": "file changed"}.get(str(detail.get("date_source")), "dated")
+        facts.append(f"{dated} {hit['when']}")
+    if detail.get("size_bytes") is not None:
+        facts.append(f"{detail['size_bytes']} bytes")
+    if detail.get("latitude") is not None and detail.get("longitude") is not None:
+        facts.append(f"at {detail['latitude']:g}, {detail['longitude']:g}")
+    text = str(hit.get("text") or "")
+    shown = f"<p style='white-space: pre-wrap'>{_e(text[:EXCERPT_LIMIT])}</p>" if text else ""
+    cut = f"<small>{_e(EXCERPT_CUT)}</small>" if len(text) > EXCERPT_LIMIT else ""
+    return (
+        f"<li><span class='pill'>{_e(SOURCE_NAMES.get(source, source))}</span> <strong>{_e(hit.get('title') or hit.get('source_id'))}</strong>"
+        f"<small> {_e(' · '.join(facts))}</small>{shown}{cut}</li>"
+    )
+
+
+def filtered_search(link: Any, query: str, filters: Mapping[str, Any]) -> str:
+    """The Home search with filters: the Core searches the permitted sources and says which could not apply a filter. No model writes anything."""
+    reply = link.post(FETCH, {"query": query.strip(), "filters": dict(filters)}) if link is not None else None
+    if reply is None:
+        return "<p role='alert'>The Core did not run that search.</p>"
+    if reply.get("state") != "ok":
+        return "<p role='alert'>Nothing is shown: a source's permission changed during the search. Search again.</p>"
+    results = [hit for hit in reply.get("results") or [] if isinstance(hit, dict)]
+    coverage = {str(entry.get("source_type")): entry for entry in reply.get("coverage") or [] if isinstance(entry, dict)}
+    sources = [*SEARCH_SOURCES, *(source for source in coverage if source not in SEARCH_SOURCES)]
+    status = "".join(f"<li>{_search_status(source, coverage.get(source), filters)}</li>" for source in sources)
+    applied = "; ".join(words for _, words in _filter_words(filters))
+    matched = sum(entry.get("matched") or 0 for entry in coverage.values())
+    more = f"<p>Only the first {len(results)} of {matched} matches are shown.</p>" if matched > len(results) else ""
+    listing = f"<ul class='results'>{''.join(_hit(hit) for hit in results)}</ul>" if results else "<p role='status'>No matches in the searched sources.</p>"
+    return (
+        f"<h2>Filtered search</h2><p>Filters: {_e(applied)}. No answer was written by a model.</p>{listing}{more}"
+        f"<h2>Sources searched</h2><ul class='limits'>{status}<li>Finance records and Health records: not part of this search.</li></ul>"
+    )
+
+
+def filter_controls(values: Mapping[str, str]) -> str:
+    """The optional filter fields, part of the question form (form='home-ask'). Left empty, the question is answered as before."""
+
+    def field(name: str, label: str, kind: str = "text") -> str:
+        return f"<label>{label} <input form='home-ask' type='{kind}' name='{name}' value='{_e(values.get(name, ''))}'></label> "
+
+    is_open = " open" if any(values.get(name) for name in FILTER_FIELDS) else ""
+    return (
+        f"<details class='filters'{is_open}><summary>Filters: time, size, place (optional)</summary>"
+        "<p>With a filter, Atlas searches your sources and writes no answer. A source that cannot apply a filter is skipped and says so.</p>"
+        f"<p>{field('since', 'Taken from', 'date')}{field('until', 'Taken to', 'date')}</p>"
+        f"<p>{field('min_kb', 'Smallest size (KB, 1024 bytes)')}{field('max_kb', 'Largest size (KB)')}</p>"
+        f"<p>{field('lat', 'Latitude')}{field('lon', 'Longitude')}{field('radius_km', 'Within (km)')}</p></details>"
+    )
+
+
+# ---- SRC-07 / UC-001: one reviewed document compared with the Finance records (POST /v1/picked-text/ask-with-domain) -------------------------------
+COMPARE_BYTES = 12_000  # the Core's limit for one reviewed text
+COMPARE_QUESTION = 400  # the Core's limit for the question
+KEPT_COMPARISONS = 5
+_AMOUNT = re.compile(r"(?<![\w.,-])-?[0-9]{1,12}\.[0-9]{2,6}(?![\w]|[.,][0-9])")
+_CODE = "(EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|JPY|INR)"
+_CURRENCY_AT = re.compile(rf"(?<![A-Z]){_CODE}(?![A-Z])")
+
+
+def compare_controls(files: list[str]) -> str:
+    """Step one: the owner picks one document and states the question. Nothing is read or sent until then."""
+    options = "".join(f"<option>{_e(name)}</option>" for name in files)
+    if not options:
+        return ""
+    return (
+        "<details class='compare'><summary>Compare a document with your Finance records</summary>"
+        "<form method='post' action='/compare/review'>"
+        f"<label>Document <select name='file'>{options}</select></label> "
+        f"<label>Question <input name='question' maxlength='{COMPARE_QUESTION}' required placeholder='Does the rent payment match the lease?'></label> "
+        "<button type='submit'>Review the document text</button></form></details>"
+    )
+
+
+def _grant_of(state: Any, source: str) -> str:
+    grants = state.get("grants", []) if isinstance(state, dict) else []
+    return next((str(g.get("grant_id")) for g in grants if isinstance(g, dict) and g.get("source_type") == source and not g.get("revoked")), "")
+
+
+def _grants(link: Any) -> tuple[str, str]:
+    """The current Finance grant and documents grant, from the Core's consent state. Empty when not allowed; nothing is turned on here."""
+    state = link.fetch(CONSENT_PATH) if link is not None else None
+    return _grant_of(state, "finance"), _grant_of(state, "documents")
+
+
+def document_text(folder: Path, name: str) -> tuple[str, str]:
+    """The owner's chosen document as text, with its SHA-256. Only a file directly in the documents folder, never through a link."""
+    path = Path(folder) / name
+    if Path(name).name != name or name.startswith(".") or path.is_symlink() or not path.is_file():
+        raise ValueError("That document is not in your documents folder.")
+    if path.stat().st_size > 20 * 1024 * 1024:
+        raise ValueError("That document is too large.")
+    read = _text_units(path)
+    if read is None or not read[1]:
+        raise ValueError("That document cannot be read in full, so it was not compared.")
+    text = "\n".join(line for _, line, _ in read[0]).replace("\r", "")
+    data = text.encode("utf-8")
+    if not text.strip() or "\x00" in text or len(data) > COMPARE_BYTES:
+        raise ValueError(f"A comparison takes at most {COMPARE_BYTES} bytes of readable text. This document was not sent.")
+    return text, hashlib.sha256(data).hexdigest()
+
+
+def _alert(text: str) -> str:
+    return f"<p role='alert'>{_e(text)}</p>"
+
+
+def _ready(link: Any, question: str) -> str | None:
+    """Why a comparison cannot start, or None."""
+    if link is None:
+        return "The Core is not connected."
+    if not 1 <= len(question) <= COMPARE_QUESTION or not question.isprintable():
+        return f"Give a question of at most {COMPARE_QUESTION} characters on one line."
+    finance, documents = _grants(link)
+    if not finance or not documents:
+        return "Comparing needs both Finance records and documents to be allowed. Nothing was read."
+    return None
+
+
+def compare_review(link: Any, folder: Path, name: str, question: str) -> str:
+    """Step two: the exact text that would be compared, for the owner to check before it is sent."""
+    question = question.strip()
+    refusal = _ready(link, question)
+    if refusal:
+        return _alert(refusal) + "<p><a href='/consent'>What Atlas may read</a></p>"
+    try:
+        text, digest = document_text(folder, name)
+    except (ValueError, OSError) as error:
+        return _alert(str(error) if isinstance(error, ValueError) else "That document cannot be read.")
+    return (
+        f"<h2>Check the text of {_e(name)}</h2><p class='quote' style='white-space: pre-wrap'>{_e(text)}</p>"
+        f"<p>Question: {_e(question)}</p><p>Only this text is compared, and only with your Finance records.</p>"
+        "<form method='post' action='/compare/run'>"
+        f"<input type='hidden' name='file' value='{_e(name)}'><input type='hidden' name='digest' value='{digest}'>"
+        f"<input type='hidden' name='question' value='{_e(question)}'><button type='submit'>Compare this text with Finance</button></form>"
+    )
+
+
+def compare_run(link: Any, folder: Path, name: str, digest: str, question: str, kept: dict[str, dict[str, Any]]) -> str:
+    """Step three: the reviewed text goes to the Core's signed reviewed-domain route. Only quotes the Core verified are shown."""
+    question = question.strip()
+    refusal = _ready(link, question)
+    if refusal:
+        return _alert(refusal)
+    try:
+        text, current = document_text(folder, name)
+    except (ValueError, OSError):
+        return _alert("That document cannot be read now. Nothing was compared.")
+    if current != digest:
+        return _alert("The document changed after you checked it. Nothing was compared; review it again.")
+    finance, documents = _grants(link)
+    reply = link.post(DOMAIN_ASK, {"text": text, "original_sha256": digest, "question": question, "domain": "finance", "grant_id": finance})
+    if reply is None or _grants(link) != (finance, documents):
+        return _alert("The Core did not run the comparison: it was refused, a permission changed, or no local model is available.")
+    if reply.get("status") != "verified_quotes":
+        return _alert("No comparison is shown: Atlas could not verify an exact quote from both the document and a Finance record.")
+    key = secrets.token_urlsafe(12)
+    kept[key] = {"file": name, "digest": digest, "finance_grant": finance, "documents_grant": documents, "report": reply}
+    for old in list(kept)[:-KEPT_COMPARISONS]:
+        del kept[old]
+    return comparison(key, kept[key], text)
+
+
+def _line_around(text: str, quote_text: str) -> str:
+    at = text.find(quote_text)
+    if at < 0:
+        return quote_text
+    start = text.rfind("\n", 0, at) + 1
+    end = text.find("\n", at + len(quote_text))
+    return text[start : len(text) if end < 0 else end]
+
+
+def _figure(quotes: list[str], context: list[str]) -> tuple[Decimal | None, str, str]:
+    """(amount, amount as written, currency) when the quotes hold exactly one amount; otherwise (None, "", currency). Code only, never a model."""
+    written = {Decimal(match): match for q in quotes for match in _AMOUNT.findall(q)}
+    codes = {code for q in quotes for code in _CURRENCY_AT.findall(q)} or {code for line in context for code in _CURRENCY_AT.findall(line)}
+    currency = codes.pop() if len(codes) == 1 else ""
+    if len(written) != 1:
+        return None, "", currency
+    ((value, shown),) = written.items()
+    return value, shown, currency
+
+
+def _side(label: str, amount: str, currency: str, quotes: list[str], links: list[str]) -> str:
+    value = f"<strong>{_e(' '.join(part for part in (currency, amount) if part))}</strong>" if amount else "no single amount in the quoted text"
+    items = "".join(
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(q)}</span> <a href='{_e(link)}'>Open this source</a></li>"
+        for q, link in zip(quotes, links, strict=True)
+    )
+    return f"<h3>{_e(label)}: {value}</h3><ul class='citations'>{items}</ul>"
+
+
+AUTHORITY = (
+    "<h3>Which is authoritative, and why</h3><ul>"
+    "<li>For what was actually paid, the Finance record is authoritative: it is your ledger entry of the money. "
+    "(A planned bill shows what is due, not what was paid.)</li>"
+    "<li>For what was agreed or billed, the document is authoritative: it states the terms. It does not show that money moved.</li>"
+    "<li>Atlas keeps both values and changes neither.</li></ul>"
+)
+
+
+def comparison(key: str, kept: Mapping[str, Any], text: str) -> str:
+    report = kept["report"]
+    file_quotes = [str(q) for q in report.get("file_quotes") or []]
+    records = [c for c in report.get("domain_citations") or [] if isinstance(c, dict)]
+    record_quotes = [str(c.get("quote")) for c in records]
+    paid, paid_text, paid_currency = _figure(record_quotes, [])
+    agreed, agreed_text, agreed_currency = _figure(file_quotes, [_line_around(text, q) for q in file_quotes])
+    if paid is None or agreed is None:
+        verdict = "<p role='status'>Atlas cannot compare these exactly: one side does not quote exactly one amount. Read both quotes.</p>"
+    elif paid_currency and agreed_currency and paid_currency != agreed_currency:
+        verdict = "<p role='status'>The currencies differ, so the amounts are not compared.</p>"
+    else:
+        note = "" if paid_currency and agreed_currency else " A currency is missing from one quote; check that both use the same one."
+        if paid == agreed:
+            verdict = f"<p role='status'>The two amounts are the same.{note}</p>"
+        else:
+            verdict = (
+                f"<p role='status'><strong>Conflict:</strong> the sources disagree by {_e(paid_currency or agreed_currency)} {abs(paid - agreed):f}.{note}</p>"
+            )
+
+    def links(side: str, count: int) -> list[str]:
+        return ["/source?" + urlencode({"compare": key, "side": side, "n": n}) for n in range(count)]
+
+    left = report.get("left_out")
+    return (
+        "<h2>Finance record and your document</h2>"
+        + verdict
+        + _side("Finance record", paid_text, paid_currency, record_quotes, links("finance", len(records)))
+        + _side(f"Document {kept['file']}", agreed_text, agreed_currency, file_quotes, links("file", len(file_quotes)))
+        + AUTHORITY
+        + (f"<p><small>{_e(left)} further quotes or passages were not shown or read.</small></p>" if left else "")
+        + "<p><small>Only your Finance records and this document were read. This comparison is not saved.</small></p>"
+    )
