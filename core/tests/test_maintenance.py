@@ -818,6 +818,11 @@ def test_a_finance_import_snapshots_the_existing_store_before_it_commits(tmp_pat
     seeded = RecordStore(existing, KEY + "f", frozenset({"finance"}))
     seeded.close()
     existing_bytes = existing.read_bytes()
+    from kit.db import connect as _connect
+
+    seeded_check = _connect(existing, KEY + "f")
+    seeded_records = seeded_check.execute("SELECT count(*) FROM records").fetchone()[0]
+    seeded_check.close()
 
     def open_sink(data_dir):
         store = RecordStore(data_dir / "finance-records.db", KEY + "f", frozenset({"finance"}))
@@ -834,7 +839,14 @@ def test_a_finance_import_snapshots_the_existing_store_before_it_commits(tmp_pat
     )
     snapshots = sorted(core.glob("finance-records.pre-migration-*.db"))
     assert code == 0 and len(snapshots) == 1
-    assert snapshots[0].read_bytes() == existing_bytes
+    assert snapshots[0].read_bytes() != existing_bytes  # online backup re-encrypts pages; the content, not the bytes, must match
+    from kit.db import connect
+
+    copy = connect(snapshots[0], KEY + "f")
+    try:
+        assert copy.execute("SELECT count(*) FROM records").fetchone()[0] == seeded_records  # the store as it was before the import wrote
+    finally:
+        copy.close()
     assert snapshots[0].stat().st_mode & 0o777 == 0o600
     assert legacy.read_bytes() == before
 

@@ -99,7 +99,7 @@ def test_if_the_core_cannot_start_the_website_still_runs_on_the_exported_files(t
     launched = []
     monkeypatch.setattr(atlas_core_setup.subprocess, "call", lambda args, **kwargs: launched.append(args) or 0)
     failing = [sys.executable, "-c", "import sys; sys.exit(3)"]
-    monkeypatch.setattr(atlas_core_setup, "core_command", lambda python, data, sock, docs=None: failing)
+    monkeypatch.setattr(atlas_core_setup, "core_command", lambda python, data, sock, docs=None, photos=None: failing)
     status = atlas_core_setup.run(sys.executable, tmp_path / "core", ["--docs", "x"])
     assert status == 0
     assert launched and "--core-socket" not in launched[0]

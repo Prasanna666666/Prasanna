@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -52,8 +54,16 @@ class _Preview:
     used: bool = False
 
 
-def _line(text: str) -> str:
-    return " ".join(text.split())[:500]
+MAX_SHOWN = 500  # the longest value the BulkPreview contract carries; a longer or multi-line value is never shortened or reflowed
+_UNSHOWABLE = re.compile(r"[\x00-\x1f]")
+
+
+def _showable(text: str) -> bool:
+    return len(text) <= MAX_SHOWN and _UNSHOWABLE.search(text) is None
+
+
+def _journal_key(preview_id: str, index: int) -> str:
+    return f"bulk-{preview_id}-{index}"  # the gateway's idempotency key for one item: its receipt names the action the item became
 
 
 def _digest(plan: dict[str, Any]) -> str:
@@ -117,6 +127,9 @@ class BulkOperations:
                     untouched.append({"id": record_id, "code": "invalid"})
                     continue
                 payload["fields"] = {field: after}
+            if not all(_showable(value) for value in (title, before, after) if value is not None):
+                untouched.append({"id": record_id, "code": "invalid"})  # shown exactly or not at all: never shortened for the preview
+                continue
             items.append({"id": record_id, "version": stored.version, "title": title, "before": before, "after": after, "payload": payload})
         return {"domain": domain, "kind": kind, "items": items, "not_affected": untouched}
 
@@ -139,9 +152,9 @@ class BulkOperations:
                 {
                     "id": i["id"],
                     "version": i["version"],
-                    "title": _line(i["title"]),
-                    "before": None if i["before"] is None else _line(i["before"]),
-                    "after": None if i["after"] is None else _line(i["after"]),
+                    "title": i["title"],
+                    "before": i["before"],
+                    "after": i["after"],
                 }
                 for i in plan["items"]
             ],
@@ -167,7 +180,14 @@ class BulkOperations:
             if _digest(plan) != preview.digest:
                 return self._refused("preview_stale")  # the records changed since the preview: nothing runs, the owner previews again
             action = f"{plan['domain']}.{'archive' if plan['kind'] == 'archive' else 'edit'}"
-            results, done = [], []
+            bulk_id = preview_id  # the owner already knows the recovery reference even if the response is lost
+            # The journal is written BEFORE the first effect: every planned item with its idempotency key. If the receipt cannot be written, nothing runs.
+            journal = [[item["id"], _journal_key(preview_id, index)] for index, item in enumerate(plan["items"])]
+            try:
+                self._store.put_bulk(bulk_id, journal)
+            except StoreError:
+                return self._refused("journal_unavailable")
+            results = []
 
             def live() -> bool:
                 return owner_active() and self._clock() < preview.expires_at
@@ -177,23 +197,36 @@ class BulkOperations:
                     results.append({"id": item["id"], "status": "refused", "code": "approval_state_changed", "action_id": None})
                     continue
                 outcome = self._gateway.propose(
-                    action, item["payload"], origin="owner_request", idempotency_key=f"bulk-{preview_id}-{index}", dispatch_condition=live
+                    action, item["payload"], origin="owner_request", idempotency_key=_journal_key(preview_id, index), dispatch_condition=live
                 )
                 results.append({"id": item["id"], "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id})
-                if outcome.status == "done" and outcome.action_id:
-                    done.append([item["id"], outcome.action_id])
-            bulk_id = preview_id  # the owner already knows the recovery reference even if the response is lost
-            self._store.put_bulk(bulk_id, done)
-        status = "done" if len(done) == len(results) else ("partial" if done else "failed")
-        return {"status": status, "code": "", "bulk_id": bulk_id, "count": len(results), "done": len(done), "items": results}
+        done = sum(1 for r in results if r["status"] == "done" and r["action_id"])
+        status = "done" if done == len(results) else ("partial" if done else "failed")
+        return {"status": status, "code": "", "bulk_id": bulk_id, "count": len(results), "done": done, "items": results}
+
+    def _confirmed(self, journal: list[list[str]]) -> list[tuple[str, str]]:
+        """(record id, action id) of every item that the gateway's durable receipts show as done, in journal order. Read from the gateway's own
+        journal, so an item that ran is found even when the bulk receipt was never completed. A journal entry without a key is an older run whose
+        second value is already the action id."""
+        receipts = {r["idempotency_key"]: r for r in self._gateway.receipts(limit=sys.maxsize)}
+        found = []
+        for record_id, key in journal:
+            if not key.startswith("bulk-"):
+                found.append((record_id, key))
+                continue
+            receipt = receipts.get(key)
+            if receipt is not None and receipt["status"] == "done" and receipt["action_id"]:
+                found.append((record_id, receipt["action_id"]))
+        return found
 
     def status(self, bulk_id: str) -> dict[str, Any]:
-        """Read only the durable receipt; no missing outcome is inferred from the current records."""
+        """Read only the durable journal and the gateway's receipts; no missing outcome is inferred from the current records."""
         with self._lock:
             run = self._store.bulk(bulk_id)
             if run is None:
                 return {"status": "unknown", "bulk_id": bulk_id, "confirmed_ids": [], "undo_available": False}
-            done, undone = run
+            journal, undone = run
+            done = self._confirmed(journal)
             return {"status": "recorded", "bulk_id": bulk_id, "confirmed_ids": [record for record, _ in done], "undo_available": bool(done) and not undone}
 
     def undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
@@ -203,11 +236,11 @@ class BulkOperations:
             run = self._store.bulk(bulk_id)
             if run is None:
                 return {"status": "refused", "code": "unknown_bulk", "bulk_id": bulk_id, "items": []}
-            done, undone = run
+            journal, undone = run
             if undone:
                 return {"status": "refused", "code": "already_undone", "bulk_id": bulk_id, "items": []}
             results = []
-            for record_id, action_id in reversed(done):
+            for record_id, action_id in reversed(self._confirmed(journal)):
                 if not owner_active():
                     results.append({"id": record_id, "status": "failed", "code": "approval_state_changed"})
                     continue

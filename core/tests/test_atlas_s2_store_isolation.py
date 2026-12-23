@@ -143,6 +143,13 @@ def test_foundation_database_open_calls_pin_connector_scope_path_and_key():
             ("RecordStore.snapshot_before_migration", own, ("target", "self._key")),
         ]
     )
+    # UC-L18 (reviewer P1): the pre-migration snapshot is copied with SQLite's online backup API; keyed opens use the store key, the unkeyed one is plain SQLite only.
+    expected["maintenance.py"] = sorted(
+        [
+            ("_open_finance_copy", own, ("path", "key")),
+            ("_open_finance_copy", "sqlite3.connect", ("str(path)",)),
+        ]
+    )
     expected["migration.py"] = sorted(
         [
             ("_scratch_copy", own, ("copy", "key")),

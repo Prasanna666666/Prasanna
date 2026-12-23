@@ -849,3 +849,28 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Decision:** wrap the occasion memory and draft stores per request (`OccasionsAdapter.for_owner`) so every write checks owner authority immediately before it runs. Reason: the effect boundary is the write call itself; the check is cheap and keeps every existing gate.
 - **Limit:** the check is immediately before the write call, not inside the same database transaction. A transaction-bound check remains an open item.
 - **Tests:** test_occasions_routes.py, test_occasions.py, test_occasions_web.py, test_api_v11.py: 88 passed.
+
+## UC-006 corrected memory in later answers (23 Dec 2026): not reproduced; guard added, item stays open
+- **Finding (PR #8 reviewer, P1):** an owner correction is not applied to a later answer.
+- **Result:** not reproduced. context_preview and the task memory context read only the current row, and correct() updates in place. A new guard test (core/tests/test_memory_correction_answer.py) stores a fact, corrects it twice, reopens the store, and asserts only the latest text is returned. It passes on the current code, so no source change was made.
+- **Open:** the reviewer must supply exact steps (memory id, topic, endpoint and returned answer) that show stale text. Untested candidates: two memories sharing one topic, and timestamps compared as text.
+- **Tests:** test_memory_correction_answer.py + test_memory*.py + test_answer*.py: 54 passed, 1 xfailed.
+
+## UC-035 bulk preview is exact and the journal is written before the first effect (23 Dec 2026)
+- **Findings (PR #8 reviewer, P2 and P1):** preview normalised whitespace and truncated values, so the owner reviewed text different from the stored value; the receipt was written after the first effect, so a failure there left records with unknown status.
+- **Decision:** values are shown exactly; a value that cannot be shown exactly (over 500 characters or with control characters) is listed as not affected with code `invalid`, never shortened. A journal of every planned item and its idempotency key is written before the first effect; if that write fails, execution is refused with `journal_unavailable`. Status and undo derive completed items from the gateway's durable receipts by key. Reason: the owner must review exactly what will be stored, and a crash must not leave unknown status.
+- **Limit:** crash recovery is tested by a raised exception, not a process kill. Recovery depends on the gateway's idempotency journal and receipts being durable.
+- **Tests:** test_bulk_exact_preview.py (4 new) and test_bulk*.py: 32 passed.
+
+## R10 website and setup regressions at 23a26914 (23 Dec 2026)
+- **Findings:** the setup sign-in link landed on `/`, not `/settings`; reselecting the current documents folder cleared its index; a separate photos folder was never passed to the Core; a short upload was published.
+- **Decision:** the token redirect goes to `/settings` when the path is `/settings`, otherwise `/`; moving to the same documents root keeps the index; the Core receives the photos folder as its photos source (documents stays documents); an upload whose body is shorter than Content-Length is refused with 400 and nothing is stored.
+- **Tests:** test_website_regressions_r10.py: 5 passed (4 failed before the fix); web, setup, documents set: 181 passed.
+
+## UC-006 guard (23 Dec 2026): see the earlier entry; item stays open until the reviewer supplies reproducing steps.
+
+## UC-L18 pre-migration snapshot includes committed WAL data (23 Dec 2026)
+- **Finding (PR #8 reviewer, P1):** the pre-migration Finance snapshot copied the database file without its write-ahead log, so committed rows still in the WAL were missing.
+- **Decision:** the snapshot uses SQLite's online backup API into a keyed copy (kit.db.connect with the finance-records key), and verifies it by per-table row counts instead of a byte hash. Reason: a raw file copy cannot see WAL data; a backup taken through SQLite does. The snapshot stays encrypted; a keyed-versus-plain mismatch fails closed.
+- **Limit:** a writer running during the import is not excluded by this code (as before). The vault import path reads the finance key but has no dedicated test yet.
+- **Tests:** test_migration_snapshot_wal.py (new, failed before the fix); test_maintenance.py updated to expect the online-backup copy; related set (migration, backup, store isolation, snapshot): 260 passed.

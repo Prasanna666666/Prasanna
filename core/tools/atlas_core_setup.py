@@ -119,10 +119,18 @@ def setup(command: list[str], socket_path: Path, key_path: Path, client_factory:
     return process
 
 
-def core_command(python: str, data_dir: Path, socket_path: Path, documents: Path | None = None) -> list[str]:
+def _flag_value(website: list[str], flag: str) -> Path | None:
+    """The folder that follows a flag in the website's arguments, or None when the flag is absent or has no value."""
+    if flag not in website or website.index(flag) + 1 >= len(website):
+        return None
+    return Path(website[website.index(flag) + 1])
+
+
+def core_command(python: str, data_dir: Path, socket_path: Path, documents: Path | None = None, photos: Path | None = None) -> list[str]:
     command = [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(socket_path)]
-    if documents is not None:  # the Core searches and indexes only this folder, as its documents and photos sources
-        command += ["--documents-source", f"documents={documents}", "--photos-source", f"photos={documents}"]
+    # the Core searches and indexes only these folders: the documents folder, and the photos folder (or the documents folder when none is set)
+    if documents is not None:
+        command += ["--documents-source", f"documents={documents}", "--photos-source", f"photos={photos or documents}"]
     return command
 
 
@@ -130,10 +138,11 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
     """Start the Core, then the website with the Core link. The Core stops when the website stops."""
     core_data.mkdir(parents=True, exist_ok=True)
     socket_path, key_path = core_data / "core.sock", core_data / "website.key"
-    documents = Path(website[website.index("--docs") + 1]) if "--docs" in website and website.index("--docs") + 1 < len(website) else None
+    documents = _flag_value(website, "--docs")
+    photos = _flag_value(website, "--photos")
     core, link = None, []
     try:
-        core = setup(core_command(python, core_data, socket_path, documents), socket_path, key_path)
+        core = setup(core_command(python, core_data, socket_path, documents, photos), socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
     except (LinkError, OSError):
         print("The Core is not running; Health and Finance show from your exported files.", flush=True)

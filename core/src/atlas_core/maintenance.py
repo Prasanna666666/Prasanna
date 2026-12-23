@@ -64,10 +64,10 @@ from, and a restore puts keys back into, the real items. Output is one short lin
 from __future__ import annotations
 
 import getpass
-import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import warnings
 from collections.abc import Callable, Mapping
@@ -77,8 +77,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TextIO
 
+from kit.db import EncryptionError
+
 from . import access_history_backup, device_backup, keyrestore
-from .backup import MIN_PASSPHRASE, BackupError, create_backup, restore_backup, run_restore_drill, sha256_file, verify_backup
+from .backup import MIN_PASSPHRASE, BackupError, create_backup, restore_backup, run_restore_drill, verify_backup
 from .frozen_upgrade import verify_frozen_upgrade
 from .gate import ModelUnavailable
 from .intelligence import RuntimeFailure
@@ -351,7 +353,7 @@ def _preview_finance_command(command: str, args: list[str], stream: TextIO) -> R
     return EXIT_OK, json.dumps(report, sort_keys=True) + "\n"
 
 
-def _legacy_vault_command(command: str, args: list[str], stream: TextIO, sink: SinkOpener) -> Result:
+def _legacy_vault_command(command: str, args: list[str], stream: TextIO, sink: SinkOpener, read_key: KeyReader | None) -> Result:
     expected_args = _VAULT_ARGS[command]
     with_review = command in {"import-finance-vault", "seal-legacy-vault", "recover-legacy-catalogue"} and len(args) == FINANCE_REVIEW_ARGS
     if len(args) != expected_args and not with_review:
@@ -360,7 +362,7 @@ def _legacy_vault_command(command: str, args: list[str], stream: TextIO, sink: S
     phrase = _vault_phrase(stream)
     if command == "import-finance-vault":
         with unlocked_legacy_vault(paths[0], phrase) as (source, key):
-            return _import_finance([source, *paths[1:]], key or "", sink)
+            return _import_finance([source, *paths[1:]], key or "", sink, read_key)
     reviewed = args[2] if with_review else None
     if command == "seal-legacy-vault":
         report = seal_legacy_vault(paths[0], paths[1], phrase, _legacy_original_key(stream) or None, reviewed_digest=reviewed)
@@ -504,8 +506,37 @@ def _recover_legacy_batch(args: list[str], legacy_key: str, *, folder: bool = Fa
     return EXIT_OK, f"{command}: verified {output} created with {count} originals; no source access changed\n"
 
 
-def _snapshot_before_migration(destination: Path) -> None:
-    """Copy an existing finance store to a verified pre-migration snapshot beside it (UC-L18); refuse the import if that fails."""
+try:
+    from sqlcipher3 import dbapi2 as _cipher
+
+    _SNAPSHOT_ERRORS: tuple[type[Exception], ...] = (OSError, sqlite3.Error, _cipher.Error, EncryptionError)
+except ImportError:  # sqlcipher3 absent: only plain SQLite can be copied
+    _SNAPSHOT_ERRORS = (OSError, sqlite3.Error, EncryptionError)
+
+
+def _open_finance_copy(path: Path, key: str | None) -> sqlite3.Connection:
+    """Open a finance store, or a snapshot of one, with the store key (SQLCipher) or, without a key, as a plain SQLite file."""
+    if key is None:
+        return sqlite3.connect(str(path))
+    from kit.db import connect
+
+    return connect(path, key)
+
+
+def _finance_table_rows(path: Path, key: str | None) -> dict[str, int]:
+    conn = _open_finance_copy(path, key)
+    try:
+        names = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        return {name: conn.execute('SELECT count(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0] for name in names}
+    finally:
+        conn.close()
+
+
+def _snapshot_before_migration(destination: Path, key: str | None = None) -> None:
+    """Copy an existing finance store to a verified pre-migration snapshot beside it (UC-L18); refuse the import if that fails.
+
+    The copy uses SQLite's online backup API, so rows committed but still held in the -wal file are included (a raw file copy misses them).
+    With the store key the snapshot is read and written as SQLCipher, so it stays encrypted like the store."""
     if not destination.exists():
         return
     if destination.is_symlink() or not destination.is_file():
@@ -516,25 +547,28 @@ def _snapshot_before_migration(destination: Path) -> None:
         fd = os.open(snapshot, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)  # refuses to reuse a name: a file already there is never touched
     except OSError:
         raise MigrationError("backup_failed") from None
+    os.close(fd)
     try:
-        digest = hashlib.sha256()
-        with os.fdopen(fd, "wb") as target, destination.open("rb") as source:
-            for chunk in iter(lambda: source.read(1 << 20), b""):
-                digest.update(chunk)
-                target.write(chunk)
-            target.flush()
-            os.fsync(target.fileno())
-        if sha256_file(snapshot) != digest.hexdigest() or sha256_file(destination) != digest.hexdigest():
+        source = _open_finance_copy(destination, key)
+        try:
+            target = _open_finance_copy(snapshot, key)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+        if _finance_table_rows(snapshot, key) != _finance_table_rows(destination, key):
             raise MigrationError("backup_verify_failed")
-    except OSError:
-        snapshot.unlink(missing_ok=True)
-        raise MigrationError("backup_failed") from None
     except MigrationError:
         snapshot.unlink(missing_ok=True)
         raise
+    except _SNAPSHOT_ERRORS:  # any failure to copy or read back refuses the import; the partial snapshot is removed
+        snapshot.unlink(missing_ok=True)
+        raise MigrationError("backup_failed") from None
 
 
-def _import_finance(paths: list[Path], legacy_key: str, open_sink: SinkOpener) -> Result:
+def _import_finance(paths: list[Path], legacy_key: str, open_sink: SinkOpener, read_key: KeyReader | None = None) -> Result:
     if len(paths) not in (BACKUP_TARGET_ARGS, FINANCE_REVIEW_ARGS):
         return EXIT_USAGE, "usage: import-finance <legacy-db> <data-dir> [reviewed-database-sha256]\n"
     expected = str(paths[2]) if len(paths) == FINANCE_REVIEW_ARGS else None
@@ -542,7 +576,8 @@ def _import_finance(paths: list[Path], legacy_key: str, open_sink: SinkOpener) -
     if destination.exists() and paths[0].is_file() and paths[0].samefile(destination):
         raise MigrationError("source_is_destination")
     before, plan = prepare_legacy_finance(paths[0], legacy_key or None, reviewed_digest=expected)
-    _snapshot_before_migration(destination)
+    store_key = read_key("finance-records") if read_key is not None and destination.exists() else None
+    _snapshot_before_migration(destination, store_key)
     sink, close = open_sink(paths[1])
     try:
         result = commit_legacy_finance(paths[0], sink, before, plan)
@@ -893,7 +928,7 @@ def run(  # noqa: PLR0911, PLR0913 - the command routes and platform effects are
     if argv and argv[0] in _CATALOGUE_SET_COMMANDS:
         return _run_catalogue_set(argv, stdin, out)
     if argv and argv[0] in _VAULT_ARGS.keys() | _VAULT_ORIGINAL_RECOVERY:
-        return _run_vault_command(argv, stdin, out, open_sink)
+        return _run_vault_command(argv, stdin, out, open_sink, read_key)
     return _run_store_command(argv, stdin, out, read_key, write_keys, read_optional_key, open_sink)
 
 
@@ -926,14 +961,14 @@ def _verify_vault_project_group(args: list[str], stream: TextIO, out: TextIO) ->
     return EXIT_OK
 
 
-def _run_vault_command(argv: list[str], stdin: TextIO, out: TextIO, open_sink: SinkOpener | None) -> int:
+def _run_vault_command(argv: list[str], stdin: TextIO, out: TextIO, open_sink: SinkOpener | None, read_key: KeyReader | None = None) -> int:
     if argv[0] == "verify-legacy-finance-projects":
         return _verify_vault_project_group(argv[1:], stdin, out)
     try:
         code, line = (
             _vault_originals_command(argv[0], argv[1:], stdin)
             if argv[0] in _VAULT_ORIGINAL_RECOVERY
-            else _legacy_vault_command(argv[0], argv[1:], stdin, open_sink or _no_sink)
+            else _legacy_vault_command(argv[0], argv[1:], stdin, open_sink or _no_sink, read_key)
         )
     except (MigrationError, keyrestore.KeyRestoreError, KeychainError, OSError) as error:
         reason = error.code if isinstance(error, MigrationError | keyrestore.KeyRestoreError) else "could_not_complete"
@@ -991,7 +1026,7 @@ def _run_store_command(
             "check-legacy-batch": lambda: _check_legacy_batch(argv[1:], _legacy_original_key(stdin)),
             "recover-legacy-batch": lambda: _recover_legacy_batch(argv[1:], _legacy_original_key(stdin)),
             "recover-legacy-folder": lambda: _recover_legacy_batch(argv[1:], _legacy_original_key(stdin), folder=True),
-            "import-finance": lambda: _import_finance(paths, phrase, open_sink or _no_sink),
+            "import-finance": lambda: _import_finance(paths, phrase, open_sink or _no_sink, read_key),
         }[command]()
     except (BackupError, MigrationError, keyrestore.KeyRestoreError) as error:
         code, line = EXIT_REFUSED, f"{command}: refused {error.code}\n"

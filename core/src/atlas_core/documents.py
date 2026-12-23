@@ -1191,6 +1191,8 @@ class DocumentIndex(IndexStore):
         The old folder's index is purged first, so nothing from the old folder is answered from the new one; the next scan indexes the new folder."""
         if not root.is_dir():
             raise ValueError("the documents folder must be an existing folder")
+        if root.resolve() == self.scanner.root:  # the same folder saved again: nothing moves, the index stays
+            return
         with self._lock:
             self.purge()
             self.scanner.root = root.resolve()

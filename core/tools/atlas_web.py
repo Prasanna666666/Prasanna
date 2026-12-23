@@ -343,7 +343,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, FONT_FILES[parts.path].read_bytes(), "font/woff2")
         query = parse_qs(parts.query)
         if query.get("token", [""])[0] == self.site.token:
-            return self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
+            home = "/settings" if parts.path == "/settings" else "/"  # the first-run link opens Settings (start_atlas.command --setup)
+            return self._send(303, b"", "text/plain", {"Location": home, "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
         if parts.path == "/occasions":
@@ -448,8 +449,11 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length <= 0 or length > MAX_UPLOAD:
             return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
+        data = self.rfile.read(length)
+        if len(data) != length:  # the body ended early (the client closed): a short file is never published
+            return self._send(400, b"The upload was cut short. Nothing was changed; try again.", "text/plain")
         try:
-            self.site.add(name, self.rfile.read(length))
+            self.site.add(name, data)
         except FileExistsError:
             return self._send(409, b"A document with this name is already in your folder. Nothing was changed; rename the file to add it.", "text/plain")
         self._send(200, b"ok", "text/plain")
