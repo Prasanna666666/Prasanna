@@ -1136,6 +1136,19 @@ class TaskService:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
         d.faults.hit("mid:drafted")
+        payload = self._draft_payload(task_id, token, answer, context, added, calls, limits)
+        self._commit_restricted(
+            {source: list(grant) for source, grant in token.grants.items()},
+            {p["evidence"]["source_type"] for p in ranked},
+            lambda: self._to(task_id, "drafted", step="drafted", data=payload),
+        )
+        d.faults.hit("after:drafted")
+
+    def _draft_payload(
+        self, task_id: str, token: PermitToken, answer: Any, context: ModelContext, added: list[dict[str, Any]], calls: int, limits: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The draft's stored payload: the answer, citations, skill passages, excluded and capped counts, coverage and the model identity."""
+        d = self._d
         payload = {"draft": answer.text, "citations": list(answer.citations), "truncated": context.truncated, "language": vars(answer.language)}
         if calls:
             payload["skill_passages"] = added  # passages the model asked for; verification checks citations against them too
@@ -1149,12 +1162,7 @@ class TaskService:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
                 payload["model"]["route_reason"] = answer.route_reason
-        self._commit_restricted(
-            {source: list(grant) for source, grant in token.grants.items()},
-            {p["evidence"]["source_type"] for p in ranked},
-            lambda: self._to(task_id, "drafted", step="drafted", data=payload),
-        )
-        d.faults.hit("after:drafted")
+        return payload
 
     def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None) -> Any:
         """One model call for the draft, supervised as an agent step. UC-L09: the task's own mode is set inside the step's thread."""
