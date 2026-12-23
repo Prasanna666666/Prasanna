@@ -105,6 +105,6 @@ def _asset(record: Record, now: datetime) -> dict[str, Any] | None:
         "size": size if PIXEL_SIZE.fullmatch(size) else None,
         "favourite": fields.get("favourite") == "yes",
     }
-    if stamp is None:
-        asset["date_source"] = "unknown"  # PHO-02: no readable date, or one in the future: said as unknown, never guessed
+    # PHO-01: the date's own source (EXIF capture time or the file's modified time) is kept with the photo; no readable date is "unknown"
+    asset["date_source"] = "unknown" if stamp is None else fields.get("date_source", "file_modified")
     return asset

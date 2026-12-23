@@ -21,6 +21,7 @@ from atlas_client import AtlasClient, ClientError  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 WEBSITE_CLIENT = "atlas-website"
+TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
 FETCH_PATHS = frozenset(
     {
         "/v1/health/summary",
@@ -127,7 +128,7 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def fetch(self, path: str) -> dict[str, Any] | None:
-        if path not in FETCH_PATHS:
+        if path not in FETCH_PATHS and not TIMELINE_PAGE.fullmatch(path):  # PHO-01: a timeline page is reachable only by a valid cursor
             return None
         try:
             value = self._client.get(path)

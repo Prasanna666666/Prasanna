@@ -289,7 +289,11 @@ class PhotoIndex:
         for source_id, kind, taken, captured, raw in rows:
             when = captured if captured and _has_zone(captured) else taken
             details = json.loads(raw)
-            fields = {"kind": kind, "taken": when}
+            fields = {
+                "kind": kind,
+                "taken": when,
+                "date_source": "exif" if captured and _has_zone(captured) else "file_modified",
+            }  # PHO-01: which source gave the date
             if details.get("width") and details.get("height"):
                 fields["size"] = f"{details['width']}x{details['height']}"
             try:

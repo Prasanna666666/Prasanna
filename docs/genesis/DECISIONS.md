@@ -1043,3 +1043,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Citation quotes in the Ask answer render with preserved line breaks and spacing (pre-wrap). The quote is already checked as an exact substring of the stored text.
 - BLOCKED, not built: the file name on an Ask document citation. The 1.1 citation schema is closed, and the contract guard `test_no_new_field_of_the_1_1_contract_can_carry_free_text` forbids a new free-text field in 1.1. A file name is free text. The guard is not weakened here. Needs an owner decision: allow a named, optional document file name on 1.1 Citation (with a guard exception), or show the file name another way.
 - Tests: test_r20_review_link.py: 13 passed (1 new); contract tests 244 passed across contract and chat files.
+
+## Photo timeline shows each date's source and pages by cursor (23 Dec 2026, PHO-01)
+- Each timeline photo carries date_source: exif (EXIF capture time with a zone), file_modified, or unknown. The snapshot records the source it used. The 1.1 PhotoTimeline item gains the enum date_source (an enum, not free text, so the free-text guard holds).
+- The website shows Older and Newer photo links from the Core's own cursors. The link sends a timeline page only with a well-formed cursor; anything else is refused.
+- Tests: test_pho01_timeline.py (4 new); photo, timeline, contract and website tests: 280 passed; full suite below.

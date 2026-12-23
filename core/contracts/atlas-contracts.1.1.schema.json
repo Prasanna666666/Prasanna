@@ -12531,6 +12531,14 @@
                   },
                   "favourite": {
                     "type": "boolean"
+                  },
+                  "date_source": {
+                    "enum": [
+                      "exif",
+                      "file_modified",
+                      "unknown"
+                    ],
+                    "description": "PHO-01: where the photo's date came from; unknown when it has none"
                   }
                 }
               }

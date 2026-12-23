@@ -7,9 +7,11 @@ never a file name, path or place. Everything shown is escaped. With no Core conn
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from html import escape
 from typing import Any
+from urllib.parse import quote_plus
 
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
@@ -53,7 +55,7 @@ def timeline_page(report: dict[str, Any] | None) -> bytes:
             f"<tr><td>{_text(row['month'])}</td><td>{_text(row['photos'])}</td><td>{_text(row['videos'])}</td></tr>" for row in report.get("months", [])
         )
         latest = "".join(_row(row) for row in report.get("latest", [])[:SHOWN])
-        more = "<p>More photos than this list shows are not listed on this page.</p>" if report.get("next_cursor") else ""
+        more = _paging(report)
         capped = "<p>You have more photos than one timeline reads; the counts cover the newest part.</p>" if report.get("input_capped") else ""
         older = (
             f"<p>Only the newest {MONTHS_SHOWN} months are listed. Older months are not listed on this page.</p>"
@@ -77,11 +79,25 @@ def timeline_page(report: dict[str, Any] | None) -> bytes:
     return html.encode("utf-8")
 
 
-def timeline_report(fetch: Fetch | None) -> dict[str, Any] | None:
-    """Ask the Core for the owner's photo timeline; None when there is no connection or the Core refuses."""
+def _paging(report: dict[str, Any]) -> str:
+    """PHO-01: links to the older and newer pages of the timeline, each by the Core's own cursor (never built from the owner's input)."""
+    links = []
+    if report.get("next_cursor"):
+        links.append(f"<a href='/photos/timeline?cursor={quote_plus(report['next_cursor'])}'>Older photos</a>")
+    if report.get("previous_cursor"):
+        links.append(f"<a href='/photos/timeline?cursor={quote_plus(report['previous_cursor'])}'>Newer photos</a>")
+    return f"<p>{' · '.join(links)}</p>" if links else ""
+
+
+CURSOR = re.compile(r"(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # the Core's own cursor form; anything else is not sent
+
+
+def timeline_report(fetch: Fetch | None, cursor: str = "") -> dict[str, Any] | None:
+    """Ask the Core for the owner's photo timeline (one page when a valid cursor is given); None when there is no connection or the Core refuses."""
     if fetch is None:
         return None
-    reply = fetch(PATH)
+    path = PATH + (f"?cursor={cursor}" if cursor and CURSOR.fullmatch(cursor) else "")
+    reply = fetch(path)
     if not isinstance(reply, dict) or "state" not in reply:
         return None
     return reply
