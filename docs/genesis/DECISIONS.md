@@ -945,3 +945,12 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **MAIL-01 (open):** the test fixture injects a MailSite. The real launcher builds none until a mail source is connected; the Keychain and Apple Mail sources are Mac-only here. The test is marked non-strict expected-failure with that reason.
 - **Contract additions kept:** FinanceSummary total, total_status, duplicate_groups; SearchOnlyResult and LibraryResult file_name, excerpt_cut, citation; OccasionDone/HeldDiscard approval_id.
 - **Tests:** full core suite on the final tree is recorded in the commit message.
+
+## PR #8 functional queue C batch (23 Dec 2026)
+- **Scope:** visual redesign is not started (owner: still under discussion). Functional items only.
+- **UC-024:** commitments beyond the 30-day default are listed; a held record can be repaired atomically (version-checked). Repair is in occasions.py; a website or API route for it is still needed.
+- **UC-006/UC-007:** not reproduced. Six synthetic regression tests added; no behaviour change. Reviewer to supply reproducing steps.
+- **SRC-02, SRC-04, PRD-Q05:** eager-start and consent behaviour already holds; three new synthetic tests pin it (a mutation check showed they are not vacuous). Unreadable-file and over-20 MB handling in atlas_query.py and atlas_search.py is still open.
+- **FIN-03:** route POST /v1/finance/bank-statement (owner-only, Finance grant, base64 content up to 48 KiB, account label not echoed). The OpenAPI path is not added because test_contracts_v11 NEW_PATHS lists it; that is a contract-test decision.
+- **UC-L05:** owner review step for OCR drafts (confirm or correct, answer only from confirmed text). Not yet wired to a route or the attachment CLI.
+- **Tests:** full core suite 4798 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.

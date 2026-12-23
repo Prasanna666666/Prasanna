@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import uuid
 from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from difflib import SequenceMatcher
 from typing import Any
 
 from .answer import AnswerInput, build_envelope
@@ -370,3 +372,99 @@ def _compare_quotes(  # noqa: PLR0913 - explicit proof dependencies
     if not all(quotes.values()):
         return snapshots | {"status": "not_verified", "document_quotes": [], "mail_quotes": []}
     return snapshots | {"status": "verified_quotes"} | {label: values[:2] for label, values in quotes.items()}
+
+
+_MAX_OCR_PAGE = 10_000
+_MAX_OCR_TEXT_BYTES = 12_000
+_OCR_EVIDENCE = re.compile(r"att-[0-9a-f]{32}\Z")
+_OCR_ENGINE = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
+_OCR_DECISIONS = frozenset({"confirm", "correct"})
+
+
+@dataclass(frozen=True)
+class OcrDraft:
+    """Recognised text of one attachment page, kept with its confidence and engine until the owner reviews it."""
+
+    evidence_id: str
+    page: int
+    text: str
+    confidence: float
+    engine: str
+    status: str = "pending_owner_review"
+
+
+@dataclass(frozen=True)
+class ConfirmedOcrText:
+    """Only `review_ocr_draft` builds this, so an unreviewed draft cannot reach the model."""
+
+    draft: OcrDraft
+    text: str
+    decision: str
+    corrected_parts: tuple[dict[str, str], ...]
+
+
+def _check_ocr_text(text: object) -> None:
+    if not isinstance(text, str) or not text.strip() or "\x00" in text or len(text.encode("utf-8")) > _MAX_OCR_TEXT_BYTES:
+        raise CoreError("invalid_request")
+
+
+def record_ocr_draft(evidence_id: str, *, page: int, text: str, confidence: float, engine: str) -> OcrDraft:
+    """Keep one recognised line's text with its page, recognition confidence (0 to 1) and the engine that produced it."""
+    if not isinstance(evidence_id, str) or not _OCR_EVIDENCE.fullmatch(evidence_id):
+        raise CoreError("invalid_request")
+    if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= _MAX_OCR_PAGE:
+        raise CoreError("invalid_request")
+    if isinstance(confidence, bool) or not isinstance(confidence, int | float) or not math.isfinite(confidence) or not 0 <= confidence <= 1:
+        raise CoreError("invalid_request")
+    if not isinstance(engine, str) or not _OCR_ENGINE.fullmatch(engine):
+        raise CoreError("invalid_request")
+    _check_ocr_text(text)
+    return OcrDraft(evidence_id, page, text, float(confidence), engine)
+
+
+def _changed_parts(recognised: str, confirmed: str) -> tuple[dict[str, str], ...]:
+    before, after = recognised.split(), confirmed.split()
+    return tuple(
+        {"recognised": " ".join(before[i1:i2]), "confirmed": " ".join(after[j1:j2])}
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+        if tag != "equal"
+    )
+
+
+def review_ocr_draft(draft: OcrDraft, *, decision: str, corrected_text: str | None = None) -> ConfirmedOcrText:
+    """The owner confirms the recognised text as it is, or corrects it. Any other decision is refused."""
+    if not isinstance(draft, OcrDraft) or decision not in _OCR_DECISIONS:
+        raise CoreError("invalid_request")
+    if decision == "confirm":
+        if corrected_text is not None:
+            raise CoreError("invalid_request")
+        text = draft.text
+    else:
+        if corrected_text is None:
+            raise CoreError("invalid_request")
+        _check_ocr_text(corrected_text)
+        text = corrected_text
+    return ConfirmedOcrText(draft, text, decision, _changed_parts(draft.text, text))
+
+
+def answer_confirmed_ocr(
+    confirmed: ConfirmedOcrText,
+    question: str,
+    authority: Callable[[], bool],
+    model: ModelGateway,
+    clock: Callable[[], datetime],
+) -> dict[str, Any]:
+    """Answer only from the owner-confirmed text, and say which recognised parts the owner corrected."""
+    if not isinstance(confirmed, ConfirmedOcrText):
+        raise TypeError("owner review is required before recognised attachment text is answered")
+    result = answer_picked_text(confirmed.text, hashlib.sha256(confirmed.text.encode("utf-8")).hexdigest(), question, authority, model, clock)
+    draft = confirmed.draft
+    return result | {
+        "review": {
+            "decision": confirmed.decision,
+            "page": draft.page,
+            "confidence": draft.confidence,
+            "engine": draft.engine,
+            "corrected_parts": list(confirmed.corrected_parts),
+        }
+    }

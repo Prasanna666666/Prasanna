@@ -120,8 +120,9 @@ def _held_reason(item: dict[str, Any]) -> str:
     return "edited" if well_formed and item.get("category") == "commitment" else "malformed"
 
 
-def _rows(items: list[dict[str, Any]], today: date, within_days: int) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """The open commitments in one snapshot of the records, plus how many occasion records were held back. Pure: no second read."""
+def _rows(items: list[dict[str, Any]], today: date, within_days: int | None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The open commitments in one snapshot of the records, plus the held records (id and reason). `within_days` None keeps every
+    open commitment however far off. Pure: no second read."""
     out, held = [], []
     for item in items:
         found = _occasion(item)
@@ -131,7 +132,7 @@ def _rows(items: list[dict[str, Any]], today: date, within_days: int) -> tuple[l
             continue
         due = found.next_on(today)
         left = (due - today).days
-        if left <= within_days:
+        if within_days is None or left <= within_days:
             out.append(
                 {
                     "memory_id": found.memory_id,
@@ -167,9 +168,10 @@ def find(memory: MemoryPort, memory_id: str) -> Occasion | None:
 
 
 def listing(memory: MemoryPort, today: date) -> dict[str, Any]:
-    """The owner's open commitments for `today` (civil date, owner timezone) and how many occasion records are held back for review.
-    One read of the store: the rows and the held count come from the same snapshot, so an edit between reads cannot split them."""
-    rows, held = _rows(_snapshot(memory), today, 30)
+    """The owner's open commitments for `today` (civil date, owner timezone), every one however far off (UC-024: a commitment outside the
+    default 30-day window must still be inspectable and reschedulable), and the held occasion records for review with their id and reason.
+    One read of the store: the rows and the held list come from the same snapshot, so an edit between reads cannot split them."""
+    rows, held = _rows(_snapshot(memory), today, None)
     return {"today": today.isoformat(), "commitments": rows, "held": held, "needs_review": len(held)}
 
 
@@ -178,6 +180,20 @@ def _held_occasion(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
     if _occasion(item) is not None or (item.get("topic") or "").split("|", 1)[0] != OCCASION:
         raise CoreError("not_found")  # not a held occasion record (it is open, or not an occasion at all)
     return item
+
+
+def repair_held(memory: MemoryPort, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool = True) -> dict[str, Any]:
+    """UC-024: repair a held occasion record in place instead of only removing it. The owner supplies the person, kind and date; they are
+    checked by the same name and kind rules as a new date, and the record is replaced in one atomic store operation (the same as a
+    reschedule), refused as a conflict when the held record changed since the owner read it (`expected_version`). Only held occasion
+    records qualify; anything else is not_found."""
+    _held_occasion(memory, memory_id)
+    if not isinstance(on, date):
+        raise CoreError("invalid_request")
+    who, what = _person(person), _kind(kind)
+    every = "yearly" if yearly else "once"
+    text = _canonical(who, what, on.isoformat(), every)
+    return memory.replace_commitment(memory_id, text, _topic(OCCASION, who, what, on.isoformat(), every), "commitment", expected_version)
 
 
 def erases_on_done(memory: MemoryPort, memory_id: str) -> bool:
@@ -350,4 +366,5 @@ __all__ = [
     "prepare_message",
     "remember_date",
     "remember_preference",
+    "repair_held",
 ]

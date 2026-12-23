@@ -8,6 +8,8 @@ this file is verified on Linux with the deterministic fakes and the Mac pieces p
 
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import hashlib
 import inspect
@@ -41,6 +43,7 @@ from .attachment_answer import answer_attachment_question, answer_offline_sample
 from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
+from .bank_statement import import_statement
 from .briefing import BriefingService, BriefingSources
 from .briefing_inputs import PriorityBriefingMail, connected_travel, connected_weather
 from .briefing_inputs import unavailable as briefing_unavailable
@@ -597,6 +600,7 @@ class Core:
             index_rebuild=self._request_index_rebuild,
             photo_timeline=self._photo_timeline,
             finance_entry=self._finance_entry,
+            bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
             heating_schedule=self.heating_schedule,
@@ -821,10 +825,8 @@ class Core:
             raise CoreError("source_denied")
         return {"revision": revision, "preview": preview}
 
-    def _finance_entry(self, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, str]:
-        source = self.config.records.get(MONEY_DOMAIN)
-        if source is None or not isinstance(source[0], StoredRecords):
-            raise CoreError("not_found")
+    def _money_commit(self, grant: str, owner_active: Callable[[], bool]) -> Callable[[Callable[[], None]], bool]:
+        """The Finance write gate: the owner is still active, the Finance grant is still held and the designation is current at commit."""
 
         def can_commit(commit: Callable[[], None]) -> bool:
             def active_commit() -> None:
@@ -838,6 +840,34 @@ class Core:
                 and self.designation.commit_if_current(MONEY_DOMAIN, grant, active_commit)
             )
 
+        return can_commit
+
+    def _import_bank_statement(self, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """FIN-03: the owner's CSV or OFX statement becomes Finance records under the Finance grant. Only counts and line codes are returned."""
+        source = self.config.records.get(MONEY_DOMAIN)
+        if source is None or not isinstance(source[0], StoredRecords):
+            raise CoreError("not_found")
+        try:
+            data = base64.b64decode(body["content_base64"], validate=True)
+        except binascii.Error:
+            raise CoreError("invalid_request") from None
+        today = self.clock().astimezone(self.config.timezone).date()
+        return import_statement(
+            source[0],
+            data,
+            body["format"],
+            account=body["account"],
+            currency=body["currency"],
+            today=today,
+            commit_if_permitted=self._money_commit(grant, owner_active),
+            date_order=body.get("date_order", "iso"),
+        )
+
+    def _finance_entry(self, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, str]:
+        source = self.config.records.get(MONEY_DOMAIN)
+        if source is None or not isinstance(source[0], StoredRecords):
+            raise CoreError("not_found")
+        can_commit = self._money_commit(grant, owner_active)
         if "payment_review" in body:
             try:
                 receipt = source[0].change_bill_payment(body, grant, can_commit)

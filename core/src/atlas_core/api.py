@@ -146,6 +146,7 @@ PORTFOLIO_CLEAR = "/v1/finance/portfolio/saved/clear"
 PORTFOLIO_PREVIEW = "/v1/finance/portfolio/preview"  # API 1.1, owner-input-only, no persistence
 FINANCE_ENTRY = "/v1/finance/entry"
 FINANCE_REMOVE_ENTRY = "/v1/finance/entry/remove"
+BANK_STATEMENT_IMPORT = "/v1/finance/bank-statement"  # API 1.1, owner-chosen CSV or OFX statement (FIN-03)
 FINANCE_BILL_PAYMENT = "/v1/finance/bill-payment"
 FINANCE_MONTH_EVIDENCE = "/v1/finance/month-evidence"
 FINANCE_ARCHIVE = "/v1/finance/archive"
@@ -358,6 +359,7 @@ class _ApiPorts(TypedDict, total=False):
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     restricted_grant: Callable[[str], str | None]
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
+    bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     heating_schedule: HeatingSchedulePort | None
@@ -427,6 +429,7 @@ class CoreApi:
         self._research_settings_port = ports.get("research_settings")
         self._set_research_settings_port = ports.get("set_research_settings")
         self._finance_entry = ports.get("finance_entry")
+        self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
 
@@ -558,6 +561,7 @@ class CoreApi:
             "/v1/investments/connected": lambda: self._connected_portfolio(request, client),
             FINANCE_ENTRY: lambda: self._write_finance_entry(request, client, remove=False),
             FINANCE_REMOVE_ENTRY: lambda: self._write_finance_entry(request, client, remove=True),
+            BANK_STATEMENT_IMPORT: lambda: self._bank_statement_import(request, client),
             PORTFOLIO_PREVIEW: lambda: self._portfolio_preview(request, client),
             PORTFOLIO_SAVED: lambda: self._portfolio_saved(request, client),
             PORTFOLIO_CLEAR: lambda: self._portfolio_saved(request, client, clear=True),
@@ -1128,6 +1132,17 @@ class CoreApi:
         body = self._json_body(request)
         validate("OwnerFinanceRemoval" if remove else "OwnerFinanceEntry", body, "1.1")
         return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceReceipt", self._finance_entry)
+
+    def _bank_statement_import(self, request: Request, client: str) -> Response:
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if self._bank_statement is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        validate("OwnerBankStatementImport", body, "1.1")
+        return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerBankStatementReceipt", self._bank_statement)
 
     def _owner_health_export(self, request: Request, client: str) -> Response:
         if request.method != "POST":

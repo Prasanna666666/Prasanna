@@ -294,7 +294,9 @@
     "OccasionHeldDiscard",
     "OccasionRescheduled",
     "OccasionDraftEditRequest",
-    "OccasionPreferenceList"
+    "OccasionPreferenceList",
+    "OwnerBankStatementImport",
+    "OwnerBankStatementReceipt"
   ],
   "$defs": {
     "AccountReviewRequest": {
@@ -17834,6 +17836,100 @@
                 "type": "string",
                 "maxLength": 500,
                 "description": "The owner's own preference, in the owner's words. Shown to the owner only."
+              }
+            }
+          }
+        }
+      }
+    },
+    "OwnerBankStatementImport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "content_base64",
+        "account",
+        "currency"
+      ],
+      "properties": {
+        "format": {
+          "enum": [
+            "csv",
+            "ofx"
+          ]
+        },
+        "content_base64": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 49152,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        },
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._-]{1,80}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "date_order": {
+          "enum": [
+            "iso",
+            "dmy",
+            "mdy"
+          ]
+        }
+      }
+    },
+    "OwnerBankStatementReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rows",
+        "added",
+        "already_saved",
+        "skipped"
+      ],
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000
+        },
+        "already_saved": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000
+        },
+        "skipped": {
+          "type": "array",
+          "maxItems": 20000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "line",
+              "code"
+            ],
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "code": {
+                "enum": [
+                  "bad_date",
+                  "bad_amount",
+                  "future_date",
+                  "bad_row"
+                ]
               }
             }
           }
