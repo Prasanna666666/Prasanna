@@ -86,3 +86,29 @@ def test_an_answer_with_a_citation_has_no_unconfirmed_link():
             return answer if kind == "answer" else None
 
     assert "awaiting" not in chat._finished(Link(), "t1", record) and "Recognised text from scanned pages" not in chat._finished(Link(), "t1", record)
+
+
+def test_an_answer_names_its_model_by_id_and_role_only():
+    answer = {
+        "answer": "The total is 14.72 EUR.",
+        "citations": [{"quote": "14.72 EUR", "evidence": {"source_type": "mail"}}],
+        "model": {"model_id": "local-7b-test", "role": "primary", "runtime": "gguf", "route_reason": "primary_model"},
+    }
+
+    class Link:
+        def task(self, task_id, kind):
+            return answer if kind == "answer" else None
+
+    html = chat._finished(Link(), "t1", {"objective": "invoice"})
+    assert "Answered by model local-7b-test (role: primary)." in html
+    assert "runtime" not in html and "gguf" not in html and "primary_model" not in html
+
+
+def test_an_answer_without_a_model_shows_no_model_line():
+    answer = {"answer": "No usable source was found.", "citations": []}
+
+    class Link:
+        def task(self, task_id, kind):
+            return answer if kind == "answer" else None
+
+    assert "Answered by model" not in chat._finished(Link(), "t1", {"objective": "x"})

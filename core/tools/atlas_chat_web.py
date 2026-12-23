@@ -216,12 +216,22 @@ def _conflicts(answer: dict[str, Any]) -> str:
     return "".join(blocks)
 
 
+def _model_line(answer: dict[str, Any]) -> str:
+    """PRD-4-06: name the model that wrote the answer by its model ID and routing role only (the 1.1 descriptor holds nothing else)."""
+    model = answer.get("model")
+    if not isinstance(model, dict) or not model.get("model_id") or not model.get("role"):
+        return ""
+    return f"<p><small>Answered by model {_e(model['model_id'])} (role: {_e(model['role'])}).</small></p>"
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{uncited}</div>"
+        return (
+            f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{uncited}</div>"
+        )
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found)
