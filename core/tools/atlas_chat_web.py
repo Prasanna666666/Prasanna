@@ -9,6 +9,8 @@ import uuid
 from typing import Any
 from urllib.parse import quote
 
+from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
+
 SOURCES = ["documents", "mail", "photos"]  # the Core grants only what the owner allowed; anything else is refused by the Core
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 REFRESH_SECONDS = 3
@@ -54,11 +56,26 @@ def start(link: Any, question: str) -> str | None:
     return str(reply["task_id"]) if reply and reply.get("task_id") else None
 
 
+def _where(locator: Any) -> str:
+    """DOC-04: the page (or block) the passage is on, from the Core's locator; nothing is shown when the Core gave none."""
+    if not isinstance(locator, dict):
+        return ""
+    if locator.get("kind") == "page" and type(locator.get("page")) is int:
+        return f" · page {_e(locator['page'])}"
+    if locator.get("kind") == "block" and type(locator.get("block")) is int:
+        return f" · block {_e(locator['block'])}"
+    return ""
+
+
 def _citations(answer: dict[str, Any]) -> str:
     items = answer.get("citations") or []
     if not items:
         return ""
-    rows = "".join(f"<li>{_e(item.get('quote') or '')}</li>" for item in items if isinstance(item, dict))
+    rows = "".join(
+        f"<li>{_e(item.get('quote') or '')}<small>{_where((item.get('evidence') or {}).get('locator'))}</small></li>"
+        for item in items
+        if isinstance(item, dict)
+    )
     return f"<h2>Sources</h2><ol class='citations'>{rows}</ol>"
 
 
@@ -91,13 +108,24 @@ def _coverage(found: dict[str, Any]) -> str:
     return _limits(items)
 
 
+SHORTLIST_CAP = 20  # mirrors atlas_core.service.LIBRARY_LIMIT (a test keeps them equal): the ranked shortlist the Core returns
+EXCERPT_LIMIT = 300  # mirrors the Core's excerpt cut (service._library_results); a longer passage is shown cut
+EXCERPT_CUT = f"Excerpts are cut at {EXCERPT_LIMIT} characters."
+
+
 def _found(found: dict[str, Any]) -> str:
+    """PRD-Q09 / PRD-Q13: the search without a model shows a ranked shortlist, and says so, and says when an excerpt was cut."""
+    results = [hit for hit in found.get("results", []) if isinstance(hit, dict)]
+    cut = any(len(str(hit.get("excerpt") or "")) >= EXCERPT_LIMIT for hit in results)
+    shortlist = f"The ranked shortlist shows up to {SHORTLIST_CAP} matching passages; other matches are not listed."
     rows = "".join(
-        f"<li><span class='pill'>{_e(hit.get('source_type'))}</span> <strong>{_e(hit.get('title'))}</strong><p>{_e(hit.get('excerpt'))}</p></li>"
+        f"<li><span class='pill'>{_e(hit.get('source_type'))}</span> <strong>{_e(hit.get('title'))}</strong>"
+        f"<small>{_where(hit.get('locator'))}</small><p>{_e(hit.get('excerpt'))}</p></li>"
         for hit in found.get("results", [])
     )
     note = "No model is installed, so no answer was written. These are the matching passages from your sources."
-    return f"<p role='status'>{_e(note)}</p><ul class='results'>{rows}</ul>{_coverage(found)}"
+    notes = f"<p role='status'>{_e(note)}</p><p><small>{_e(shortlist)}{' ' + _e(EXCERPT_CUT) if cut else ''}</small></p>"
+    return f"{notes}<ul class='results'>{rows}</ul>{_coverage(found)}"
 
 
 def block(link: Any, task_id: str, *, page: str) -> str:
@@ -110,6 +138,20 @@ def block(link: Any, task_id: str, *, page: str) -> str:
             f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
             "<p role='status'>Thinking. This page refreshes until the answer is ready.</p>"
         )
+    return _outcome(record) + _finished(link, task_id, record)
+
+
+def _outcome(record: dict[str, Any]) -> str:
+    """UC-016: the canonical outcome and the next concrete step of a finished task. The Core's fields are used when it sent them; otherwise the same mapping is computed here."""
+    if record.get("outcome") in OUTCOMES and record.get("next_step") in NEXT_STEP_TEXT:
+        fields = {"outcome": record["outcome"], "next_step": record["next_step"]}
+    else:
+        fields = outcome_of(str(record.get("state")), record.get("terminal_reason"))
+    return f"<p class='outcome'><small>Outcome: {_e(fields['outcome'])}. {_e(NEXT_STEP_TEXT[fields['next_step']])}</small></p>"
+
+
+def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
+    """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_citations(answer)}{_missing(answer)}</div>"

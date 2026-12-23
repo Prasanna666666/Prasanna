@@ -922,3 +922,17 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The 584c9733 commit message said service._draft was split; it was not. The kit architecture test still flagged service._draft (51 logical lines) on the CI head.
 - **Decision:** the stored draft payload is built by a helper, _draft_payload, with the same keys and values. Behaviour unchanged. Reason: the 50-line limit is a repository rule.
 - **Tests:** kit architecture 6 passed; the whole kit suite 177 passed; core service, chat, draft, skill and architecture subset 536 passed.
+
+## CON-02 durable revocation (23 Dec 2026, reviewer queue A, comment 7990267620)
+- **Finding:** if deleting the stored credential failed during a failed relink, the prior credential stayed persisted and a scheduled reauthentication could restore read and watch.
+- **Decision:** unlink records an in-memory revocation before the delete. If the delete raises, the stored entry is overwritten with a tombstone, and the error is re-raised to the caller. Verify, check and reload do not restore a revoked or tombstoned link. A successful new link clears the in-memory flag.
+- **Residual:** if the tombstone write also fails, the old token stays in the store, so a reload in a new process could restore it. The in-run revocation still holds. The Keychain adapter was not exercised; only the fake store was.
+- **Tests:** test_connector_revocation_durable.py (5 new; 4 failed before the fix). Connector set test_connector_failed_relink, test_connector_revocation_durable, test_connectors, test_send_credential_race: 32 passed.
+
+## Website queue A fixes and owner permission (23 Dec 2026)
+- **Owner permission:** edits to core/tools/atlas_web.py were allowed on 23 Dec 2026. Renderers in atlas_chat_web.py, atlas_home_web.py and atlas_timeline_web.py were also changed, since the Home and timeline pages are rendered there; the agent reported this and it is recorded here.
+- **Done:** PHO-03 (timeline link and 36-month notice), PRD-Q12 (plain scan error; diagnostic and path not shown), UC-016 (outcome and next step shown in chat). Helpers in atlas_web.py split so no function exceeds 50 logical lines.
+- **Partly done, left open:** UC-039/UC-L04 (progress and reason render, but atlas_core_link.FETCH_PATHS lacks /v1/index/status and /v1/index/unreadable, so the live Core returns nothing; that file needs permission). DOC-04 (locator shown, but the file name is absent from the Core's library result in service._library_results). PRD-Q09/Q13 (shortlist and truncation stated; full excerpt needs the Core to send untruncated text, service._tidy).
+- **Tests:** test_web_queue_a.py (13 new; 12 failed before the fix). Targeted set (web, website regressions, chat web, connectors, CON-02): 104 passed, 1 skipped, 5 xfailed.
+- **Held, not committed:** UC-L23 Finance duplicate helper (finance_calc.counted_total). Nothing calls it yet; service.finance_summary still lacks the status. Held as a patch for later.
+- **Held, not committed:** PRD-4-09 occasion erase test (2 failing). The fix needs app.py and api.py, which are not permitted yet.

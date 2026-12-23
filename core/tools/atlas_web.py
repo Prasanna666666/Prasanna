@@ -158,7 +158,8 @@ def render_index(site, notice: str = "") -> bytes:
         finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
         status_html += f"<p><small>Started {html.escape(job['started'])}{finished}</small></p>"
     if job["error"]:
-        status_html += f"<p role='alert'>The scan stopped with an error: {html.escape(job['error'])}</p>"
+        # PRD-Q12: the owner sees a plain sentence; the diagnostic text (it can name a path) is never shown on the page
+        status_html += "<p role='alert'>The scan stopped with an error. Finished work is kept. Scan again to continue.</p>"
     controls = (
         "<form method='post' action='/photos/stop'><button type='submit'>Stop scan</button></form>"
         if running
@@ -203,7 +204,7 @@ def render_index(site, notice: str = "") -> bytes:
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
-        "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a></p>"
+        "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a> · <a href='/photos/timeline'>Photo timeline</a></p>"
         f"{notice_html}{status_html}{controls}"
         f"<h2>Saved data</h2>{counts_html}"
         "<h2>Proposed albums</h2><p><small>Proposals only. Nothing is moved, copied or saved as an album.</small></p>"
@@ -216,6 +217,47 @@ def render_index(site, notice: str = "") -> bytes:
         "<button name='action' value='remove' type='submit'>Remove label</button></form>" + close_shell() + "</body></html>"
     )
     return page.encode()
+
+
+UNREADABLE_REASON_TEXT = {
+    "unsupported_format": "Unsupported format",
+    "encrypted": "Password protected",
+    "corrupt": "Damaged file",
+    "too_large": "Too large to read",
+    "timeout": "Took too long to read",
+    "ocr_required": "Needs text recognition (a scan)",
+    "unread_document_parts": "Some parts could not be read",
+    "extraction_failed": "Could not be read",
+}
+
+
+def index_panel(status: dict | None, unreadable: dict | None) -> str:
+    """UC-039 / UC-L04: the document index's progress, and each file it could not read with its actual reason code. Empty when the Core did not answer."""
+    if status is None and unreadable is None:
+        return ""
+    parts = []
+    if status is not None:
+        failed = "".join(
+            f"<li>{html.escape(UNREADABLE_REASON_TEXT.get(str(row.get('reason_code')), 'Could not be read'))} "
+            f"({html.escape(str(row.get('reason_code')))}): {html.escape(str(row.get('count')))}</li>"
+            for row in status.get("failed") or []
+            if isinstance(row, dict)
+        )
+        parts.append(
+            f"<h2>Index</h2><p role='status'>Documents: {html.escape(str(status.get('state')))}. "
+            f"{html.escape(str(status.get('indexed')))} of {html.escape(str(status.get('total')))} indexed.</p>" + (f"<ul>{failed}</ul>" if failed else "")
+        )
+    if unreadable is not None:
+        rows = "".join(
+            f"<li>{html.escape(UNREADABLE_REASON_TEXT.get(str(row.get('reason_code')), 'Could not be read'))} "
+            f"({html.escape(str(row.get('reason_code')))}) · {html.escape(str(row.get('format')))} · "
+            f"{html.escape(str(row.get('size_bytes')))} bytes</li>"
+            for row in unreadable.get("files") or []
+            if isinstance(row, dict)
+        )
+        more = "<p><small>More files are not listed.</small></p>" if unreadable.get("truncated") else ""
+        parts.append(f"<h2>Files not read</h2>{f'<ul>{rows}</ul>' if rows else '<p>No file was left unread.</p>'}{more}")
+    return "".join(parts)
 
 
 def thumb_response(site, query: dict) -> tuple[int, bytes, str]:
@@ -266,6 +308,37 @@ class Handler(BaseHTTPRequestHandler):
 
     def _host_ok(self) -> bool:
         return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
+
+    def _index_panel(self) -> str:
+        """UC-039: index progress and unreadable files from the Core; nothing when the Core is not connected."""
+        link = self.site.core_link
+        if link is None:
+            return ""
+        return index_panel(link.fetch("/v1/index/status"), link.fetch("/v1/index/unreadable"))
+
+    def _home(self, query: dict) -> None:
+        """The home page: the chat block for a task (if one is named), the Internet switch and the index panel (UC-039)."""
+        core_html = None
+        task_id = query.get("task", [""])[0]
+        if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
+            core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
+        link = self.site.core_link
+        state = link.fetch(INTERNET_PATH) if link is not None else None
+        internet = bool(state.get("enabled")) if state is not None else None
+        panel = self._index_panel()
+        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel))
+
+    def _settings(self, query: dict) -> None:
+        link = self.site.core_link
+        state = link.fetch(INTERNET_PATH) if link is not None else None
+        internet = bool(state.get("enabled")) if state is not None else None
+        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet))
+
+    def _consent_page(self, query: dict) -> None:
+        link = self.site.core_link
+        state = link.fetch(atlas_core_link.CONSENT_PATH) if link is not None else None
+        notice = {"ok": "Turned on.", "refused": "The Core did not turn that on."}.get(query.get("notice", [""])[0], "")
+        self._send(200, consent_web.page(state, link is not None, notice).encode())
 
     def _domain_page(self, path: str) -> bytes:
         if path == "/health":
@@ -360,10 +433,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/occasions":
             return self._send(200, atlas_occasions_web.page(self.site.core_post, self.site.core_fetch))
         if parts.path in ("/settings", "/setup"):
-            link = self.site.core_link
-            state = link.fetch(INTERNET_PATH) if link is not None else None
-            internet = bool(state.get("enabled")) if state is not None else None
-            return self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet))
+            return self._settings(query)
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/photos/index":
@@ -375,14 +445,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/health", "/finance", "/travel"):
             return self._send(200, self._domain_page(parts.path))
         if parts.path == "/home":
-            core_html = None
-            task_id = query.get("task", [""])[0]
-            if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
-                core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
-            link = self.site.core_link
-            state = link.fetch(INTERNET_PATH) if link is not None else None
-            internet = bool(state.get("enabled")) if state is not None else None
-            return self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet))
+            return self._home(query)
         if parts.path == "/mail":
             return self._send(303, b"", "text/plain", {"Location": "/mail/drafts"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/mail/connect":
@@ -399,15 +462,22 @@ class Handler(BaseHTTPRequestHandler):
             status, body, kind = thumb_response(self.site, query)
             return self._send(status, body, kind)
         if parts.path == "/consent":
-            link = self.site.core_link
-            state = link.fetch(atlas_core_link.CONSENT_PATH) if link is not None else None
-            notice = {"ok": "Turned on.", "refused": "The Core did not turn that on."}.get(query.get("notice", [""])[0], "")
-            return self._send(200, consent_web.page(state, link is not None, notice).encode())
+            return self._consent_page(query)
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
         return self._send(
             303, b"", "text/plain", {"Location": "/home" + ("?" + parts.query if parts.query else "")}
         )  # no document search page: the chat is the home page
+
+    def _setup_save(self) -> None:
+        """Setup: save the folders; when the documents folder changes, the chat's index moves to it now, with no restart."""
+        before = Path(self.site.docs).resolve()
+        ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
+        if ok and self.site.core_link is not None and Path(self.site.docs).resolve() != before:  # an unchanged folder must not purge the index
+            moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})  # owner-only Core route
+            if moved is None:
+                notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then save again."
+        self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
 
     def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
@@ -436,14 +506,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
         if parts.path == "/setup/save":
-            before = Path(self.site.docs).resolve()
-            ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
-            if ok and self.site.core_link is not None and Path(self.site.docs).resolve() != before:  # an unchanged folder must not purge the index
-                # the chat's index moves to the new folder now, with no restart (owner-only Core route)
-                moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})
-                if moved is None:
-                    notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then save again."
-            return self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
+            return self._setup_save()
         if parts.path == "/consent/enable":
             return self._consent_post()
         if parts.path == "/index/run":
@@ -454,7 +517,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._chat_post()
         if parts.path != "/upload":
             return self._send(404, b"Not found", "text/plain")
-        name = safe_name(parse_qs(parts.query).get("name", [""])[0])
+        self._upload(parts.query)
+
+    def _upload(self, query: str) -> None:
+        """A document upload: an allowed type, at most 20 MB, a complete body, and a new name (an existing file is never replaced)."""
+        name = safe_name(parse_qs(query).get("name", [""])[0])
         if name is None:
             return self._send(400, b"That file type is not supported.", "text/plain")
         length = int(self.headers.get("Content-Length", "0") or 0)

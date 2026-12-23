@@ -44,7 +44,7 @@ HOME_CSS = """
 """
 
 
-def home_page(site: Any, notice: str = "", core_html: str | None = None, internet: bool | None = None) -> bytes:
+def home_page(site: Any, notice: str = "", core_html: str | None = None, internet: bool | None = None, panel: str = "") -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
     public-research state from the Core (None when the Core is not connected)."""
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
@@ -62,7 +62,7 @@ def home_page(site: Any, notice: str = "", core_html: str | None = None, interne
         "<div class='home'><section class='hero'>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
         "<h1 class='rise d2'>Ask about <em>your files.</em></h1>"
-        f"{alert}{answer}"
+        f"{alert}{answer}{panel}"
         "<form class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         "<input type='text' name='q' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"

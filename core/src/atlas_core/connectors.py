@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -185,6 +186,7 @@ class ConnectorHub:
         self._clock = clock or (lambda: datetime.now(UTC))
         self._authority_lock = threading.RLock()
         self._link_revision: dict[str, int] = {}
+        self._revoked: set[str] = set()  # CON-02: connectors whose revocation holds in memory even if the stored delete fails
         self._entries = catalogue()
         default = RestProfileAdapter()
         self._adapters: dict[str, Adapter] = dict.fromkeys(self._entries, default) | {"github_work": GitHubIssuesAdapter()} | dict(adapters or {})
@@ -210,6 +212,8 @@ class ConnectorHub:
 
     # -- state ------------------------------------------------------------------------------------------------------------------------------------
     def _link_snapshot(self, connector_id: str) -> tuple[dict[str, str], str] | None:
+        if connector_id in self._revoked:
+            return None
         stored = self._secrets.get(f"connector-{connector_id}")
         if stored is None:
             return None
@@ -217,7 +221,7 @@ class ConnectorHub:
             data = json.loads(stored)
         except ValueError:
             return None
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or "_revoked" in data:  # a tombstone left by a failed delete (CON-02)
             return None
         return ({name: str(data.get(name, "")) for name, _ in FIELDS}, str(data.get("_link", "")))
 
@@ -314,6 +318,7 @@ class ConnectorHub:
             self._invalidate_reads(connector_id)
             record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {})
             self._secrets.set(f"connector-{connector_id}", json.dumps(record))
+            self._revoked.discard(connector_id)
             self._apply(connector_id, verdict)
             return self._describe(entry)
 
@@ -430,8 +435,14 @@ class ConnectorHub:
             self._link_revision[connector_id] = self._link_revision.get(connector_id, 0) + 1
             self._health[connector_id] = "unauthorised"
             self._gateway.revoke_connector(connector_id)
+            self._revoked.add(connector_id)  # CON-02: holds for this run before any storage call can fail
             try:
                 self._secrets.delete(f"connector-{connector_id}")
+            except Exception:
+                # The stored credential survived the failed delete. Replace it with a tombstone so a reload cannot restore it; the error still reaches the caller.
+                with contextlib.suppress(Exception):
+                    self._secrets.set(f"connector-{connector_id}", json.dumps({"_revoked": uuid.uuid4().hex}))
+                raise
             finally:
                 self._invalidate_reads(connector_id)
             self._health.pop(connector_id, None)

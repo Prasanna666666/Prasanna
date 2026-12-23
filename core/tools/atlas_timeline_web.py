@@ -17,6 +17,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 PATH = "/v1/photos/timeline"
 SHOWN = 20  # newest items listed under the months
+MONTHS_SHOWN = 36  # the Core lists the newest 36 months; older ones are not in the reply (PHO-03: said on the page, never silent)
 
 NOT_CONNECTED = empty_state(
     "The photo timeline is not available",
@@ -44,8 +45,13 @@ def timeline_page(report: dict[str, Any] | None) -> bytes:
             for row in report.get("latest", [])[:SHOWN]
         )
         capped = "<p>You have more photos than one timeline reads; the counts cover the newest part.</p>" if report.get("input_capped") else ""
+        older = (
+            f"<p>Only the newest {MONTHS_SHOWN} months are listed. Older months are not listed on this page.</p>"
+            if len(report.get("months", [])) >= MONTHS_SHOWN
+            else ""
+        )
         body = (
-            f"<p>Photos and videos counted: {_text(report.get('total_in_snapshot', 0))}. Months are in UTC.</p>{capped}"
+            f"<p>Photos and videos counted: {_text(report.get('total_in_snapshot', 0))}. Months are in UTC.</p>{capped}{older}"
             + (
                 f"<table><thead><tr><th>Month</th><th>Photos</th><th>Videos</th></tr></thead><tbody>{months}</tbody></table>"
                 if months
