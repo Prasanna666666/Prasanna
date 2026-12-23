@@ -229,9 +229,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return (
-            f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{uncited}</div>"
-        )
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer)}{_conflicts(answer)}{_missing(answer)}{_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found)

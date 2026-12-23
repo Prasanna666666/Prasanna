@@ -1033,3 +1033,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The chat already reads the API 1.1 answer, which carries `model` (model_id, role, runtime, route_reason) when a model wrote it. The chat now shows "Answered by model <model_id> (role: <role>)" and nothing else from the descriptor (no runtime, no route reason, no prompt text).
 - An answer with no model shows no model line.
 - Tests: test_r20_review_link.py: 11 passed (2 new); chat and ask tests: 56 passed, 1 xfailed. requirements_status --verify exit 0.
+
+## Ask answers show the coverage they were made under (23 Dec 2026, UC-L26)
+- A saved answer renders its own `coverage` (sources not fully read, with counts) beside its missing-sources list. The coverage comes from the answer record, not a later live index snapshot. The no-model search-only path is still a live search and is unchanged.
+- Row status is not changed by this entry; the owner-facing proof awaits reviewer verification.
+- Tests: test_r20_review_link.py: 12 passed (1 new); chat and ask tests: 57 passed, 1 xfailed.

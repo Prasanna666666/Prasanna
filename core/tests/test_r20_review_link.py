@@ -112,3 +112,23 @@ def test_an_answer_without_a_model_shows_no_model_line():
             return answer if kind == "answer" else None
 
     assert "Answered by model" not in chat._finished(Link(), "t1", {"objective": "x"})
+
+
+def test_an_answer_shows_the_coverage_it_was_made_under_not_a_later_index():
+    # UC-L26: the saved answer's own coverage is shown; a later index state (not in this answer) cannot change it
+    answer = {
+        "answer": "Partly answered from your notes.",
+        "citations": [{"quote": "notes", "evidence": {"source_type": "documents"}}],
+        "coverage": [
+            {"source_type": "photos", "complete": False, "searched": 2, "total": 5},
+            {"source_type": "documents", "complete": True, "searched": 9, "total": 9},
+        ],
+    }
+
+    class Link:
+        def task(self, task_id, kind):
+            return answer if kind == "answer" else {"state": "results", "results": [], "coverage": []}
+
+    html = chat._finished(Link(), "t1", {"objective": "x"})
+    assert "photos: not finished (2 of 5 checked)" in html
+    assert "documents: not" not in html  # a complete source is not listed as a limit
