@@ -153,14 +153,33 @@ def _bulk_forms(reply: dict[str, Any] | None) -> str:
     return preview + _bulk_reply(reply)
 
 
+PREVIEW_SAMPLE = 20  # UC-035: the first records shown before the change runs; the rest are said, never silently cut
+
+
+def _preview_items(reply: dict[str, Any]) -> str:
+    """UC-035: each affected record with its exact value before and after the change, shown before anything runs."""
+    items = [item for item in reply.get("items") or [] if isinstance(item, dict)]
+    rows = "".join(
+        f"<li>{_e(item.get('title', ''))}: <span>{_e(item.get('before', ''))}</span> → <strong>{_e(item.get('after', ''))}</strong></li>"
+        for item in items[:PREVIEW_SAMPLE]
+    )
+    more = f"<p>{len(items) - PREVIEW_SAMPLE} more records are affected and will change too.</p>" if len(items) > PREVIEW_SAMPLE else ""
+    skipped = len(reply.get("not_affected") or [])
+    left = f"<p>{_e(skipped)} selected records are left alone.</p>" if skipped else ""
+    listing = f"<ol>{rows}</ol>" if rows else "<p>No record would change.</p>"
+    return f"<h4>What will change</h4>{listing}{more}{left}"
+
+
 def _bulk_reply(reply: dict[str, Any] | None) -> str:
     if reply is None:
         return "<p>The Core did not run that bulk step. Nothing was changed by this step.</p>"
     summary = f"<p>Status: {_e(reply.get('status', ''))}. Code: {_e(reply.get('code', ''))}. Records: {_e(reply.get('count', 0))}.</p>"
     if "preview_id" in reply:  # a preview: the only way to run it is the execute form, with exactly this set
         return (
-            summary + f"<p>Preview {_e(reply['preview_id'])} lists {_e(reply.get('count', 0))} records. Nothing is changed until you run it.</p>"
-            "<form method='post' action='/actions/bulk/execute'>"
+            summary
+            + f"<p>Preview {_e(reply['preview_id'])} lists {_e(reply.get('count', 0))} records. Nothing is changed until you run it.</p>"
+            + _preview_items(reply)
+            + "<form method='post' action='/actions/bulk/execute'>"
             f"<input type='hidden' name='preview_id' value='{_e(reply['preview_id'])}'>"
             f"<input type='hidden' name='set_digest' value='{_e(reply.get('set_digest', ''))}'>"
             f"<input type='hidden' name='count' value='{_e(reply.get('count', 0))}'>"

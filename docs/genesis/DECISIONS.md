@@ -1065,3 +1065,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The existing raw-body /upload route had no owner-facing control. Settings now has "Add a document": a multipart form posting to /documents/upload. It uses the same rules as /upload: allowed type, at most 20 MB, a new name, and the chosen folder only. An existing file is never replaced. The result is shown on Settings.
 - Tests: test_web_r11.py (3 new): a valid upload lands and is reported; a bad type is refused and an existing file is kept; Settings offers the control. 44 website tests passed, 4 xfailed.
 - Mypy: 20 errors across the website files, the same count as before this change.
+
+## UC-035 bulk preview shows before and after (23 Dec 2026)
+- The bulk preview lists each affected record's title with its exact before and after value, up to 20, then says how many more there are and how many selected records are left alone. Nothing runs until the owner presses Run. An empty change says so.
+- Tests: test_web_r11.py (2 new), test_bulk.py, test_web_review_items.py, test_website_regressions_r10.py: 66 passed, 4 xfailed.

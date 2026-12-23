@@ -286,3 +286,44 @@ def test_settings_offers_the_upload_control_with_the_allowed_types():
     page = settings_page(Site()).decode("utf-8")
     assert "action='/documents/upload'" in page and "enctype='multipart/form-data'" in page
     assert "accept='.txt,.md,.pdf,.docx'" in page
+
+
+# UC-035: the bulk preview shows each affected record's before and after value before anything runs
+
+
+def test_a_bulk_preview_shows_each_record_before_and_after_and_the_rest_is_said():
+    from atlas_home_web import PREVIEW_SAMPLE, _bulk_reply
+
+    items = [{"title": f"Dentist {n}", "before": "10:00", "after": "11:00"} for n in range(PREVIEW_SAMPLE + 2)]
+    reply = {
+        "status": "previewed",
+        "code": "",
+        "count": len(items),
+        "preview_id": "a" * 16,
+        "set_digest": "b" * 64,
+        "items": items,
+        "not_affected": [{"id": "x", "code": "no_change"}],
+    }
+    html = _bulk_reply(reply)
+    assert "Dentist 0</li>" not in html and "Dentist 0: <span>10:00</span> → <strong>11:00</strong>" in html
+    assert f"Dentist {PREVIEW_SAMPLE - 1}: " in html and f"Dentist {PREVIEW_SAMPLE}: " not in html
+    assert "2 more records are affected and will change too." in html and "1 selected records are left alone." in html
+    assert "Run this bulk change" in html
+
+
+def test_a_bulk_preview_escapes_record_text_and_says_when_nothing_changes():
+    from atlas_home_web import _bulk_reply
+
+    reply = {
+        "status": "previewed",
+        "code": "",
+        "count": 1,
+        "preview_id": "c" * 16,
+        "set_digest": "d" * 64,
+        "items": [{"title": "<b>x</b>", "before": "a", "after": "<i>b</i>"}],
+        "not_affected": [],
+    }
+    html = _bulk_reply(reply)
+    assert "&lt;b&gt;x&lt;/b&gt;" in html and "&lt;i&gt;b&lt;/i&gt;" in html and "<b>x</b>" not in html
+    empty = _bulk_reply({**reply, "count": 0, "items": []})
+    assert "No record would change." in empty
