@@ -61,3 +61,18 @@ def test_a_citation_of_a_photo_not_in_the_index_is_refused(tmp_path):
     except CitationError:
         return
     raise AssertionError("an unknown photo must not verify")
+
+
+def test_the_passage_names_where_the_date_came_from(tmp_path):
+    index = _index(tmp_path)
+    [hit] = index.search("photos", "paris beach")
+    assert "(from file modified time)" in hit["text"]  # the synthetic image has no EXIF capture time
+    assert index.find(words=["paris"])[0]["date_source"] == "file"
+
+
+def test_an_exif_capture_time_is_named_as_exif():
+    from atlas_core.photo_index import _date_source
+
+    assert _date_source("2026:01:05 10:20:30") == "exif"
+    assert _date_source("not a time") == "file"
+    assert _date_source(None) == "file"

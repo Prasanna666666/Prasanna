@@ -38,10 +38,27 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int) -> str:
-    """The one text a photo is answered and cited from: its file name, when it was taken, its kind and its size."""
+def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int, date_source: str) -> str:
+    """The one text a photo is answered and cited from: its file name, when it was taken and where that date came from, its kind and its size."""
     when = taken or "date not known"
-    return f"Photo {file_name}. Taken {when}. Kind {kind}. Size {size_bytes} bytes."
+    origin = "EXIF capture time" if date_source == "exif" else "file modified time"
+    return f"Photo {file_name}. Taken {when} (from {origin}). Kind {kind}. Size {size_bytes} bytes."
+
+
+def _date_source(capture: str | None) -> str:
+    """ "exif" when the stored capture time is a usable EXIF value, else "file" (the file's time is used)."""
+    if not capture:
+        return "file"
+    try:
+        datetime.strptime(capture.strip(), "%Y:%m:%d %H:%M:%S")  # noqa: DTZ007 - the same parse as _taken_at
+    except ValueError:
+        return "file"
+    return "exif"
+
+
+def details_of(raw: str) -> dict[str, Any]:
+    """A stored photo's details as a dict."""
+    return json.loads(raw)
 
 
 @dataclass(frozen=True)
@@ -252,7 +269,8 @@ class PhotoIndex:
                     "source_id": source_id,
                     "kind": row_kind,
                     "taken": when,
-                    "file_name": json.loads(raw).get("file_name", ""),
+                    "file_name": details_of(raw).get("file_name", ""),
+                    "date_source": _date_source(details_of(raw).get("exif_datetimeoriginal")),
                     "size_bytes": size or 0,
                     "latitude": lat,
                     "longitude": lon,
@@ -300,7 +318,7 @@ class PhotoIndex:
                 "text": text,
             }
             for row in self.find(words=words)
-            for text in (_photo_text(row["file_name"], row["taken"], row["kind"], row["size_bytes"]),)
+            for text in (_photo_text(row["file_name"], row["taken"], row["kind"], row["size_bytes"], row["date_source"]),)
         ]
 
     def stored_source(self, source_id: str) -> StoredSource | None:
@@ -309,8 +327,9 @@ class PhotoIndex:
             row = self._conn.execute("SELECT id, kind, COALESCE(captured, taken), size_bytes, details FROM photos WHERE id=?", (source_id,)).fetchone()
         if row is None:
             return None
-        name = json.loads(row[4]).get("file_name", "")
-        text = _photo_text(name, row[2], row[1], row[3] or 0)
+        details = json.loads(row[4])
+        name = details.get("file_name", "")
+        text = _photo_text(name, row[2], row[1], row[3] or 0, _date_source(details.get("exif_datetimeoriginal")))
         return StoredSource(source_id, self.source_type, text, title=name)
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:

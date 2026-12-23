@@ -117,6 +117,7 @@ def _photo_hits(index: PhotoIndex, words: list[str], filters: Mapping[str, Any])
             "detail": {
                 "kind": row["kind"],
                 "size_bytes": row["size_bytes"],
+                "date_source": row["date_source"],
                 "latitude": row["latitude"],
                 "longitude": row["longitude"],
             },

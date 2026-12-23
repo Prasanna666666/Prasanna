@@ -1024,3 +1024,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The store adapter takes a photo's citable text from the photo index, so a photo citation is checked like a document citation. An unknown photo is refused.
 - The old test that photo search returns nothing is replaced by one that checks a word matching no photo returns nothing.
 - Tests: test_pho02_ask_photos.py (3), test_photo_index.py, test_unified_search.py, test_r20_review_link.py: 40 passed.
+
+## Photo passages name their date source (23 Dec 2026, PHO-01)
+- A photo's date is now reported as "EXIF capture time" when its EXIF value parses, else "file modified time". The date source is in the Ask passage text, in the photo search result, and in the unified search detail (date_source).
+- Tests: test_pho02_ask_photos.py (5 total, 2 new), test_photo_index, test_unified_search, test_atlas_photos, test_r20_review_link: 56 passed, 1 skipped. The EXIF-positive path is tested through the parser only; no EXIF fixture image was added.
