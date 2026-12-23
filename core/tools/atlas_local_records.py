@@ -71,8 +71,8 @@ class ExportedRecords:
         # R8-HLT-01 / G-021: the signed path serves Health only under a current owner grant (api.py _restricted_summary, service.health_summary).
         # This fallback has no grant source (the Core's designation store is not readable here, and an export is a stale copy that
         # cannot see a revocation), so it refuses Health: the page shows not connected. health_payload is kept for a grant-checked caller.
-        if path == FINANCE_PATH and self._money is not None:
-            return finance_payload(self._money)
+        # R10 finding (Finance): an export is a stale copy that cannot see a Core withdrawal, so Finance is refused here too,
+        # the same decision as Health. The page shows not connected until the Core link is up.
         return None
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:

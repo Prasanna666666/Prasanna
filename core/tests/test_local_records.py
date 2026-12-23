@@ -46,16 +46,14 @@ def test_health_and_finance_summaries_are_computed_from_the_exports(tmp_path):
     # R8-HLT-01: the export fallback has no Core grant to check, so Health is refused, never shown from a file.
     site = open_exports(write_exports(tmp_path, health=[HEALTH_ROW], money=MONEY_ROWS))
     assert site.fetch("/v1/health/summary") is None
-    finance = site.fetch("/v1/finance/summary")
-    assert finance["state"] == "ready" and finance["transaction_count"] == 2
-    assert finance["currency"] == "EUR" and finance["computed_by_code"] is True
-    assert {m["month"]: m["expenses"] for m in finance["months"]} == {"2026-12": "14.50"}
+    # R10 finding: the export fallback has no grant source, so Finance is refused too (a withdrawn grant must not leave a copy readable).
+    assert site.fetch("/v1/finance/summary") is None
 
 
 def test_a_missing_export_is_not_connected_not_an_invented_figure(tmp_path):
     site = open_exports(write_exports(tmp_path, money=MONEY_ROWS))
     assert site.fetch("/v1/health/summary") is None
-    assert site.fetch("/v1/finance/summary")["transaction_count"] == 2
+    assert site.fetch("/v1/finance/summary") is None  # R10: the export fallback refuses Finance as well
 
 
 def test_no_folder_means_health_and_finance_are_not_connected_and_travel_works():
@@ -102,6 +100,6 @@ def test_the_health_and_finance_pages_show_the_exported_figures(tmp_path):
 
     site = open_exports(write_exports(tmp_path, health=[HEALTH_ROW], money=MONEY_ROWS))
     finance = atlas_finance_web.finance_page(atlas_finance_web.finance_summary(site.fetch)).decode()
-    assert "Transactions: 2" in finance and "Figures are computed by code on this computer" in finance
+    assert "Transactions: 2" not in finance and "Figures are computed by code on this computer" not in finance  # not connected: no figures from the export
     health = atlas_health_web.health_page(atlas_health_web.health_summary(site.fetch)).decode()
     assert "steps" not in health  # R8-HLT-01: no Core grant, so no Health figures from the export

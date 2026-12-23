@@ -48,8 +48,8 @@ def test_the_export_fallback_refuses_health_even_when_the_export_is_built_direct
     assert site.fetch("/v1/health/summary") is None
 
 
-def test_finance_from_the_export_is_unaffected_by_the_health_refusal(tmp_path):
+def test_finance_from_the_export_is_refused_because_a_withdrawn_grant_cannot_be_seen(tmp_path):
+    # R10 finding: the export is a copy that cannot see a Core withdrawal, so Finance is refused like Health.
     write_export(tmp_path, "money.json", [MONEY_ROW])
     site = open_exports(tmp_path)
-    finance = site.fetch("/v1/finance/summary")
-    assert finance is not None and finance["transaction_count"] == 1
+    assert site.fetch("/v1/finance/summary") is None
