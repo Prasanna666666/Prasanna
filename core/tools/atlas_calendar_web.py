@@ -296,5 +296,8 @@ def handle(  # noqa: PLR0911 - one return per refusal or saved event
     answer = act(CREATE_ACTION, payload)
     if answer is None:
         return 200, _page(fetch, now, zone, _notice("The Core did not accept that. Nothing was changed."), _create_form(values, zone))
+    if str(answer.get("status", "done")) != "done":  # the Core's honest outcome: refused, failed or needs_approval is not saved
+        reason = str(answer.get("code") or answer.get("status") or "refused").replace("_", " ")
+        return 200, _page(fetch, now, zone, _notice(f"Not added to your calendar: {reason}. Nothing was changed."), _create_form(values, zone))
     done = _notice(f"Event saved for {starts.isoformat()} ({zone}).")
     return 200, _page(fetch, now, zone, done + _agenda(fetch, now, zone), _create_form({"zone": zone}, zone))

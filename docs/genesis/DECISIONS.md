@@ -954,3 +954,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **FIN-03:** route POST /v1/finance/bank-statement (owner-only, Finance grant, base64 content up to 48 KiB, account label not echoed). The OpenAPI path is not added because test_contracts_v11 NEW_PATHS lists it; that is a contract-test decision.
 - **UC-L05:** owner review step for OCR drafts (confirm or correct, answer only from confirmed text). Not yet wired to a route or the attachment CLI.
 - **Tests:** full core suite 4798 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.
+
+## R13 display fixes (23 Dec 2026)
+- **CAL-01:** a calendar create whose status is refused, failed or needs_approval shows "Not added to your calendar" with the reason; it never shows the event as saved.
+- **UC-024:** a one-off close that needs approval shows that approval is required and nothing was closed or erased, with a Continue approval control. Continue still returns needs_approval until the owner grants it through POST /v1/actions/approve, which the web link cannot call yet (atlas_core_link POST_PATHS). That route is the next step.
+- **Tests:** test_r13_display_fixes.py (13 new; 8 failed before the fix). Full core suite 4811 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.

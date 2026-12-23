@@ -144,7 +144,24 @@ def _drafts(rows: list[dict[str, Any]], opened: dict[str, Any] | None) -> str:
     return "<ul class='list'>" + "".join(items) + "</ul>" + view
 
 
-def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[str, Any] | None = None) -> bytes:
+def _approval_card(pending: dict[str, Any]) -> str:
+    """A one-off close that needs approval: the same route again, with the approval_id the Core issued for it."""
+    if not pending.get("approval_id"):
+        return ""
+    return (
+        "<section class='card'><h2>Approval required</h2>"
+        "<p>Closing this one-off erases its memory, which needs your approval. Nothing has been closed or erased yet.</p>"
+        + _form(
+            DONE_PATH,
+            f"<input type='hidden' name='memory_id' value='{_e(pending.get('memory_id'))}'>"
+            f"<input type='hidden' name='approval_id' value='{_e(pending.get('approval_id'))}'>",
+            "Continue approval",
+        )
+        + "</section>"
+    )
+
+
+def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[str, Any] | None = None, pending: dict[str, Any] | None = None) -> bytes:
     if post is None or fetch is None:
         body = "<p class='notice'>Sign in to the Core to use this page. Nothing is saved until the Core is connected.</p>"
         return _wrap(body)
@@ -158,6 +175,7 @@ def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[
     body = (
         _notice(notice)
         + f"<header class='content-head'><h1>Dates and commitments</h1><p class='lead'>Today is {_e(today)}. Nothing here is sent to anyone.</p></header>"
+        + (_approval_card(pending) if pending else "")
         + "<section class='card'><h2>Record a date</h2>"
         + _form(
             DATE_PATH,
@@ -217,14 +235,20 @@ def handle(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | No
     answer = post(path, body)
     if answer is None:
         return 200, page(post, fetch, "The Core did not accept that. Nothing was changed.")
-    return 200, _answered(path, answer, post, fetch)
+    return 200, _answered(path, answer, post, fetch, body)
 
 
-def _answered(path: str, answer: dict[str, Any], post: Post, fetch: Fetch) -> bytes:
+APPROVAL_NOTICE = "Approval is required before this one-off is closed. Nothing has been closed or erased yet."
+
+
+def _answered(path: str, answer: dict[str, Any], post: Post, fetch: Fetch, body: dict[str, Any] | None = None) -> bytes:
     if path == DRAFT_OPEN_PATH:
         return page(post, fetch, "Draft opened. It has not been sent.", opened=answer)
     if path == DRAFT_EDIT_PATH:
         return page(post, fetch, "Draft saved. It has not been sent.", opened=answer)
+    if path == DONE_PATH and answer.get("status") == "needs_approval":
+        pending = {"memory_id": (body or {}).get("memory_id", ""), "approval_id": answer.get("approval_id")}
+        return page(post, fetch, APPROVAL_NOTICE, pending=pending)
     return page(post, fetch, _done_text(path, answer))
 
 
@@ -257,6 +281,7 @@ BUILDERS = {
     DRAFT_EDIT_PATH: lambda g, f: {"draft_id": g["draft_id"], "to": _recipients(g["to"]), "subject": g["subject"], "body": f.get("body", "")},
     DRAFT_OPEN_PATH: lambda g, f: {"draft_id": g["draft_id"]},
     DRAFT_DISCARD_PATH: lambda g, f: {"draft_id": g["draft_id"]},
+    DONE_PATH: lambda g, f: {"memory_id": g["memory_id"], **({"approval_id": g["approval_id"]} if g.get("approval_id") else {})},
 }
 
 
