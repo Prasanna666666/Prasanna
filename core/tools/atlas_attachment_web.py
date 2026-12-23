@@ -19,6 +19,7 @@ DRAFTS_PATH = "/v1/library/scan-drafts"
 REVIEW_PATH = "/v1/library/scan-drafts/review"
 ROUTES = frozenset({"/attachments/review"})
 MAX_FORM_BYTES = 4096
+REGION_LENGTH = 4  # x, y, width, height as fractions of the page
 SCOPE = ["documents"]
 QUERY_LIMIT = 200
 
@@ -74,9 +75,15 @@ def _row(draft: dict[str, Any]) -> str:
     confidence = draft.get("confidence")
     shown = f"{confidence:.2f}" if isinstance(confidence, int | float) else "not given"
     copy_note = "<p class='notice'>A clearer copy of this page is needed for this line.</p>" if draft.get("better_copy_needed") else ""
+    region = draft.get("region")
+    where = (
+        f"line at {region[0] * 100:.0f}% from the left, {region[1] * 100:.0f}% from the top, {region[2] * 100:.0f}% wide"
+        if isinstance(region, list) and len(region) == REGION_LENGTH and all(isinstance(v, int | float) for v in region)
+        else "position not given"
+    )
     return (
         "<li class='row'>"
-        f"<p><strong>Page {_e(draft.get('page'))}</strong> &middot; confidence {_e(shown)}</p>"
+        f"<p><strong>Page {_e(draft.get('page'))}</strong> &middot; confidence {_e(shown)} &middot; {_e(where)}</p>"
         f"<pre class='ocr-text'>{_e(draft.get('excerpt'))}</pre>{copy_note}"
         "<form method='post' action='/attachments/review' class='inline'>"
         f"<input type='hidden' name='file_id' value='{_e(draft.get('file_id'))}'>"

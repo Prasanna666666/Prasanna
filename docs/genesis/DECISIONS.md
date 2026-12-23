@@ -994,3 +994,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Open (recorded, not built):** correction. The Core review route accepts only confirm (reviewed true) and has no corrected-text field, so the page does not offer correction. Closing this needs a Core contract change and an owner decision on where corrected text is stored. The reviewer's row text asks for confirm or correct, so UC-L05 stays partly met until then.
 - **Ingestion:** the page only lists drafts the Core already produced for a search. No new OCR ingestion was added in this batch.
 - **Tests:** test_batch16_ocr.py rewritten (9 tests) for the Core-backed page; full core suite 4885 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## UC-L05 region on the review page (23 Dec 2026)
+- Each recognised line shows its position on the page (left, top, width as percentages) from the Core's region field; a line without a region says its position is not given. Reviewer R20 asked for this. Still open: review link from scan status and Ask results, and correction.
+- Tests: test_batch16_ocr.py 13 passed; full core suite 4887 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.

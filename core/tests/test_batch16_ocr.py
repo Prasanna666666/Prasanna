@@ -101,3 +101,13 @@ def test_an_incomplete_or_correction_form_is_refused_and_sends_nothing(form):
     core = Core()
     web.review_post(core.post, form)
     assert core.calls == []
+
+
+def test_the_page_shows_where_the_line_is_on_the_page():
+    html = web.render("invoice", [DRAFT]).decode("utf-8")
+    assert "line at 10% from the left, 20% from the top, 50% wide" in html
+
+
+def test_a_line_without_a_region_says_its_position_is_not_given():
+    html = web.render("invoice", [dict(DRAFT, region=None)]).decode("utf-8")
+    assert "position not given" in html
