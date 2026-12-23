@@ -260,7 +260,9 @@ def test_a_held_record_is_listed_with_its_reason_and_the_owner_can_discard_it(tm
         _, made = owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
         store.correct(made["memory_id"], made["version"], "Sam's birthday moved to 2 Dec")
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
-        assert listed["held"] == [{"memory_id": made["memory_id"], "reason": "edited"}] and listed["needs_review"] == 1
+        assert (
+            listed["held"] == [{"memory_id": made["memory_id"], "reason": "edited", "version": made["version"] + 1}] and listed["needs_review"] == 1
+        )  # UC-024: the version the repair form needs
         assert owner.json("POST", "/v1/occasions/held/discard", {"memory_id": "mem-0123456789abcdef"}, version="1.1")[0] == 404
         status, held_answer = owner.json("POST", "/v1/occasions/held/discard", {"memory_id": made["memory_id"]}, version="1.1")
         assert status == 200 and held_answer["status"] == "needs_approval" and held_answer["code"] == "category_3"  # refused until approved

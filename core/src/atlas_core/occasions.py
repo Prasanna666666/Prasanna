@@ -128,7 +128,9 @@ def _rows(items: list[dict[str, Any]], today: date, within_days: int | None) -> 
         found = _occasion(item)
         if found is None:
             if (item.get("topic") or "").startswith(OCCASION + "|"):
-                held.append({"memory_id": item["memory_id"], "reason": _held_reason(item)})
+                held.append(
+                    {"memory_id": item["memory_id"], "reason": _held_reason(item), "version": item["version"]}
+                )  # UC-024: the repair form needs the version it read
             continue
         due = found.next_on(today)
         left = (due - today).days

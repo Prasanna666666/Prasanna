@@ -172,17 +172,26 @@ def _drafts(rows: list[dict[str, Any]], opened: dict[str, Any] | None) -> str:
     return "<ul class='list'>" + "".join(items) + "</ul>" + view
 
 
+RETRY_DONE, RETRY_HELD = "done", "held"  # what Continue retries once the owner has granted the approval
+
+
 def _approval_card(pending: dict[str, Any]) -> str:
-    """A one-off close that needs approval: the same route again, with the approval_id the Core issued for it."""
+    """An action that erases memory and needs approval: Continue grants the approval, then retries the same action once with it."""
     if not pending.get("approval_id"):
         return ""
+    what = (
+        "Removing this held record erases its memory, which needs your approval. Nothing has been removed yet."
+        if pending.get("retry") == RETRY_HELD
+        else "Closing this one-off erases its memory, which needs your approval. Nothing has been closed or erased yet."
+    )
     return (
         "<section class='card'><h2>Approval required</h2>"
-        "<p>Closing this one-off erases its memory, which needs your approval. Nothing has been closed or erased yet.</p>"
+        f"<p>{what}</p>"
         + _form(
             APPROVE_PATH,
             f"<input type='hidden' name='memory_id' value='{_e(pending.get('memory_id'))}'>"
-            f"<input type='hidden' name='approval_id' value='{_e(pending.get('approval_id'))}'>",
+            f"<input type='hidden' name='approval_id' value='{_e(pending.get('approval_id'))}'>"
+            f"<input type='hidden' name='retry' value='{_e(pending.get('retry') or RETRY_DONE)}'>",
             "Continue approval",
         )
         + "</section>"
@@ -273,11 +282,12 @@ def _approve_then_close(post: Post, fetch: Fetch, body: dict[str, Any]) -> bytes
     granted = post(APPROVE_PATH, {"approval_id": body["approval_id"]})
     if granted is None or granted.get("granted") is not True:
         return page(post, fetch, "The Core did not grant that approval. Nothing has been closed or erased yet.")
+    retry_path = HELD_DISCARD_PATH if body.get("retry") == RETRY_HELD else DONE_PATH
     close = {"memory_id": body["memory_id"], "approval_id": body["approval_id"]}
-    answer = post(DONE_PATH, close)
+    answer = post(retry_path, close)
     if answer is None:
         return page(post, fetch, "The Core did not accept that. Nothing was changed.")
-    return _answered(DONE_PATH, answer, post, fetch, close)
+    return _answered(retry_path, answer, post, fetch, close)
 
 
 APPROVAL_NOTICE = "Approval is required before this one-off is closed. Nothing has been closed or erased yet."
@@ -288,9 +298,11 @@ def _answered(path: str, answer: dict[str, Any], post: Post, fetch: Fetch, body:
         return page(post, fetch, "Draft opened. It has not been sent.", opened=answer)
     if path == DRAFT_EDIT_PATH:
         return page(post, fetch, "Draft saved. It has not been sent.", opened=answer)
-    if path == DONE_PATH and answer.get("status") == "needs_approval":
-        pending = {"memory_id": (body or {}).get("memory_id", ""), "approval_id": answer.get("approval_id")}
-        return page(post, fetch, APPROVAL_NOTICE, pending=pending)
+    if path in (DONE_PATH, HELD_DISCARD_PATH) and answer.get("status") == "needs_approval":
+        retry = RETRY_HELD if path == HELD_DISCARD_PATH else RETRY_DONE
+        pending = {"memory_id": (body or {}).get("memory_id", ""), "approval_id": answer.get("approval_id"), "retry": retry}
+        notice = APPROVAL_NOTICE if retry == RETRY_DONE else "Approval is required before this held record is removed. Nothing has been removed yet."
+        return page(post, fetch, notice, pending=pending)
     return page(post, fetch, _done_text(path, answer))
 
 
@@ -334,7 +346,7 @@ BUILDERS = {
         "on": g["on"],
         "yearly": f.get("yearly") == "true",
     },
-    APPROVE_PATH: lambda g, f: {"approval_id": g["approval_id"], "memory_id": g["memory_id"]},
+    APPROVE_PATH: lambda g, f: {"approval_id": g["approval_id"], "memory_id": g["memory_id"], "retry": g.get("retry") or RETRY_DONE},
 }
 
 
@@ -358,7 +370,7 @@ def _done_text(path: str, answer: dict[str, Any]) -> str:
         RESCHEDULE_PATH: "Moved to the new date.",
         DRAFT_PATH: "Draft kept. It has not been sent.",
         DRAFT_DISCARD_PATH: "Draft discarded. Nothing was sent.",
-        HELD_DISCARD_PATH: "Held record removed.",
+        HELD_DISCARD_PATH: "Held record removed." if answer.get("discarded") else "Nothing was removed.",
         REPAIR_PATH: "Held record repaired.",
     }
     return messages.get(path, "Saved.")

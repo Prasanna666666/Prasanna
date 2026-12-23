@@ -981,3 +981,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **OpenAPI parity:** seven active operations added to openapi-1.1.yaml with NEW_PATHS; a parity test fails when an active /v1/ literal in api.py is missing from the spec.
 - **UC-024 repair form version (open):** the held listing carries no version, so the repair form cannot prefill expected_version. Adding it changes an exact-key listing spec (test_occasions_routes), so the change was reverted and the gap stays open for the owner to decide.
 - **Tests:** full core suite 4884 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## R17 batch (23 Dec 2026)
+- **UC-024 held version (closed here):** the held listing now carries the record version, so the repair form prefills expected_version. Contract: held entries gain an optional version (1.1 delta, rebuilt 1.1 schema). The exact-key expectations in test_occasions_routes and test_memory_queue_c were updated to include it; this is a deliberate contract change, not a relaxed spec.
+- **UC-024 held discard:** a held discard that needs approval shows an approval card (not "Held record removed."); Continue grants the approval and retries the held discard once. A discard that is not removed says "Nothing was removed."
+- **Still open:** R17 items on UC-L05 ingestion, SRC-02 ordinary Home semantics, DOC-03 immediate freshness, PRD-Q05, UC-006/007 correction reconciliation on the normal Ask path, and PRD-Q08 route parity beyond the seven added operations.
+- **Test note:** test_launcher::test_stop_terminates_waits_for_and_reaps_the_core failed once in the full run and passed when rerun alone (timing-sensitive). Not changed.

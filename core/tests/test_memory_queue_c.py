@@ -73,7 +73,7 @@ def test_a_held_edited_record_lists_its_version_and_can_be_repaired_to_a_commitm
         made = occasions.remember_date(memory, "Ana Example", "birthday", date(2027, 3, 1))
         memory.correct(made["memory_id"], made["version"], "Birthday of Ana: sometime in March")
         held = occasions.listing(memory, TODAY)["held"]
-        assert held == [{"memory_id": made["memory_id"], "reason": "edited"}]
+        assert held == [{"memory_id": made["memory_id"], "reason": "edited", "version": memory.get(made["memory_id"])["version"]}]
         occasions.repair_held(memory, made["memory_id"], memory.get(made["memory_id"])["version"], "Ana Example", "birthday", date(2027, 3, 4))
         listed = occasions.listing(memory, TODAY)
         assert listed["held"] == []
@@ -87,7 +87,7 @@ def test_a_held_malformed_record_can_be_repaired_with_a_valid_name_and_kind(tmp_
     try:
         bad = memory.remember("Birthday of 9bad: 2027-03-01 (yearly)", topic="occasion|9bad|birthday|2027-03-01|yearly", category="commitment")
         [held] = occasions.listing(memory, TODAY)["held"]
-        assert held == {"memory_id": bad["memory_id"], "reason": "malformed"}
+        assert held == {"memory_id": bad["memory_id"], "reason": "malformed", "version": bad["version"]}
         occasions.repair_held(memory, bad["memory_id"], bad["version"], "Ben Example", "birthday", date(2027, 3, 1))
         listed = occasions.listing(memory, TODAY)
         assert listed["held"] == [] and _by_person(listed["commitments"], "Ben Example")["due_on"] == "2027-03-01"

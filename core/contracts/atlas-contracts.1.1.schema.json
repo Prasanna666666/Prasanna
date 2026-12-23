@@ -11288,6 +11288,10 @@
                   "edited",
                   "malformed"
                 ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
