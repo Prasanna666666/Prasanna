@@ -1006,3 +1006,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## UC-024 status to Built (23 Dec 2026)
 - The reviewer's R19 (PR #8 comment 7998534211) ran the ordinary signed-website workflow end to end on a disposable synthetic store and accepted UC-024 against its written criterion. The developer row was still Partly built, which the reviewer flagged. Its two remaining notes are now met: held-record repair is on the page (R17), and the browser run was done by the independent reviewer. Acceptance remains the reviewer's decision, recorded only in their own register.
 - Tests: test_occasions.py, test_occasions_routes.py, test_occasions_web.py, test_batch16_occasions.py, test_r17_occasions_flow.py, test_contracts_v11.py: 301 passed. Built count is now 175 of 208 in scope (requirements_status.py).
+
+## UC-L05 no-match review link (23 Dec 2026, R22)
+- An Ask with no match shows a link to /attachments/review, with the question's words, because recognised text may not be confirmed yet. Reviewer R22 asked for this. Correction and the scan-status link remain open.
+- Tests: test_r20_review_link.py 5 pass with the chat and ask tests (50 passed, 1 xfailed). Full suite run before commit.

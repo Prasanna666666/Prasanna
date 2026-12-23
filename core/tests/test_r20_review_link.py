@@ -29,3 +29,14 @@ def test_a_long_quote_is_cut_to_the_review_search_limit():
     html = chat._citations(_answer("documents", quote="word " * 100))
     link = html.split("href='/attachments/review?q=")[1].split("'")[0]
     assert len(link.replace("+", " ")) <= 200
+
+
+def test_a_question_with_no_match_links_to_review_with_its_words():
+    record = {"objective": "invoice total"}
+    html = chat._unconfirmed_link(record)
+    assert "href='/attachments/review?q=invoice+total'" in html
+
+
+def test_without_a_question_the_review_link_is_still_shown_without_words():
+    html = chat._unconfirmed_link({})
+    assert "href='/attachments/review'" in html

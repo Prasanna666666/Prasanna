@@ -189,6 +189,14 @@ def _outcome(record: dict[str, Any]) -> str:
     return f"<p class='outcome'><small>Outcome: {_e(fields['outcome'])}. {_e(NEXT_STEP_TEXT[fields['next_step']])}</small></p>"
 
 
+def _unconfirmed_link(record: dict[str, Any]) -> str:
+    """R22: a question with no match may still be waiting on recognised document text; the review page is linked with the question's words."""
+    objective = record.get("objective")
+    words = objective.strip()[:200] if isinstance(objective, str) else ""
+    href = "/attachments/review" + (f"?q={quote_plus(words)}" if words else "")
+    return f"<p><small>Recognised text from scanned pages may not be confirmed yet. <a href='{href}'>Review recognised document text</a></small></p>"
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
@@ -198,5 +206,5 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     if found and found.get("state") in ("results", "partial"):
         return _found(found)
     if found and found.get("state") in ("no_results", "partial_no_results"):
-        return f"<p role='status'>No matches in your sources.</p>{_coverage(found)}"
+        return f"<p role='status'>No matches in your sources.</p>{_coverage(found)}{_unconfirmed_link(record)}"
     return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
