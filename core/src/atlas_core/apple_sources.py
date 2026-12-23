@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import html.parser
+import json
 import os
 import re
 import subprocess  # nosec B404 - every call uses a fixed argument list, no shell
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -177,7 +179,7 @@ def _wait_for_reminders_access(store: Any) -> bool:  # pragma: no cover - needs 
     return bool(result and result[0])
 
 
-def _fetch(store: Any, calendars: list) -> list:  # pragma: no cover - needs the macOS store
+def _fetch(store: Any, calendars: list, timeout: float = 120) -> list:  # pragma: no cover - needs the macOS store
     import threading
 
     done = threading.Event()
@@ -189,7 +191,8 @@ def _fetch(store: Any, calendars: list) -> list:  # pragma: no cover - needs the
 
     predicate = store.predicateForRemindersInCalendars_(calendars)
     store.fetchRemindersMatchingPredicate_completion_(predicate, handler)
-    done.wait(120)
+    if not done.wait(timeout):  # a timeout is not an empty account: the caller keeps the previous export
+        raise BackendUnavailable("reminders_timeout")
     return found
 
 
@@ -200,39 +203,77 @@ def _due(item: object) -> str | None:  # pragma: no cover - needs EventKit date 
     return f"{components.year():04d}{components.month():02d}{components.day():02d}"
 
 
+MANIFEST = ".atlas-manifest.json"  # the files Atlas itself wrote, relative to Apple/; only these may be replaced or removed
+
+
+def _owned(target: Path) -> set[str]:
+    """The relative paths Atlas wrote in an earlier export. A missing or unreadable manifest owns nothing, so nothing is replaced."""
+    try:
+        return set(json.loads((target / MANIFEST).read_text(encoding="utf-8")).get("files", []))
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
 def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True) -> dict[str, object]:
     """Write what the backends can read into root/Apple. A backend that is unavailable leaves its files as they were and is reported by
-    reason; a file that is written is written in full, through a temporary file, so the index never sees half of one."""
+    reason; a file that is written is written in full, through a temporary file, so the index never sees half of one. Files the owner
+    created are never replaced or removed: only paths recorded in the Atlas manifest are touched."""
     if not permitted():  # the Core's grant for the documents source, checked before any Apple data is read
         return {"reminders": "not_permitted", "notes": "not_permitted"}
     target = root / SUBFOLDER
+    if target.is_symlink() or (target / NOTES_FOLDER).is_symlink():  # never write through a link the owner did not create
+        return {"reminders": "unsafe_folder", "notes": "unsafe_folder"}
     target.mkdir(parents=True, exist_ok=True)
+    owned = _owned(target)
     report: dict[str, object] = {}
     try:
         items = reminders.reminders()
-        _write(target / REMINDERS_FILE, reminders_ics(items))
-        report["reminders"] = len(items)
+        if (target / REMINDERS_FILE).exists() and REMINDERS_FILE not in owned:
+            report["reminders"] = "existing_file_not_owned"
+        else:
+            _write(target / REMINDERS_FILE, reminders_ics(items))
+            owned.add(REMINDERS_FILE)
+            report["reminders"] = len(items)
     except BackendUnavailable as unavailable:
         report["reminders"] = unavailable.reason
     try:
-        notes_list = notes.notes()
-        folder = target / NOTES_FOLDER
-        folder.mkdir(exist_ok=True)
-        wanted = set()
-        for note in notes_list:
-            name = hashlib.sha256(f"{note.folder}\x00{note.title}".encode()).hexdigest()[:24] + ".txt"
-            wanted.add(name)
-            _write(folder / name, note_text(note))
-        for stale in folder.glob("*.txt"):
-            if stale.name not in wanted:
-                stale.unlink()  # a note the owner deleted is removed from the index too
-        report["notes"] = len(notes_list)
+        report["notes"] = _export_notes(target, notes, owned)
     except BackendUnavailable as unavailable:
         report["notes"] = unavailable.reason
+    _write(target / MANIFEST, json.dumps({"files": sorted(owned)}).encode("utf-8"))
     return report
 
 
+def _export_notes(target: Path, notes: NotesBackend, owned: set[str]) -> int:
+    """Write the notes into target/notes and remove the Atlas-written notes the owner deleted. Raises BackendUnavailable on a refusal,
+    leaving the previous export in place."""
+    notes_list = notes.notes()
+    folder = target / NOTES_FOLDER
+    folder.mkdir(exist_ok=True)
+    wanted: dict[str, bytes] = {}
+    for note in notes_list:
+        name = hashlib.sha256(f"{note.folder}\x00{note.title}\x00{note.item_id}".encode()).hexdigest()[:24] + ".txt"
+        if name in wanted:  # two notes with no distinct source id: keep the previous export rather than drop one silently
+            raise BackendUnavailable("duplicate_note_identity")
+        wanted[name] = note_text(note)
+    if any((folder / name).exists() and f"{NOTES_FOLDER}/{name}" not in owned for name in wanted):
+        raise BackendUnavailable("existing_file_not_owned")
+    for name, data in wanted.items():
+        _write(folder / name, data)
+        owned.add(f"{NOTES_FOLDER}/{name}")
+    for rel in sorted(owned):  # a note the owner deleted is removed from the index too; only Atlas-written files are removed
+        if rel.startswith(NOTES_FOLDER + "/") and rel.split("/", 1)[1] not in wanted:
+            stale = target / rel
+            if stale.is_file() and not stale.is_symlink():
+                stale.unlink()
+            owned.discard(rel)
+    return len(notes_list)
+
+
 def _write(path: Path, data: bytes) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_bytes(data)
-    os.replace(temp, path)
+    """Write through an exclusively created temporary file beside the target, then rename it over the target. A link at the temporary
+    name cannot redirect the write, and a link at the target is replaced rather than followed."""
+    fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=".atlas-", suffix=".tmp")
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    os.replace(temp_name, path)

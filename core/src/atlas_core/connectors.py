@@ -205,8 +205,8 @@ class ConnectorHub:
         if connector_id not in self._entries:
             raise CoreError("not_found")
         with self._authority_lock:  # R8-P1-1: replacing an adapter revokes the credential issued to the previous one; it is never handed to the new adapter
+            self.unlink(connector_id)  # revoke and delete first, so no read or check can pair the new adapter with the old credential
             self._adapters[connector_id] = adapter
-            self.unlink(connector_id)
 
     # -- state ------------------------------------------------------------------------------------------------------------------------------------
     def _link_snapshot(self, connector_id: str) -> tuple[dict[str, str], str] | None:
@@ -231,8 +231,8 @@ class ConnectorHub:
         value = data.get("_account") if isinstance(data, dict) else None
         return value if isinstance(value, str) and value else None
 
-    def _account_digest(self, connector_id: str, credentials: Mapping[str, str]) -> str | None:
-        probe = getattr(self._adapters[connector_id], "account", None)
+    def _account_digest(self, connector_id: str, credentials: Mapping[str, str], adapter: Adapter | None = None) -> str | None:
+        probe = getattr(adapter or self._adapters[connector_id], "account", None)
         if probe is None:
             return None
         try:
@@ -294,12 +294,13 @@ class ConnectorHub:
                 raise CoreError("conflict")
             attempt = self._link_revision.get(connector_id, 0) + 1
             self._link_revision[connector_id] = attempt
-        verdict = self._check_verdict(connector_id, credentials)
-        account = self._account_digest(connector_id, credentials) if verdict == "ok" else None
+            adapter = self._adapters[connector_id]
+        verdict = self._check_verdict(connector_id, credentials, adapter)
+        account = self._account_digest(connector_id, credentials, adapter) if verdict == "ok" else None
         with self._authority_lock:
             if not owner_active():
                 raise CoreError("forbidden")
-            if self._link_revision.get(connector_id) != attempt:
+            if self._link_revision.get(connector_id) != attempt or self._adapters[connector_id] is not adapter:
                 return self._describe(entry)  # superseded link request; never replace the newer authority
             prior = self._stored_account(connector_id)
             if verdict == "ok" and prior is not None and account is not None and account != prior:
@@ -369,9 +370,9 @@ class ConnectorHub:
             owner_active=lambda: owner_active() and connector_custody.review_is_current(path, review),
         )
 
-    def _check_verdict(self, connector_id: str, credentials: Mapping[str, str]) -> str:
+    def _check_verdict(self, connector_id: str, credentials: Mapping[str, str], adapter: Adapter | None = None) -> str:
         try:
-            verdict = self._adapters[connector_id].check(credentials)
+            verdict = (adapter or self._adapters[connector_id]).check(credentials)
         except Exception:  # noqa: BLE001 - a failed provider check grants no authority
             return "unreachable"
         return verdict if verdict in ("ok", "unauthorised", "unreachable") else "unreachable"
@@ -397,10 +398,11 @@ class ConnectorHub:
                 raise CoreError("forbidden")
             generation = self._read_generation.get(connector_id, 0)
             snapshot = self._link_snapshot(connector_id)
+            adapter = self._adapters[connector_id]  # resolved with the credential, under the same lock: never a replacement's adapter
         if snapshot is None:
             raise CoreError("conflict")
         credentials, link_id = snapshot
-        verdict = self._check_verdict(connector_id, credentials)
+        verdict = self._check_verdict(connector_id, credentials, adapter)
         with self._authority_lock:
             if not owner_active():
                 raise CoreError("forbidden")

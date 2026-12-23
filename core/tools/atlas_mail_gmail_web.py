@@ -69,10 +69,13 @@ def read_page(connect: object, params: dict[str, list[str]]) -> bytes:
             "Gmail message", "<p role='status'><mark>That message link is not valid. Search again.</mark></p><p><a href='/mail/gmail'>Back to search</a></p>"
         )
     try:
-        item = connect.read(OWNER, PROVIDER, ticket, position, owner_current=lambda: True)  # type: ignore[attr-defined]
+        item, still_delivering = connect.read(OWNER, PROVIDER, ticket, position, owner_current=lambda: True)  # type: ignore[attr-defined]
     except (OSError, ValueError) as error:
         body = f"<p role='status'><mark>{_e(_notice_for(error))}</mark></p>"
     else:
+        if not still_delivering():  # the connection was revoked between retrieval and rendering: show nothing of the message
+            body = f"<p role='status'><mark>{_e(FAILED['mail_connection_unavailable'])}</mark></p>"
+            return _page("Gmail message", body + "<p><a href='/mail/gmail'>Back to search</a></p>")
         subject = getattr(item, "subject", None)
         text = getattr(item, "text", "") or ""
         if getattr(item, "attachment_only", False) or not text:

@@ -898,3 +898,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Behaviour change:** /v1/memory/delete with no edits key now returns 404 (fail closed) rather than deleting directly.
 - **Limit:** pending approvals are in memory with a 10-minute time-to-live. An approved retry with the same approval_id returns the remembered outcome.
 - **Tests:** test_memory_delete_approval.py (xfail removed); targeted set 386 passed, 0 xfailed; full core suite on this batch: see the commit message.
+
+## R10 P1 batch (23 Dec 2026): data loss, send and credential races
+- **Apple export (data loss, reviewer item 1-4):** the export writes only files it recorded in its own manifest; an unowned existing file is refused, and stale removal touches only owned files. Same-title notes are no longer silently collapsed; a true duplicate identity refuses the export. The temporary file is created exclusively and a symlink at the export folder refuses the write. A timed-out reminder fetch keeps the previous export instead of writing an empty account. Caveat: existing Apple exports without a manifest are refused on first run; no production caller exists yet. Tests: test_data_loss_p1.py (7; 6 failed before).
+- **Gmail revocation fence:** the message is rendered only if the delivery fence still holds; otherwise the not-connected notice is shown. Residual: bytes written after the check are not covered; closing that needs atlas_web.py (not changed).
+- **Connector credential replacement:** install revokes the old link before swapping the adapter, and check and link resolve the adapter under the same lock as the credential. Tests: test_send_credential_race.py (4; 3 failed before).
+- **Sign-off import:** 10 rows added from the reviewer's R9 receipts (SHA cb30c6e0). Fingerprints are computed at that reviewed commit, so they show STALE on the current tree. The reviewer's count of 18 accepted is not reached until the reviewer re-signs on the current tree.
