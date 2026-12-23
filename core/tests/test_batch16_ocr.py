@@ -1,148 +1,103 @@
-"""UC-L05 owner OCR review page: drafts live in an owner-session store (in memory, not encrypted at rest) and are shown at
-/attachments/review with text, page, confidence and engine. Confirm and correct are owner-only and feed only confirmed text.
-
-Synthetic text only. No OCR engine runs; drafts are literal strings supplied by the test."""
-
-from __future__ import annotations
+"""UC-L05 (R19 follow-up): the owner's review page reads recognised document text from the Core and confirms one draft bound to its
+exact text (file, page, scan version and digest). Nothing is kept on the website; correction has no Core route and is not offered.
+The Core is a stub here; synthetic data only."""
 
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_attachment_web as web
 import pytest
 
-_TOOLS = Path(__file__).resolve().parents[1] / "tools"
-if str(_TOOLS) not in sys.path:
-    sys.path.insert(0, str(_TOOLS))
-
-from datetime import UTC, datetime  # noqa: E402
-
-from atlas_attachment_web import ROUTES, DraftStore, render_review, review_post  # noqa: E402
-
-from atlas_core.attachment_answer import ConfirmedOcrText, answer_confirmed_ocr  # noqa: E402
-from atlas_core.errors import CoreError  # noqa: E402
-from atlas_core.gate import LanguageIn, ModelAnswer  # noqa: E402
-
-_EVIDENCE = "att-" + "b" * 32
-_TEXT = "The Maple Lantern invoice total is 14.27 EUR."
+DIGEST = "a" * 64
+VERSION = "b" * 64
+DRAFT = {
+    "file_id": "d" + "c" * 24,
+    "page": 2,
+    "scan_version": VERSION,
+    "excerpt": "Invoice total 14.72 EUR <b>",
+    "confidence": 0.91,
+    "region": [0.1, 0.2, 0.5, 0.05],
+    "draft_digest": DIGEST,
+}
 
 
-class _Model:
-    def __init__(self):
-        self.seen: list[str] = []
+class Core:
+    def __init__(self, drafts=None, confirm_answer=None):
+        self.calls = []
+        self.drafts = [DRAFT] if drafts is None else drafts
+        self.confirm_answer = {"reviewed": True} if confirm_answer is None else confirm_answer
 
-    def generate(self, context):
-        context.revalidate()
-        (cited,) = context.passages
-        self.seen.append(cited["text"])
-        return ModelAnswer(
-            cited["text"], ({"evidence": cited["evidence"], "quote": cited["text"]},), LanguageIn(detected="en", requested="en", confidence=0.95)
-        )
-
-
-def _clock():
-    return datetime(2026, 12, 23, tzinfo=UTC)
+    def post(self, path, body):
+        self.calls.append((path, body))
+        if path == web.DRAFTS_PATH:
+            return {"drafts": self.drafts}
+        if path == web.REVIEW_PATH:
+            return self.confirm_answer
+        return None
 
 
-def _store_with_one(text: str = _TEXT) -> tuple[DraftStore, str]:
-    store = DraftStore()
-    draft_id = store.add(_EVIDENCE, page=2, text=text, confidence=0.82, engine="local_ocr_worker")
-    return store, draft_id
+def test_the_review_page_is_served_and_the_core_routes_are_the_documented_ones():
+    assert frozenset({"/attachments/review"}) == web.ROUTES
+    assert web.DRAFTS_PATH == "/v1/library/scan-drafts" and web.REVIEW_PATH == "/v1/library/scan-drafts/review"
 
 
-def test_the_review_page_is_the_only_route_and_no_core_api_route_is_added():
-    assert frozenset({"/attachments/review"}) == ROUTES
-    assert all(not route.startswith("/v1/") for route in ROUTES)
+def test_find_asks_the_core_for_the_document_scope_and_returns_unreviewed_drafts():
+    core = Core([DRAFT, dict(DRAFT, page=3, reviewed=True)])
+    drafts = web.find(core.post, "invoice")
+    assert core.calls == [(web.DRAFTS_PATH, {"query": "invoice", "scope": ["documents"]})]
+    assert [d["page"] for d in drafts] == [2]
 
 
-def test_a_new_draft_is_listed_as_pending_with_its_text_page_confidence_and_engine():
-    store, draft_id = _store_with_one()
-    (row,) = store.pending()
-    assert row["id"] == draft_id
-    assert (row["page"], row["confidence"], row["engine"], row["text"]) == (2, 0.82, "local_ocr_worker", _TEXT)
-    assert row["status"] == "pending_owner_review"
+def test_find_returns_none_when_the_core_does_not_answer_in_shape():
+    assert web.find(lambda path, body: None, "invoice") is None
+    assert web.find(lambda path, body: {"unexpected": 1}, "invoice") is None
 
 
-def test_the_review_page_shows_text_and_confidence_and_offers_confirm_and_correct_controls():
-    store, draft_id = _store_with_one()
-    body = render_review(store).decode("utf-8")
-    assert _TEXT in body
-    assert "0.82" in body and "local_ocr_worker" in body and "page 2" in body.lower()
-    assert f"value='{draft_id}'" in body
-    assert "name='decision' value='confirm'" in body
-    assert "name='decision' value='correct'" in body
-    assert "name='corrected_text'" in body
+def test_the_page_shows_page_confidence_and_text_escaped_with_a_confirm_and_no_correction():
+    html = web.render("invoice", [DRAFT]).decode("utf-8")
+    assert "Page 2" in html and "0.91" in html
+    assert "&lt;b&gt;" in html and "<b>" not in html.split("<body>")[1].split("ocr-text")[1]
+    assert "Confirm this text" in html
+    assert "Save correction" not in html and "corrected_text" not in html
+    for name, value in (("file_id", DRAFT["file_id"]), ("page", "2"), ("scan_version", VERSION), ("draft_digest", DIGEST)):
+        assert f"name='{name}' value='{value}'" in html
 
 
-def test_recognised_text_is_escaped_on_the_page():
-    store, _ = _store_with_one("<script>alert(1)</script> total 9.00")
-    body = render_review(store).decode("utf-8")
-    assert "<script>alert(1)</script>" not in body
-    assert "&lt;script&gt;" in body
+def test_a_low_confidence_line_says_a_clearer_copy_is_needed():
+    html = web.render("invoice", [dict(DRAFT, better_copy_needed=True)]).decode("utf-8")
+    assert "A clearer copy of this page is needed" in html
 
 
-def test_confirming_a_draft_removes_it_from_pending_and_keeps_a_confirmed_text_to_answer_from():
-    store, draft_id = _store_with_one()
-    notice = review_post(store, {"draft_id": draft_id, "decision": "confirm"})
-    assert "confirmed" in notice.lower()
-    assert store.pending() == []
-    confirmed = store.confirmed(draft_id)
-    assert isinstance(confirmed, ConfirmedOcrText)
-    model = _Model()
-    result = answer_confirmed_ocr(confirmed, "What is the Maple Lantern invoice total?", lambda: True, model, _clock)
-    assert model.seen == [_TEXT]
-    assert result["review"]["decision"] == "confirm"
+def test_the_page_says_when_the_core_or_the_search_has_nothing():
+    assert "not available" in web.render("invoice", None).decode("utf-8")
+    assert "Search for words" in web.render("", None).decode("utf-8")
+    assert "No unreviewed recognised text" in web.render("invoice", []).decode("utf-8")
 
 
-def test_correcting_a_draft_answers_only_from_the_corrected_text_and_names_the_changed_part():
-    store, draft_id = _store_with_one()
-    review_post(store, {"draft_id": draft_id, "decision": "correct", "corrected_text": "The Maple Lantern invoice total is 14.72 EUR."})
-    assert store.pending() == []
-    model = _Model()
-    result = answer_confirmed_ocr(store.confirmed(draft_id), "What is the total?", lambda: True, model, _clock)
-    assert model.seen == ["The Maple Lantern invoice total is 14.72 EUR."]
-    assert result["review"]["corrected_parts"] == [{"recognised": "14.27", "confirmed": "14.72"}]
+def test_confirm_posts_the_exact_draft_identity_and_reports_the_core_answer():
+    core = Core()
+    notice = web.review_post(core.post, {"file_id": DRAFT["file_id"], "page": "2", "scan_version": VERSION, "draft_digest": DIGEST, "decision": "confirm"})
+    assert core.calls == [(web.REVIEW_PATH, {"file_id": DRAFT["file_id"], "page": 2, "expected_version": VERSION, "draft_digest": DIGEST, "reviewed": True})]
+    assert notice == "Recognised text confirmed. Answers can now use it."
+
+
+def test_a_core_refusal_is_reported_as_not_confirmed():
+    core = Core(confirm_answer={"reviewed": False})
+    notice = web.review_post(core.post, {"file_id": DRAFT["file_id"], "page": "2", "scan_version": VERSION, "draft_digest": DIGEST, "decision": "confirm"})
+    assert "did not confirm" in notice
 
 
 @pytest.mark.parametrize(
     "form",
     [
-        {"draft_id": "missing", "decision": "confirm"},
-        {"draft_id": "", "decision": "confirm"},
         {"decision": "confirm"},
-        {"draft_id": "x", "decision": "accept"},
+        {"file_id": DRAFT["file_id"], "page": "two", "scan_version": VERSION, "draft_digest": DIGEST, "decision": "confirm"},
+        {"file_id": DRAFT["file_id"], "page": "2", "scan_version": VERSION, "draft_digest": DIGEST, "decision": "correct", "corrected_text": "x"},
     ],
 )
-def test_an_unknown_draft_or_decision_is_refused_and_changes_nothing(form):
-    store, _ = _store_with_one()
-    with pytest.raises(CoreError):
-        review_post(store, form)
-    assert len(store.pending()) == 1
-
-
-def test_a_correction_without_text_or_a_confirm_that_carries_text_is_refused():
-    store, draft_id = _store_with_one()
-    with pytest.raises(CoreError):
-        review_post(store, {"draft_id": draft_id, "decision": "correct", "corrected_text": ""})
-    with pytest.raises(CoreError):
-        review_post(store, {"draft_id": draft_id, "decision": "confirm", "corrected_text": "Other."})
-    assert len(store.pending()) == 1
-
-
-def test_an_invalid_draft_is_refused_when_recorded():
-    store = DraftStore()
-    with pytest.raises(CoreError):
-        store.add(_EVIDENCE, page=0, text=_TEXT, confidence=0.5, engine="local_ocr_worker")
-    with pytest.raises(CoreError):
-        store.add(_EVIDENCE, page=1, text=_TEXT, confidence=1.5, engine="local_ocr_worker")
-    assert store.pending() == []
-
-
-def test_a_new_owner_session_store_does_not_see_earlier_drafts():
-    store, _ = _store_with_one()
-    assert len(store.pending()) == 1
-    assert DraftStore().pending() == []  # in-memory only: a new session starts empty
-
-
-def test_the_page_says_when_nothing_is_waiting_for_review():
-    body = render_review(DraftStore()).decode("utf-8")
-    assert "No recognised text is waiting for review" in body
+def test_an_incomplete_or_correction_form_is_refused_and_sends_nothing(form):
+    core = Core()
+    web.review_post(core.post, form)
+    assert core.calls == []

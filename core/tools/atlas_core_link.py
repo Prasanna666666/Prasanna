@@ -59,6 +59,8 @@ POST_PATHS = frozenset(
         "/v1/occasions/draft/discard",
         "/v1/occasions/held/discard",
         "/v1/occasions/held/repair",  # UC-024: owner repairs a held occasion record in place
+        "/v1/library/scan-drafts",  # UC-L05: owner search of recognised document text (drafts only)
+        "/v1/library/scan-drafts/review",  # UC-L05: owner confirms one draft bound to its text digest
         "/v1/actions/approve",  # UC-024: owner grants the approval a one-off close asked for, then the close is retried
         "/v1/occasions/draft/edit",
         "/v1/health/import-csv",  # HLT-02: owner CSV import

@@ -1,121 +1,111 @@
-"""The website's UC-L05 owner review page for recognised attachment text (`/attachments/review`).
+"""The website's UC-L05 owner review page for recognised document text (`/attachments/review`).
 
-Drafts are kept in an owner-session `DraftStore` held in memory only: not encrypted at rest, and gone when the website stops.
-The existing encrypted RecordStore holds typed records, not OCR drafts, so reusing it would need a schema change; that is out of
-scope here. Confirm and correct go through `atlas_core.attachment_answer`; only the reviewed text is kept for answers.
-No Core API route is added: this is the owner page only.
+Drafts come from the Core (POST /v1/library/scan-drafts, scope "documents"); the owner searches for words and sees each page's
+recognised line with its confidence. Confirm posts the Core's review (POST /v1/library/scan-drafts/review) bound to that exact text
+(file, page, scan version and draft digest). Nothing is kept on the website and nothing is answered from unconfirmed text.
+Correction (saving different text) has no Core route yet, so the page does not offer it.
 """
 
 from __future__ import annotations
 
 import html
-import secrets
-import threading
+from collections.abc import Callable
 from typing import Any
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
 
-from atlas_core.attachment_answer import ConfirmedOcrText, record_ocr_draft, review_ocr_draft
-from atlas_core.errors import CoreError
-
+DRAFTS_PATH = "/v1/library/scan-drafts"
+REVIEW_PATH = "/v1/library/scan-drafts/review"
 ROUTES = frozenset({"/attachments/review"})
-MAX_FORM_BYTES = 32 * 1024  # a 12000-byte corrected text, percent-encoded, plus the other fields
+MAX_FORM_BYTES = 4096
+SCOPE = ["documents"]
+QUERY_LIMIT = 200
+
+Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
 
 def _e(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-class DraftStore:
-    """Owner-session drafts. Each draft is pending until the owner confirms or corrects it; only then is it answerable."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._drafts: dict[str, dict[str, Any]] = {}
-
-    def add(self, evidence_id: str, *, page: int, text: str, confidence: float, engine: str) -> str:
-        draft = record_ocr_draft(evidence_id, page=page, text=text, confidence=confidence, engine=engine)
-        draft_id = secrets.token_hex(8)
-        with self._lock:
-            self._drafts[draft_id] = {"draft": draft, "confirmed": None}
-        return draft_id
-
-    def pending(self) -> list[dict[str, Any]]:
-        with self._lock:
-            return [
-                {
-                    "id": draft_id,
-                    "page": entry["draft"].page,
-                    "text": entry["draft"].text,
-                    "confidence": entry["draft"].confidence,
-                    "engine": entry["draft"].engine,
-                    "status": entry["draft"].status,
-                }
-                for draft_id, entry in self._drafts.items()
-                if entry["confirmed"] is None
-            ]
-
-    def review(self, draft_id: str, decision: str, corrected_text: str | None = None) -> ConfirmedOcrText:
-        with self._lock:
-            entry = self._drafts.get(draft_id)
-            if entry is None or entry["confirmed"] is not None:
-                raise CoreError("invalid_request")
-            confirmed = review_ocr_draft(entry["draft"], decision=decision, corrected_text=corrected_text)
-            entry["confirmed"] = confirmed
-            return confirmed
-
-    def confirmed(self, draft_id: str) -> ConfirmedOcrText | None:
-        with self._lock:
-            entry = self._drafts.get(draft_id)
-            return None if entry is None else entry["confirmed"]
+def find(post: Post, query: str) -> list[dict[str, Any]] | None:
+    """The Core's drafts for the words, or None if the Core did not answer in the expected shape."""
+    reply = post(DRAFTS_PATH, {"query": query, "scope": SCOPE})
+    if not isinstance(reply, dict) or not isinstance(reply.get("drafts"), list):
+        return None
+    return [d for d in reply["drafts"] if isinstance(d, dict) and d.get("reviewed") is not True]
 
 
-def review_post(store: DraftStore, form: dict[str, str]) -> str:
-    """Apply one owner decision from the form. Refusals raise CoreError and change nothing."""
-    draft_id = form.get("draft_id", "")
-    if not draft_id:
-        raise CoreError("invalid_request")
-    decision = form.get("decision", "")
-    if decision == "confirm":
-        store.review(draft_id, "confirm", corrected_text=form.get("corrected_text"))  # confirm with text is refused downstream
-        return "Recognised text confirmed. It can now be answered from."
-    if decision == "correct":
-        store.review(draft_id, "correct", corrected_text=form.get("corrected_text", ""))
-        return "Corrected text saved. Answers will use the corrected text."
-    raise CoreError("invalid_request")
+def confirm(post: Post, draft: dict[str, Any]) -> bool:
+    """Confirm one draft as it is. True only if the Core says the page is now reviewed."""
+    reply = post(
+        REVIEW_PATH,
+        {
+            "file_id": draft["file_id"],
+            "page": draft["page"],
+            "expected_version": draft["scan_version"],
+            "draft_digest": draft["draft_digest"],
+            "reviewed": True,
+        },
+    )
+    return isinstance(reply, dict) and reply.get("reviewed") is True
 
 
-def _row(row: dict[str, Any]) -> str:
-    draft_id = _e(row["id"])
-    confidence = f"{row['confidence']:.2f}"
+def review_post(post: Post, form: dict[str, str]) -> str:
+    """Handle one form: confirm the draft the form names. The form carries only the fields the Core needs; anything else is ignored."""
+    try:
+        draft = {
+            "file_id": form["file_id"],
+            "page": int(form["page"]),
+            "scan_version": form["scan_version"],
+            "draft_digest": form["draft_digest"],
+        }
+    except (KeyError, ValueError):
+        return "That page could not be confirmed. Search again and try once more."
+    if form.get("decision") != "confirm":
+        return "Only confirming is available here. Nothing was changed."
+    if confirm(post, draft):
+        return "Recognised text confirmed. Answers can now use it."
+    return "The Core did not confirm that page. It may have changed since you searched. Search again."
+
+
+def _row(draft: dict[str, Any]) -> str:
+    confidence = draft.get("confidence")
+    shown = f"{confidence:.2f}" if isinstance(confidence, int | float) else "not given"
+    copy_note = "<p class='notice'>A clearer copy of this page is needed for this line.</p>" if draft.get("better_copy_needed") else ""
     return (
         "<li class='row'>"
-        f"<p><strong>Page {_e(row['page'])}</strong> &middot; confidence {_e(confidence)} &middot; engine {_e(row['engine'])}</p>"
-        f"<pre class='ocr-text'>{_e(row['text'])}</pre>"
-        f"<form method='post' action='/attachments/review' class='inline'>"
-        f"<input type='hidden' name='draft_id' value='{draft_id}'>"
+        f"<p><strong>Page {_e(draft.get('page'))}</strong> &middot; confidence {_e(shown)}</p>"
+        f"<pre class='ocr-text'>{_e(draft.get('excerpt'))}</pre>{copy_note}"
+        "<form method='post' action='/attachments/review' class='inline'>"
+        f"<input type='hidden' name='file_id' value='{_e(draft.get('file_id'))}'>"
+        f"<input type='hidden' name='page' value='{_e(draft.get('page'))}'>"
+        f"<input type='hidden' name='scan_version' value='{_e(draft.get('scan_version'))}'>"
+        f"<input type='hidden' name='draft_digest' value='{_e(draft.get('draft_digest'))}'>"
         "<input type='hidden' name='decision' value='confirm'>"
-        "<button class='btn' type='submit'>Confirm</button></form>"
-        f"<form method='post' action='/attachments/review' class='inline'>"
-        f"<input type='hidden' name='draft_id' value='{draft_id}'>"
-        "<input type='hidden' name='decision' value='correct'>"
-        "<label>Corrected text<textarea name='corrected_text' rows='3'></textarea></label>"
-        "<button class='btn' type='submit'>Save correction</button></form>"
+        "<button class='btn' type='submit'>Confirm this text</button></form>"
         "</li>"
     )
 
 
-def render_review(store: DraftStore, notice: str = "") -> bytes:
-    rows = store.pending()
-    body = "".join(_row(row) for row in rows) if rows else "<p class='empty'>No recognised text is waiting for review.</p>"
+def render(query: str, drafts: list[dict[str, Any]] | None, notice: str = "") -> bytes:
+    if not query:
+        body = "<p class='empty'>Search for words from a scanned page to find recognised text to review.</p>"
+    elif drafts is None:
+        body = "<p class='empty'>The Core is not available for document review right now.</p>"
+    elif not drafts:
+        body = "<p class='empty'>No unreviewed recognised text matches those words.</p>"
+    else:
+        body = "<ul class='list'>" + "".join(_row(d) for d in drafts) + "</ul>"
     notice_html = f"<p class='notice' role='status'>{_e(notice)}</p>" if notice else ""
     page = (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Review recognised attachment text</title>"
-        f"<style>{_CSS}</style></head><body>{open_shell('attachments')}"
-        "<h1>Review recognised attachment text</h1>"
-        "<p>Check each recognised text against the page. Confirm it as it is, or save a correction. "
-        "Answers use only text you have confirmed or corrected.</p>"
-        f"{notice_html}<ul class='list'>{body}</ul>{close_shell()}</body></html>"
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>Review recognised document text</title><style>{_CSS}</style></head><body>{open_shell('search')}"
+        "<h1>Review recognised document text</h1>"
+        "<p>Check the recognised text against the page. Confirm it as it is. Answers use only text you have confirmed.</p>"
+        "<form method='get' action='/attachments/review'><label>Words to find<input name='q' maxlength='200' value='"
+        f"{_e(query)}'></label> <button class='btn' type='submit'>Find</button></form>"
+        f"{notice_html}{body}{close_shell()}</body></html>"
     )
     return page.encode("utf-8")

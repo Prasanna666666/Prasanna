@@ -4809,6 +4809,11 @@
                 "minLength": 1,
                 "maxLength": 360
               },
+              "draft_digest": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "Digest of the page's recognised text that the owner confirms; the review request must echo it."
+              },
               "reviewed": {
                 "type": "boolean",
                 "const": true

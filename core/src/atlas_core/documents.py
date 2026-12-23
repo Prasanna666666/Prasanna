@@ -1307,6 +1307,7 @@ class DocumentIndex(IndexStore):
                         "excerpt": best["text"][:_OCR_EXCERPT_LIMIT],
                         "confidence": best["confidence"],
                         "region": best["region"],
+                        "draft_digest": self.ocr_text_digest(item[2]),  # UC-L05: the owner's confirmation is bound to this exact text
                         **({"better_copy_needed": True} if best["confidence"] < OCR_BETTER_COPY_BELOW else {}),
                         **({"reviewed": True} if reviewed else {}),
                     }

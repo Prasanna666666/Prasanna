@@ -31,6 +31,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_apple_web as apple_web  # noqa: E402
+import atlas_attachment_web  # noqa: E402
 import atlas_cache_box  # noqa: E402
 import atlas_calendar_web as calendar_web  # noqa: E402
 import atlas_chat_web as chat_web  # noqa: E402
@@ -511,6 +512,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
         if parts.path == "/occasions":
             return self._send(200, atlas_occasions_web.page(self.site.core_post, self.site.core_fetch))
+        if parts.path == "/attachments/review":  # UC-L05: owner review of recognised document text (Core drafts)
+            query = (parse_qs(parts.query).get("q") or [""])[0][: atlas_attachment_web.QUERY_LIMIT].strip()
+            drafts = atlas_attachment_web.find(self.site.core_post, query) if self.site.core_post and query else None
+            return self._send(200, atlas_attachment_web.render(query, drafts if self.site.core_post else None))
         if parts.path in ("/settings", "/setup"):
             return self._settings(query)
         if parts.path == "/photos":
@@ -570,6 +575,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.mail_post(parts.path)
         if parts.path == "/mail/connect":
             return self._mail_connect_post()
+        if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
+            if self.site.core_post is None:
+                return self._send(200, atlas_attachment_web.render("", None, "Sign in to the Core to confirm text."))
+            try:
+                form = read_form(self, atlas_attachment_web.MAX_FORM_BYTES)
+            except ValueError:
+                return self._send(400, atlas_attachment_web.render("", None, "That form is too large."))
+            notice = atlas_attachment_web.review_post(self.site.core_post, form)
+            return self._send(200, atlas_attachment_web.render("", None, notice))
         if parts.path in atlas_occasions_web.POST_PATHS:
             try:  # a draft is up to 10000 characters, so its form is larger than the other forms
                 form = read_form(self, atlas_occasions_web.MAX_FORM_BYTES)

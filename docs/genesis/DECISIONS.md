@@ -987,3 +987,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **UC-024 held discard:** a held discard that needs approval shows an approval card (not "Held record removed."); Continue grants the approval and retries the held discard once. A discard that is not removed says "Nothing was removed."
 - **Still open:** R17 items on UC-L05 ingestion, SRC-02 ordinary Home semantics, DOC-03 immediate freshness, PRD-Q05, UC-006/007 correction reconciliation on the normal Ask path, and PRD-Q08 route parity beyond the seven added operations.
 - **Test note:** test_launcher::test_stop_terminates_waits_for_and_reaps_the_core failed once in the full run and passed when rerun alone (timing-sensitive). Not changed.
+
+## UC-L05 owner review (23 Dec 2026)
+- **Ordinary path:** /attachments/review now reads recognised document text from the Core (POST /v1/library/scan-drafts, scope documents) and confirms through POST /v1/library/scan-drafts/review. The in-memory website store was removed; nothing is kept on the website.
+- **Contract change:** each draft carries draft_digest (the digest of the page's recognised text). The review is bound to it, so a confirm can only apply to the exact text the owner saw. Added to the 1.1 delta and rebuilt 1.1 schema; the document-format test expectation was updated.
+- **Open (recorded, not built):** correction. The Core review route accepts only confirm (reviewed true) and has no corrected-text field, so the page does not offer correction. Closing this needs a Core contract change and an owner decision on where corrected text is stored. The reviewer's row text asks for confirm or correct, so UC-L05 stays partly met until then.
+- **Ingestion:** the page only lists drafts the Core already produced for a search. No new OCR ingestion was added in this batch.
+- **Tests:** test_batch16_ocr.py rewritten (9 tests) for the Core-backed page; full core suite 4885 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.

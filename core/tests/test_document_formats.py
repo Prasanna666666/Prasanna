@@ -655,6 +655,7 @@ def test_automatic_pdf_scan_can_be_searched_only_in_the_explicit_draft_view(tmp_
                 "excerpt": word,
                 "confidence": 0.96,
                 "region": [0.1, 0.2, 0.4, 0.06],
+                "draft_digest": hashlib.sha256(word.encode()).hexdigest(),  # UC-L05: the owner's confirmation is bound to this text
             }
         ]
         review = endpoint + "/review"
