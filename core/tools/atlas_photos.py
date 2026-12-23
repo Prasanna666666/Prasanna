@@ -183,8 +183,9 @@ THUMB_SIZE = 240
 
 def thumbnail(folder: Path, relative: str) -> bytes:
     """A JPEG thumbnail of one photo inside the folder. Refuses anything outside the folder, links, and non-images."""
-    target = (folder / relative).resolve()
-    if not target.is_relative_to(folder.resolve()) or target.is_symlink() or target.suffix.lower() not in ALLOWED:
+    link = folder / relative
+    target = link.resolve()  # a link is refused before it is followed: checked on the path as given, not after resolution
+    if link.is_symlink() or not target.is_relative_to(folder.resolve()) or target.suffix.lower() not in ALLOWED:
         raise ValueError("not a photo in this folder")
     import io
 

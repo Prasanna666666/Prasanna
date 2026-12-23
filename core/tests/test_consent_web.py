@@ -81,10 +81,10 @@ def test_the_client_sends_the_nonce_as_a_header_on_the_consent_path(monkeypatch)
     seen = {}
     client = AtlasClient.__new__(AtlasClient)
     monkeypatch.setattr(
-        AtlasClient, "_json", lambda self, method, target, body=None, **kw: seen.update(method=method, target=target, body=body, extra=kw.get("extra")) or {}
+        AtlasClient, "_json", lambda self, method, target, body=None, **kw: seen.update(method=method, target=target, body=body, nonce=kw.get("nonce")) or {}
     )
     AtlasClient.enable_sources(client, ["documents"], "abcdefgh12345678")
-    assert seen == {"method": "POST", "target": "/v1/consent", "body": {"sources": ["documents"]}, "extra": {"x-atlas-nonce": "abcdefgh12345678"}}
+    assert seen == {"method": "POST", "target": "/v1/consent", "body": {"sources": ["documents"]}, "nonce": "abcdefgh12345678"}  # signed, never overwritten
 
 
 @pytest.fixture

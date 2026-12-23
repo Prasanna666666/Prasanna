@@ -61,10 +61,10 @@ def test_a_failed_act_stops_the_list_and_the_later_acts_do_not_run():
     browser = FakeBrowser({})
     real_press = browser.press
 
-    def press(selector):
+    def press(selector, expect=None):
         if selector == "#send":
             raise OSError("control_missing")  # the second act's control is not on its page
-        return real_press(selector)
+        return real_press(selector, expect)
 
     browser.press = press
     gateway = gateway_with(browser)

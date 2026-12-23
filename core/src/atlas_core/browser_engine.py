@@ -26,7 +26,7 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 CALL_TIMEOUT = 45.0
 PAGE_TIMEOUT_MS = 20_000
@@ -42,6 +42,14 @@ SAFE_ENV = (
     "TMPDIR",
     "PLAYWRIGHT_BROWSERS_PATH",
 )  # PYTHONPATH and HOME are never copied from the caller: the worker gets its own empty home and package location below  # all the worker is told; nothing else of this process's environment reaches it
+
+
+def _body_matches(body: bytes | None, expected: list[list[str]] | None) -> bool:
+    """The POST body is the form the owner approved, field for field (order aside). None means the approval binds the endpoint only."""
+    if expected is None:
+        return True
+    pairs = sorted(parse_qsl((body or b"").decode("utf-8", "replace"), keep_blank_values=True))
+    return pairs == sorted((str(k), str(v)) for k, v in expected)
 
 
 class BrowserBlocked(Exception):
@@ -107,6 +115,7 @@ class PlaywrightBrowser:
         self.blocked = 0
         self.final: str | None = None
         self._sending = False  # true only while an approved press is running
+        self._expect: dict[str, Any] | None = None  # the approved press's endpoint and body, set only while that press runs (CON-04)
         self._opening = False  # true only while the owner's own open() navigation runs
         self._page: Any = None
         self._pw = sync_playwright().start()
@@ -129,58 +138,77 @@ class PlaywrightBrowser:
 
     def _gate(self, route: Any) -> None:
         """Every request is judged here, and every redirect hop is followed HERE (never by the browser, which would follow it unseen): each hop must be on the allow-list before anything is requested from it."""
-        url = route.request.url
-        if route.request.method not in ("GET", "HEAD") and not self._approved_send(route.request):
-            # a page can read and nothing more: no form post, no script request that changes anything, even on an allowed host.
-            # The one exception is the page navigation that an APPROVED press starts (see `press`), still checked host by host.
-            self.blocked += 1
-            route.abort()
-            return
-        if self._leaves_with_data(route.request):
-            # R8-P1-3 (UC-L28): a GET whose query string carries data (a page's /send?text=...) is an outbound send, not a read.
-            self.blocked += 1
-            route.abort()
-            return
+        request = route.request
+        if request.method not in ("GET", "HEAD"):
+            if not self._approved_send(request):
+                # a page can read and nothing more: no form post, no script request that changes anything, even on an allowed host.
+                # The one exception is the page navigation that an APPROVED press starts, bound to its endpoint and body (CON-04).
+                self.blocked += 1
+                route.abort()
+                return
+            self._expect = None  # one approval, one effect: a second send from the same press is refused
+        navigation = request.is_navigation_request() and request.frame == self._page.main_frame
+        url, method, body = request.url, request.method, request.post_data_buffer
         try:
             for _hop in range(MAX_REDIRECTS + 1):
                 if not allowed(url, self.hosts, self.schemes):
                     raise BrowserBlocked("destination_not_allowed")
-                status, headers, body = self._fetch(route, url)
+                if self._carries_data(url, navigation):
+                    # R8-P1-3 / UC-L28: a query string that carries data is an outbound send, not a read. Every hop is checked, including
+                    # one reached by a redirect, so a query-less page request cannot be bounced into a query send.
+                    raise BrowserBlocked("query_carries_data")
+                status, headers, data = self._fetch(route, url, method, body)
                 location = next((v for k, v in headers.items() if k.lower() == "location"), None)
                 if status in REDIRECTS and location:
+                    if method not in ("GET", "HEAD"):
+                        if status in (307, 308):
+                            raise BrowserBlocked("redirect_resends_send")  # the browser would send the approved body to the new place
+                        method, body = "GET", None  # 301-303 after a POST: the new place is read with no body, as the browser does
                     url = urljoin(url, location)
                     continue
-                if route.request.is_navigation_request() and route.request.frame == self._page.main_frame:
+                if navigation:
                     self.final = url  # where the page really ended up, after the hops that were allowed
-                route.fulfill(status=status, headers=headers, body=body)
+                route.fulfill(status=status, headers=headers, body=data)
                 return
             raise BrowserBlocked("too_many_redirects")
         except Exception:  # noqa: BLE001  (a refusal or a failure: the request is dropped, nothing is returned)
             self.blocked += 1
             route.abort()
 
-    def _leaves_with_data(self, request: Any) -> bool:
+    def _carries_data(self, url: str, navigation: bool) -> bool:
         """A GET or HEAD with a query string may carry data out, so only the owner's own main-frame navigation may carry one:
         the open the owner asked for, or the press the owner approved (nothing the page's scripts start during it). Every other query-bearing
         request is refused, including same-host static resources (R10 finding, UC-L28). Query-less requests are not affected."""
-        if not urlsplit(request.url).query:
+        if not urlsplit(url).query:
             return False
-        if request.is_navigation_request() and request.frame == self._page.main_frame:
+        if navigation:
             return not (self._sending or self._opening)
         return True  # any other query-bearing GET, even a same-host image or script, could carry page data out (R10 finding)
 
-    def _fetch(self, route: Any, url: str) -> tuple[int, dict[str, str], bytes]:
-        """With pins, this process connects to the checked address itself (nothing resolves the name again); without, Playwright makes the request."""
+    def _fetch(self, route: Any, url: str, method: str, body: bytes | None) -> tuple[int, dict[str, str], bytes]:
+        """With pins, this process connects to the checked address itself (nothing resolves the name again); without, Playwright makes the request.
+        `method` and `body` are the request's own, or, for a redirect hop, what the browser would send there."""
         if not self.pins:
-            response = route.fetch(url=url, max_redirects=0)
+            response = route.fetch(url=url, max_redirects=0, method=method, post_data=body)
             return int(response.status), dict(response.headers), bytes(response.body())
         ip = self.pins.get(urlsplit(url).hostname or "")
         if ip is None:
             raise BrowserBlocked("destination_not_allowed")
-        return pinned_fetch(url, ip, route.request.method, dict(route.request.headers), route.request.post_data_buffer)
+        return pinned_fetch(url, ip, method, dict(route.request.headers), body)
 
     def _approved_send(self, request: Any) -> bool:
-        return self._sending and request.method == "POST" and request.is_navigation_request() and request.frame == self._page.main_frame
+        """The one POST an approved press may make: the owner's main-frame navigation, to the endpoint the owner approved, with exactly the
+        form values the owner approved (CON-04). A changed endpoint, value or added field is refused, and so is any send without an approval."""
+        expect = self._expect
+        return (
+            expect is not None
+            and self._sending
+            and request.method == "POST"
+            and request.is_navigation_request()
+            and request.frame == self._page.main_frame
+            and request.url == expect["action"]
+            and _body_matches(request.post_data_buffer, expect.get("body"))
+        )
 
     def fill(self, selector: str, value: str) -> None:
         """Type into one field of the current page. Filling sends nothing."""
@@ -189,22 +217,33 @@ class PlaywrightBrowser:
         except Exception:  # noqa: BLE001  (a missing or unusable control is a code, never the text)
             raise BrowserBlocked("control_not_found") from None
 
-    def form(self, selector: str) -> tuple[str, str, str]:
-        """Read-only: the action and method of the form that holds one control, and the page's visible text. Sends nothing."""
+    def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
+        """Read-only: the action and method of the form that holds one control, the page's visible text, and the form's values as
+        the browser would send them (name and value pairs, including the control itself when it submits). Sends nothing."""
         try:
-            action, method = self._page.eval_on_selector(
+            action, method, entries = self._page.eval_on_selector(
                 selector,
-                "el => { const f = el.form; return [f ? f.action : '', f ? (f.method || 'get') : '']; }",
+                """el => {
+                    const f = el.form;
+                    if (!f) return ['', 'get', []];
+                    const pairs = [];
+                    for (const [k, v] of new FormData(f)) if (typeof v === 'string') pairs.push([k, v]);
+                    if (el.name && (el.type === 'submit' || el.type === 'image')) pairs.push([el.name, el.value]);
+                    return [f.action, f.method || 'get', pairs];
+                }""",
             )
         except Exception:  # noqa: BLE001  (a missing control is a code, never the text)
             raise BrowserBlocked("control_not_found") from None
-        return str(action), str(method), self._page.inner_text("body")[:MAX_TEXT]
+        pairs = [[str(k), str(v)] for k, v in entries]
+        return str(action), str(method), self._page.inner_text("body")[:MAX_TEXT], pairs
 
-    def press(self, selector: str) -> tuple[str, str]:
+    def press(self, selector: str, expect: dict[str, Any] | None = None) -> tuple[str, str]:
         """Press one control on the current page. Only the owner's approved action calls this. Its navigation may POST to
-        an allowed host; nothing else is allowed to send. Returns the page it ended on and its visible text."""
+        an allowed host, and only as `expect` says: the endpoint and, unless it is None, the exact form values (CON-04). Nothing else is
+        allowed to send. Returns the page it ended on and its visible text."""
         self.final = None
         self._sending = True
+        self._expect = expect
         try:
             self._page.click(selector, timeout=CONTROL_TIMEOUT_MS)
             with contextlib.suppress(Exception):
@@ -213,6 +252,7 @@ class PlaywrightBrowser:
             raise BrowserBlocked("control_not_found") from None
         finally:
             self._sending = False
+            self._expect = None
         final = self.final or self._page.url
         if not allowed(final, self.hosts, self.schemes):
             raise BrowserBlocked("redirected_off_allow_list")
@@ -301,7 +341,7 @@ class WorkerBrowser:
             shutil.rmtree(self._home, ignore_errors=True)
             raise
 
-    def _call(self, op: str, *args: str) -> Any:
+    def _call(self, op: str, *args: Any) -> Any:
         with self._lock:
             self._seq += 1
             if not (self._proc.stdin is not None and self._proc.stdout is not None):
@@ -326,13 +366,13 @@ class WorkerBrowser:
     def fill(self, selector: str, value: str) -> None:
         self._call("fill", selector, value)
 
-    def press(self, selector: str) -> tuple[str, str]:
-        final, text = self._call("press", selector)
+    def press(self, selector: str, expect: dict[str, Any] | None = None) -> tuple[str, str]:
+        final, text = self._call("press", selector, expect)
         return str(final), str(text)
 
-    def form(self, selector: str) -> tuple[str, str, str]:
-        action, method, text = self._call("form", selector)
-        return str(action), str(method), str(text)
+    def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
+        action, method, text, entries = self._call("form", selector)
+        return str(action), str(method), str(text), [[str(k), str(v)] for k, v in entries]
 
     def open(self, url: str) -> tuple[str, str]:
         final, text = self._call("open", url)

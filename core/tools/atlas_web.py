@@ -279,7 +279,11 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The question is too large or not valid.", "text/plain")
-        task_id = chat_web.start(self.site.core_link, str(form.get("q", "")))
+        question = str(form.get("q", ""))
+        too_long = chat_web.length_notice(question)
+        if too_long:
+            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
+        task_id = chat_web.start(self.site.core_link, question)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
@@ -312,6 +316,12 @@ class Handler(BaseHTTPRequestHandler):
         reply = link.enable(source, consent_web.new_nonce()) if link is not None else None
         result = "ok" if reply is not None else "refused"
         self._send(303, b"", "text/plain", {"Location": "/consent?notice=" + result})
+
+    def _apple_docs(self) -> Path | None:
+        """APL-01: the synced Reminders and Notes are read only while the owner has the documents source on (the Core's consent state)."""
+        link = self.site.core_link
+        granted = link is not None and "documents" in consent_web.active_sources(link.fetch(atlas_core_link.CONSENT_PATH))
+        return self.site.docs if granted else None
 
     def _apple_post(self, path: str) -> None:
         try:
@@ -359,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/photos/index":
             return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200]))
         if parts.path == "/apple":
-            return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self.site.docs))
+            return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self._apple_docs()))
         if parts.path == "/photos/timeline":
             return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch)))
         if parts.path in ("/health", "/finance", "/travel"):
@@ -426,8 +436,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
         if parts.path == "/setup/save":
+            before = Path(self.site.docs).resolve()
             ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
-            if ok and self.site.core_link is not None:
+            if ok and self.site.core_link is not None and Path(self.site.docs).resolve() != before:  # an unchanged folder must not purge the index
                 # the chat's index moves to the new folder now, with no restart (owner-only Core route)
                 moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})
                 if moved is None:

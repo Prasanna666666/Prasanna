@@ -61,11 +61,21 @@ class AtlasClient:
 
     # -- transport -------------------------------------------------------------------------------------------------------------------------
     def _call(
-        self, method: str, target: str, body: dict[str, Any] | None = None, *, discovery: bool = False, signed: bool = True, extra: dict[str, str] | None = None
+        self,
+        method: str,
+        target: str,
+        body: dict[str, Any] | None = None,
+        *,
+        discovery: bool = False,
+        signed: bool = True,
+        extra: dict[str, str] | None = None,
+        nonce: str | None = None,
     ) -> http.client.HTTPResponse:
         raw = json.dumps(body).encode() if body is not None else b""
         applied = "1.0" if discovery else self.version
-        headers = sign_request(self._key, self._id, method, target, raw, self._clock(), version=applied) if signed else {"x-atlas-api-version": applied}
+        headers = (
+            sign_request(self._key, self._id, method, target, raw, self._clock(), nonce, version=applied) if signed else {"x-atlas-api-version": applied}
+        )  # a caller's nonce is the one signed: it is never sent in a header that the signature does not cover
         connection = _Unix(self._path, self._timeout)
         try:
             connection.request(method, target, body=raw or None, headers={**headers, **(extra or {}), "content-type": "application/json"})
@@ -85,11 +95,21 @@ class AtlasClient:
         response._conn.close()  # type: ignore[attr-defined]
 
     def _json(
-        self, method: str, target: str, body: dict[str, Any] | None = None, *, discovery: bool = False, signed: bool = True, extra: dict[str, str] | None = None
+        self,
+        method: str,
+        target: str,
+        body: dict[str, Any] | None = None,
+        *,
+        discovery: bool = False,
+        signed: bool = True,
+        extra: dict[str, str] | None = None,
+        nonce: str | None = None,
     ) -> Any:
-        response = self._call(method, target, body, discovery=discovery, signed=signed, extra=extra)
+        response = self._call(method, target, body, discovery=discovery, signed=signed, extra=extra, nonce=nonce)
         try:
             status, data = response.status, response.read()
+        except (OSError, http.client.HTTPException):  # a Core that stalls after its headers is a connection failure, as one that never answers
+            raise ClientError("connection", "Atlas is not running or cannot be reached. Open Atlas and try again.", True) from None
         finally:
             self._done(response)
         try:
@@ -125,7 +145,7 @@ class AtlasClient:
 
     def enable_sources(self, sources: list[str], nonce: str) -> Any:
         """The owner's Get Started consent (API 1.1, POST /v1/consent): turn these source types on. The nonce makes the request single-use."""
-        return self._json("POST", "/v1/consent", {"sources": sources}, extra={"x-atlas-nonce": nonce})
+        return self._json("POST", "/v1/consent", {"sources": sources}, nonce=nonce)
 
     def passage(self, task_id: str, index: int) -> str:
         """The cited span's text, for the "show the source passage" action (API 1.1)."""

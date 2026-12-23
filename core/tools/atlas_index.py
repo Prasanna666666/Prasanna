@@ -232,12 +232,12 @@ class Record:
     labels: list[str]
     width: int
     height: int
-    sharpness: float
+    sharpness: float | None  # None until a scan has measured the photo
     duplicate: bool
 
     @property
-    def soft(self) -> bool:  # low detail: soft or plain
-        return self.sharpness < SOFT_SHARPNESS
+    def soft(self) -> bool:  # low detail: soft or plain; an unmeasured photo is not counted as low detail
+        return self.sharpness is not None and self.sharpness < SOFT_SHARPNESS
 
 
 def build_records(folder: Path, photos: list[Photo]) -> list[Record]:
@@ -259,7 +259,7 @@ def build_records(folder: Path, photos: list[Photo]) -> list[Record]:
                 labels=list(labels.get(photo.digest, [])),
                 width=int(meta.get("width", 0)),
                 height=int(meta.get("height", 0)),
-                sharpness=float(meta.get("sharpness", 0.0)),
+                sharpness=float(meta["sharpness"]) if "sharpness" in meta else None,
                 duplicate=photo.file in dupes,
             )
         )

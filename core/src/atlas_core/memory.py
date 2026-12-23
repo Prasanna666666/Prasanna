@@ -564,9 +564,10 @@ class MemoryStore:
         """Overridden only by tests to force a failure between the insert and the removal."""
         return None
 
-    def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]:
+    def correct(self, memory_id: str, expected_version: int, text: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """The owner's correction: the prior value, provenance and confidence become a version in the history (never rewritten), and the corrected value is
-        current, owner-confirmed, with `owner_correction` provenance. A stale version is a conflict; the same text again is a conflict (nothing to correct)."""
+        current, owner-confirmed, with `owner_correction` provenance. A stale version is a conflict; the same text again is a conflict (nothing to correct).
+        `owner_active` is re-checked inside the transaction, immediately before COMMIT; a revoked owner rolls the correction back."""
         text = _clean(text)
         with self._lock:
             self._sweep()
@@ -585,14 +586,25 @@ class MemoryStore:
                     "UPDATE memories SET text=?, provenance=?, confidence='confirmed', version=?, updated_at=? WHERE memory_id=?",
                     (text, json.dumps({"kind": "owner_correction"}, sort_keys=True), row["version"] + 1, at, memory_id),
                 )
+                if not owner_active():  # revoked inside the transaction: the prior value stays and no history row is kept
+                    raise CoreError("forbidden")
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
             return self._visible_view(self._current(memory_id))
 
-    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]:
-        """Set (or, with None, clear) when the memory expires. It is not a correction: the value and version stay as they are."""
+    def set_expiry(
+        self,
+        memory_id: str,
+        expected_version: int,
+        expires_at: str | None,
+        *,
+        reviewed: dict[str, str | None] | None = None,
+        owner_active: Callable[[], bool] = lambda: True,
+    ) -> dict[str, Any]:
+        """Set (or, with None, clear) when the memory expires. It is not a correction: the value and version stay as they are.
+        `owner_active` is re-checked inside the transaction, immediately before COMMIT; a revoked owner leaves the expiry unchanged."""
         with self._lock:
             self._sweep()
             row = self._current(memory_id)
@@ -605,7 +617,16 @@ class MemoryStore:
                 if (None if old is None else _when(old)) != (None if preview is None else _when(preview)):
                     raise CoreError("conflict")
             expiry = self._expiry(expires_at)
-            self._conn.execute("UPDATE memories SET expires_at=?, updated_at=? WHERE memory_id=?", (expiry, self._clock().isoformat(), memory_id))
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute("UPDATE memories SET expires_at=?, updated_at=? WHERE memory_id=?", (expiry, self._clock().isoformat(), memory_id))
+                if not owner_active():  # revoked inside the transaction: nothing is committed
+                    raise CoreError("forbidden")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
             return self._visible_view(self._current(memory_id))
 
     def delete(self, memory_ids: Iterable[str], reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
@@ -621,16 +642,19 @@ class MemoryStore:
                 raise CoreError("timeout")  # the row is gone, but SQLite has not yet confirmed the local WAL copy is gone
             return {**receipt, "residual_copies": "none"}
 
-    def delete_at_version(self, memory_id: str, expected_version: int, reason: str = "owner_request") -> dict[str, Any]:
+    def delete_at_version(
+        self, memory_id: str, expected_version: int, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]:
         """Delete one memory only if it is still at expected_version, checked under the store lock. Every change to a memory's text bumps its
-        version, so a record corrected since the owner read it is a conflict and nothing is removed."""
+        version, so a record corrected since the owner read it is a conflict and nothing is removed.
+        `owner_active` is re-checked inside the removal transaction, immediately before COMMIT; a revoked owner removes nothing."""
         with self._lock:
             row = self._conn.execute("SELECT version FROM memories WHERE memory_id=?", (memory_id,)).fetchone()
             if row is None:
                 raise CoreError("not_found")
             if row["version"] != expected_version:
                 raise CoreError("conflict")
-            receipt = self._remove([memory_id], reason)
+            receipt = self._remove([memory_id], reason, owner_active=owner_active)
             self._compact_deleted_pages()
             if self._cleanup_pending:
                 raise CoreError("timeout")

@@ -323,7 +323,9 @@ class OccasionPort(Protocol):
 
 
 MEMORY_WRITES = frozenset({"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source"})
-TRANSACTION_CHECKED_WRITES = frozenset({"remember", "replace_commitment"})  # these re-check owner authority inside their own transaction, before COMMIT
+TRANSACTION_CHECKED_WRITES = frozenset(  # these re-check owner authority inside their own write, immediately before it takes effect (UC-024 R10)
+    {"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source", "save"}
+)
 DRAFT_WRITES = frozenset({"save", "delete"})
 
 
@@ -997,12 +999,19 @@ class TaskService:
         text = ""
         try:
             context = self._builder.build(token, question, [], d.clock(), purpose="plan")
-            text = self._step(task_id, lambda: self._model.plan(token, context, d.clock())).text
+            text = self._step(task_id, lambda: self._plan_call(token, context)).text
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no model, or the model failed: the plan is optional, so the reads still run with the owner's question
         plan = chat_plan.validate(text, token.permitted, question)
         d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason}}, d.clock())
         return plan.queries
+
+    def _plan_call(self, token: PermitToken, context: ModelContext) -> Any:
+        """The planning model call. A runtime failure is an unavailable model for the plan (ModelUnavailable is a step outcome; a RuntimeFailure would be read as a crash and retried)."""
+        try:
+            return self._model.plan(token, context, self._d.clock())
+        except RuntimeFailure:
+            raise ModelUnavailable("plan_runtime_failure") from None
 
     def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str, queries: Mapping[str, str] | None = None) -> Retrieved:
         d = self._d
@@ -1106,13 +1115,14 @@ class TaskService:
             answer = self._draft_step(task_id, token, context, mode, priority)
             added: list[dict[str, Any]] = []
             calls = 0
+            limits: dict[str, Any] = {"capped": set(), "excluded": 0}  # what the model's own searches hit (PRD-Q09) or left out (sensitive items)
             for _ in range(skill_calls.MAX_CALLS):
                 call = skill_calls.parse_model_text(answer.text)
                 if call is None:
                     if skill_calls.looks_like_call(answer.text):
                         answer = skill_calls.refused_answer(answer)  # asked for a skill that cannot run: never shown as the answer
                     break
-                found = self._run_skill(task_id, token, call, [*context.passages, *added])
+                found = self._run_skill(task_id, token, call, [*context.passages, *added], limits)
                 if found is None:
                     answer = skill_calls.refused_answer(answer)
                     break
@@ -1130,6 +1140,11 @@ class TaskService:
         if calls:
             payload["skill_passages"] = added  # passages the model asked for; verification checks citations against them too
             payload["skill_calls"] = calls  # a count only, never the query words
+        if limits["excluded"]:
+            payload["excluded_sensitive"] = int(d.store.checkpoint(task_id)[1].get("excluded_sensitive", 0)) + limits["excluded"]
+        if limits["capped"]:  # a source the model's search hit its limit on is partial in the coverage the answer is made under, never complete
+            covered = set(d.store.checkpoint(task_id)[1].get("coverage_types", [])) | limits["capped"]
+            payload["coverage"] = self._retrieval_coverage(token, tuple(sorted(covered)), tuple(sorted(limits["capped"])))
         if answer.identity is not None:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
@@ -1151,27 +1166,37 @@ class TaskService:
 
         return self._step(task_id, draft)
 
-    def _run_skill(self, task_id: str, token: PermitToken, call: skill_registry.Call, known: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    def _run_skill(
+        self, task_id: str, token: PermitToken, call: skill_registry.Call, known: list[dict[str, Any]], limits: dict[str, Any]
+    ) -> list[dict[str, Any]] | None:
         """Run one skill the model asked for. Returns the new passages it adds, or None when the call cannot run (refused, not wired).
         Only search-sources is wired; read-passage needs the task id, which the model is not given, so it is refused as not wired."""
-        handlers = {"search-sources": lambda args: self._skill_search(task_id, token, args["query"], known)}
+        handlers = {"search-sources": lambda args: self._skill_search(task_id, token, args["query"], known, limits)}
         try:
             return list(skill_registry.dispatch(call, handlers))
         except skill_registry.CallRefused:
             return None
 
-    def _skill_search(self, task_id: str, token: PermitToken, query: str, known: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """search-sources: the same gated read as the first search, under the same grants, for the words the model asked for. Passages already in the context are not repeated."""
+    def _skill_search(self, task_id: str, token: PermitToken, query: str, known: list[dict[str, Any]], limits: dict[str, Any]) -> list[dict[str, Any]]:
+        """search-sources: the same gated read as the first search, under the same grants, for the words the model asked for. Passages already in the context are not repeated.
+        What the read hit (its limit, sensitive items left out) and what was not added is recorded in `limits` for the draft."""
         d = self._d
         self._boundary(task_id)
-        fresh = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
+        read = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock)
+        limits["excluded"] += read.excluded_sensitive
+        limits["capped"].update(read.capped_types)
         seen = {(p["evidence"]["source_id"], p["evidence"]["span"]["start"], p["evidence"]["span"]["end"]) for p in known}
         out: list[dict[str, Any]] = []
-        for passage in fresh:
+        for passage in read.passages:
             key = (passage["evidence"]["source_id"], passage["evidence"]["span"]["start"], passage["evidence"]["span"]["end"])
-            if key not in seen and len(out) < skill_calls.MAX_NEW_PASSAGES:
+            if key in seen:
+                continue
+            if len(out) < skill_calls.MAX_NEW_PASSAGES:
                 seen.add(key)
                 out.append(passage)
+            else:
+                limits["capped"].update(read.searched_types)  # more passages existed than the model is given: not all of them were read into the answer
+                break
         return out
 
     def _verify(self, task_id: str, record: dict[str, Any], passages: list[dict[str, Any]], denied: list[dict[str, str]]) -> dict[str, Any]:

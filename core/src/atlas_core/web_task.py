@@ -121,7 +121,9 @@ def browser_executor(
             if not isinstance(name, str) or not isinstance(value, str):
                 raise ActionNotPerformed("bad_field")
             browser.fill(name, value)
-        final, text = browser.press(selector)
+        # The form as the page shows it after the fields are typed: the engine holds the click to this endpoint and these values (CON-04).
+        form_action, _method, _text, entries = browser.form(selector)
+        final, text = browser.press(selector, expect={"action": form_action, "body": entries})
         return {"done": True, "action": action, "host": urlsplit(final).hostname or "", "text": text[:200]}
 
     return run

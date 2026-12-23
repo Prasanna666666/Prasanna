@@ -28,7 +28,7 @@ def voice_page(speech: SpeechInput | None) -> bytes:
     else:
         body = (
             "<p>Choose a WAV recording of up to 20 MB. It is read on this computer; the audio is deleted after it is read.</p>"
-            "<input type='file' id='clip' accept='audio/wav,.wav'> <button type='button' id='send'>Read the recording</button>"
+            "<input type='file' id='clip' accept='audio/wav,.wav' aria-label='Recording to read (WAV file)'> <button type='button' id='send'>Read the recording</button>"
             "<div id='draft' aria-live='polite'></div>"
             "<script>(function(){var b=document.getElementById('send'),d=document.getElementById('draft');"
             "function esc(s){return String(s).replace(/[&<>\"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c];});}"

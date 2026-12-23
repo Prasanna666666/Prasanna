@@ -72,6 +72,8 @@ def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
         )
     if len(currency) != CURRENCY_LENGTH or not currency.isalpha() or budget == -1 or len(options) < MIN_OPTIONS:
         return None
+    if len({option["id"] for option in options}) != len(options):  # the Core refuses a repeated option id; the form is shown again instead
+        return None
     return {"currency": currency, "budget_minor": budget, "options": options}
 
 

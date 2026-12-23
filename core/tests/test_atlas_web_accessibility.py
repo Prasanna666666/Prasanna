@@ -23,7 +23,22 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 # Here the preinstalled browser; in CI the one `playwright install chromium` put in Playwright's default place.
 CHROMIUM = os.environ.get("ATLAS_TEST_CHROMIUM") or next((str(p) for p in (Path("/opt/pw-browsers/chromium"),) if p.exists()), None)
-PAGES = ["/", "/?q=boiler", "/home", "/photos", "/photos/index", "/health", "/finance", "/travel", "/mail", "/mail/drafts"]
+PAGES = [
+    "/",
+    "/?q=boiler",
+    "/home",
+    "/photos",
+    "/photos/index",
+    "/health",
+    "/finance",
+    "/travel",
+    "/mail",
+    "/mail/drafts",
+    "/apple",
+    "/mail/connect",
+    "/mail/gmail",
+    "/voice",
+]
 
 AUDIT = """
 () => {
@@ -62,6 +77,7 @@ def served(tmp_path_factory):
     (docs / "boiler-service.txt").write_text("The synthetic boiler service is booked for March.", encoding="utf-8")
     (docs / "boiler-warranty.txt").write_text("Synthetic warranty for the boiler.", encoding="utf-8")
     site = atlas_web.Site(docs, save_topics=False)
+    site.mail_connect = None  # the website without a Core link (main() sets the connection; a bare Site has none)
     atlas_web.Handler.site = site
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas_web.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -14,13 +14,13 @@ import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from kit.db import connect
 
-from .photo_folder import file_details, read_entries
+from .photo_folder import MAX_FILES, file_details, read_entries
 from .records import Record, RecordError
 
 FIND_LIMIT = 500  # most photos one search returns
@@ -106,7 +106,12 @@ class PhotoIndex:
             self._last_scan = now
             known = {i: (stat, version) for i, stat, version in self._conn.execute("SELECT id, stat, version FROM photos")}
             changed, present = [], set()
-            for entry in read_entries(self._folder):
+            entries = read_entries(self._folder)
+            truncated = len(entries) >= MAX_FILES  # the folder was cut at the read bound: photos beyond it were not seen, so none is removed
+            for entry in entries:
+                if yield_to is not None and yield_to():  # a foreground request (or memory pressure) wins: nothing is written, the scan is asked again later
+                    self._scan_requested = True
+                    return {}
                 record = entry.record
                 kind, taken = record.fields["kind"], record.fields["taken"]
                 version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
@@ -128,9 +133,10 @@ class PhotoIndex:
                 )
             if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
                 return {}
-            gone = [(i,) for i in known if i not in present]
+            gone = [] if truncated else [(i,) for i in known if i not in present]
             if not changed and not gone:
-                self._set_meta("scan_state", "done")
+                self._set_meta("scan_state", "truncated" if truncated else "done")
+                self._set_meta("paused", "")
                 return {"indexed": 0, "removed": 0}
             self._conn.execute("BEGIN")
             try:
@@ -140,7 +146,8 @@ class PhotoIndex:
                     changed,
                 )
                 self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
-                self._set_meta("scan_state", "done")
+                self._set_meta("scan_state", "truncated" if truncated else "done")
+                self._set_meta("paused", "")  # a finished scan is no longer paused: the pause reason is cleared, not shown after a resumed scan
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")
@@ -264,6 +271,8 @@ class PhotoIndex:
                 found.append(Record(source_id, self.source_type, when, (details.get("file_name") or kind)[:120], fields))
             except RecordError:
                 continue  # a row that does not fit the photo record is left out, never shown half-formed
+        # newest first, so a snapshot cut at its input limit keeps the newest photos, not whichever rows the table returned first
+        found.sort(key=lambda record: (_moment(record.fields["taken"]), record.record_id), reverse=True)
         return found
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
@@ -323,6 +332,15 @@ def _taken_at(capture: str | None, file_time: str) -> str:
         except ValueError:
             pass
     return file_time
+
+
+def _moment(stamp: str) -> datetime:
+    """A stored time as an aware moment for ordering; a value that does not parse sorts oldest."""
+    try:
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def _has_zone(stamp: str) -> bool:

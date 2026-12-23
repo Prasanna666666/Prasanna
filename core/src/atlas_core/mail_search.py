@@ -159,7 +159,7 @@ def extract(raw: bytes) -> list[Attachment]:
         except MailSearchError as error:
             result.append(Attachment(name, "not_searched", error.code))
             continue
-        except (UnicodeDecodeError, zipfile.BadZipFile, KeyError, ValueError, ElementTree.ParseError):
+        except (UnicodeDecodeError, LookupError, zipfile.BadZipFile, KeyError, ValueError, ElementTree.ParseError):  # LookupError: an unknown charset
             result.append(Attachment(name, "not_searched", "unreadable"))
             continue
         if len(lines) > MAX_LINES_PER_ATTACHMENT:
@@ -258,6 +258,15 @@ def _day(stamp: str) -> str:
     return stamp[:10]
 
 
+def _has_attachment(raw: bytes) -> bool:
+    """True when the message has an attachment part. A body-only message is not an attachment, whatever its raw bytes are; bytes that do not parse are kept."""
+    try:
+        message = email.message_from_bytes(raw, policy=email.policy.default)
+    except Exception:  # noqa: BLE001  (a message that cannot be parsed is not dropped by the filter)
+        return True
+    return any(not part.is_multipart() and (part.get_filename() or part.get_content_disposition() == "attachment") for part in message.walk())
+
+
 def _passes(message: dict[str, Any], filters: Filters) -> bool:
     day = _day(str(message.get("date") or ""))
     if filters.since and day < filters.since:
@@ -266,7 +275,8 @@ def _passes(message: dict[str, Any], filters: Filters) -> bool:
         return False
     if filters.sender and filters.sender.lower() not in str(message.get("sender") or "").lower():
         return False
-    return not (filters.with_attachments and not message.get("raw"))
+    raw = message.get("raw")
+    return not (filters.with_attachments and not (raw and _has_attachment(raw)))
 
 
 def run(

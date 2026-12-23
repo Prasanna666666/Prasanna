@@ -53,19 +53,26 @@ class Browser(Protocol):
         """Type into one field of the current page. Nothing is sent by filling."""
         ...
 
-    def press(self, selector: str) -> tuple[str, str]:
-        """Press one control on the current page (this can send, so it only runs as an approved action)."""
+    def press(self, selector: str, expect: dict[str, Any] | None = None) -> tuple[str, str]:
+        """Press one control on the current page (this can send, so it only runs as an approved action). `expect` is the endpoint and the
+        exact form values the approval bound; the engine refuses any other request the press makes (CON-04)."""
         ...
 
-    def form(self, selector: str) -> tuple[str, str, str]:
-        """Read only, no navigation: the action URL and method of the form that holds the control, and the page's visible text
-        (the terms shown). An approved press is bound to these and revalidated against them right before it is submitted."""
+    def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
+        """Read only, no navigation: the action URL and method of the form that holds the control, the page's visible text
+        (the terms shown), and the form's values as the browser would send them. An approved press is bound to these and revalidated
+        against them right before it is submitted."""
         ...
 
 
-def _form_terms(action: str, method: str, text: str) -> dict[str, str]:
-    """What an approval binds for a press: where the form posts, how, and a digest of the terms the owner was shown."""
-    return {"action": action, "method": method.upper(), "terms": hashlib.sha256(text.encode()).hexdigest()}
+def _form_terms(action: str, method: str, text: str, entries: list[list[str]]) -> dict[str, Any]:
+    """What an approval binds for a press: where the form posts, how, a digest of the terms the owner was shown, and the values it sends."""
+    return {
+        "action": action,
+        "method": method.upper(),
+        "terms": hashlib.sha256(text.encode()).hexdigest(),
+        "entries": [[str(k), str(v)] for k, v in entries],
+    }
 
 
 @dataclass(frozen=True)
@@ -252,7 +259,7 @@ def _act_step(
         if read_form is None:  # a browser that cannot show the form it would submit is not allowed to submit
             return WorkflowResult("failed", "page_not_verifiable", result.pages, result.outcomes, result.suggestions_refused), None
         try:
-            action, method, text = read_form(first)
+            action, method, text, entries = read_form(first)
         except BrowserBlocked as blocked:  # a missing control is refused with its code, and nothing is sent
             return WorkflowResult("failed", blocked.code, result.pages, result.outcomes, result.suggestions_refused), None
         name = "browser.press"
@@ -260,7 +267,7 @@ def _act_step(
             "host": session.host,
             "selector": first,
             "fields": _payload_fields(session.fields),
-            "form": _form_terms(action, method, text),
+            "form": _form_terms(action, method, text, entries),
         }
     else:
         name, payload = "browser.sign_in", {"host": session.host, "account": first}
@@ -308,11 +315,13 @@ def register_browser_actions(gateway: ActionGateway, session: BrowserSession) ->
     def press(payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("host") != session.host or payload.get("fields") != _payload_fields(session.fields):
             raise ValueError("the page or its values changed after approval")
-        # Revalidate the form right before the click: its action, method and terms must still be the ones the owner approved.
-        action, method, text = session.browser.form(payload["selector"])
-        if payload.get("form") != _form_terms(action, method, text):
+        # Revalidate the form right before the click: its action, method, terms and values must still be the ones the owner approved.
+        action, method, text, entries = session.browser.form(payload["selector"])
+        approved = payload.get("form") or {}
+        if approved != _form_terms(action, method, text, entries):
             raise ValueError("the form changed after approval")
-        url, text = session.browser.press(payload["selector"])
+        # The engine also holds the click to this endpoint and these values, so a change made during the click is refused too (CON-04).
+        url, text = session.browser.press(payload["selector"], expect={"action": approved["action"], "body": approved["entries"]})
         return {"done": True, "host": urlsplit(url).hostname or "", "text": text[:200]}
 
     def sign_in(payload: dict[str, Any]) -> dict[str, Any]:
@@ -324,7 +333,10 @@ def register_browser_actions(gateway: ActionGateway, session: BrowserSession) ->
         user, password = creds
         session.browser.fill(session.login_fields["username"], user)
         session.browser.fill(session.login_fields["password"], password)
-        url, text = session.browser.press(session.login_fields["submit"])
+        # Sign-in is approved for the host and account only, so the endpoint is the login form's own, read now; the values are never
+        # recorded or compared (they include the password). The engine still holds the click to that endpoint: nothing else is sent.
+        action, _method, _text, _entries = session.browser.form(session.login_fields["password"])
+        url, text = session.browser.press(session.login_fields["submit"], expect={"action": action, "body": None})
         return {"done": True, "host": urlsplit(url).hostname or "", "text": text[:200]}
 
     gateway.register(ActionSpec("browser.press", frozenset({"external_send"}), press))
@@ -375,9 +387,9 @@ class FakeBrowser:
     def fill(self, selector: str, value: str) -> None:
         self.typed[selector] = value
 
-    def press(self, selector: str) -> tuple[str, str]:
+    def press(self, selector: str, expect: dict[str, Any] | None = None) -> tuple[str, str]:
         self.sent.append({"url": self.current, "selector": selector, "fields": dict(self.typed)})
         return self.current, "Thank you"
 
-    def form(self, selector: str) -> tuple[str, str, str]:
-        return self.current, "POST", self.pages.get(self.current, "")
+    def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
+        return self.current, "POST", self.pages.get(self.current, ""), [[k, v] for k, v in self.typed.items()]

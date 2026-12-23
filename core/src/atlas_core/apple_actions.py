@@ -2,7 +2,7 @@
 
 Actions (all `local_reversible`, so they never prompt: PRD 4.4 lists creating or editing notes and the owner's own reminders as not
 approval-bound, and each one has an undo):
-  apple_reminders.create   {"title", "list"?, "due"?, "notes"?}  -> creates a reminder; undo deletes it
+  apple_reminders.create   {"title", "list"?, "notes"?}            -> creates a reminder; undo deletes it (a due date is refused until the driver can store one)
   apple_reminders.complete {"id", "done"}                           -> marks a reminder done or not; undo restores the previous state
   apple_notes.create       {"title", "body", "folder"?}            -> creates a note; undo deletes it
   apple_notes.append       {"id", "text"}                          -> adds text to the end of a note; undo restores the previous body
@@ -146,6 +146,8 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
     real: AppleDriver = driver or MacDriver()
 
     def reminders_create(payload: dict[str, Any]) -> dict[str, Any]:
+        if "due" in payload:  # the driver cannot store a due date yet: refused, never reported as done without one
+            raise ActionNotPerformed("bad_argument")
         title = _text(payload, "title", MAX_TITLE_CHARS)
         list_name = _text(payload, "list", MAX_LIST_CHARS, required=False) or "Reminders"
         notes = _text(payload, "notes", MAX_BODY_CHARS, required=False)
@@ -183,11 +185,14 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
         item_id = _text(payload, "id", MAX_TITLE_CHARS)
         extra = _text(payload, "text", MAX_BODY_CHARS)
         prior = real.note_body(item_id)
-        real.note_set_body(item_id, prior + "\n" + extra if prior else extra)
-        return {"done": True, "id": item_id, "prior_body": prior}
+        written = prior + "\n" + extra if prior else extra
+        real.note_set_body(item_id, written)
+        return {"done": True, "id": item_id, "prior_body": prior, "written_body": written}
 
     def notes_append_undo(payload: dict[str, Any], result: dict[str, Any]) -> None:
         del payload
+        if real.note_body(str(result["id"])) != str(result["written_body"]):  # the owner edited the note since: restoring would erase that edit
+            raise ActionNotPerformed("changed_since")
         real.note_set_body(str(result["id"]), str(result["prior_body"]))
 
     for name, run, undo in (
@@ -196,7 +201,8 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
         ("apple_notes.create", notes_create, notes_undo),
         ("apple_notes.append", notes_append, notes_append_undo),
     ):
-        gateway.register(ActionSpec(name, frozenset({"local_reversible"}), run, undo=undo))
+        # outside_store: the effect is in Apple's own stores, not Atlas's, so the gateway keeps the durable uncertainty fence for it
+        gateway.register(ActionSpec(name, frozenset({"local_reversible"}), run, undo=undo, outside_store=True))
 
 
 __all__ = ["AppleDriver", "MacDriver", "register_apple_actions"]

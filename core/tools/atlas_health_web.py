@@ -26,6 +26,11 @@ def _text(value: object) -> str:
     return escape(str(value), quote=True)
 
 
+def _from(latest: dict[str, Any]) -> str:
+    """The source the reading came from (for example an exported CSV), when the Core names one."""
+    return f", from {_text(latest['source'])}" if latest.get("source") else ""
+
+
 def _measure_row(item: dict[str, Any]) -> str:
     latest = item["latest"]
     rounded = " (rounded)" if item.get("average_is_rounded") else ""
@@ -33,7 +38,7 @@ def _measure_row(item: dict[str, Any]) -> str:
     return (
         "<tr>"
         f"<td>{_text(item['measure'])}</td><td>{_text(item['unit'])}</td><td>{_text(item['count'])}</td>"
-        f"<td>{_text(latest['date'])}: {_text(latest['value'])} ({_text(latest['basis'])})</td>"
+        f"<td>{_text(latest['date'])}: {_text(latest['value'])} ({_text(latest['basis'])}{_from(latest)})</td>"
         f"<td>{_text(item['minimum'])}</td><td>{_text(item['maximum'])}</td><td>{_text(item['average'])}{rounded}</td>"
         f"<td>{bases}</td></tr>"
     )
@@ -46,7 +51,7 @@ def health_page(summary: dict[str, Any] | None) -> bytes:
         state = _STATES.get(summary.get("state", ""), "Unknown")
         rows = "".join(_measure_row(item) for item in summary.get("measures", []))
         table = (
-            "<table><thead><tr><th>Measure</th><th>Unit</th><th>Count</th><th>Latest</th><th>Min</th><th>Max</th><th>Average</th><th>Sources</th></tr></thead>"
+            "<table><thead><tr><th>Measure</th><th>Unit</th><th>Count</th><th>Latest</th><th>Min</th><th>Max</th><th>Average</th><th>Basis</th></tr></thead>"
             f"<tbody>{rows}</tbody></table>"
             if rows
             else ""

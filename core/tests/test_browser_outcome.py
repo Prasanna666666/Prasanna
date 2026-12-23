@@ -21,7 +21,7 @@ def world(press_page_text: str):
     session = BrowserSession(browser)
     register_browser_actions(gateway, session)
 
-    def press(selector: str) -> tuple[str, str]:
+    def press(selector: str, expect: dict | None = None) -> tuple[str, str]:
         browser.sent.append({"url": browser.current, "selector": selector, "fields": dict(browser.typed)})
         return browser.current, press_page_text
 

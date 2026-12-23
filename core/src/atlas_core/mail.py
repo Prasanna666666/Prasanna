@@ -460,7 +460,7 @@ class MailIndex(IndexStore):
         self._set_meta("scan_state", "done")
 
     def _note_malformed(self, ordinal: int, gen: int) -> None:
-        placeholder = f"malformed-listing-{ordinal}"
+        placeholder = f"malformed:listing:{ordinal}"  # ":" is not in a valid message identity (_ID), so no provider message can carry this id
         self._conn.execute(
             "INSERT OR REPLACE INTO msgs (message_id, source_id, status, reason, version, sort_ts, seen_gen) VALUES (?,?,?,?,?,?,?)",
             (placeholder, source_id_for(placeholder), "failed", "malformed_message", None, None, gen),

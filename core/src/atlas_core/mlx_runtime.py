@@ -75,7 +75,8 @@ PLAN_INSTRUCTIONS = (
 
 def build_prompt(context: ModelContext) -> str:
     if getattr(context, "purpose", "answer") == "plan":
-        return f"{PLAN_INSTRUCTIONS}\n\nQUESTION: {' '.join(context.question.split())}\n\nJSON:"
+        names = ", ".join(getattr(context, "sources", ())) or "none"  # the planner can only name sources the owner allows
+        return f"{PLAN_INSTRUCTIONS}\n\nSources the owner allows: {names}\n\nQUESTION: {' '.join(context.question.split())}\n\nJSON:"
     passages = "\n".join(_fenced(i, p) for i, p in enumerate(context.passages, 1))
     question = " ".join(context.question.split())  # the owner's own words, on one line
     rules = "\n".join(f"ANSWERING RULE: {line}" for line in _answering_rules().splitlines() if line.strip())  # Atlas's own lines, each marked

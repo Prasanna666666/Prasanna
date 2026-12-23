@@ -27,6 +27,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .actions import ActionGateway, ActionSpec
+from .errors import CoreError
 
 MAGIC = b"ATDR1"
 NONCE_BYTES = 12
@@ -73,7 +74,9 @@ class DraftStore:
     def _aad(self, draft_id: str) -> bytes:
         return hashlib.sha256(draft_id.encode()).digest()
 
-    def save(self, draft_id: str, message: dict[str, Any]) -> None:
+    def save(self, draft_id: str, message: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> None:
+        """Write the sealed draft. `owner_active` is re-checked just before the draft file is replaced (the commit point); a revoked owner
+        leaves the draft file and the manifest unchanged. The manifest is written only after the draft file, so it never lists a missing draft."""
         if not re.fullmatch(r"[a-z0-9-]{1,64}", draft_id):
             raise ComposeError("bad_draft_id")
         check_message(message["to"], message["subject"], message["body"])
@@ -82,18 +85,20 @@ class DraftStore:
         nonce = secrets.token_bytes(NONCE_BYTES)
         sealed = AESGCM(self._key).encrypt(nonce, json.dumps(message).encode(), self._aad(draft_id))
         known = self.ids()
-        if draft_id not in known:
-            self._write_ids([*known, draft_id])
         fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".draft-", suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(MAGIC + nonce + sealed)
             os.chmod(tmp, 0o600)
+            if not owner_active():  # revoked before the commit point: nothing is replaced
+                raise CoreError("forbidden")
             os.replace(tmp, self._path(draft_id))
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
             raise
+        if draft_id not in known:
+            self._write_ids([*known, draft_id])
 
     def load(self, draft_id: str) -> dict[str, Any] | None:
         path = self._path(draft_id)
@@ -142,7 +147,9 @@ class DraftStore:
                 os.unlink(tmp)
             raise
 
-    def delete(self, draft_id: str) -> bool:
+    def delete(self, draft_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> bool:
+        if not owner_active():  # revoked before the commit point: the draft file and the manifest stay
+            raise CoreError("forbidden")
         try:
             self._path(draft_id).unlink()
         except FileNotFoundError:

@@ -20,7 +20,9 @@ MAX_AUDIO_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 2000
 UNCERTAIN_BELOW = 0.7
 GUESS_BELOW = 0.5  # UC-013: an uncertain segment matters if it is this unsure, or holds a number, date or amount
-_MATTERS = re.compile(r"[0-9€£$₹¥%]")
+_DAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+_MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december"
+_MATTERS = re.compile(r"[0-9€£$₹¥%]|\b(?:" + _DAYS + "|" + _MONTHS + r")\b", re.IGNORECASE)  # numbers, amounts, and the days and months a date turns on
 MAX_DRAFTS = 20
 
 

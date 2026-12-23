@@ -22,10 +22,10 @@ class SwitchingBrowser(FakeBrowser):
         self.forms = list(forms)
         self.reads = 0
 
-    def form(self, selector: str) -> tuple[str, str, str]:
+    def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
         self.reads += 1
         current = self.forms[min(self.reads, len(self.forms)) - 1]
-        return current["action"], current["method"], current["text"]
+        return current["action"], current["method"], current["text"], [["amount", current["text"][-1:]]]
 
 
 def world(forms: list[dict[str, str]]):

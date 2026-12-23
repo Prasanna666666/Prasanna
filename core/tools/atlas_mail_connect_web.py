@@ -19,10 +19,11 @@ STATES = {
 
 
 def connect_page(connect: object, notice: str = "") -> bytes:
-    status = connect.status(OWNER, "gmail", owner_current=lambda: True)  # type: ignore[attr-defined]
+    status = "unavailable" if connect is None else connect.status(OWNER, "gmail", owner_current=lambda: True)  # type: ignore[attr-defined]  # no Core link: the page says so, never a server error
     form = (
         "<form method='post' action='/mail/connect'>"
-        "<label>Google client ID <input name='client_id' required size='60' maxlength='200' "
+        "<label style='display:block'>Google client ID <input name='client_id' required size='60' maxlength='200' "
+        "style='width:100%;max-width:60ch;box-sizing:border-box' "
         "autocomplete='off' spellcheck='false' placeholder='123456789-abc.apps.googleusercontent.com'></label> "
         "<button type='submit'>Connect Gmail</button></form>"
     )
@@ -40,6 +41,8 @@ def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
     client_id = form.get("client_id", "").strip()[:MAX_CLIENT_ID]
     if not client_id:
         return "", "Type your Google client ID."
+    if connect is None:
+        return "", REFUSED
     try:
         url = connect.begin(OWNER, "gmail", client_id, owner_current=lambda: True)  # type: ignore[attr-defined]
     except OSError:

@@ -24,6 +24,8 @@ Undo = Callable[[str], dict[str, Any] | None]
 MAX_TITLE = 200  # the gateway's limits (apple_actions.py); longer text is refused there, never cut here
 MAX_TEXT = 20_000
 SHOWN = 50  # open reminders and notes listed on the page
+# the note form: MAX_TEXT characters (at most 4 bytes each, 12 once percent-encoded) plus the other fields; the website's default form limit is 4,096
+MAX_FORM_BYTES = 256 * 1024
 MAX_FILE = 2_000_000  # an export file larger than this is not read by the page
 NOT_CONNECTED = empty_state(
     "Reminders and Notes are not connected",
@@ -44,8 +46,8 @@ def _form(target: str, legend: str, fields: str, button: str) -> str:
 
 
 def _notice(result: dict[str, Any] | None, done: str) -> str:
-    if result is None:
-        return "<p role='status'>The Core did not answer. Nothing was changed.</p>"
+    if result is None:  # no reply: the action may still have run, so the page must not say that nothing was changed
+        return "<p role='status'>The Core did not answer. The change may or may not have been made; check the list before you try again.</p>"
     if result.get("status") == "done":
         undo = (
             f"<form method='post' action='/apple/undo'><input type='hidden' name='action_id' value='{_text(result.get('action_id', ''))}'>"
@@ -86,7 +88,7 @@ def open_reminders(docs: Path | None) -> list[dict[str, str]]:
         elif ":" in line:
             key, _, value = line.partition(":")
             item[key.split(";")[0]] = value
-    return found[:SHOWN]
+    return found[: SHOWN + 1]  # one more than shown, so the page can say that there are more
 
 
 def synced_notes(docs: Path | None) -> list[dict[str, str]]:
@@ -102,7 +104,7 @@ def synced_notes(docs: Path | None) -> list[dict[str, str]]:
         note_id = lines[-1].removeprefix(NOTE_ID_PREFIX) if lines and lines[-1].startswith(NOTE_ID_PREFIX) else ""
         if ITEM_ID.fullmatch(note_id):
             found.append({"id": note_id, "title": lines[0]})
-    return found[:SHOWN]
+    return found[: SHOWN + 1]
 
 
 def _reminder_row(item: dict[str, str]) -> str:
@@ -136,9 +138,12 @@ def apple_page(connected: bool, notice: str = "", docs: Path | None = None) -> b
             f"<label>Title <input name='title' required maxlength='{MAX_TITLE}'></label><label>Text <textarea name='body'></textarea></label>",
             "Add note",
         )
-        reminders = "".join(_reminder_row(item) for item in open_reminders(docs))
-        notes = "".join(_note_row(item) for item in synced_notes(docs))
+        reminder_items, note_items = open_reminders(docs), synced_notes(docs)
+        reminders = "".join(_reminder_row(item) for item in reminder_items[:SHOWN])
+        notes = "".join(_note_row(item) for item in note_items[:SHOWN])
         listed = (f"<h2>Open reminders</h2><ul>{reminders}</ul>" if reminders else "") + (f"<h2>Notes</h2><ul>{notes}</ul>" if notes else "")
+        if len(reminder_items) > SHOWN or len(note_items) > SHOWN:
+            listed += f"<p>Only the first {SHOWN} reminders and {SHOWN} notes from the last sync are listed here.</p>"
         body = f"{notice}<p>Each one can be undone. Nothing is deleted from here. The lists are from the last sync of your Mac.</p>{reminder}{note}{listed}"
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

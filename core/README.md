@@ -2,14 +2,14 @@
 
 Atlas Core is the owner-controlled local service behind the single Atlas application. It is a modular Python Core with a versioned signed API, Unix-socket transport for the local macOS client, SQLite/SQLCipher stores, source designation and policy gates, durable tasks/evidence, local model runtime adapters and bounded integration services.
 
-This README describes the current repository layout; it is not an acceptance statement. Product intent is in ../docs/genesis/PRD.md and ../docs/genesis/TARGET_ARCHITECTURE.md. Current implementation/acceptance status is in docs/STAGE3_ACCEPTANCE.md, docs/STAGES_4_TO_8.md, docs/UI_IMPLEMENTATION_MAP.md and ../docs/genesis/IMPLEMENTATION_CONFORMANCE.md.
+This README describes the current repository layout; it is not an acceptance statement. Product intent is in ../docs/genesis/PRD.md and ../docs/genesis/TARGET_ARCHITECTURE.md. Current requirement status is in ../docs/REQUIREMENTS.md; the restart point is ../docs/genesis/HANDOVER.md.
 
 ## Main implementation areas
 
 - contracts/: frozen API 1.0 plus additive API 1.1 JSON Schema and OpenAPI contracts.
 - src/atlas_core/: Core composition, API/transport, identity/enrolment, policy/designation/access, task pipeline, evidence/coverage, document and Mail indexing, Finance/Health record domains, deterministic calculations, actions/approvals/audit, connectors, devices/sync/relay, browser research boundary, local model runtime, backup/restore and signed updater.
 - client/: Python reference client and user-facing status catalogue.
-- tests/: unit, integration, fault-injection, privacy, boundary and platform-provider tests. Hosted macOS jobs exercise real Keychain/sandbox/MLX/Swift integration with synthetic data; owner-Mac/TCC/real-Mail/model/network validation remains separate.
+- tests/: unit, integration, fault-injection, privacy, boundary and platform-provider tests. CI (.github/workflows/ci.yml) runs on Ubuntu with synthetic data only; owner-Mac, real Keychain, real Mail, model and network validation are not covered by CI.
 - docs/: technical contracts, provider/runtime evidence, acceptance records, developer reports and historical package snapshots.
 - bench/ and evals/: synthetic overhead/ingestion measurements and proposed evaluation thresholds. These are not target-Mac model performance results.
 

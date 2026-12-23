@@ -834,7 +834,7 @@ def test_a_listing_entry_with_a_malformed_identity_becomes_a_safe_failed_row_and
     assert (
         "WEIRD-IDENTITY-SENTINEL" not in stored and "bytes-id" not in stored and "a-list" not in stored and "bad id" not in stored
     )  # the raw value is never an identity
-    assert {r[0] for r in index._conn.execute("SELECT message_id FROM msgs WHERE status='failed'")} == {"malformed-listing-0"}
+    assert {r[0] for r in index._conn.execute("SELECT message_id FROM msgs WHERE status='failed'")} == {"malformed:listing:0"}
     assert next(iter(index.search(MAIL, "invoice")))["evidence"]["source_id"] == source_id_for(INVOICE["message_id"])
 
 

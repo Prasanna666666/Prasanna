@@ -77,28 +77,31 @@ def _docx_units(path: Path) -> list[tuple[int, str, str]] | None:
     return units or None
 
 
-def _pdf_units(path: Path) -> list[tuple[int, str, str]] | None:
+def _pdf_units(path: Path) -> tuple[list[tuple[int, str, str]], bool] | None:
+    """(units, complete): complete is False when some page has no text layer (an image-only page), so it was not searched."""
     try:
         pages = _pdf_pages(path)
     except Exception:  # noqa: BLE001  (an unreadable PDF is reported, never guessed)
         return None
     if not any(p.strip() for p in pages):
         return None  # no text layer: a scan is not searched
-    return [(n, line, "page") for n, page in enumerate(pages, start=1) for line in page.splitlines()]
+    units = [(n, line, "page") for n, page in enumerate(pages, start=1) for line in page.splitlines()]
+    return units, all(p.strip() for p in pages)
 
 
-def _text_units(path: Path) -> list[tuple[int, str, str]] | None:
-    """(number, line, kind) for every line of a readable file, or None if it cannot be read as text."""
+def _text_units(path: Path) -> tuple[list[tuple[int, str, str]], bool] | None:
+    """((number, line, kind) for every line of a readable file, complete), or None if it cannot be read. Only a PDF can be incomplete."""
     suffix = path.suffix.lower()
     if suffix == ".docx":
-        return _docx_units(path)
+        units = _docx_units(path)
+        return None if units is None else (units, True)
     if suffix == ".pdf":
         return _pdf_units(path)
     try:
         text = path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError:
+    except (UnicodeDecodeError, OSError):  # a file the owner's account cannot read is reported as unreadable, the search goes on
         return None
-    return [(n, line, "line") for n, line in enumerate(text.splitlines(), start=1)]
+    return [(n, line, "line") for n, line in enumerate(text.splitlines(), start=1)], True
 
 
 def search(folder: Path, query: str) -> Result:
@@ -114,13 +117,21 @@ def search(folder: Path, query: str) -> Result:
     result = Result("no_results")
     for path in _files(folder):
         rel = path.relative_to(folder).as_posix()
-        if path.stat().st_size > MAX_FILE_BYTES:
-            result.skipped.append(rel)
-            continue
-        units = _text_units(path)
-        if units is None:
+        try:
+            too_large = path.stat().st_size > MAX_FILE_BYTES
+        except OSError:
             result.unreadable.append(rel)
             continue
+        if too_large:
+            result.skipped.append(rel)
+            continue
+        read = _text_units(path)
+        if read is None:
+            result.unreadable.append(rel)
+            continue
+        units, complete = read
+        if not complete:  # some pages have no text layer: the file is searched as far as it can be, and the search says so
+            result.unreadable.append(rel)
         for number, line, kind in units:
             if test(line):
                 result.hits.append(Hit(rel, number, line, kind))

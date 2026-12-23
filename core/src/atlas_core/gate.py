@@ -139,6 +139,7 @@ class ModelContext:
     _revalidate: Callable[[], None] | None = field(repr=False, default=None)
     _lease: Callable[[], None] | None = field(repr=False, default=None)
     purpose: str = "answer"  # "answer" writes the cited answer; "plan" proposes lookups and sees no passages
+    sources: tuple[str, ...] = ()  # plan only: the source names the owner allows, so the planner can name them
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:
@@ -232,7 +233,8 @@ class ContextBuilder:
                 continue  # dropped, and said so: truncated is carried to the answer's limitations
             kept.append(passage)
             used += len(passage["text"])
-        return ModelContext(question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT, purpose=purpose)
+        names = tuple(sorted(token.permitted)) if purpose == "plan" else ()
+        return ModelContext(question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT, purpose=purpose, sources=names)
 
 
 class GatedModel:

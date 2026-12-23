@@ -42,7 +42,7 @@ class FakeRoute:
         self.fetched: list[str] = []
         self.aborted = False
 
-    def fetch(self, url: str, max_redirects: int) -> FakeResponse:
+    def fetch(self, url: str, max_redirects: int, method: str | None = None, post_data: bytes | None = None) -> FakeResponse:
         self.fetched.append(url)
         return FakeResponse()
 

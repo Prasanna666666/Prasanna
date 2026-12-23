@@ -214,39 +214,55 @@ def _owned(target: Path) -> set[str]:
         return set()
 
 
+class _Revoked(Exception):
+    """The owner's documents grant was withdrawn part-way through an export."""
+
+
 def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True) -> dict[str, object]:
     """Write what the backends can read into root/Apple. A backend that is unavailable leaves its files as they were and is reported by
     reason; a file that is written is written in full, through a temporary file, so the index never sees half of one. Files the owner
-    created are never replaced or removed: only paths recorded in the Atlas manifest are touched."""
-    if not permitted():  # the Core's grant for the documents source, checked before any Apple data is read
-        return {"reminders": "not_permitted", "notes": "not_permitted"}
-    target = root / SUBFOLDER
-    if target.is_symlink() or (target / NOTES_FOLDER).is_symlink():  # never write through a link the owner did not create
-        return {"reminders": "unsafe_folder", "notes": "unsafe_folder"}
-    target.mkdir(parents=True, exist_ok=True)
-    owned = _owned(target)
+    created are never replaced or removed: only paths recorded in the Atlas manifest are touched. The grant is checked before every
+    read, write and removal, so a withdrawal part-way through stops the export."""
+
+    def gate() -> None:
+        if not permitted():  # the Core's grant for the documents source
+            raise _Revoked()
+
     report: dict[str, object] = {}
     try:
-        items = reminders.reminders()
-        if (target / REMINDERS_FILE).exists() and REMINDERS_FILE not in owned:
-            report["reminders"] = "existing_file_not_owned"
-        else:
-            _write(target / REMINDERS_FILE, reminders_ics(items))
-            owned.add(REMINDERS_FILE)
-            report["reminders"] = len(items)
-    except BackendUnavailable as unavailable:
-        report["reminders"] = unavailable.reason
-    try:
-        report["notes"] = _export_notes(target, notes, owned)
-    except BackendUnavailable as unavailable:
-        report["notes"] = unavailable.reason
-    _write(target / MANIFEST, json.dumps({"files": sorted(owned)}).encode("utf-8"))
+        gate()  # checked before any Apple data is read
+        target = root / SUBFOLDER
+        if target.is_symlink() or (target / NOTES_FOLDER).is_symlink():  # never write through a link the owner did not create
+            return {"reminders": "unsafe_folder", "notes": "unsafe_folder"}
+        target.mkdir(parents=True, exist_ok=True)
+        owned = _owned(target)
+        try:
+            gate()
+            items = reminders.reminders()
+            if (target / REMINDERS_FILE).exists() and REMINDERS_FILE not in owned:
+                report["reminders"] = "existing_file_not_owned"
+            else:
+                gate()
+                _write(target / REMINDERS_FILE, reminders_ics(items))
+                owned.add(REMINDERS_FILE)
+                report["reminders"] = len(items)
+        except BackendUnavailable as unavailable:
+            report["reminders"] = unavailable.reason
+        try:
+            report["notes"] = _export_notes(target, notes, owned, gate)
+        except BackendUnavailable as unavailable:
+            report["notes"] = unavailable.reason
+        gate()
+        _write(target / MANIFEST, json.dumps({"files": sorted(owned)}).encode("utf-8"))
+    except _Revoked:
+        return {**report, **{key: "not_permitted" for key in ("reminders", "notes") if key not in report}}
     return report
 
 
-def _export_notes(target: Path, notes: NotesBackend, owned: set[str]) -> int:
+def _export_notes(target: Path, notes: NotesBackend, owned: set[str], gate: Callable[[], None] = lambda: None) -> int:
     """Write the notes into target/notes and remove the Atlas-written notes the owner deleted. Raises BackendUnavailable on a refusal,
     leaving the previous export in place."""
+    gate()
     notes_list = notes.notes()
     folder = target / NOTES_FOLDER
     folder.mkdir(exist_ok=True)
@@ -259,12 +275,14 @@ def _export_notes(target: Path, notes: NotesBackend, owned: set[str]) -> int:
     if any((folder / name).exists() and f"{NOTES_FOLDER}/{name}" not in owned for name in wanted):
         raise BackendUnavailable("existing_file_not_owned")
     for name, data in wanted.items():
+        gate()
         _write(folder / name, data)
         owned.add(f"{NOTES_FOLDER}/{name}")
     for rel in sorted(owned):  # a note the owner deleted is removed from the index too; only Atlas-written files are removed
         if rel.startswith(NOTES_FOLDER + "/") and rel.split("/", 1)[1] not in wanted:
             stale = target / rel
             if stale.is_file() and not stale.is_symlink():
+                gate()
                 stale.unlink()
             owned.discard(rel)
     return len(notes_list)

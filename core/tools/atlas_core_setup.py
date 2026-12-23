@@ -141,10 +141,12 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
     documents = _flag_value(website, "--docs")
     photos = _flag_value(website, "--photos")
     core, link = None, []
+    from atlas_client import ClientError  # the Core's client: a refused enrolment is the same fallback as a Core that did not start
+
     try:
         core = setup(core_command(python, core_data, socket_path, documents, photos), socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
-    except (LinkError, OSError):
+    except (LinkError, OSError, ClientError):
         print("The Core is not running; Health and Finance show from your exported files.", flush=True)
     try:
         return subprocess.call([python, "core/tools/atlas_web.py", *website, *link])  # noqa: S603 - fixed command
