@@ -206,12 +206,29 @@ def _due(item: object) -> str | None:  # pragma: no cover - needs EventKit date 
 MANIFEST = ".atlas-manifest.json"  # the files Atlas itself wrote, relative to Apple/; only these may be replaced or removed
 
 
+NOTE_FILE = re.compile(rf"{NOTES_FOLDER}/[0-9a-f]{{24}}\.txt")  # the exact shape _export_notes generates: notes/<24 hex>.txt
+
+
+def _generated(rel: object) -> bool:
+    """True only for the exact paths the exporter writes: reminders.ics or notes/<generated-name>.txt."""
+    return isinstance(rel, str) and (rel == REMINDERS_FILE or NOTE_FILE.fullmatch(rel) is not None)
+
+
+def _inside(path: Path, target: Path) -> bool:
+    """True when path resolves to a location inside target, following no link."""
+    return path.resolve().is_relative_to(target.resolve())
+
+
 def _owned(target: Path) -> set[str]:
-    """The relative paths Atlas wrote in an earlier export. A missing or unreadable manifest owns nothing, so nothing is replaced."""
+    """The relative paths Atlas wrote in an earlier export. A missing or unreadable manifest owns nothing, and an entry that is not
+    exactly a generated path is ignored, so nothing outside the exporter's own files is ever replaced or removed."""
     try:
-        return set(json.loads((target / MANIFEST).read_text(encoding="utf-8")).get("files", []))
+        files = json.loads((target / MANIFEST).read_text(encoding="utf-8")).get("files", [])
     except (OSError, ValueError, AttributeError):
         return set()
+    if not isinstance(files, list):
+        return set()
+    return {rel for rel in files if _generated(rel)}
 
 
 class _Revoked(Exception):
@@ -279,12 +296,13 @@ def _export_notes(target: Path, notes: NotesBackend, owned: set[str], gate: Call
         _write(folder / name, data)
         owned.add(f"{NOTES_FOLDER}/{name}")
     for rel in sorted(owned):  # a note the owner deleted is removed from the index too; only Atlas-written files are removed
-        if rel.startswith(NOTES_FOLDER + "/") and rel.split("/", 1)[1] not in wanted:
-            stale = target / rel
-            if stale.is_file() and not stale.is_symlink():
-                gate()
-                stale.unlink()
-            owned.discard(rel)
+        if NOTE_FILE.fullmatch(rel) is None or rel.split("/", 1)[1] in wanted:
+            continue
+        stale = target / rel
+        if _inside(stale, target) and stale.is_file() and not stale.is_symlink():  # a link is never followed or unlinked
+            gate()
+            stale.unlink()
+        owned.discard(rel)
     return len(notes_list)
 
 

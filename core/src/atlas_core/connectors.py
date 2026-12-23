@@ -305,14 +305,10 @@ class ConnectorHub:
             prior = self._stored_account(connector_id)
             if verdict == "ok" and prior is not None and account is not None and account != prior:
                 # UC-043: a different provider account never takes over a link silently; the earlier authority is revoked and the owner must unlink first.
-                self._gateway.revoke_connector(connector_id)
-                self._invalidate_reads(connector_id)
-                return self._describe(entry) | {"state": "not_connected", "problem": "identity_changed"}
+                return self._revoke_refused_relink(connector_id, entry, "identity_changed")
             if verdict == "unauthorised" or (only_unlinked_verified and verdict != "ok"):
-                # A refused re-link must not leave an earlier authority in force (ATLAS-CONN-085).
-                self._gateway.revoke_connector(connector_id)
-                self._invalidate_reads(connector_id)
-                return self._describe(entry) | {"state": "not_connected", "problem": verdict}
+                # A refused re-link must not leave an earlier authority in force (ATLAS-CONN-085, CON-02).
+                return self._revoke_refused_relink(connector_id, entry, verdict)
             self._health[connector_id] = "unverified"
             self._gateway.revoke_connector(connector_id)
             self._invalidate_reads(connector_id)
@@ -440,6 +436,12 @@ class ConnectorHub:
                 self._invalidate_reads(connector_id)
             self._health.pop(connector_id, None)
             return self._describe(entry)
+
+    def _revoke_refused_relink(self, connector_id: str, entry: Entry, problem: str) -> dict[str, Any]:
+        """CON-02: a refused relink revokes the earlier link's authority at once, by the unlink path (same lock, held by the caller). The earlier
+        credential is deleted, so a later check or verify_all cannot restore it, and the owner must connect again."""
+        self.unlink(connector_id)
+        return self._describe(entry) | {"state": "not_connected", "problem": problem}
 
     def _entry(self, connector_id: str) -> Entry:
         entry = self._entries.get(connector_id)

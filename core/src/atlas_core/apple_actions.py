@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import subprocess  # nosec B404 - every call uses a fixed argument list, no shell
 import sys
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from .actions import ActionGateway, ActionNotPerformed, ActionSpec
@@ -141,9 +142,8 @@ def _text(payload: dict[str, Any], key: str, limit: int, *, required: bool = Tru
     return value
 
 
-def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = None) -> None:
-    """Register the four Apple actions. The Mac driver is used unless a driver is given (tests pass a fake)."""
-    real: AppleDriver = driver or MacDriver()
+def _reminder_steps(real: AppleDriver) -> tuple[Callable[..., Any], Callable[..., None], Callable[..., Any], Callable[..., None]]:
+    """The reminder create and complete steps, each with its undo, over the driver."""
 
     def reminders_create(payload: dict[str, Any]) -> dict[str, Any]:
         if "due" in payload:  # the driver cannot store a due date yet: refused, never reported as done without one
@@ -170,6 +170,12 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
         del payload
         real.reminder_set_done(str(result["id"]), bool(result["prior_done"]))
 
+    return reminders_create, reminders_undo, reminders_complete, reminders_complete_undo
+
+
+def _note_steps(real: AppleDriver) -> tuple[Callable[..., Any], Callable[..., None], Callable[..., Any], Callable[..., None]]:
+    """The note create and append steps, each with its undo, over the driver."""
+
     def notes_create(payload: dict[str, Any]) -> dict[str, Any]:
         title = _text(payload, "title", MAX_TITLE_CHARS)
         body = _text(payload, "body", MAX_BODY_CHARS, required=False)
@@ -195,11 +201,19 @@ def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = 
             raise ActionNotPerformed("changed_since")
         real.note_set_body(str(result["id"]), str(result["prior_body"]))
 
+    return notes_create, notes_undo, notes_append, notes_append_undo
+
+
+def register_apple_actions(gateway: ActionGateway, driver: AppleDriver | None = None) -> None:
+    """Register the four Apple actions. The Mac driver is used unless a driver is given (tests pass a fake)."""
+    real: AppleDriver = driver or MacDriver()
+    rem_create, rem_undo, rem_complete, rem_complete_undo = _reminder_steps(real)
+    note_create, note_undo, note_append, note_append_undo = _note_steps(real)
     for name, run, undo in (
-        ("apple_reminders.create", reminders_create, reminders_undo),
-        ("apple_reminders.complete", reminders_complete, reminders_complete_undo),
-        ("apple_notes.create", notes_create, notes_undo),
-        ("apple_notes.append", notes_append, notes_append_undo),
+        ("apple_reminders.create", rem_create, rem_undo),
+        ("apple_reminders.complete", rem_complete, rem_complete_undo),
+        ("apple_notes.create", note_create, note_undo),
+        ("apple_notes.append", note_append, note_append_undo),
     ):
         # outside_store: the effect is in Apple's own stores, not Atlas's, so the gateway keeps the durable uncertainty fence for it
         gateway.register(ActionSpec(name, frozenset({"local_reversible"}), run, undo=undo, outside_store=True))
