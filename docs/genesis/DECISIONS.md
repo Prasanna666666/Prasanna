@@ -879,3 +879,22 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Finding:** the security job (bandit) failed on maintenance.py:530, a SQL string built from a table name.
 - **Decision:** table names are validated against a plain identifier pattern before the count query, a failure refuses the snapshot (backup_failed), and the query carries a justified `# nosec B608` in the repo's existing style. Reason: the name comes from sqlite_master, and the check makes that explicit rather than suppressing without a reason.
 - **Tests:** bandit on src and kit/src: clean after the fix; migration, maintenance and store-isolation tests: 139 passed.
+
+## Owner revocation inside the memory commit (23 Dec 2026): UC-024 reviewer P1 closed for remember and replace_commitment
+- **Finding:** the owner check ran before the write, so a revocation between the check and COMMIT still wrote.
+- **Reproduced:** test_occasions_revoked_in_transaction.py failed ("DID NOT RAISE") before the fix.
+- **Decision:** MemoryStore.remember and replace_commitment take an owner check and re-run it immediately before COMMIT, raising forbidden so the rollback undoes the write. Reason: the commit is the effect boundary.
+- **Limit:** the window between the re-check and COMMIT is not zero; closing it fully needs the owner state read inside the SQLite transaction. correct, set_expiry, delete and draft writes keep only the pre-call check. Open.
+- **Tests:** test_occasions_revoked_in_transaction.py: 2 passed; occasion, memory and API v1.1 suites: 138 passed.
+
+## Delivery fallback kept for the GitHub report (23 Dec 2026)
+- **Finding:** handle() overwrote a route's own delivery fallback, so a revoked report returned 403 instead of the unavailable report.
+- **Decision:** handle() sets its refusal only when the route set none. The unavailable report is delivered when the binding changes; no stale issues are ever sent.
+- **Tests:** test_delivery_after_withdrawal.py (10 tests, failing 3 before the fix); with the related suites 89 passed.
+
+## Memory deletion requires a single-use approval (R8-P1-4, 23 Dec 2026)
+- **Finding:** owner memory deletion ran without approval (PRD 4.4 category 3: irreversible).
+- **Decision:** deletion is the memory.erase action (category 3, local_irreversible) through the ActionGateway. Without an approval it returns needs_approval (HTTP 200) and deletes nothing; an approved deletion runs once, bound to the payload. MemoryDeleteRequest gains an optional approval_id (1.1 contract). Reason: keeps the existing gateway mapping, no new 403 mechanism.
+- **Behaviour change:** /v1/memory/delete with no edits key now returns 404 (fail closed) rather than deleting directly.
+- **Limit:** pending approvals are in memory with a 10-minute time-to-live. An approved retry with the same approval_id returns the remembered outcome.
+- **Tests:** test_memory_delete_approval.py (xfail removed); targeted set 386 passed, 0 xfailed; full core suite on this batch: see the commit message.

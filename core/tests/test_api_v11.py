@@ -13,12 +13,14 @@ from conftest import KEY, T0, StubModel, World, grant, request
 from test_api import Harness
 
 from atlas_core import contracts
-from atlas_core.actions import ActionGateway
+from atlas_core.actions import ActionGateway, ActionNotPerformed, ActionSpec
 from atlas_core.briefing import BriefingService, BriefingSources
 from atlas_core.connectors import ConnectorHub, MemorySecrets
 from atlas_core.coverage import build_coverage, required_limitations
+from atlas_core.errors import CoreError
 from atlas_core.gate import ModelAnswer
 from atlas_core.memory import MemoryStore
+from atlas_core.operations import Operations
 
 H = "x-atlas-api-version"
 
@@ -26,6 +28,35 @@ H = "x-atlas-api-version"
 class IdentModel(StubModel):
     def generate(self, context):
         return dataclasses.replace(super().generate(context), identity=("primary-1", "primary", "stub"))
+
+
+def govern_erasure(h: Harness) -> None:
+    """Route memory.erase through an in-memory Action Gateway, as the app does (PRD 4.4 category 3), so a deletion needs an approval."""
+    gateway, refusal = ActionGateway(), {}
+
+    def erase(payload):
+        gate = gateway.current_dispatch_authorized
+        try:
+            if payload.get("review") is None:
+                return h.api._memory.delete(payload["memory_ids"], owner_active=gate)
+            return h.api._memory.delete_reviewed_source(payload["memory_ids"], payload["review"], owner_active=gate)
+        except CoreError as error:
+            if error.code == "timeout":
+                raise
+            refusal["code"] = error.code
+            raise ActionNotPerformed(error.code) from None
+
+    gateway.register(ActionSpec("memory.erase", frozenset({"local_irreversible"}), erase))
+    h.api._ops = Operations(gateway, None)
+    h.api._memory_erase_fault = lambda: refusal.pop("code", None)
+
+
+def approved_delete(h: Harness, body: dict) -> tuple[int, dict]:
+    """The owner's approval flow for a deletion: the held answer, the approval, then the approved deletion."""
+    status, held = h.json("POST", "/v1/memory/delete", body, version="1.1")
+    assert status == 200 and held["status"] == "needs_approval" and held["code"] == "category_3"
+    h.json("POST", "/v1/actions/approve", {"approval_id": held["approval_id"]}, version="1.1")
+    return h.json("POST", "/v1/memory/delete", {**body, "approval_id": held["approval_id"]}, version="1.1")
 
 
 def report(**over):
@@ -328,7 +359,8 @@ def test_governed_memory_owner_correction_reopen_and_deletion_through_signed_han
         assert status == 200
         (current,) = found["items"]
         assert (current["memory_id"], current["text"], current["history"][0]["text"]) == (key, replacement, original)
-        status, receipt = owner.json("POST", "/v1/memory/delete", {"memory_ids": [key]}, version="1.1")
+        govern_erasure(owner)
+        status, receipt = approved_delete(owner, {"memory_ids": [key]})
         assert status == 200 and receipt["deleted"] == [key] and receipt["versions_removed"] == 2 and receipt["residual_copies"] == "none"
         assert owner.json("POST", "/v1/memory/search", {"query": ""}, version="1.1")[1]["items"] == []
         audit = owner.json("GET", "/v1/memory/deletions", version="1.1")[1]
@@ -395,6 +427,7 @@ def test_privacy_preview_finds_corrected_source_links_after_withdrawal_without_t
     source = "synthetic-source-ref"
     store = MemoryStore(tmp_path / "linked-memory.db", KEY, w.clock, known_source=lambda key: allowed and key == source)
     owner.api._memory = phone.api._memory = store
+    govern_erasure(owner)
     try:
         private = store.remember("Barely visible initial fact", source={"source_id": source})
         fixed = store.correct(private["memory_id"], private["version"], "Corrected private fact")
@@ -410,15 +443,15 @@ def test_privacy_preview_finds_corrected_source_links_after_withdrawal_without_t
         deletion_request = {"memory_ids": preview["memory_ids"], "review": {"source_id": source, "snapshot": preview["snapshot"]}}
         assert phone.json("POST", "/v1/memory/delete", deletion_request, version="1.1")[0] == 403
         stale = {**deletion_request, "memory_ids": [unlinked["memory_id"]]}
-        assert owner.json("POST", "/v1/memory/delete", stale, version="1.1")[0] == 409
+        assert approved_delete(owner, stale)[0] == 409
         allowed = True
         store.correct(fixed["memory_id"], fixed["version"], "Changed after review")
-        assert owner.json("POST", "/v1/memory/delete", deletion_request, version="1.1")[0] == 409
+        assert approved_delete(owner, deletion_request)[0] == 409
         allowed = False
         current = owner.json("POST", path, body, version="1.1")[1]
         assert current["memory_ids"] == preview["memory_ids"] and current["snapshot"] != preview["snapshot"]
         deletion_request["review"]["snapshot"] = current["snapshot"]
-        reply, deletion = owner.json("POST", "/v1/memory/delete", deletion_request, version="1.1")
+        reply, deletion = approved_delete(owner, deletion_request)
         assert reply == 200 and deletion["versions_removed"] == 3 and deletion["residual_copies"] == "none"
         assert owner.json("POST", path, body, version="1.1")[1]["memory_ids"] == []
     finally:
@@ -438,6 +471,7 @@ def test_signed_answer_does_not_promote_unsupported_denomination_to_completed(h)
 
 def test_private_memory_can_save_the_exact_inspected_citation_and_keep_its_provenance_after_correction(h, tmp_path):
     key, path = KEY + "m", tmp_path / "cited-memory.db"
+    govern_erasure(h)
     grant_id = grant("documents")["grant_id"]
     task = done(h)
     status, passage = h.json("GET", f"/v1/tasks/{task}/citations/0", version="1.1")
@@ -494,7 +528,7 @@ def test_private_memory_can_save_the_exact_inspected_citation_and_keep_its_prove
         assert h.json("POST", "/v1/memory/search", {"query": ""}, version="1.1")[1]["items"] == []
         assert h.json("POST", owner_path, payload, version="1.1")[0] != 201
         assert h.json("POST", source_path, preview, version="1.1")[0] == 404
-        deleted = h.json("POST", "/v1/memory/delete", {"memory_ids": [saved["memory_id"]]}, version="1.1")
+        deleted = approved_delete(h, {"memory_ids": [saved["memory_id"]]})
         assert deleted[0] == 200 and deleted[1]["versions_removed"] == 2
         assert not any(payload["text"] in line for line in h.w.lines)
     finally:

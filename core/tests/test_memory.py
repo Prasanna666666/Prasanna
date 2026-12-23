@@ -222,6 +222,22 @@ class MemoryWorld(OpsWorld):
         super().__init__(tmp, memory_key=KEY + "y", log=SafeLog(self.lines.append), **extra)
 
 
+def owner_delete(owner, memory_ids):
+    """The owner's approval flow for a memory deletion (PRD 4.4 category 3) through the client: held, approved, then deleted."""
+    held = owner.delete_memory(memory_ids)
+    assert held["status"] == "needs_approval" and held["code"] == "category_3"
+    assert owner.approve(held["approval_id"])
+    return owner.delete_memory(memory_ids, approval_id=held["approval_id"])
+
+
+def erase_approved(call, body, *, status=200):
+    """PRD 4.4 category 3 in the tests: the held answer, the owner's approval (/v1/actions/approve), then the approved deletion, whose body is returned."""
+    held = call("POST", "/v1/memory/delete", body)
+    assert held["status"] == "needs_approval" and held["code"] == "category_3"
+    call("POST", "/v1/actions/approve", {"approval_id": held["approval_id"]})
+    return call("POST", "/v1/memory/delete", {**body, "approval_id": held["approval_id"]}, status=status)
+
+
 @pytest.fixture
 def mworld(tmp_path):
     w = MemoryWorld(tmp_path)
@@ -271,7 +287,7 @@ def test_a_privacy_request_over_the_api_finds_deletes_and_audits_without_content
     owner.remember("Synthetic fact the owner said")
     affected = owner.search_memory("", source_id=source_id)["items"]
     assert [m["memory_id"] for m in affected] == [cited["memory_id"]]
-    receipt = owner.delete_memory([m["memory_id"] for m in affected])
+    receipt = owner_delete(owner, [m["memory_id"] for m in affected])
     contracts.validate("MemoryDeletionResult", receipt, "1.1")
     assert receipt["deleted"] == [cited["memory_id"]] and receipt["versions_removed"] == 1
     audit = owner.memory_deletions()
@@ -297,7 +313,7 @@ def test_withdrawing_a_source_withholds_memories_that_cite_it_even_in_prior_vers
     with pytest.raises(atlas_client.ClientError) as e:
         owner.correct_memory(fixed["memory_id"], 2, "Synthetic replacement")
     assert e.value.code == "not_found"
-    assert owner.delete_memory([fixed["memory_id"]])["versions_removed"] == 2
+    assert owner_delete(owner, [fixed["memory_id"]])["versions_removed"] == 2
 
 
 def test_the_owner_sets_an_expiry_over_the_api_and_the_background_tick_deletes_it_when_due(mworld):
@@ -377,7 +393,7 @@ def test_memory_text_and_search_words_never_reach_the_log(mworld, monkeypatch):
     owner.search_memory("Zorblax locker")
     with pytest.raises(atlas_client.ClientError):
         owner._json("POST", "/v1/memory/remember", {"text": "Zorblax\nbad"})
-    owner.delete_memory([made["memory_id"]])
+    owner_delete(owner, [made["memory_id"]])
     log = "\n".join(mworld.lines)
     assert mworld.lines and "Zorblax" not in log and "4417" not in log and "9902" not in log and "locker" not in log
 
@@ -427,7 +443,10 @@ def test_portable_signed_privacy_deletion_after_source_withdrawal(tmp_path):
         core.designation.withdraw("documents", "synthetic-owner-revocation")
         assert call("POST", lookup, {"query": ""}) == (200, {"items": [], "truncated": False})
         assert call("POST", correct, {"memory_id": key, "expected_version": 2, "text": "replacement"})[0] == 404
-        status, receipt = call("POST", "/v1/memory/delete", {"memory_ids": [key]})
+        status, held = call("POST", "/v1/memory/delete", {"memory_ids": [key]})
+        assert status == 200 and held["status"] == "needs_approval" and held["code"] == "category_3"
+        call("POST", "/v1/actions/approve", {"approval_id": held["approval_id"]})
+        status, receipt = call("POST", "/v1/memory/delete", {"memory_ids": [key], "approval_id": held["approval_id"]})
         assert status == 200 and receipt["deleted"] == [key] and receipt["versions_removed"] == 2
         status, log = call("GET", "/v1/memory/deletions")
         assert status == 200 and [(row["memory_id"], row["reason"]) for row in log["items"]] == [(key, "owner_request")]
@@ -449,7 +468,7 @@ def test_signed_deletion_history_only_reports_completed_cleanup_even_after_resta
         task = item["memory_id"]
         reader.execute("BEGIN")
         assert reader.execute("SELECT text FROM memories WHERE memory_id=?", (task,)).fetchone()[0] == item["text"]
-        assert call("POST", "/v1/memory/delete", {"memory_ids": [task]}, status=504)["code"] == "timeout"
+        assert erase_approved(call, {"memory_ids": [task]}, status=504)["code"] == "timeout"
         assert call("GET", "/v1/memory/deletions", status=504)["code"] == "timeout"
         core.close()
         core = world.build()
@@ -485,7 +504,7 @@ def test_current_ask_lookup_survives_correction_and_delete_across_restarts(tmp_p
         assert [(r["text"], r["version"], r["history"], r["provenance"]["kind"]) for r in current["items"]] == [(changed["text"], 2, [], "owner_correction")]
         assert call("POST", route, {"query": "blue", "current_only": True})["items"] == []
         assert call("POST", route, {"query": "locker"})["items"][0]["history"][0]["text"] == old["text"]
-        call("POST", "/v1/memory/delete", {"memory_ids": [old["memory_id"]]})
+        erase_approved(call, {"memory_ids": [old["memory_id"]]})
         assert core.close()
         core = world.build()
         assert _api(world, core)("POST", route, lookup)["items"] == []
@@ -510,7 +529,7 @@ def test_stable_owner_topic_finds_only_the_new_value_across_restart_and_disappea
         current = call("POST", "/v1/memory/search", query)["items"]
         assert [(row["text"], row["history"], row["topic"]) for row in current] == [("Silver marker", [], "Toolbox combination")]
         assert call("POST", "/v1/memory/search", {**query, "query": "copper"})["items"] == []
-        call("POST", "/v1/memory/delete", {"memory_ids": [original["memory_id"]]})
+        erase_approved(call, {"memory_ids": [original["memory_id"]]})
         assert call("POST", "/v1/memory/search", query)["items"] == []
     finally:
         world.close()
@@ -669,7 +688,7 @@ def test_signed_context_preview_ranks_current_owner_topics_without_reading_unrel
         assert set(observed) == {specific["memory_id"], broad["memory_id"]}
         for wrong in (query | {"current_only": False}, query | {"exact_topic": True}, query | {"source_id": "doc-0001"}):
             call("POST", search, wrong, status=400)
-        call("POST", "/v1/memory/delete", {"memory_ids": [specific["memory_id"]]})
+        erase_approved(call, {"memory_ids": [specific["memory_id"]]})
         assert [item["memory_id"] for item in call("POST", search, query)["items"]] == [broad["memory_id"]]
     finally:
         world.close()
@@ -917,7 +936,7 @@ def test_shutdown_during_the_reviewed_source_lookup_keeps_the_memory_and_no_dele
 
         monkeypatch.setattr(core.memory, "privacy_matches", shut_down_during_review)
         payload = {"memory_ids": memory_ids, "review": {"source_id": source, "snapshot": review["snapshot"]}}
-        result = call("POST", "/v1/memory/delete", payload, status=403)
+        result = erase_approved(call, payload, status=403)
         assert result["code"] == "forbidden" and MARKER not in json.dumps(result)
         assert core.memory.get(record["memory_id"])["text"] == MARKER
         assert core.memory.deletions()["items"] == []
@@ -1022,7 +1041,7 @@ def test_repeated_source_privacy_reviews_delete_only_the_approved_batch_and_pres
 
         def erase(review, *, status=200):
             body = {"memory_ids": review["memory_ids"], "review": {"source_id": source, "snapshot": review["snapshot"]}}
-            return call("POST", "/v1/memory/delete", body, status=status)
+            return erase_approved(call, body, status=status)
 
         assert set(erase(first)["deleted"]) == set(first["memory_ids"])
         assert erase(first, status=409)["code"] == "conflict"

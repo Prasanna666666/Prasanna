@@ -472,7 +472,7 @@ class MemoryStore:
                 raise CoreError("not_found")
         return provenance
 
-    def remember(
+    def remember(  # noqa: PLR0913 - the owner-check port joins the existing keyword-only write arguments
         self,
         text: str,
         *,
@@ -482,8 +482,10 @@ class MemoryStore:
         topic: str | None = None,
         category: str | None = None,
         cited: tuple[dict[str, Any], str] | None = None,
+        owner_active: Callable[[], bool] = lambda: True,
     ) -> dict[str, Any]:
-        """A new memory. Without a source it is the owner's own statement; with one it cites that source, which must exist in the Core's evidence store now."""
+        """A new memory. Without a source it is the owner's own statement; with one it cites that source, which must exist in the Core's evidence store now.
+        `owner_active` is re-checked inside the write transaction, immediately before COMMIT; a revoked owner rolls the insert back."""
         text = _clean(text)
         if topic is not None:
             if len(topic) > MAX_TOPIC:
@@ -503,16 +505,21 @@ class MemoryStore:
                     (memory_id, text, json.dumps(provenance, sort_keys=True), confidence, at, at, expiry, topic, category),
                 )
                 stored = self._visible_view(self._current(memory_id))
+                if not owner_active():  # revoked inside the transaction: nothing is committed
+                    raise CoreError("forbidden")
                 self._conn.execute("COMMIT")
                 return stored
             finally:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
 
-    def replace_commitment(self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None) -> dict[str, Any]:
+    def replace_commitment(
+        self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None, *, owner_active: Callable[[], bool] = lambda: True
+    ) -> dict[str, Any]:
         """Replace one owner commitment with a new one in ONE transaction: the new record is inserted and the old record (with its history)
         is removed, or neither happens. A crash or error between the two steps rolls both back, so exactly one active record remains.
-        The owner's own provenance is kept; the deletion receipt is written in the same transaction."""
+        The owner's own provenance is kept; the deletion receipt is written in the same transaction.
+        `owner_active` is re-checked inside the transaction, immediately before COMMIT; a revoked owner rolls both steps back."""
         text = _clean(text)
         topic = _clean(topic)
         if len(topic) > MAX_TOPIC or category not in MEMORY_CATEGORIES:
@@ -542,6 +549,8 @@ class MemoryStore:
                     "INSERT INTO deletions (memory_id, deleted_at, versions_removed, reason) VALUES (?,?,?,?)", (old_id, at, prior + 1, "owner_request")
                 )
                 stored = self._visible_view(self._current(new_id))
+                if not owner_active():  # revoked inside the transaction: the old record stays and no new one is written
+                    raise CoreError("forbidden")
                 self._conn.execute("COMMIT")
             except BaseException:
                 if self._conn.in_transaction:

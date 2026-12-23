@@ -290,9 +290,13 @@ class AtlasClient:
         """Set (or clear, with None) when a memory expires."""
         return self._json("POST", "/v1/memory/expiry", {"memory_id": memory_id, "expected_version": expected_version, "expires_at": expires_at})
 
-    def delete_memory(self, memory_ids: list[str]) -> dict[str, Any]:
-        """Delete memories for good, with their history; returns the content-free receipt."""
-        return self._json("POST", "/v1/memory/delete", {"memory_ids": memory_ids})
+    def delete_memory(self, memory_ids: list[str], approval_id: str | None = None) -> dict[str, Any]:
+        """Delete memories for good, with their history. Without an approval_id this answers needs_approval and deletes nothing; with the approval
+        for these exact ids it returns the content-free receipt."""
+        body: dict[str, Any] = {"memory_ids": memory_ids}
+        if approval_id is not None:
+            body["approval_id"] = approval_id
+        return self._json("POST", "/v1/memory/delete", body)
 
     def memory_deletions(self) -> dict[str, Any]:
         """The content-free audit of memory deletions."""

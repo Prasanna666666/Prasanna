@@ -323,6 +323,7 @@ class OccasionPort(Protocol):
 
 
 MEMORY_WRITES = frozenset({"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source"})
+TRANSACTION_CHECKED_WRITES = frozenset({"remember", "replace_commitment"})  # these re-check owner authority inside their own transaction, before COMMIT
 DRAFT_WRITES = frozenset({"save", "delete"})
 
 
@@ -343,6 +344,8 @@ class _OwnerCheckedWrites:
         def checked(*args: Any, **kwargs: Any) -> Any:
             if not self._current():
                 raise CoreError("forbidden")
+            if name in TRANSACTION_CHECKED_WRITES:
+                kwargs.setdefault("owner_active", self._current)  # the same check runs again inside the write transaction (UC-024 R10)
             return attribute(*args, **kwargs)
 
         return checked

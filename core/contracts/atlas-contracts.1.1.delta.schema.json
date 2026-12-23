@@ -8864,7 +8864,7 @@
       "required": [
         "memory_ids"
       ],
-      "description": "Delete memories for good, with every prior version. Owner client only.",
+      "description": "Delete memories for good, with every prior version. Owner client only. Without an approval_id the answer is needs_approval (category 3) and nothing is deleted; an approval binds the exact memory_ids and review.",
       "properties": {
         "memory_ids": {
           "type": "array",
@@ -8894,6 +8894,11 @@
               "maxLength": 64
             }
           }
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "The single-use approval for this exact deletion, from a needs_approval answer."
         }
       }
     },

@@ -23,7 +23,18 @@ from typing import Any
 
 from . import apple_sources
 from .access import OSPermissionProvider, SourceAccess
-from .actions import APPROVAL_SCHEMA_VERSION, GENESIS, ActionGateway, ApprovalFile, AuditEntry, AuditFile, IdempotencyFile, anchored
+from .actions import (
+    APPROVAL_SCHEMA_VERSION,
+    GENESIS,
+    ActionGateway,
+    ActionNotPerformed,
+    ActionSpec,
+    ApprovalFile,
+    AuditEntry,
+    AuditFile,
+    IdempotencyFile,
+    anchored,
+)
 from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
 from .attachment_answer import answer_attachment_question, answer_offline_sample, answer_picked_text, answer_provider_message, compare_provider_and_picked_text
@@ -104,6 +115,7 @@ INDEX_SLICE = 20
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
+MEMORY_ERASE = "memory.erase"  # owner memory deletion: PRD 4.4 category 3 (local_irreversible), approval bound to the exact ids and payload
 
 
 @dataclass
@@ -608,6 +620,7 @@ class Core:
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
             memory=self.memory,
+            memory_erase_fault=self._take_memory_erase_fault,
             occasions=None
             if self.memory is None
             else OccasionsAdapter(
@@ -1099,6 +1112,7 @@ class Core:
         """The owner's own edits store, the Action Gateway over it and the sync service: present only when the Core was given a key for the store."""
         self.edits: RecordStore | None = None
         self.action_gateway: ActionGateway | None = None
+        self._memory_erase_fault = threading.local()  # the refusal code a memory.erase handler raised, read back by the route on the same thread
         self.native_calendar_blocks: NativeCalendarBlocks | None = None
         if c.edits_key is None:
             return None
@@ -1127,6 +1141,9 @@ class Core:
         self.action_gateway = gateway
         gateway.configure_reversible_policy(self.edits.reversible_writes, self.edits.set_reversible_writes)
         register_record_actions(gateway, self.edits, c.outbox, c.erase)
+        gateway.register(
+            ActionSpec(MEMORY_ERASE, frozenset({"local_irreversible"}), self._memory_erase_action)
+        )  # PRD 4.4 category 3: no delete without an approval
         if c.apple_driver is not None:
             register_apple_actions(gateway, c.apple_driver)  # create and edit reminders and notes: reversible, no approval prompt (PRD 4.4)
         if c.native_calendar is not None:
@@ -1170,6 +1187,26 @@ class Core:
             ),
             anchor=edits.set_audit_anchor,
         )
+
+    def _memory_erase_action(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """The memory.erase handler: runs only inside an approved dispatch, so the owner check is the gateway's own (current_dispatch_authorized)."""
+        memory, gateway = self.memory, self.action_gateway
+        if memory is None or gateway is None:
+            raise CoreError("not_found")
+        try:
+            if payload.get("review") is None:
+                return memory.delete(payload["memory_ids"], owner_active=gateway.current_dispatch_authorized)
+            return memory.delete_reviewed_source(payload["memory_ids"], payload["review"], owner_active=gateway.current_dispatch_authorized)
+        except CoreError as refused:
+            self._memory_erase_fault.code = refused.code  # the route re-raises this code, so the HTTP status is unchanged
+            if refused.code == "timeout":
+                raise  # the rows may already be gone: the outcome stays unknown, as for any external effect
+            raise ActionNotPerformed(refused.code) from None  # a refusal before any change: nothing was deleted, so a retry is safe
+
+    def _take_memory_erase_fault(self) -> str | None:
+        code = getattr(self._memory_erase_fault, "code", None)
+        self._memory_erase_fault.code = None
+        return code
 
     def _purger(self, source_type: str, index: Any) -> Callable[[], None]:
         def purge() -> None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import secrets
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -323,6 +324,7 @@ def _iso_date(text: str) -> date:
 
 class _ApiPorts(TypedDict, total=False):
     consent: ConsentPort | None
+    memory_erase_fault: Callable[[], str | None] | None
     bootstrap: BootstrapGate | None
     mode: ModePort | None
     occasions: OccasionPort | None
@@ -393,6 +395,7 @@ class CoreApi:
         self._updates, self._connectors, self._web, self._storage = ports.get("updates"), ports.get("connectors"), ports.get("web"), ports.get("storage")
         self._notifications, self._capabilities = ports.get("notifications"), ports.get("capabilities")
         self._changes, self._backups, self._memory = ports.get("changes"), ports.get("backups"), ports.get("memory")
+        self._memory_erase_fault = ports.get("memory_erase_fault")
         self._occasions = ports.get("occasions")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
@@ -437,7 +440,7 @@ class CoreApi:
             self._log.emit("api.request", "api", correlation, error_code="internal_error")
             response = _error("internal_error")
         self._prepare_reply_headers(request, headers, response, version)
-        if response.delivery_guard is not None:
+        if response.delivery_guard is not None and response.delivery_error is None:  # a route's own fallback (e.g. the unavailable report) is kept
             response.delivery_error = lambda reason: self._delivery_refusal(reason, request, headers, version)
         self._log.emit("api.request", "api", correlation, status=response.status, duration_ms=round((time.perf_counter() - began) * 1000, 3))
         return response
@@ -2544,8 +2547,7 @@ class CoreApi:
             return self._read_memory_search(memory, body, client)
         if path == "/v1/memory/delete":
             validate("MemoryDeleteRequest", body, "1.1")
-            review = body.get("review")
-            return self._owner_memory_delete(memory, body["memory_ids"], review, client)
+            return self._owner_memory_delete(body, client)
         if path == "/v1/memory/remember":
             validate("MemoryRememberRequest", body, "1.1")
             source, cited = self._memory_remember_source(body)
@@ -2566,12 +2568,24 @@ class CoreApi:
         result = memory.set_expiry(body["memory_id"], body["expected_version"], body["expires_at"], reviewed=body.get("reviewed_expiry"))
         return self._owner_reply(client, result, "MemoryRecord")
 
-    def _owner_memory_delete(self, memory: MemoryPort, ids: list[str], review: dict[str, str] | None, client: str) -> Response:
-        def active() -> bool:
-            return self._active_local_owner(client)
-
-        result = memory.delete(ids, owner_active=active) if review is None else memory.delete_reviewed_source(ids, review, owner_active=active)
-        return self._owner_reply(client, result, "MemoryDeletionResult")
+    def _owner_memory_delete(self, body: dict[str, Any], client: str) -> Response:
+        """PRD 4.4 category 3: deleting memories is the gateway action memory.erase (irreversible). Without an approval_id the answer is needs_approval and
+        nothing is deleted; with the approval, the deletion runs once, bound to the exact memory ids and review. The owner check stays at the route."""
+        if self._ops is None or self._memory_erase_fault is None:
+            raise CoreError("not_found")  # the Action Gateway is set up with the edits store; without it no deletion can be approved
+        payload: dict[str, Any] = {"memory_ids": body["memory_ids"]}
+        if body.get("review") is not None:
+            payload["review"] = body["review"]
+        approval = body.get("approval_id")
+        # A held request gets a fresh key, so a later request without an approval is never answered from an earlier outcome.
+        key = f"memdel-{approval}" if approval is not None else f"memdel-{secrets.token_hex(16)}"
+        self._memory_erase_fault()  # discard any refusal code left on this thread
+        outcome = self._ops.act("memory.erase", payload, key, approval, owner_active=lambda: self._active_local_owner(client))
+        if outcome["status"] == "done":
+            return self._owner_reply(client, outcome["result"], "MemoryDeletionResult")
+        if outcome["status"] == "needs_approval":
+            return self._owner_reply(client, outcome, "ActionOutcome")
+        raise CoreError(self._memory_erase_fault() or "conflict")  # the handler's own refusal code keeps its HTTP status
 
     def _inspect_memory_source(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):

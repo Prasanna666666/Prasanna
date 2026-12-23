@@ -4817,12 +4817,14 @@ paths:
       - $ref: '#/components/parameters/ApiVersion'
       responses:
         '200':
-          description: The deletion receipt
+          description: The deletion receipt once approved, or the needs_approval outcome (nothing deleted) when no approval_id was sent
           headers: *id003
           content:
             application/json:
               schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryDeletionResult
+                oneOf:
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/MemoryDeletionResult
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionOutcome
         '400':
           $ref: '#/components/responses/ErrorVersioned'
         '401':
