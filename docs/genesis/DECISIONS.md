@@ -1002,3 +1002,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## UC-L05 review link from Ask citations (23 Dec 2026)
 - A document citation in an Ask answer links to /attachments/review, searching for the citation's own words (cut to the 200-character search limit). Reviewer R20 asked for a review link from an ordinary Ask result. Still open: a link from scan status, and correction.
 - Tests: test_r20_review_link.py (3 new); chat and ask tests 61 passed, 1 xfailed. Full core suite 4890 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## UC-024 status to Built (23 Dec 2026)
+- The reviewer's R19 (PR #8 comment 7998534211) ran the ordinary signed-website workflow end to end on a disposable synthetic store and accepted UC-024 against its written criterion. The developer row was still Partly built, which the reviewer flagged. Its two remaining notes are now met: held-record repair is on the page (R17), and the browser run was done by the independent reviewer. Acceptance remains the reviewer's decision, recorded only in their own register.
+- Tests: test_occasions.py, test_occasions_routes.py, test_occasions_web.py, test_batch16_occasions.py, test_r17_occasions_flow.py, test_contracts_v11.py: 301 passed. Built count is now 175 of 208 in scope (requirements_status.py).
