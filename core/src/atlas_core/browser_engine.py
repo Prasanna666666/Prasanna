@@ -160,8 +160,9 @@ class PlaywrightBrowser:
             route.abort()
 
     def _leaves_with_data(self, request: Any) -> bool:
-        """A GET or HEAD with a query string may carry data out. Allowed only for the owner's own open or approved press (the main-frame navigation, and nothing the page's scripts start during it),
-        and for same-host static resources the page needs (cache-busted scripts, styles, images, fonts, media)."""
+        """A GET or HEAD with a query string may carry data out, so only the owner's own main-frame navigation may carry one:
+        the open the owner asked for, or the press the owner approved (nothing the page's scripts start during it). Every other query-bearing
+        request is refused, including same-host static resources (R10 finding, UC-L28). Query-less requests are not affected."""
         if not urlsplit(request.url).query:
             return False
         if request.is_navigation_request() and request.frame == self._page.main_frame:
