@@ -108,7 +108,7 @@ def test_signed_library_and_restart_keep_exact_quotes_and_never_report_unprocess
                 result = search(term)
                 assert result["state"] == state
                 assert result["coverage"] == [expected]
-                assert [hit["excerpt"] for hit in result["results"]] == [" ".join(text.split())]
+                assert [hit["excerpt"] for hit in result["results"]] == [text]  # SRC-03: the excerpt is the passage as the document has it
                 [hit] = result["results"]
                 [original] = core.indexes["documents"].search("documents", term)
                 assert original["evidence"]["source_id"] == hit["source_id"]

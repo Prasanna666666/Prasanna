@@ -1806,8 +1806,8 @@ class TaskService:
                 stale.add(source_type)
                 continue
             seen.add(source_id)
-            whole = _tidy(excerpt, len(excerpt))
-            short = _tidy(excerpt, 300)
+            whole = _literal(excerpt, len(excerpt))
+            short = _literal(excerpt, 300)  # SRC-03: the passage as the document has it, line breaks and tabs kept
             file_name = source.title  # DOC-04: a document's file name; None for a message or record
             locator = dict(evidence["locator"])
             entry = {
@@ -2360,6 +2360,14 @@ LIBRARY_LIMIT = 20
 CONVERSATION_RETENTION = "kept_until_deleted"
 CONVERSATION_LIMIT = 200  # entries in one history listing; `more` says when there are others (narrow with a search)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+_OTHER_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+")
+
+
+def _literal(text: str, limit: int) -> str:
+    """SRC-03: the passage exactly as the document has it, with its line breaks and tabs kept; only other control characters become spaces."""
+    return _OTHER_CONTROL.sub(" ", text)[:limit]
 
 
 def _tidy(text: str, limit: int) -> str:

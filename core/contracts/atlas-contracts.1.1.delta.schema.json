@@ -8110,7 +8110,8 @@
               },
               "excerpt": {
                 "type": "string",
-                "pattern": "^[^\\u0000-\\u001f]{0,300}$"
+                "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]{0,300}$",
+                "description": "The excerpt as the document has it: line breaks and tabs kept (SRC-03, owner-approved local display)."
               },
               "locator_kind": {
                 "type": "string",

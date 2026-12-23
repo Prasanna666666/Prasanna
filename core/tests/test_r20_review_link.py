@@ -162,3 +162,10 @@ def test_a_search_only_excerpt_keeps_its_spacing_on_the_page():
     )
     assert "white-space: pre-wrap" in body
     assert "moonflower   stays" in body  # runs of spaces are not collapsed by the page
+
+
+def test_a_search_excerpt_keeps_line_breaks_and_tabs_but_not_other_control_characters():
+    from atlas_core.service import _literal
+
+    assert _literal("Line one\n\tindented   two\x01end", 100) == "Line one\n\tindented   two end"
+    assert _literal("abcdef", 3) == "abc"

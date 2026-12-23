@@ -1069,3 +1069,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## UC-035 bulk preview shows before and after (23 Dec 2026)
 - The bulk preview lists each affected record's title with its exact before and after value, up to 20, then says how many more there are and how many selected records are left alone. Nothing runs until the owner presses Run. An empty change says so.
 - Tests: test_web_r11.py (2 new), test_bulk.py, test_web_review_items.py, test_website_regressions_r10.py: 66 passed, 4 xfailed.
+
+## SRC-03 line breaks in search excerpts (23 Dec 2026, owner-approved)
+- The owner approved local display of exact multiline excerpts. The 1.1 LibraryResult excerpt pattern now allows line breaks and tabs (other control characters stay banned). The search-only excerpt keeps its line breaks and tabs (service `_literal`). Pattern change made under the owner's explicit one-command permission; no guard test was changed.
+- Tests: test_r20_review_link.py (1 new), library, search and contract tests: 285 passed.
+- DOC-04 filename on model-backed citations is NOT done: it needs a change to the contract guard's allowlist, which was not approved. Still open.
+- test_source_coverage_matrix.py expected whitespace-collapsed excerpts; it now expects the literal passage (stricter), matching the approved behaviour.
