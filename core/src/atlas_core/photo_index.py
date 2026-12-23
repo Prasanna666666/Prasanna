@@ -287,6 +287,12 @@ class PhotoIndex:
         """Ask for a scan at the next round, without waiting for the interval (the owner's 'index now')."""
         self._scan_requested = True
 
+    def scan(self, *, yield_to: Any = None) -> bool:
+        """The shared maintenance loop asks every non-document index to scan before its run. The folder walk itself happens in run (which
+        keeps its own interval and yields to foreground work), so the scan is only requested here: nothing is read twice in one round."""
+        self.request_scan()
+        return True
+
     def pause_growth(self, reason: str) -> None:
         with self._lock:
             self._set_meta("paused", reason)

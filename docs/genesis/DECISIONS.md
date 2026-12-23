@@ -974,3 +974,10 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **SRC-02 / unreadable and oversized files:** search returns partial_no_results with a reason for each skipped file; the chat page already handles that state.
 - **UC-024:** Continue posts the approval grant, then retries the close; held repair has a page form. Both routes are in the link allow-list.
 - **UC-L05:** owner review page built (confirm or correct, in-memory per session, not encrypted at rest). It is not yet served by atlas_web.py and no ingestion feeds it.
+
+## R16 batch (23 Dec 2026)
+- **Owner direction (23 Dec, #7996510639):** keep the existing website interface; no visual redesign. Functional and usability fixes only.
+- **Photo refresh in mixed maintenance:** the photo index lacked scan(), so each round failed before the photo run. Added; documents unaffected.
+- **OpenAPI parity:** seven active operations added to openapi-1.1.yaml with NEW_PATHS; a parity test fails when an active /v1/ literal in api.py is missing from the spec.
+- **UC-024 repair form version (open):** the held listing carries no version, so the repair form cannot prefill expected_version. Adding it changes an exact-key listing spec (test_occasions_routes), so the change was reverted and the gap stays open for the owner to decide.
+- **Tests:** full core suite 4884 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.

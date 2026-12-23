@@ -1013,6 +1013,68 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/attachments/access:
+    get:
+      operationId: getSelectedMailAttachmentAccess
+      summary: Read whether selected mail attachment access is enabled.
+      x-atlas-status: served by the Core only for the signed owner when the attachment port is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Current selected mail attachment access.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachmentAccess
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: setSelectedMailAttachmentAccess
+      summary: Turn selected mail attachment access on or off.
+      x-atlas-status: served by the Core only for the signed owner when the attachment port is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachmentAccessChange
+      responses:
+        '200':
+          description: Access state after the change.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachmentAccess
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/attachments/scan-input:
+    post:
+      operationId: scanSelectedMailAttachment
+      summary: Owner-only scan input for one selected mail attachment in the temporary review.
+      x-atlas-status: served by the Core only for the signed owner when the attachment-review port is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/AttachmentScanRequest
+      responses:
+        '200':
+          description: Scan input for the selected attachment.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/AttachmentScanInput
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/close:
     post:
       operationId: closeSelectedMailAttachmentReview
@@ -2233,6 +2295,52 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/library/scan-drafts:
+    post:
+      operationId: searchDocumentOCRDrafts
+      summary: Search the owner's OCR drafts of scanned documents under the enabled Library sources.
+      x-atlas-status: served by the Core (Library surface) under a current source grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/LibrarySearchRequest
+      responses:
+        '200':
+          description: OCR drafts matching the query.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentOCRDrafts
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/library/scan-drafts/review:
+    post:
+      operationId: reviewDocumentOCRDraft
+      summary: Record the owner's review decision on one OCR draft.
+      x-atlas-status: served by the Core only for the current local owner under a current source grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentOCRReviewRequest
+      responses:
+        '200':
+          description: Review state after the decision.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentOCRReviewState
+        '403':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/library/search:
     post:
@@ -4009,6 +4117,75 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentScanBudget
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/index/documents-folder:
+    post:
+      operationId: setDocumentsFolder
+      summary: Move the owner's documents folder; the index is purged and rescanned, nothing restarts.
+      x-atlas-status: served by the Core only for the current local owner (documents folder settings)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folder]
+              properties:
+                folder:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: Index status for the new folder.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexStatus
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/index/run:
+    post:
+      operationId: requestIndexRun
+      summary: Ask each permitted index to scan now; the background loop does the work.
+      x-atlas-status: served by the Core only for the enrolled owner client
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Index status after the request.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexStatus
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/index/unreadable/scan-input:
+    post:
+      operationId: unreadableScanInput
+      summary: Owner-only scan input for one unreadable file page under a Documents source grant.
+      x-atlas-status: served by the Core only for the current local owner and a current Documents source grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/UnreadableScanRequest
+      responses:
+        '200':
+          description: Scan input for the requested page, bound to the expected file version.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/UnreadableScanInput
         '403':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/index/unreadable:
