@@ -1207,6 +1207,11 @@ class CoreApi:
             raise CoreError("source_denied")
         if not owner_active():
             raise CoreError("forbidden")
+
+        def still_granted() -> bool:  # R10: a withdrawn grant or owner between serialization and the transport refuses the bytes
+            return owner_active() and self._restricted_grant(domain) == grant
+
+        reply.delivery_guard = lambda: self._check_current_read(still_granted)
         return reply
 
     def _host_pressure_report(self, request: Request, client: str) -> Response:
@@ -1899,6 +1904,12 @@ class CoreApi:
         positive = result.get("state") == "available" or result.get("status") in ("available", "reported_offer")
         if current != binding or (binding is None and positive):
             return self._reply(200, unavailable, contract, "1.1")
+
+        def still_bound() -> bool:  # R10: a disconnect between serialization and the transport delivers the unavailable report, never the stale one
+            return self._active_local_owner(client) and port.watcher_binding(connector) == binding
+
+        reply.delivery_guard = lambda: self._check_current_read(still_bound)
+        reply.delivery_error = lambda _code: self._reply(200, unavailable, contract, "1.1")
         return reply
 
     def _home_change_at(self, target: str) -> datetime | None:
@@ -2322,6 +2333,7 @@ class CoreApi:
             raise CoreError("forbidden")
         if not still_authorized:
             raise CoreError("conflict")
+        reply.delivery_guard = lambda: self._check_current_read(lambda: owner_active() and current())  # R10: no briefing after withdrawal
         return reply
 
     def _watcher_route(self, request: Request, path: str, client: str) -> Response:
@@ -2366,6 +2378,8 @@ class CoreApi:
         reply = self._reply(status, result, contract, "1.1")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
+        # R10: the owner is checked again at the transport, after serialization, so a revocation before the bytes are sent refuses them.
+        reply.delivery_guard = lambda: self._check_current_read(lambda: self._active_local_owner(client))
         return reply
 
     def _research_settings(self, request: Request, client: str) -> Response:

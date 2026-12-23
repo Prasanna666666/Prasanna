@@ -439,3 +439,19 @@ def test_an_owner_revoked_after_the_route_check_cannot_save_a_date(tmp_path, mon
         assert store.search("", category="commitment", limit=None)["items"] == []  # the refused request saved nothing
     finally:
         store.close()
+
+
+def test_an_owner_reply_built_then_revoked_before_delivery_sends_no_bytes(tmp_path, monkeypatch):
+    # R10 finding (delivery after withdrawal): the reply was serialized while the owner was active; the owner is revoked before the
+    # transport sends it. The delivery check must refuse the stale bytes.
+    owner, _phone, store = _setup(tmp_path)
+    try:
+        owner.json("POST", "/v1/occasions/date", {"person": "Sam", "kind": "birthday", "on": "2026-12-01", "yearly": True}, version="1.1")
+        reply = owner.call("GET", "/v1/occasions", version="1.1")
+        assert reply.status == 200 and b"Sam" in reply.body
+        cls = type(owner.api)
+        monkeypatch.setattr(cls, "_active_local_owner", lambda self, client: False)  # revoked after serialization, before delivery
+        sent = reply.for_delivery()
+        assert sent.status == 403 and b"Sam" not in sent.body
+    finally:
+        store.close()
