@@ -148,6 +148,22 @@ class ProviderMailSession:
         # Caller must recheck the same fence before transmitting the selected source.
         return verified, current
 
+    def original(
+        self,
+        owner: str,
+        provider: str,
+        ticket: str,
+        position: int,
+        *,
+        owner_current: Callable[[], bool],
+    ) -> tuple[str, bytes, Callable[[], bool]]:
+        """The provider's message id and original bytes of one picked search result, under the same fences as `open`."""
+        chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
+        link = chosen.link
+        identity = chosen.selection.choices[position - 1]
+        raw = self._mail.original(chosen.selection, identity, link.credentials.access_token, link.credentials.scope, link.generation, current=current)
+        return identity, raw, current
+
     def attachments(  # noqa: PLR0913 - explicit ticket, original, part, scan selection and owner fence
         self,
         owner: str,

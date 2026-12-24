@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import email
 import email.policy
+import email.utils
 import hashlib
 import io
 import json
@@ -24,6 +25,7 @@ import tempfile
 import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -243,6 +245,32 @@ class AttachmentIndex:
         return removed
 
 
+# ---------- one original message ----------
+
+
+def from_original(message_id: str, raw: bytes) -> dict[str, Any]:
+    """The fields `run` searches, from one original message. The sender is only ever the stored From header, never text in the body. A date that
+    cannot be read is left empty. `body_read` is False when the message has no plain text that can be decoded: its body is then not searched."""
+    try:
+        message = email.message_from_bytes(raw, policy=email.policy.default)
+        sender, subject = str(message.get("From") or ""), str(message.get("Subject") or "")
+        stamp = str(message.get("Date") or "")
+    except Exception:  # noqa: BLE001  (hostile headers: the message is reported as unreadable)
+        raise MailSearchError("bad_message") from None
+    try:
+        moment = email.utils.parsedate_to_datetime(stamp)
+        date = (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
+    except (ValueError, TypeError, OverflowError):
+        date = ""
+    try:
+        part = message.get_body(preferencelist=("plain",))
+        body = None if part is None or part.get_content_type() != "text/plain" else part.get_content()
+    except Exception:  # noqa: BLE001  (an unknown charset or a broken part)
+        body = None
+    text = body.replace("\r\n", "\n") if isinstance(body, str) else ""
+    return {"id": message_id, "sender": sender, "date": date, "subject": subject, "body": text, "body_read": isinstance(body, str), "raw": raw}
+
+
 # ---------- search, sort, filter ----------
 
 
@@ -269,6 +297,8 @@ def _has_attachment(raw: bytes) -> bool:
 
 def _passes(message: dict[str, Any], filters: Filters) -> bool:
     day = _day(str(message.get("date") or ""))
+    if not day and (filters.since or filters.until):
+        return False  # a message with no readable date is in no date range
     if filters.since and day < filters.since:
         return False
     if filters.until and day > filters.until:

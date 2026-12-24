@@ -637,6 +637,13 @@ def _direct_documents(link: Any, site: Any, query: str) -> tuple[str, set[str]]:
     return heading + notice + listing + note, {source_id_for(hit.file) for hit in result.hits}
 
 
+def on_demand_documents(link: Any, site: Any, words: list[str]) -> str:
+    """PRD-Q05: the documents shortlist of an Ask with nothing indexed: lines holding any of the question's words, read from the folder now."""
+    if site.docs is None or not words:
+        return ""
+    return _direct_documents(link, site, " OR ".join(word.casefold() for word in words))[0]
+
+
 def direct_only_search(link: Any, site: Any, query: str) -> str:
     """Home "Search only" without filters. Documents are read from disk, so an edit is seen by the next search with no scan. With a Core, plain
     words also search its saved index (mail, photos, other formats); operators apply to the documents read here only."""

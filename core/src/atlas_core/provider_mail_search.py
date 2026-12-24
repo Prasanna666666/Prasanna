@@ -190,6 +190,22 @@ class ProviderMailSearch:
             raise OSError("mail_connection_unavailable")
         return response
 
+    def original(
+        self,
+        selection: MailSelection,
+        identity: str,
+        token: str,
+        scope: str,
+        generation: str,
+        *,
+        current: Callable[[], bool],
+    ) -> bytes:
+        """The original bytes of one message of this selection, for exact local matching; nothing is kept."""
+        raw = self._fetch_original(selection, identity, token, scope, generation, current=current)
+        if not current():
+            raise OSError("mail_connection_unavailable")
+        return raw
+
     def _fetch_original(
         self,
         selection: MailSelection,

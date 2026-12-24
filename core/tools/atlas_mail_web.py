@@ -67,7 +67,16 @@ NOT_CONNECTED = empty_state(
 )
 
 
-def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
+GMAIL_CONNECTED = empty_state(
+    "Gmail is connected on this computer",
+    "Search it from Home: open Search your connected Gmail under the question box. Nothing is indexed here.",
+    "/home",
+    "Open Home",
+    PLUG,
+)
+
+
+def search_page(mail: MailSite | None, params: dict[str, list[str]], *, gmail: bool = False) -> bytes:
     def first(key: str, default: str = "") -> str:
         return (params.get(key) or [default])[0][:MAX_MESSAGE_FIELD]
 
@@ -87,7 +96,7 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
         "<button type='submit'>Search</button></form>"
     )
     if mail is None:
-        return _page("Mail", NOT_CONNECTED)
+        return _page("Mail", GMAIL_CONNECTED if gmail else NOT_CONNECTED)
     query = first("q").strip()
     if not query:
         return _page("Mail", form + "<p>Type words to search mail and attachment text. Use quotes for exact phrases and - to leave a word out.</p>")

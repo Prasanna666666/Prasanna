@@ -96,6 +96,11 @@ class ProviderMailConnect:
         item, _ = self._sessions.open(owner, ticket, position, provider=provider, owner_current=owner_current, allow_attachment_only=True)
         return item, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
 
+    def original(self, owner: str, provider: str, ticket: str, position: int, *, owner_current: Callable[[], bool]) -> tuple[str, bytes, Callable[[], bool]]:
+        """One picked result as (message id, original bytes, delivery fence), for exact local matching."""
+        identity, raw, _ = self._sessions.original(owner, provider, ticket, position, owner_current=owner_current)
+        return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
+
     def disconnect(self, owner: str, provider: str) -> None:
         with self._lock:
             pending = self._active

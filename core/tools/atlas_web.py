@@ -128,6 +128,7 @@ class Site:
         self.scan = ScanJob()
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
+        self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         )
@@ -493,6 +494,9 @@ class Handler(BaseHTTPRequestHandler):
         too_long = chat_web.length_notice(question)
         if too_long:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
+        if form.get("mail_search"):  # MAIL-01 / MAIL-02: the connected provider mail, searched on demand
+            block = mail_gmail_web.home_search(self.site.mail_connect, question, form)
+            return self._home({}, block, question, {name: str(form.get(name, "")) for name in mail_gmail_web.HOME_FIELDS})
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
         if refusal or filters or form.get("search_only"):
             if refusal:
@@ -506,10 +510,41 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 block = chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
+        if question.strip() and mail_gmail_web.connected(self.site.mail_connect):
+            indexed = self._indexed_counts()
+            if indexed is not None and not indexed[0]:
+                return self._on_demand_ask(question, records=indexed[1] > 0)
         task_id = chat_web.start(self.site.core_link, question)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _indexed_counts(self) -> tuple[int, int] | None:
+        """(indexed files and mail, indexed items of every kind); None when the Core did not say."""
+        link = self.site.core_link
+        if link is None:
+            return 0, 0
+        status = link.fetch("/v1/index/status")
+        if not isinstance(status, dict):
+            return None
+        rows = [row for row in status.get("sources") or [] if isinstance(row, dict)]
+        own = sum(row.get("indexed") or 0 for row in rows if row.get("source_type") in chat_web.SOURCES)
+        return own, status.get("indexed") or 0
+
+    def _on_demand_ask(self, question: str, *, records: bool) -> None:
+        """PRD-Q05: no file or mail is indexed, so this Ask reads the documents folder and looks up the connected mail now. No index is made.
+        Indexed records (finance, calendar and the like) are still answered by the usual task, linked from the page."""
+        words = mail_gmail_web.question_words(question)
+        block = (
+            "<h2>Looked up just now</h2><p>No file or mail is indexed, so these are exact passages found for your question's words. "
+            "No answer was written by a model.</p>"
+        )
+        task_id = chat_web.start(self.site.core_link, question) if records else None
+        if task_id is not None:
+            block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
+        block += chat_web.on_demand_documents(self.site.core_link, self.site, words)
+        block += mail_gmail_web.on_demand(self.site.mail_connect, words)
+        self._home({}, block, question)
 
     def _lookup_post(self) -> None:
         """UC-L07: the owner's explicit public lookup, shown on Home with the answer that was there."""
@@ -728,7 +763,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/home":
             return self._home(query)
         if parts.path == "/mail":
-            return self._send(200, mail_web.search_page(self.site.mail, query))  # MAIL-01: the search page with its operators
+            gmail = mail_gmail_web.connected(self.site.mail_connect)
+            return self._send(200, mail_web.search_page(self.site.mail, query, gmail=gmail))  # MAIL-01: the search page with its operators
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
         if parts.path == "/voice":

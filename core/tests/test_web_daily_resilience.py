@@ -446,3 +446,29 @@ def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_s
             web.close()
         world.close()
     assert failed == ["network_unavailable"]
+
+
+def test_an_ask_with_a_core_looks_up_only_while_no_file_or_mail_is_indexed(tmp_path, monkeypatch):
+    world = MemoryWorld(tmp_path)
+    (world.docs / "boiler.txt").write_text(CITED + ".\n", encoding="utf-8")
+    core = _start(world, manual=True)
+    looked: list[list[str]] = []
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "connected", lambda connect: True)  # the provider itself is tested in test_mail_gmail_web.py
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "on_demand", lambda connect, words: looked.append(words) or "<h3>looked up</h3>")
+    web = None
+    try:
+        world.enable(core, "documents", index=False)
+        link = atlas_core_link.CoreLink(world.client())
+        web = Website(world.docs, link)
+        page = web.call("POST", "/chat", {"q": QUESTION})
+        assert "No file or mail is indexed" in page and "looked up" in page and f"{CITED}." in page
+        assert looked == [["synthetic", "boiler", "service", "cost"]]
+        assert core.indexes["documents"].coverage()["total"] == 0 and not core.tasks.ids_in(("queued", "running", "completed", "failed"))
+
+        _indexed(core, "documents")
+        assert _ask(web)  # indexed: the ordinary task, and nothing is looked up
+        assert len(looked) == 1
+    finally:
+        if web:
+            web.close()
+        world.close()
