@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import datetime
+import functools
 import hashlib
 import json
 import re
@@ -80,17 +81,25 @@ def _import_targets(
 
 def _imports(path: Path, root: Path) -> set[str]:
     """Local files a Python file imports, absolute or relative (`from .x import y`, `from . import x`), as repository paths."""
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    except SyntaxError:
-        return set()
     found: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _import_nodes(path.read_text(encoding="utf-8", errors="replace")):
         for directory, parts in _import_targets(node, path.parent, root):
             hit = _local_module(directory, parts, root) if parts else None
             if hit:
                 found.add(hit)
     return found
+
+
+@functools.lru_cache(maxsize=None)
+def _import_nodes(source: str) -> tuple[ast.stmt, ...]:
+    """The import statements of one source text. Keyed by the text itself, so a changed file is always parsed again."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return ()
+    return tuple(
+        n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+    )
 
 
 def dependencies(rel: str, root: Path = ROOT) -> set[str]:

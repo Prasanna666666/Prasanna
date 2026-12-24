@@ -1215,3 +1215,7 @@ The owner confirmed it in the working session the same day. Health and Finance s
 
 ## SCR-01 wording follows the one-chat decision (24 Dec 2026)
 SCR-01 no longer lists a Documents screen or Home links with recent documents: the 22 December decisions made Home the one chat and SCR-02 is Dropped. No code changed.
+
+## 24 Dec 2026 — Gmail search button removed; rows of this batch
+
+Owner decision in session: remove the Search Gmail button and build its rules into the chat box; MAIL-01 and MAIL-02 are met through the chat box. Owner direction: use the local model the best way. Not built: the model turning free wording into search rules, and a model-written answer over looked-up mail. The first needs a new free-text contract field and the second needs the website's Gmail connection moved into the Core. Verified on synthetic data only.
