@@ -18,7 +18,7 @@ from __future__ import annotations
 import itertools
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -50,8 +50,9 @@ def _check_config(config: McpServerConfig, entries: Mapping[str, Entry]) -> None
 
 
 class McpAdapter:
-    def __init__(self, config: McpServerConfig, transport: Transport = urllib_transport) -> None:
+    def __init__(self, config: McpServerConfig, transport: Transport = urllib_transport, approved: Callable[[], bool] = lambda: True) -> None:
         self.config = config
+        self._approved = approved
         self._transport = transport
         self._ids = itertools.count(1)
 
@@ -59,6 +60,8 @@ class McpAdapter:
         return bool(ADDRESS.match(address)) and (urlsplit(address).hostname or "") in self.config.destinations
 
     def _rpc(self, method: str, params: dict[str, Any], credentials: Mapping[str, str]) -> tuple[int, dict[str, Any]]:
+        if not self._approved():
+            raise OSError("server_not_approved")  # a withdrawn approval holds even while this adapter stays installed
         address = credentials.get("address", "")
         if not self._destination_ok(address):
             raise OSError("destination_not_allowed")
@@ -153,7 +156,7 @@ class McpServers:
             config = self._configs.get(name)
             if config is None or name not in self._approved:
                 raise CoreError("forbidden")
-        adapter = McpAdapter(config, transport)
+        adapter = McpAdapter(config, transport, lambda: name in self._approved)
         hub.install(config.connector_id, adapter)
         return adapter
 
