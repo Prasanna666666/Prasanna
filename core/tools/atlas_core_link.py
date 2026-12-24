@@ -134,6 +134,16 @@ POST_PATHS = frozenset(
         "/v1/actions/bulk/undo",  # UC-035: undo one bulk change
     }
 )
+# MAIL-03 / PRD-O04: one selected message's attachments. The access switch and the four selected-message routes only; never a mailbox-wide attachment search.
+ATTACHMENT_PATHS = frozenset(
+    {
+        "/v1/mail/attachments/access",
+        "/v1/mail/attachments/review",
+        "/v1/mail/attachments/preview",
+        "/v1/mail/attachments/search-preview",
+        "/v1/mail/attachments/close",
+    }
+)
 PLAN_PREVIEW, PLAN_RUN = "/v1/actions/plan/preview", "/v1/actions/plan/run"  # UC-030
 PLAN_ACTIONS = frozenset({"calendar.create", "notes.create"})  # UC-030: the only planned steps the website may send (local, reversible)
 TASK_CANCEL = re.compile(r"/v1/tasks/[A-Za-z0-9_-]{8,64}/cancel")  # UC-009: chat Stop asks the Core to stop one task
@@ -216,6 +226,17 @@ class CoreLink:
             return {"result": self._client.public_only_search(query)}
         except ClientError as error:
             return {"code": error.code, "message": error.message}
+
+    def attachment(self, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        """One selected-message attachment call (a GET when `body` is None). Returns {"result": ...} or {"code": the Core's error code},
+        so the page can say why nothing was read. Only ATTACHMENT_PATHS are sent."""
+        if path not in ATTACHMENT_PATHS:
+            return {"code": "connection"}
+        try:
+            value = self._client.get(path) if body is None else self._client.post_json(path, body)
+        except ClientError as error:
+            return {"code": error.code}
+        return {"result": value} if isinstance(value, dict) else {"code": "connection"}
 
     def fetch(self, path: str) -> dict[str, Any] | None:
         if path not in FETCH_PATHS and not any(

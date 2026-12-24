@@ -659,6 +659,18 @@ class Handler(BaseHTTPRequestHandler):
             notice = apple_web.add(None if link is None else link.apple_action, path.removeprefix("/apple/"), form)
         self._send(200, apple_web.apple_page(link is not None, notice, self.site.docs))
 
+    def _attachment_call(self):
+        link = self.site.core_link
+        return None if link is None else link.attachment
+
+    def _selected_attachment_post(self) -> None:
+        """MAIL-03 / PRD-O04: one button of the selected-attachment page."""
+        try:
+            form = read_form(self, atlas_attachment_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._send(200, atlas_attachment_web.selected_post(self._attachment_call(), form))
+
     def _travel_post(self) -> None:
         try:
             form = read_form(self)
@@ -697,6 +709,8 @@ class Handler(BaseHTTPRequestHandler):
             query = (parse_qs(parts.query).get("q") or [""])[0][: atlas_attachment_web.QUERY_LIMIT].strip()
             drafts = atlas_attachment_web.find(self.site.core_post, query) if self.site.core_post and query else None
             return self._send(200, atlas_attachment_web.render(query, drafts if self.site.core_post else None))
+        if parts.path == atlas_attachment_web.SELECTED_ROUTE:  # MAIL-03 / PRD-O04: one picked message's attachments; a visit reads nothing
+            return self._send(200, atlas_attachment_web.selected_page(self._attachment_call(), query))
         if parts.path in ("/settings", "/setup"):
             return self._settings(query)
         if parts.path == "/photos":
@@ -790,6 +804,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, atlas_attachment_web.render("", None, "That form is too large."))
             notice = atlas_attachment_web.review_post(self.site.core_post, form)
             return self._send(200, atlas_attachment_web.render("", None, notice))
+        if parts.path == atlas_attachment_web.SELECTED_ROUTE:
+            return self._selected_attachment_post()
         if parts.path in atlas_occasions_web.POST_PATHS:
             try:  # a draft is up to 10000 characters, so its form is larger than the other forms
                 form = read_form(self, atlas_occasions_web.MAX_FORM_BYTES)

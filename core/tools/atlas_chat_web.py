@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus, urlencode
 
+import atlas_attachment_web
 import atlas_memory_web
 from atlas_consent_web import active_sources
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
@@ -106,6 +107,9 @@ def _review_link(item: dict[str, Any]) -> str:
     """UC-L05: a document citation links to the owner review page, searching for its own words, so a recognised page can be checked."""
     evidence = item.get("evidence") or {}
     quote = item.get("quote")
+    message = atlas_attachment_web.message_link(evidence.get("source_id"), evidence.get("version_sha256"))
+    if evidence.get("source_type") == "mail" and message:  # MAIL-03 / PRD-O04: the owner picks this message to see its attachments
+        return f" · <a href='{_e(message)}'>Attachments of this message</a>"
     if evidence.get("source_type") != "documents" or not isinstance(quote, str) or not quote.strip():
         return ""
     words = quote.strip()[:200]
