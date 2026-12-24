@@ -2,7 +2,7 @@
 
 Everything shown is escaped. A send needs the owner's approval on the page for that exact message, and it happens once.
 When no mail source is connected on this computer, the mail pages say so. The normally launched website connects encrypted drafts only:
-it reads no mail and has no way to send, and the drafts page says that.
+it reads no mail. It has no permitted way to send (`SENDER` is None), and the drafts page says sending is unavailable.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core import mail_compose as mc
 from atlas_core import mail_search as ms
-from atlas_core.actions import ActionGateway
+from atlas_core.actions import ActionGateway, IdempotencyFile
 from atlas_core.macos import KeychainItems
 
 SORT_CHOICES = (("date", "Date"), ("sender", "Sender"), ("subject", "Subject"))
@@ -33,6 +33,7 @@ ORDER_CHOICES = (("desc", "Descending (newest, Z first)"), ("asc", "Ascending (o
 MAX_MESSAGE_FIELD = 2000
 PREVIEW_LINES = 200
 DRAFTS_KEY_NAME = "website-drafts"  # the Keychain item for the drafts key, separate from every other store's
+SENDER: mc.Sender | None = None  # MAIL-06: no permitted way to send exists (the Gmail sign-in is read only), so sending is unavailable
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
@@ -45,10 +46,17 @@ class MailSite:
     proposals: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-def drafts_only(root: Path, items: KeychainItems | None = None) -> MailSite:
-    """MAIL-05: encrypted drafts with their own Keychain key, and nothing else: no mail source, no attachment text, no sender."""
+def drafts_only(root: Path, items: KeychainItems | None = None, sender: mc.Sender | None = None) -> MailSite:
+    """MAIL-05 / MAIL-06: encrypted drafts with their own Keychain key; no mail source and no attachment text. Only with a permitted sender is
+    there an approval gateway: each send is approved for its exact message and journalled, so a restart never sends a draft a second time."""
     key = bytes.fromhex((items or KeychainItems()).secret(DRAFTS_KEY_NAME))
-    return MailSite(messages=None, index=None, drafts=mc.DraftStore(root, key), gateway=None)
+    drafts = mc.DraftStore(root, key)
+    gateway = None
+    if sender is not None:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        gateway = ActionGateway(idempotency=IdempotencyFile(root / "sends.journal"))
+        mc.register_send(gateway, sender)
+    return MailSite(messages=None, index=None, drafts=drafts, gateway=gateway)
 
 
 def _e(value: Any) -> str:
@@ -71,7 +79,7 @@ def _page(title: str, body: str) -> bytes:
     ).encode()
 
 
-NO_SENDER = "Atlas cannot send from this website. Drafts are kept here; the Gmail connection can only read."
+NO_SENDER = "Sending is unavailable. Atlas cannot send from this website. Drafts are kept here; the Gmail connection can only read."
 
 
 NOT_CONNECTED = empty_state(

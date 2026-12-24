@@ -1454,9 +1454,9 @@ def _mac_speech() -> SpeechInput | None:
 
 
 def _drafts(docs: Path) -> mail_web.MailSite | None:
-    """MAIL-05: encrypted drafts only; no mail is read and nothing can be sent from this website. Off without the Keychain key."""
+    """MAIL-05 / MAIL-06: encrypted drafts; no mail is read. Sending needs `mail_web.SENDER`, which is None. Off without the Keychain key."""
     try:
-        return mail_web.drafts_only(docs / ".atlas-drafts")
+        return mail_web.drafts_only(docs / ".atlas-drafts", sender=mail_web.SENDER)
     except (KeychainError, OSError, ValueError):
         print("Mail drafts are off: the website's Keychain key is not available on this computer.")
         return None
