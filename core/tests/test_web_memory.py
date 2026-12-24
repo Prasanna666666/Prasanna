@@ -177,3 +177,27 @@ def test_a_fact_changed_after_the_review_is_not_deleted(tmp_path):
         assert "the fact changed" in page and "Synthetic newer value" in page
     finally:
         world.close()
+
+
+def test_facts_beyond_the_first_page_stay_reachable_correctable_and_deletable(tmp_path):
+    world = MemoryWorld(tmp_path)
+    core = world.build()
+    core.start()
+    try:
+        link = atlas_core_link.CoreLink(world.client())
+        for number in range(35):
+            assert link.post(atlas_memory_web.REMEMBER, {"text": f"synthetic fact {number:02d}", "topic": f"topic {number:02d}"})
+            world.clock.now += timedelta(seconds=1)
+        first = atlas_memory_web.page(link.post).decode()
+        assert "synthetic fact 34" in first and "synthetic fact 00" not in first and "Older facts" in first
+        cursor = re.search(r"name='cursor' value='([^']+)'", first).group(1)
+        second = atlas_memory_web.handle("/memory/search", {"query": "", "cursor": cursor}, link.post).decode()
+        assert "synthetic fact 00" in second and "synthetic fact 34" not in second
+        oldest = atlas_memory_web._find(link.post, re.findall(r"name='memory_id' value='([^']+)'", second)[-1])
+        assert oldest["text"] == "synthetic fact 00"
+        form = {"memory_id": oldest["memory_id"], "version": "1"}
+        assert "Correction saved." in atlas_memory_web.handle("/memory/correct", form | {"text": "synthetic fact 00 corrected"}, link.post).decode()
+        held = atlas_memory_web.handle("/memory/delete", {"memory_id": oldest["memory_id"], "version": "2"}, link.post).decode()
+        assert "approval_id" in held and "synthetic fact 00 corrected" in held
+    finally:
+        world.close()

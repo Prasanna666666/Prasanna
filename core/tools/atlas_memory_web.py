@@ -43,6 +43,9 @@ def _e(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
+MAX_PAGES = 1000
+
+
 def _why(provenance: dict[str, Any]) -> str:
     reason = WHY.get(str(provenance.get("kind")), "The origin of this fact is not recorded.")
     where = [f"Source: {_e(provenance['source_id'])}." if provenance.get("source_id") else ""]
@@ -142,7 +145,7 @@ def _preview(preview: dict[str, Any]) -> str:
     )
 
 
-def page(
+def page(  # noqa: PLR0913 - one page, each optional argument is one thing it can show
     post: Any,
     fetch: Any = None,
     *,
@@ -151,15 +154,30 @@ def page(
     notice: str = "",
     preview: dict[str, Any] | None = None,
     confirm: str = "",
+    cursor: str = "",
 ) -> bytes:
     """The page: a search box, the matching facts, and a form to remember a new one. `confirm` is the card for one held deletion."""
     search = {"query": query, "settings_page": True, **({"category": category} if category in CATEGORIES else {})}
+    if cursor:
+        search["cursor"] = cursor
     found = post(SEARCH, search) if post is not None else None
+    if found is None and cursor:
+        notice, found = (
+            "That page has expired because the facts changed. This is the first page.",
+            post(SEARCH, {k: v for k, v in search.items() if k != "cursor"}),
+        )
     if found is None:
         facts = "<p role='alert'>Memory is unavailable: the Core is not connected.</p>"
     else:
         facts = "".join(_record(item) for item in found.get("items", [])) or "<p class='muted'>No saved facts match.</p>"
-        if found.get("truncated"):
+        if found.get("next_cursor"):
+            facts += (
+                "<form method='post' action='/memory/search'>"
+                f"<input type='hidden' name='query' value='{_e(query)}'><input type='hidden' name='category' value='{_e(category)}'>"
+                f"<input type='hidden' name='cursor' value='{_e(found['next_cursor'])}'>"
+                "<button class='btn ghost' type='submit'>Older facts</button></form>"
+            )
+        elif found.get("truncated"):
             facts += "<p class='muted'>More facts match. Search for a word to narrow the list.</p>"
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     body = (
@@ -185,9 +203,15 @@ def page(
 
 
 def _find(post: Any, memory_id: str) -> dict[str, Any] | None:
-    """The owner's current fact with this id, with its history."""
-    found = post(SEARCH, {"query": ""})
-    return next((item for item in (found or {}).get("items", []) if item.get("memory_id") == memory_id), None)
+    """The owner's current fact with this id, with its history, however old: every page is read until it is found."""
+    search: dict[str, Any] = {"query": "", "settings_page": True}
+    for _ in range(MAX_PAGES):
+        found = post(SEARCH, search) or {}
+        item = next((item for item in found.get("items", []) if item.get("memory_id") == memory_id), None)
+        if item is not None or not found.get("next_cursor"):
+            return item
+        search["cursor"] = found["next_cursor"]
+    return None
 
 
 def _remember(form: dict[str, str], post: Any, fetch: Any) -> bytes:
@@ -281,7 +305,7 @@ def handle(path: str, form: dict[str, str], post: Any, fetch: Any = None) -> byt
     if post is None:
         return page(post)
     if path == "/memory/search":
-        return page(post, fetch, query=form.get("query", "")[:200], category=form.get("category", ""))
+        return page(post, fetch, query=form.get("query", "")[:200], category=form.get("category", ""), cursor=form.get("cursor", "")[:100])
     if path == "/memory/remember":
         return _remember(form, post, fetch)
     version = form.get("version", "")
@@ -310,10 +334,9 @@ def _fact(item: dict[str, Any], answer: str) -> str:
 
 def _with_history(post: Any, item: dict[str, Any]) -> dict[str, Any]:
     """The Core's preview never carries old values, so a corrected fact's history comes from the owner's own memory search."""
-    if (item.get("provenance") or {}).get("kind") != "owner_correction" or not item.get("topic"):
+    if (item.get("provenance") or {}).get("kind") != "owner_correction":
         return item
-    found = post(SEARCH, {"query": item["topic"], "settings_page": True})
-    return next((full for full in (found or {}).get("items", []) if full.get("memory_id") == item.get("memory_id")), item)
+    return _find(post, str(item.get("memory_id"))) or item
 
 
 def saved_facts(link: Any, task_id: str, answer: str = "") -> str:

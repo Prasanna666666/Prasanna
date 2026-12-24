@@ -523,7 +523,17 @@ class Core:
         owner_current: Callable[[], bool],
     ) -> tuple[dict[str, Any], Callable[[], bool]]:
         request = ReviewedDomainRequest(body["text"], body["original_sha256"], body["question"], body["domain"], body["grant_id"])
-        return self._reviewed_domain(request.domain).answer(request, owner_current)
+        report, current = self._reviewed_domain(request.domain).answer(request, owner_current)
+        index = self.indexes.get(request.domain)
+        if index is None:
+            return report, current
+        seen = index.coverage()  # UC-001: what was searched, as counts only; the owner's reviewed text is one item, always read whole
+        return report | {
+            "coverage": [
+                {"source_type": request.domain, "total": seen["total"], "searched": seen["searched"], "complete": bool(seen["complete"])},
+                {"source_type": load_rules().document_index_source, "total": 1, "searched": 1, "complete": True},
+            ]
+        }, current
 
     def _answer_restricted_domain(
         self,

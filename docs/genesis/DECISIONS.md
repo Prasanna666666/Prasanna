@@ -1102,3 +1102,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - UC-L23: the owner confirms or takes back a duplicate; all records are kept and the repeat is counted once. An original with confirmed repeats cannot be removed. Candidates are same-day look-alikes only; the list is capped at 100.
 - UC-004, UC-030, UC-L10, PRD-4-14: a goal page over the signed preview and action plan routes, limited to calendar.create and notes.create. Limits: conflicting quotes are flagged only when both carry the same invoice or order number and come from different sources; task terms are shown for goal-preview tasks only.
 - No existing test or guard was changed. New tests use a scripted model and synthetic data; no real model and no browser run.
+
+## R38: the three remaining batch 2 rows (24 Dec 2026, UC-001, SRC-08, UC-051)
+- UC-001: the reviewed-domain reply now carries per-source counts (records total and searched, complete; the one reviewed document). The page shows them and states that authority is not established; the earlier authority wording was website text and was removed.
+- SRC-08: a "Search only" button runs the same search without filters and lists every source with its status and counts.
+- UC-051: the Memory page has "Older facts" (the Core's signed next cursor), and delete and history lookups read every page.

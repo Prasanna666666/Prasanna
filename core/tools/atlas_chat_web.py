@@ -380,7 +380,7 @@ def filtered_search(link: Any, query: str, filters: Mapping[str, Any]) -> str:
     more = f"<p>Only the first {len(results)} of {matched} matches are shown.</p>" if matched > len(results) else ""
     listing = f"<ul class='results'>{''.join(_hit(hit) for hit in results)}</ul>" if results else "<p role='status'>No matches in the searched sources.</p>"
     return (
-        f"<h2>Filtered search</h2><p>Filters: {_e(applied)}. No answer was written by a model.</p>{listing}{more}"
+        f"<h2>{'Filtered search' if applied else 'Search results'}</h2><p>Filters: {_e(applied or 'none')}. No answer was written by a model.</p>{listing}{more}"
         f"<h2>Sources searched</h2><ul class='limits'>{status}<li>Finance records and Health records: not part of this search.</li></ul>"
     )
 
@@ -398,6 +398,7 @@ def filter_controls(values: Mapping[str, str]) -> str:
         f"<p>{field('since', 'Taken from', 'date')}{field('until', 'Taken to', 'date')}</p>"
         f"<p>{field('min_kb', 'Smallest size (KB, 1024 bytes)')}{field('max_kb', 'Largest size (KB)')}</p>"
         f"<p>{field('lat', 'Latitude')}{field('lon', 'Longitude')}{field('radius_km', 'Within (km)')}</p></details>"
+        "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer), showing every source searched</button></p>"
     )
 
 
@@ -542,12 +543,20 @@ def _side(label: str, amount: str, currency: str, quotes: list[str], links: list
 
 
 AUTHORITY = (
-    "<h3>Which is authoritative, and why</h3><ul>"
-    "<li>For what was actually paid, the Finance record is authoritative: it is your ledger entry of the money. "
-    "(A planned bill shows what is due, not what was paid.)</li>"
-    "<li>For what was agreed or billed, the document is authoritative: it states the terms. It does not show that money moved.</li>"
-    "<li>Atlas keeps both values and changes neither.</li></ul>"
+    "<h3>Which is authoritative</h3><p>Not established. Neither quote says which source should win, and Atlas has no rule that ranks them. "
+    "The Finance quote comes from your ledger records; the document quote comes from the text you reviewed. Atlas keeps both and changes neither.</p>"
 )
+
+
+def _searched(report: Mapping[str, Any]) -> str:
+    """UC-001: what the Core says it searched, per source, as counts."""
+    rows = "".join(
+        f"<li>{_e('Finance records' if entry.get('source_type') == 'finance' else 'Your reviewed document')}: "
+        f"{_e(entry.get('searched'))} of {_e(entry.get('total'))} searched, {'complete' if entry.get('complete') else 'not complete'}.</li>"
+        for entry in report.get("coverage") or []
+        if isinstance(entry, dict)
+    )
+    return f"<h3>Sources searched</h3><ul class='limits'>{rows}</ul>" if rows else "<p>The Core did not report what it searched.</p>"
 
 
 def comparison(key: str, kept: Mapping[str, Any], text: str) -> str:
@@ -580,6 +589,7 @@ def comparison(key: str, kept: Mapping[str, Any], text: str) -> str:
         + _side("Finance record", paid_text, paid_currency, record_quotes, links("finance", len(records)))
         + _side(f"Document {kept['file']}", agreed_text, agreed_currency, file_quotes, links("file", len(file_quotes)))
         + AUTHORITY
+        + _searched(report)
         + (f"<p><small>{_e(left)} further quotes or passages were not shown or read.</small></p>" if left else "")
         + "<p><small>Only your Finance records and this document were read. This comparison is not saved.</small></p>"
     )

@@ -101,7 +101,8 @@ def test_home_compares_a_reviewed_lease_with_the_paid_rent_record_and_opens_both
         page = web.call("POST", "/compare/run", review_form | {"digest": digest})
         assert "<strong>EUR 412.30</strong>" in page and "<strong>EUR 425.00</strong>" in page
         assert "<strong>Conflict:</strong> the sources disagree by EUR 12.70." in page
-        assert "the Finance record is authoritative" in page and "the document is authoritative" in page
+        assert "Not established." in page and "record is authoritative" not in page
+        assert "Finance records: 1 of 1 searched, complete." in page and "Your reviewed document: 1 of 1 searched, complete." in page
         links = [link_.replace("&amp;", "&") for link_ in re.findall(r"href='(/source\?compare=[^']+)'", page)]
         assert len(links) == 2
         record = web.call("GET", links[0])
@@ -210,6 +211,12 @@ def test_home_search_filters_apply_exactly_or_say_why_a_source_was_skipped(tmp_p
         assert "No matches in the searched sources." in big and "cannot apply the size filter" in big
         small = search(max_kb="1000")
         assert "paris.jpg" in small and "beach.jpg" in small
+
+        plain = search(search_only="1")  # no filter: every source with its counts
+        assert "Search results" in plain and "Filters: none" in plain and "harbour fee" in plain
+        assert "Photos: searched, 2 matched; index complete, 2 items." in plain  # both photos record a camera named with the word
+        assert "Documents: searched, 1 matched; index complete, 16 items." in plain
+        assert "Mail: not searched, you have not allowed this source." in plain
 
         world.enable(core, "mail")
         _indexed(core, "mail")

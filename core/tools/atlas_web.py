@@ -442,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
         if too_long:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
-        if refusal or filters:
+        if refusal or filters or form.get("search_only"):
             block = f"<p role='alert'>{html.escape(refusal)}</p>" if refusal else chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
         task_id = chat_web.start(self.site.core_link, question)

@@ -16246,6 +16246,41 @@
           "type": "integer",
           "minimum": 1,
           "description": "Quotes, or searched passages beyond the read limit, not shown; present only when some were left out."
+        },
+        "coverage": {
+          "type": "array",
+          "maxItems": 2,
+          "description": "UC-001: per source searched, as counts.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "total",
+              "searched",
+              "complete"
+            ],
+            "properties": {
+              "source_type": {
+                "enum": [
+                  "finance",
+                  "health",
+                  "documents"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "searched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            }
+          }
         }
       },
       "allOf": [
