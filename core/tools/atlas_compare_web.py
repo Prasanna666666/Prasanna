@@ -9,6 +9,7 @@ only: no form is sent anywhere, and nothing is saved.
 from __future__ import annotations
 
 import html
+import os
 import re
 import secrets
 import threading
@@ -16,11 +17,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 from atlas_core.actions import ActionGateway
 from atlas_core.browser import Browser, run_browser_workflow
 from atlas_core.browser_engine import BrowserBlocked, WorkerBrowser
+from atlas_core.site_sessions import SessionError, SignedSites
 
 HOST = "127.0.0.1"
 REFRESH_SECONDS = 2
@@ -297,3 +300,86 @@ class Comparisons:
         if self.shops is not None:
             self.shops.close()
             self.shops = None
+
+
+# -- BRW-01..04: signed-in sites ------------------------------------------------------------------------------------------------------
+SITES_PATH = "/sites"
+SITES_POSTS = ("/sites/add", "/sites/sign-in", "/sites/sign-out", "/sites/read")
+SITES_SWITCH = "ATLAS_SITE_SIGN_IN"  # set to 1 to allow the sign-in window and signed-in reading; off by default
+_SITE_NOTES = {
+    "added": "Site added.",
+    "window_open": "A browser window is opening. Type your password there, then close the window. Reload this page afterwards.",
+    "signed_in": "Signed in. The site's pass is saved, encrypted.",
+    "signed_out": "Signed out. The saved pass is deleted.",
+    "not_signed_in": "You are not signed in to that site.",
+    "sign_in_not_finished": "Sign-in was not finished. Nothing was saved.",
+    "sign_in_already_open": "A sign-in window is already open. Close it first.",
+    "turned_off": f"Site sign-in is turned off. Start Atlas with {SITES_SWITCH}=1 to use it.",
+    "keychain_unavailable": "The Keychain is not available, so nothing is saved and no window was opened.",
+    "destination_not_allowed": "That address is outside what this site's profile allows.",
+    "unknown_site": "That site is not in your list.",
+    "bad_site": "Enter a host name such as shop.example.com.",
+    "bad_profiles": "Your site profiles file is not valid. No site is used until it is fixed.",
+    "browser_unavailable": "Atlas's browser did not start. It needs Playwright and its Chromium (playwright install chromium).",
+}
+
+
+def signed_sites(docs: Path) -> SignedSites:
+    return SignedSites(docs / ".atlas-sites", enabled=os.environ.get(SITES_SWITCH) == "1")
+
+
+def _note(code: str) -> str:
+    return _SITE_NOTES.get(code, f"That did not work ({code}).")
+
+
+def _site_button(action: str, host: str, label: str) -> str:
+    return f"<form method='post' action='{action}'><input type='hidden' name='host' value='{_e(host)}'><button type='submit'>{_e(label)}</button></form>"
+
+
+def sites_block(sites: SignedSites, notice: str = "", read: tuple[str, str] | None = None) -> str:
+    """The Signed-in sites page: the list, one form to add a site, one to read a page. Page text is shown as text only."""
+    try:
+        profiles = sites.profiles()
+    except SessionError as refused:
+        profiles, notice = {}, _note(refused.code)
+    held = set(sites.signed_in())
+    notes = [notice] if notice else []
+    if sites.last is not None and not notice:
+        notes.append(f"{sites.last[0]}: {_note(sites.last[1])}")
+    if not sites.enabled:
+        notes.append(_note("turned_off"))
+    rows = "".join(
+        f"<li><h3>{_e(host)}</h3><p>{'Signed in' if host in held else 'Not signed in'} · pages under {_e(', '.join(p.allowed_paths))}</p>"
+        + _site_button("/sites/sign-in", host, f"Sign in to {host}")
+        + (_site_button("/sites/sign-out", host, f"Sign out of {host}") if host in held else "")
+        + "</li>"
+        for host, p in sorted(profiles.items())
+    )
+    rows += "".join(f"<li><h3>{_e(host)}</h3>{_site_button('/sites/sign-out', host, f'Sign out of {host}')}</li>" for host in sorted(held - set(profiles)))
+    page = f"<p><a href='{_e(read[0])}' rel='noreferrer'>{_e(read[0])}</a></p><pre>{_e(read[1])}</pre>" if read else ""
+    return (
+        "<h1>Signed-in sites</h1><p>You type the password into the site's own window. Atlas never stores it.</p>"
+        + "".join(f"<p role='status'>{_e(note)}</p>" for note in notes)
+        + f"<ul>{rows}</ul>"
+        + "<form method='post' action='/sites/add'><label>Add a site (host name) <input name='host' required></label><button type='submit'>Add</button></form>"
+        + "<form method='post' action='/sites/read'><label>Read a page of a signed-in site <input name='url' type='url' required size='60'></label>"
+        + "<button type='submit'>Read</button></form>"
+        + page
+    )
+
+
+def sites_post(sites: SignedSites, path: str, form: Mapping[str, str]) -> str:
+    """One owner action on the Signed-in sites page; the returned page says what happened."""
+    host = str(form.get("host", ""))[:253]
+    try:
+        if path == "/sites/add":
+            sites.add(host)
+            return sites_block(sites, _note("added"))
+        if path == "/sites/sign-in":
+            sites.sign_in(host)
+            return sites_block(sites, _note("window_open"))
+        if path == "/sites/sign-out":
+            return sites_block(sites, _note("signed_out" if sites.sign_out(host) else "not_signed_in"))
+        return sites_block(sites, read=sites.read(str(form.get("url", ""))[:2000]))
+    except SessionError as refused:
+        return sites_block(sites, _note(refused.code))

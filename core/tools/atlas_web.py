@@ -133,6 +133,7 @@ class Site:
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
         self.browsing = compare_web.Comparisons()  # BRW-03: the sample product comparison, in memory only
+        self.sites = compare_web.signed_sites(docs)  # BRW-01..04: owner sign-in to sites; off unless ATLAS_SITE_SIGN_IN=1
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
         self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
@@ -856,6 +857,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": home, "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
+        if parts.path == compare_web.SITES_PATH:
+            return self._sites_page(compare_web.sites_block(self.site.sites))
         if parts.path == "/occasions":
             return self._send(200, atlas_occasions_web.page(self.site.core_post, self.site.core_fetch))
         if parts.path == "/attachments/review":  # UC-L05: owner review of recognised document text (Core drafts)
@@ -1006,6 +1009,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._chat_stop()
         if parts.path in (compare_web.STOP_PATH, compare_web.DRAFT_PATH):
             return self._browsing_post(parts.path)
+        if parts.path in compare_web.SITES_POSTS:
+            return self._sites_post(parts.path)
         if parts.path == "/travel/compare":
             return self._travel_post()
         if parts.path == travel_web.BOOKING_PATH:
@@ -1107,6 +1112,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._home({}, self.site.browsing.draft(job, str(form.get("option", ""))))
         self.site.browsing.stop(job)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": job})})
+
+    def _sites_page(self, block: str) -> None:
+        head = "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+        page = f"{head}<title>Atlas signed-in sites</title><style>{_CSS}</style></head><body>{open_shell('settings')}{block}{close_shell()}</body></html>"
+        self._send(200, page.encode())
+
+    def _sites_post(self, path: str) -> None:
+        """BRW-01: the owner adds, signs in to, reads or signs out of a site."""
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._sites_page(compare_web.sites_post(self.site.sites, path, form))
 
     def _voice_listen(self) -> None:
         length = int(self.headers.get("Content-Length", "0") or 0)

@@ -85,13 +85,24 @@ def pinned_fetch(url: str, ip: str, method: str, headers: dict[str, str], body: 
         data = reply.read(MAX_REPLY + 1)
         if len(data) > MAX_REPLY:
             raise OSError("reply_too_large")
-        return (
-            reply.status,
-            {k: v for k, v in reply.getheaders() if k.lower() not in ("transfer-encoding", "connection", "content-length", "content-encoding")},
-            data,
-        )
+        kept: dict[str, str] = {}
+        for name, value in reply.getheaders():
+            if name.lower() in ("transfer-encoding", "connection", "content-length", "content-encoding"):
+                continue
+            if name.lower() == "set-cookie":  # several cookies arrive as several headers: all are kept, newline-joined as Playwright reads them
+                kept["set-cookie"] = f"{kept['set-cookie']}\n{value}" if "set-cookie" in kept else value
+            else:
+                kept[name] = value
+        return reply.status, kept, data
     finally:
         connection.close()
+
+
+def with_cookies(headers: dict[str, str], context: Any, url: str) -> dict[str, str]:
+    """The request's headers plus the context's cookies for this address. An intercepted request does not list them, so a request this
+    process sends itself (`pinned_fetch`) would otherwise arrive signed out."""
+    held = "; ".join(f"{c['name']}={c['value']}" for c in context.cookies([url]))
+    return {**{k: v for k, v in headers.items() if k.lower() != "cookie"}, "cookie": held} if held else headers
 
 
 from .url_policy import allowed  # noqa: E402  (re-exported: the one URL check)
@@ -129,6 +140,7 @@ class PlaywrightBrowser:
         self.pins = dict(pins or {})  # host -> the public address the Core checked: connections go to that address and nowhere else
         self._browser = self._pw.chromium.launch(headless=True, executable_path=executable, args=args)
         state_arg: Any = session_state  # a storage_state dict from the owner's encrypted pass, or None
+        self._signed_in = session_state is not None
         self._context = self._browser.new_context(
             accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=state_arg
         )
@@ -203,7 +215,10 @@ class PlaywrightBrowser:
         ip = self.pins.get(urlsplit(url).hostname or "")
         if ip is None:
             raise BrowserBlocked("destination_not_allowed")
-        return pinned_fetch(url, ip, method, dict(route.request.headers), body)
+        headers = dict(route.request.headers)
+        if self._signed_in:
+            headers = with_cookies(headers, self._context, url)
+        return pinned_fetch(url, ip, method, headers, body)
 
     def _approved_send(self, request: Any) -> bool:
         """The one POST an approved press may make: the owner's main-frame navigation, to the endpoint the owner approved, with exactly the

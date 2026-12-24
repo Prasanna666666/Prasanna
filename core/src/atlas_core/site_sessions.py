@@ -8,25 +8,35 @@ be copied under another name. `sign_out` deletes that file. A pass is sensitive:
 the account until the pass expires or the owner signs out. No pass or key is ever written to a payload, approval, receipt,
 log or result.
 
-Not verified: the Keychain step runs only where the `security` tool exists (the owner's Mac); on other systems every
-operation refuses with `keychain_unavailable` rather than falling back to plain text (see docs/BROWSER_ACTIONS.md)."""
+Where there is no Keychain (no `security` tool) signing in and reading refuse with `keychain_unavailable`; there is no
+plain-text fallback, and signing out still deletes the file.
+
+`SignedSites` is what the website calls (`tools/atlas_compare_web.py`, the Signed-in sites page)."""
 
 from __future__ import annotations
 
 import contextlib
+import html
 import json
 import os
 import re
 import secrets
 import tempfile
+import threading
 from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
+from time import monotonic
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .browser_engine import REDIRECTS, BrowserBlocked, WorkerBrowser, pinned_fetch, with_cookies
+from .egress import Denied, _resolve, resolve_public_addresses
+from .site_profiles import ProfileError, SiteProfile, any_page_on, load_profiles
+from .state_file import save_json_state
 from .url_policy import allowed
 
 SITE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\Z")
@@ -36,6 +46,9 @@ KEY_SERVICE = "browser-session-key"  # the Keychain item name for the key that p
 MAGIC = b"ATLS1"  # the file format: magic, a 12-byte nonce, then the sealed JSON
 NONCE_BYTES = 12
 KEY_BYTES = 32
+LOCAL_HOSTS = ("127.0.0.1", "localhost")  # a test site on this computer (the only place a profile may use http)
+DNS_TIMEOUT = 4.0
+MAX_SHOWN = 20_000
 
 
 class SessionError(Exception):
@@ -142,6 +155,39 @@ def merged_state(root: Path, sites: Iterable[str], key: bytes) -> dict[str, Any]
     return {"cookies": cookies, "origins": origins} if (cookies or origins) else None
 
 
+def _window_fetch(route: Any, context: Any, url: str, address: str | None) -> tuple[int, dict[str, str], bytes]:
+    """One request of the sign-in window, never following a redirect; with `address`, sent to that address and nowhere else."""
+    if address is None:
+        reply = route.fetch(max_redirects=0)
+        return reply.status, dict(reply.headers), reply.body()
+    sent = with_cookies(dict(route.request.headers), context, url)
+    return pinned_fetch(url, address, route.request.method, sent, route.request.post_data_buffer)
+
+
+def _window_gate(route: Any, *, context: Any, permitted: Callable[[str], bool], address: str | None) -> None:
+    """Every request of the sign-in window, and every redirect's next address, must be permitted."""
+    request = route.request
+    url = request.url
+    if url.startswith("data:"):
+        return route.continue_()
+    if not permitted(url):
+        return route.abort()
+    try:  # redirects are not followed unseen: each next address comes back through this gate
+        status, headers, data = _window_fetch(route, context, url, address)
+        location = next((v for k, v in headers.items() if k.lower() == "location"), None)
+        if status not in REDIRECTS or not location:
+            return route.fulfill(status=status, headers=headers, body=data)
+        target = urljoin(url, location)
+        # 307 and 308 would have to send the typed form again; a redirected image or script is dropped
+        if not request.is_navigation_request() or (request.method != "GET" and status in (307, 308)) or not permitted(target):
+            return route.abort()
+        kept = {k: v for k, v in headers.items() if k.lower() == "set-cookie"}
+        onward = f'<meta http-equiv="refresh" content="0;url={html.escape(target, quote=True)}">'
+        route.fulfill(status=200, headers={**kept, "content-type": "text/html; charset=utf-8"}, body=onward)
+    except Exception:  # noqa: BLE001  (a failed request is dropped; its text could carry what was typed)
+        route.abort()
+
+
 def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing choice)
     root: Path,
     site: str,
@@ -153,31 +199,31 @@ def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing ch
     headless: bool = False,
     no_sandbox: bool = False,
     done: Callable[[Any], None] | None = None,
+    port: int | None = None,
+    paths: Iterable[str] | None = None,
+    address: str | None = None,
 ) -> bool:
     """Open a visible browser at the site's sign-in page and keep the pass the owner gets.
 
     The owner types the password into the window. When they close it, the pass is encrypted and saved. `done(page)`
-    replaces the wait for the owner (tests use it to act as the owner). Only the allowed hosts can be reached from this
-    window; the password is typed by the owner and is never read by the app."""
+    replaces the wait for the owner (tests use it to act as the owner). Only the allowed hosts, schemes, port and paths can be
+    reached from this window, redirects included; with `address` (the host's checked address) every connection goes there.
+    The password is typed by the owner and is never read or stored by the app."""
     from playwright.sync_api import sync_playwright
 
     _file(root, site)  # refuse a bad name before opening anything
     _check_key(key)
     allowed_hosts, allowed_schemes = frozenset(hosts), frozenset(schemes)
-    if not allowed(login_url, allowed_hosts, allowed_schemes) or urlsplit(login_url).hostname not in allowed_hosts:
+    limits = None if paths is None else tuple(paths)
+    if not allowed(login_url, allowed_hosts, allowed_schemes, port, limits):
         raise SessionError("destination_not_allowed")
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless, executable_path=executable, args=["--no-sandbox"] if no_sandbox else [])
         try:
             context = browser.new_context(service_workers="block", accept_downloads=False, permissions=[])
 
-            def gate(route: Any) -> None:
-                url = route.request.url
-                if allowed(url, allowed_hosts, allowed_schemes) or url.startswith("data:"):
-                    route.continue_()
-                else:
-                    route.abort()
-
+            permitted = lambda url: allowed(url, allowed_hosts, allowed_schemes, port, limits)  # noqa: E731
+            gate = partial(_window_gate, context=context, permitted=permitted, address=address)
             context.route("**/*", gate)
             page = context.new_page()
             page.goto(login_url)
@@ -196,3 +242,166 @@ def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing ch
         finally:
             with contextlib.suppress(Exception):
                 browser.close()
+
+
+class SignedSites:
+    """The sites the owner may sign in to, and what the website does with them: sign in, read one page, sign out.
+
+    A site is either one the owner added by name ("any page on this site", https on 443) or one of the owner's own profiles in
+    `profiles.json` (`site_profiles.load_profiles`: host, scheme, port and path limits). Off unless `enabled`: the visible
+    sign-in window and the reading of a real site are the owner's decision. Passes are kept in `passes/`, one per host."""
+
+    def __init__(  # noqa: PLR0913  (each is a separate launch choice the caller sets)
+        self,
+        root: Path,
+        *,
+        enabled: bool = False,
+        key: Callable[[], bytes] = default_key,
+        resolve: Callable[[str], Iterable[str]] = _resolve,
+        executable: str | None = None,
+        headless: bool = False,
+        no_sandbox: bool = False,
+        done: Callable[[Any], None] | None = None,
+    ) -> None:
+        self.root, self.enabled, self._key, self._resolve = Path(root), enabled, key, resolve
+        self._executable, self._headless, self._no_sandbox, self._done = executable, headless, no_sandbox, done
+        self._lock = threading.Lock()
+        self.window: threading.Thread | None = None  # the one sign-in window that is open
+        self.last: tuple[str, str] | None = None  # (host, code) of the latest sign-in
+
+    def _added(self) -> list[str]:
+        try:
+            data = json.loads((self.root / "sites.json").read_text())
+        except (OSError, ValueError):
+            return []
+        return [h for h in data.get("hosts", []) if isinstance(h, str)] if isinstance(data, dict) else []
+
+    def profiles(self) -> dict[str, SiteProfile]:
+        """By host. A broken profiles file refuses with a code; it never widens into "any page"."""
+        try:
+            text = (self.root / "profiles.json").read_text()
+        except FileNotFoundError:
+            text = "[]"
+        try:
+            own = load_profiles(json.loads(text)).values()
+        except (ProfileError, ValueError, TypeError, AttributeError):
+            raise SessionError("bad_profiles") from None
+        found: dict[str, SiteProfile] = {}
+        for host in self._added():
+            with contextlib.suppress(ProfileError):
+                found[host] = any_page_on(host)
+        for profile in own:
+            if any(p.host == profile.host for p in own if p is not profile):
+                raise SessionError("bad_profiles")  # two sets of limits for one host: neither is chosen
+            found[profile.host] = profile  # the owner's narrower profile wins over "any page"
+        return found
+
+    def _address(self, profile: SiteProfile) -> str:
+        """The one address to connect to. A real site must resolve only to public addresses."""
+        if profile.host in LOCAL_HOSTS:
+            return "127.0.0.1"
+        try:
+            found = resolve_public_addresses(profile.host, self._resolve, monotonic() + DNS_TIMEOUT)
+        except (Denied, OSError):
+            raise SessionError("destination_not_allowed") from None
+        if not found:
+            raise SessionError("destination_not_allowed")
+        return found[0]
+
+    def _profile(self, host: str) -> SiteProfile:
+        if not self.enabled:
+            raise SessionError("turned_off")
+        profile = self.profiles().get(host)
+        if profile is None:
+            raise SessionError("unknown_site")
+        return profile
+
+    def add(self, host: str) -> None:
+        if not self.enabled:
+            raise SessionError("turned_off")
+        name = host.strip().lower()
+        try:
+            self._address(any_page_on(name))
+        except ProfileError:
+            raise SessionError("bad_site") from None
+        save_json_state(self.root / "sites.json", {"hosts": sorted({*self._added(), name})}, durable=True)
+
+    def signed_in(self) -> list[str]:
+        return signed_in(self.root / "passes")
+
+    def sign_in(self, host: str) -> None:
+        """Open the visible window for one site. Refused before it opens when there is no Keychain: nothing would be saved."""
+        profile = self._profile(host)
+        key, address = self._key(), self._address(profile)
+        _check_key(key)
+        port = profile.port or (443 if "https" in profile.schemes else 80)
+        paths = (*profile.allowed_paths, urlsplit(profile.login_url).path or "/")
+
+        def run() -> None:
+            try:
+                saved = sign_in_interactively(
+                    self.root / "passes",
+                    host,
+                    profile.login_url,
+                    [host],
+                    key,
+                    profile.schemes,
+                    self._executable,
+                    self._headless,
+                    self._no_sandbox,
+                    self._done,
+                    port,
+                    paths,
+                    address,
+                )
+                self.last = (host, "signed_in" if saved else "sign_in_not_finished")
+            except SessionError as refused:
+                self.last = (host, refused.code)
+            except Exception:  # noqa: BLE001  (no browser on this computer, or it failed: a code, never the text)
+                self.last = (host, "browser_unavailable")
+
+        with self._lock:
+            if self.window is not None and self.window.is_alive():
+                raise SessionError("sign_in_already_open")
+            self.last = None
+            self.window = threading.Thread(target=run, daemon=True)
+            self.window.start()
+
+    def sign_out(self, host: str) -> bool:
+        """Delete the pass. Works with the feature off and without the Keychain."""
+        return sign_out(self.root / "passes", host)
+
+    def read(self, url: str) -> tuple[str, str]:
+        """One page of a signed-in site, inside its profile's host, scheme, port and paths. Reading only: nothing is sent."""
+        try:
+            host = urlsplit(url).hostname or ""
+        except ValueError:
+            raise SessionError("destination_not_allowed") from None
+        profile = self._profile(host)
+        port = profile.port or (443 if "https" in profile.schemes else 80)
+        if not allowed(url, frozenset({host}), profile.schemes, port, profile.allowed_paths):
+            raise SessionError("destination_not_allowed")
+        state = load(self.root / "passes", host, self._key())
+        if state is None:
+            raise SessionError("not_signed_in")
+        browser = None
+        try:
+            browser = WorkerBrowser(
+                [host],
+                profile.schemes,
+                no_sandbox=self._no_sandbox,
+                executable=self._executable,
+                pins={host: self._address(profile)},
+                session_state=state,
+                port=port,
+                paths=profile.allowed_paths,
+            )
+            final, text = browser.open(url)
+        except BrowserBlocked as blocked:
+            raise SessionError(blocked.code) from None
+        except OSError:
+            raise SessionError("browser_unavailable") from None
+        finally:
+            if browser is not None:
+                browser.close()
+        return final, text[:MAX_SHOWN]
