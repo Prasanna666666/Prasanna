@@ -9,12 +9,12 @@
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "WEB-01": {
-      "reviewer": "Independent reviewer (R8, PR #8 comment 7967761054, account Prasanna666666)",
-      "date": "2026-12-22",
-      "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "2973da196a099e7be665bf1d36536822d0bfbef74581727f14722cba87f28243",
-      "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "70cf0b8da84aed012c1f7a2b32d6bac6a1b72e5b32eec6df516600de6be9b42e",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
     },
     "MAIL-08": {
       "reviewer": "Independent reviewer (R8, PR #8 comment 7967761054, account Prasanna666666)",
@@ -25,44 +25,44 @@
       "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
     },
     "TRV-01": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8001574408",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "f676266304af1a00559d64d03d65a3d4aaf84ee864ec015f4f658be4071742ad",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "UC-049": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "1363722c2688876248a48ef99eece6da0b1808dd9f9b0c498dfc7cec2d2395f5",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "PRD-O03": {
-      "reviewer": "Independent reviewer (R8, PR #8 comment 7967761054, account Prasanna666666)",
-      "date": "2026-12-22",
-      "reviewed_sha": "6caf4d7614bf715f88b16e478d7c6feb78858659",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7967761054",
-      "fingerprint": "c9713c8de5a7c7654ea8fc11ba9e26bfa041a4d21a9281ad0641618640a8e341",
-      "scope": "the exact requirement criterion as stated in R8; not owner release acceptance"
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "c9644867a9187980a7078ebac9ec7bb6cac8af2148f8705b0d59378943a2624b",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
     },
     "HLT-01": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8001574408",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "656d2f6c0246b2926496f0234a7299fac466b0a1f8ba1bca1ceff077f99a38a1",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "CON-01": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "bbc993f963897d9208806982b8a4c81468800720786036b667694df3503d47d8",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt: https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8001574408"
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
     },
     "SEC-03": {
       "reviewer": "Independent reviewer (R9, PR #8 comment 7968663726, account Prasanna666666)",
@@ -73,12 +73,12 @@
       "scope": "the exact requirement criterion as stated in R9; not owner release acceptance"
     },
     "UC-L02": {
-      "reviewer": "Independent reviewer (R9, PR #8 comment 7968663726, account Prasanna666666)",
-      "date": "2026-12-22",
-      "reviewed_sha": "cb30c6e07e7b8c7776d3e38cd9ce48fb1d8bd981",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7968663726",
-      "fingerprint": "01c0ac2a53b836786c6af700f2285c33828f383672ba036737df2ee575a41119",
-      "scope": "the exact requirement criterion as stated in R9; not owner release acceptance"
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "20809ec9c58c7f01cabb0e7aa7bb25ecfeb0a38a09a7abe397e267dcc6ba811c",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
     },
     "SCR-05": {
       "reviewer": "Independent reviewer (R9, PR #8 comment 7968663726, account Prasanna666666)",
@@ -89,12 +89,12 @@
       "scope": "the exact requirement criterion as stated in R9; not owner release acceptance"
     },
     "PRD-4-15": {
-      "reviewer": "Independent reviewer (R9, PR #8 comment 7968663726, account Prasanna666666)",
-      "date": "2026-12-22",
-      "reviewed_sha": "cb30c6e07e7b8c7776d3e38cd9ce48fb1d8bd981",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7968663726",
-      "fingerprint": "0ee8deaeb1b490c92311ffd0c3bf9c15446ae5e8d240f200c86fe1556ba5f763",
-      "scope": "the exact requirement criterion as stated in R9; not owner release acceptance"
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "5ed240e3687e71752970df351fd84e44cf2a068cc299c34f8a834d321e58f237",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
     },
     "PRD-3-01": {
       "reviewer": "Independent reviewer (R9, PR #8 comment 7968663726, account Prasanna666666)",
@@ -113,10 +113,10 @@
       "scope": "the exact requirement criterion as stated in R9; not owner release acceptance"
     },
     "PRD-4-07": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "1386bc799f65b21a31a362f4fde14285c4189e4bd3c6f5d2f5ea725d960ca302",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
@@ -137,84 +137,268 @@
       "scope": "the exact requirement criterion as stated in R9; not owner release acceptance"
     },
     "UC-L08": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "ce355ff7f2694cbbece663c2d05966c86d235633ab7bf23cc66410c1b1243b16",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "PRD-Q11": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8002430971",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "a53763a5cfb3e022ea3eb832795ed5396718f3c081eded52b28c437c738141ed",
       "scope": "autonomous task-engine source separation; separate release authorization remains open"
     },
     "SRC-01": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8001574408",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "1dd399aa20bb045dd6e922984be628ecdb8e724d76b9799a8eb53430b12069e8",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "SRC-03": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8011503885",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "9da563b97e13337613b67cb243569802ae86abeab639542c91d445b8918deed5",
       "scope": "Ordinary repeated indexed local search yields identical ordered exact multiline synthetic excerpts."
     },
     "SRC-04": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8001574408",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "172f5e9f0f2155904d36a9b59d8b8dde840317df18da371b5d48ee599ab079ba",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "DOC-05": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "db5992441bda799556edb03dcce3688b4e96699e8aad17d21df2b1d58d3fa745",
       "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
     },
     "PHO-02": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "323b9200f423e18bd2922c7144a68c76def788e1fc31ed71bd53ca8130a61c77",
       "scope": "ordinary Home case-insensitive every-word filename match and verified photo metadata citation; general metadata search not excluded"
     },
     "UC-L05": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "7a55fc3775c33edf961894c8eeb458f374b5e6c9ebf26049445326a52876281d",
       "scope": "synthetic OCR location/confidence and conditional better-copy notice, reviewed source cited; real engine/correction separate"
     },
     "UC-L09": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "6e8da02bddfdbdd0b4470b0e4914475f23bbc728fd112984971dbd3110c50de7",
       "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance."
     },
     "UC-L26": {
-      "reviewer": "Independent reviewer (R45, PR #8)",
+      "reviewer": "Independent reviewer (R53, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "7281393a80ffec5caeb1b725da2015a08f97c214",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8021445210",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
       "fingerprint": "a453a7d7821c90bff89a009880cfacb907f7bd33382e68d224787a13ffa340dd",
       "scope": "Ordinary incomplete/no-match answer historical source coverage; stored counts remain unchanged after live index updates."
+    },
+    "CON-05": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "a825dd7aad80c77ffec36109becf8850ce6b10e0da2d7f04bb068de8c96ee866",
+      "scope": "normal synthetic Dates exact proposal approval and durable receipt after store reopen Original receipt #8004350571"
+    },
+    "DOC-06": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "2fe4978d394793deead699e4e0b1c9ce41d4f9c8efe59ec30dddad5050cce7fa",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "FIN-01": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "1e9e83e8e17712f4c057e7ce1fa75e101220066f5ed7b57761ddf83bc53f8fe6",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "FIN-03": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "07d5e61d4183805aaa2d093796c1e4354bede0732fd6fe599d25f4f0c145e58f",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "FIN-04": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "88651db8b47e6ac92af45f6262a53de158c3e173b97a99db11674f45b26d9e2d",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "HLT-02": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "59938cd2f4442b2600d81f6087944e8747418e4dc50860fe94771ba8f7ddba2d",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "MAIL-05": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "4f533baece9eb7439c598068bc78412e37d5b26256be983de8c34210c6baab47",
+      "scope": "verified encrypted local Dates draft storage, no send, no general Mail or connector approval"
+    },
+    "PRD-4-02": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "455f4304e97e6e4c7fcfb2d91e3ae62f1cea27c47dd192b1453db3b28f1d0a90",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "PRD-4-10": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "31a47aa4ec51e87f582c56dddad558cb59fe02662cc9f6021a01e615fcd80641",
+      "scope": "registered routine vs consequential action policy, normal local Calendar creation no prompt; not provider UI certification Original receipt #8004350571"
+    },
+    "PRD-P03": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "888d7b3e4329921437460eefc652af4ab6e99780325cde7eaf931099c6557761",
+      "scope": "Ordinary cited verified figure and explicit no usable source, scoped local evidence. Not release acceptance. Original receipt #8015521514"
+    },
+    "PRD-P04": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "783e288f23746f75ea08629040eb1ebefb2d795771dea29f1eccf974e9133ce6",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance."
+    },
+    "PRD-P05": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "b4e73082bdd39931390ae35eb1ee6cbf4106d691e2348c2702904f10b9fe4ac8",
+      "scope": "Ordinary owner-controlled memory lifecycle, bounded pagination. Not release acceptance. Original receipt #8016281720"
+    },
+    "PRD-Q13": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "ca9468086b3e7f2df777968cc6e8a273f92b5915bcb62599f5cfbf55458d4a5a",
+      "scope": "Ordinary partial document processing, explicit counts and excerpt cut, originals intact. Not release acceptance. Original receipt #8015521514"
+    },
+    "UC-002": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "62edf684ec39a11b6ce631db7e5c724a8f9a18ea718500b98930b43e0ad0fdc4",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "UC-009": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "4ddbf009c38c95471196c3347bd03e8995c08c0fc111610757af3b9640aa45ae",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
+    },
+    "UC-010": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "843e719a58f9d7000f7f894ccbcb7066139f9c1ce812721e727fa1f5bd93a92a",
+      "scope": "ordinary signed Home conflicting figures, dates, unresolved authority, no silent choice Original receipt #8003363871"
+    },
+    "UC-018": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "62d8b3e071f991b103a90b1dd7c9285ccd8362a9ac7bf3105b0b33d8a0b1d27a",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance."
+    },
+    "UC-L03": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "0e98dcdeb471cf982a98428c3726f223e1f2d9df64f8104ffe6ec3eae2a234bf",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "UC-L04": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "4a32a16abd9f2c17729d527c67d89d77050417ce638f75b3063d69eeb3747c77",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "UC-L11": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "7c40d577d949ae65fa3340c6e18e2f97bd3dc7a12a0b1be439438cfe1fb8e3b1",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "UC-L21": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "baa881fda33e71e71fe5a32a57e175727f771a0ad85b6ddb87fd8458df4fd60b",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408"
+    },
+    "SCR-07": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "8241c0fd5e8ac5fb0bc344632401f5b6e2e4058ec55602df181a682babdea295",
+      "scope": "Scoped portable launcher dry-run, first-run and selected folder restart; no native install/double click."
+    },
+    "SEC-05": {
+      "reviewer": "Independent reviewer (R53, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "e9113591a31b0256dfa576b0d81c21fbafbba0a2",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8027593378",
+      "fingerprint": "5db99ddcd8032096fed6614bf2be70090c8c99f45b2ca0a39c15449763f391fa",
+      "scope": "Exact current artifact receipt: both normal matrices and all five archives checked; bounded to emitted artifact evidence."
     }
   }
 }

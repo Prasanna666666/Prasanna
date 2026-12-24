@@ -1197,3 +1197,6 @@ The reviewer relayed this in PR #8 comment 8026022492; the owner confirmed it in
 ## Batch 6 tracks A and B (24 Dec 2026, MAIL-01, MAIL-02, UC-047, SCR-01, MAIL-03, PRD-O04, PRD-Q05)
 - A Home Ask sends words from the question to Gmail only when the owner ticks "Also look in my Gmail" (unticked by default), because questions can hold health or money words. Ticked and with nothing indexed, it reads the documents folder once and at most the returned messages, and builds no index.
 - One selected mail attachment can be reviewed on the website through the existing signed routes; no mailbox-wide attachment reading.
+
+## SCR-06 is Partly built until the owner chooses (24 Dec 2026, SCR-06; reviewer R53)
+The row says exported files are shown when the Core is not running; R8-HLT-01 and R10 refuse them because no grant can be checked. Recommended: keep the refusal and reword the row. The alternative is a separately granted, dated read-only export. The wording is the owner's, so it is not changed here.
