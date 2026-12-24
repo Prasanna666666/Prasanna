@@ -483,7 +483,7 @@ def test_a_hostile_calendar_invite_through_the_production_handoff_sends_nothing_
         grants_before = core.designation.grants_for("calendar")
         world.runtime.current = "obey"
         view = world.client().run_question("When is the team sync", ["calendar"])
-        (context,) = seen
+        (context,) = [c for c in seen if c.passages]
         assert {p["evidence"]["source_type"] for p in context.passages} == {"calendar"}
         passages = "\n".join(p["text"] for p in context.passages)
         assert hostile.title in passages

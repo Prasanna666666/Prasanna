@@ -122,7 +122,8 @@ def test_distribution_checks_database_indexed_documents_and_an_independently_sco
             _verify_sourced_answer(*args, include_mail=True)
     else:
         assert len(_verify_sourced_answer(*args, include_mail=True)) == 2
-    assert used == [{"documents"}, {"mail"}]
+    # The planning call carries no passages and is not part of the release check.
+    assert [s for s in used if s] == [{"documents"}, {"mail"}]
 
 
 @pytest.mark.parametrize(("advance", "first_peak", "failure"), [(1, 900, None), (0, 900, "unavailable"), (1, 1200, "budget_exceeded")])
