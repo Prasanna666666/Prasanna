@@ -1247,3 +1247,7 @@ The planning route needs new free-text contract fields, which were not added (re
 ## 24 Dec 2026 — Drafts connected to the website
 
 MAIL-05 is Built again: the normally launched website saves, lists, opens and deletes encrypted drafts. Sending stays unconnected: the Gmail permission is read only.
+
+## 24 Dec 2026 — Browser limits tightened; sample comparison in chat
+
+Plain https is held to port 443 unless a port is named (tighten only). The chat comparison reads two local sample pages; no real site.
