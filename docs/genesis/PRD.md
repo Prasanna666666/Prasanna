@@ -1,6 +1,6 @@
 # Atlas — Product Requirements Document
 
-> **Status note (20 Dec 2026, owner direction):** the Mac app is dropped. Where §3 and §4 say "macOS first" or "native macOS application", they describe the dropped app (see `docs/REQUIREMENTS.md` PRD-3-02 and PRD-3-04, both Dropped). The product is the feature set in `docs/REQUIREMENTS.md`, served by the local website. This note does not change any owner-approved requirement; whether §3 is rewritten is an owner decision (recorded in the audit file).
+> **Status (24 Dec 2026, owner direction):** Native Mac/iPhone/iPad applications, the always-on home Mac mini Core, owner-authorized desktop sessions and on-device voice are restored; the web surface is a development/alternate interface, not native acceptance evidence. The 20 Dec drop is superseded only for these explicit requirements. Unrelated previously dropped adapters/features remain dropped. Current normative requirements and acceptance are reviewer-owned in REQUIREMENTS.md; see DECISIONS.md and PR #8 amendments 8031931944 and 8031995140.
 
 **Version:** 0.2 · **Status:** Owner-directed canonical product baseline; implementation conformance is tracked separately · **Initiative:** Project Genesis
 
@@ -29,7 +29,7 @@ Atlas is one integrated application—not a suite of separate apps. It is a cohe
 
 - Primary user: one owner initially.
 - Initial development platform: macOS.
-- Eventual client platform: a native iOS application, with secure access usable while the owner is travelling or anywhere in the world with suitable internet connectivity. Android is out of scope. A secure browser-based client may also be considered as a complementary access surface.
+- Product clients are real native macOS, iOS and iPadOS applications, with secure access to the private home Core wherever connectivity permits; not web wrappers. Android is out of scope. The existing browser client remains a development/alternate surface, not native acceptance evidence.
 - macOS-first is a delivery sequence, not a permanent platform restriction. Domain logic and contracts must remain portable; platform-specific features belong behind adapters.
 - Deployment and inference: Atlas Core and AI inference remain under owner control on the owner's devices/local infrastructure. Worldwide mobile access does **not** imply cloud inference or a third-party hosted Atlas brain.
 - The owner intends the Atlas Core host to be an always-on Mac mini. Treat this as an operating assumption, not a verified engineering guarantee. Atlas should start automatically after a normal reboot or update; mobile clients show a plain unreachable state when the host cannot be reached.
@@ -186,3 +186,7 @@ These are target requirements, not claims that implementation, connector access 
 
 ## Addendum (20 Dec 2026)
 Requirements added after this document's last revision are listed in `docs/REQUIREMENTS.md` (the one requirements source), rows MAIL, DSK, BRW, CON, WEB and SRC; formerly R21–R34 (mail search and attachments, drafts and approved send, mail and desktop connectors, browser sign-in and site rules, public-site check, web tasks). This addendum does not change any earlier requirement.
+
+## 24 December owner-approved scope refinements
+
+The binding definitions and acceptance plans are REQUIREMENTS.md and USE_CASE_REGISTER.md: DSK-01/02 and PRD-4-21 restored; PRD-3-02/04 restored, PRD-3-03/05 and UC-033 revised; UC-056–064 added. The same owner-controlled local model uses structured registered connector tools, durable conversation and reviewed relevant memory rather than fixed keywords; no default content indexing, cloud fallback or direct model credentials/network. Proactive work is bounded and meaningful. Native clients, local voice, explicit desktop sessions, source-cited research, meaningful progress and the living interactive dashboard share one task/conversation identity. The actions/approval policy remains unchanged. Prior decisions stay historical except for the explicit scope supersessions in DECISIONS.md.

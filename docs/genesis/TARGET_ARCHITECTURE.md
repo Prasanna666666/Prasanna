@@ -1,6 +1,6 @@
 # Atlas — Target Architecture
 
-> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+> **Status (24 Dec 2026, owner direction):** Native Mac/iPhone/iPad applications, the always-on home Mac mini Core, owner-authorized desktop sessions and on-device voice are restored; the web surface is a development/alternate interface, not native acceptance evidence. The 20 Dec drop is superseded only for these explicit requirements. Unrelated previously dropped adapters/features remain dropped. Current normative requirements and acceptance are reviewer-owned in REQUIREMENTS.md; see DECISIONS.md and PR #8 amendments 8031931944 and 8031995140.
 
 **Status:** Recommended target architecture · **Not a description of the current deployment**
 
@@ -337,3 +337,7 @@ Automation is a target capability; it is not a Stage 3 completion claim. Deliver
 - **Later:** expand app coverage and proactive workflows only when each adapter has a threat model, permission contract, test fixtures and measurable reliability.
 
 OpenClaw is **not an adopted runtime or architectural dependency**. It may be evaluated as a replaceable reference or optional adapter only after a security, locality, licensing, maintainability and capability assessment. Atlas Core, policy, memory, task state and audit remain Atlas-owned regardless of any third-party engine. Do not introduce an OpenClaw dependency without a separate ADR and explicit owner approval.
+
+## 24 December owner scope amendment — trace reconciliation pending
+
+PRD-3-02/03/04/05 and UC-033 now require native clients over one owner-authoritative home Core; existing device enrollment/revocation, durable task and approval contracts are reused. Existing web client remains a development/alternate surface. DSK-01/02, PRD-4-21 and UC-056–064 are in scope per REQUIREMENTS.md. Assign their exact stage/exit evidence and revise any superseded 20 Dec exclusions in the next normal functional commit; this amendment does not itself implement, measure or approve any platform feature. Preserve FileVault and owner-sign-in limitations; actual unattended restart/remote reachability must be qualified; no promise of service while host/network is unavailable.

@@ -1,12 +1,14 @@
 # Atlas — UI/UX Product and Design Specification
 
-> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
+> **24 Dec 2026 — superseding owner design decision:** the existing visual shell was rejected. The binding [UX revamp implementation contract](UX_REVAMP_CONTRACT.md) takes precedence over conflicting legacy navigation, Home/chat, visual styling, and dropped-native notes below. Preserve verified backend capabilities, not the rejected shell. Owner visual acceptance remains OPEN.
+
+> **Status (24 Dec 2026, owner direction):** Native Mac/iPhone/iPad applications, the always-on home Mac mini Core, owner-authorized desktop sessions and on-device voice are restored; the web surface is a development/alternate interface, not native acceptance evidence. The 20 Dec drop is superseded only for these explicit requirements. Unrelated previously dropped adapters/features remain dropped. Current normative requirements and acceptance are reviewer-owned in REQUIREMENTS.md; see DECISIONS.md and PR #8 amendments 8031931944 and 8031995140.
 
 **Status:** Canonical design authority — specification complete; implementation is partially evidenced in `core/docs/UI_IMPLEMENTATION_MAP.md`; owner visual/accessibility acceptance remains open  
 **Owner:** Product owner  
 **Design authority / specification integrator:** ChatGPT  
 **Implementation and design-system engineering:** Claude Code  
-**Platform sequence:** macOS first; portable contracts and interaction patterns for later iOS  
+**Platform sequence:** native macOS, iOS and iPadOS clients over one private home Core; portable contracts, ordinary native acceptance separately
 **Applies to:** The single Atlas application, all first-party domains and shared workflows
 
 ## 1. Purpose and completion boundary
@@ -595,3 +597,7 @@ The specification is the canonical UI/UX contract. The implementation map is the
 Work remains on PR #8 / `genesis-stage2-foundation`. Claude owns UI implementation, tests and reproducible developer evidence; ChatGPT owns canonical product/UX documentation and independent conformance review; the owner retains final visual and release acceptance. Do not create another PR, merge, or claim owner acceptance without authority.
 
 For every material UX requirement, keep a trace from the specification section to the view/component, Core contract where applicable, automated test and remaining manual evidence. Do not mark a requirement complete because a view exists. Preserve the uncluttered four-destination navigation and progressive-disclosure rules when adding features.
+
+## 24 December owner-directed interactive dashboard and native-client trace
+
+UC-063 governs a living interactive dashboard: decisions, opportunities, progress, meaningful changes and what can be safely ignored; purposeful controls for UC-056 scenario adjustments, UC-057 timeline/evidence and UC-058 review/pause/stop. Chat stays coherent; no gratuitous charts or decorative clutter. Existing styling/navigation is retained unless owner approves a redesign; visual approval remains open. PRD-3-02/03/04/05, DSK-01/02 and UC-061/062 govern native clients and visible owner-authorized control with return/stop and review. UC-059/060 specify temporary memory and local voice in the same chat. No live or native acceptance from concept video or portable fixtures.
