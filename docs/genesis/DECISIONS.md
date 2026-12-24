@@ -1147,3 +1147,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## PRD-Q09: the reviewed-domain Ask states its search limit (24 Dec 2026)
 - API 1.1 replies gain an optional `search_limit_reached`; Finance coverage is then not complete and the compare page says other matching records may exist. API 1.0 is unchanged.
+
+## Batch 5 track A: home energy, thermostat and schedule on the website (24 Dec 2026, HOM-01, UC-019, UC-052)
+- The website may send one home change, `home.set_heating_target` with the previewed fields, through the Action Gateway, and arm or stop the heating schedule. The change is reversible ordinary device control (PRD section 4.4), so it does not prompt.
+- The tariff is typed on the page and not stored.
