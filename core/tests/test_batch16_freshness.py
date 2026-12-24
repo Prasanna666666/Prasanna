@@ -91,3 +91,102 @@ def test_every_changed_file_is_read_again_through_ordinary_search_not_only_the_f
             assert _hits(index, f"marigold{i}") == []
     finally:
         index.close()
+
+
+def _changed_index(tmp_path: Path, count: int) -> DocumentIndex:
+    """An index whose `count` documents were all edited since they were indexed, so a search finds every one of them withdrawn."""
+    index = _index(tmp_path, {f"part{i}.txt": f"Ledger {i} original marigold{i} text." for i in range(count)})
+    _settle(index)
+    for i in range(count):
+        _touch_newer(index.scanner.root / f"part{i}.txt", f"Ledger {i} revised bramble{i} text.")
+    return index
+
+
+def _withdraw_all(index: DocumentIndex, count: int) -> None:
+    """Find every changed document through a search, which withdraws it but does not yet read it again."""
+    for i in range(count):
+        assert _hits(index, f"marigold{i}") == []
+
+
+def test_a_reread_pass_stopped_with_files_pending_says_so_in_coverage_and_status(tmp_path, monkeypatch):
+    """DOC-03 (a): a pass cancelled after its first file leaves the rest visibly pending: the Core coverage is incomplete and the per-source status is building."""
+    from atlas_core.consent import _source_index_summary
+
+    count = 8
+    index = _changed_index(tmp_path, count)
+    try:
+        _withdraw_all(index, count)
+        real_read = index.scanner.read
+        reads: list[str] = []
+
+        def cancel_after_first(rel_path: str) -> bytes:
+            reads.append(rel_path)
+            index.cancelled.set()  # the owner cancels while this file is being read
+            return real_read(rel_path)
+
+        monkeypatch.setattr(index.scanner, "read", cancel_after_first)
+        assert index.reread_withdrawn() is True
+        assert len(reads) == 1  # the cancel is seen before the next file, not after the whole batch
+
+        report = index.coverage()
+        assert report["pending"] == count - 1
+        assert report["complete"] is False
+        status = _source_index_summary("documents", report, {})
+        assert status["state"] == "building" and status["pending"] == count - 1
+    finally:
+        index.close()
+
+
+def test_a_reread_pass_yields_to_a_foreground_request_between_files_and_the_rest_is_read_later(tmp_path, monkeypatch):
+    """DOC-03 (b): a foreground request that asks for the pass to yield is answered after the current file; the remaining files stay pending and the next pass reads them."""
+    count = 6
+    index = _changed_index(tmp_path, count)
+    try:
+        _withdraw_all(index, count)
+        real_read = index.scanner.read
+        reads: list[str] = []
+        foreground = {"waiting": False}
+
+        def slow_read(rel_path: str) -> bytes:
+            reads.append(rel_path)
+            return real_read(rel_path)
+
+        monkeypatch.setattr(index.scanner, "read", slow_read)
+        foreground["waiting"] = True
+        assert index.reread_withdrawn(yield_to=lambda: foreground["waiting"]) is False  # yielded before the first file: nothing read
+        assert reads == []
+        assert index.coverage()["pending"] == count
+
+        foreground["waiting"] = False
+        assert index.reread_withdrawn(yield_to=lambda: foreground["waiting"]) is True
+        assert len(reads) == count and index.coverage()["pending"] == 0
+        for i in range(count):
+            assert len(_hits(index, f"bramble{i}")) == 1
+    finally:
+        index.close()
+
+
+def test_a_foreground_request_is_answered_while_a_slow_reread_file_is_being_read(tmp_path, monkeypatch):
+    """DOC-03 (b): a slow read does not hold the index lock, so a foreground coverage request from another thread is answered during the pass."""
+    import threading
+
+    count = 3
+    index = _changed_index(tmp_path, count)
+    try:
+        _withdraw_all(index, count)
+        real_read = index.scanner.read
+        answered: list[bool] = []
+
+        def slow_read(rel_path: str) -> bytes:
+            if not answered:
+                worker = threading.Thread(target=lambda: answered.append(index.coverage() is not None), daemon=True)
+                worker.start()
+                worker.join(timeout=5)
+                answered.append(not worker.is_alive())  # the foreground request finished while this file was being read
+            return real_read(rel_path)
+
+        monkeypatch.setattr(index.scanner, "read", slow_read)
+        index.reread_withdrawn()
+        assert answered and answered[-1] is True
+    finally:
+        index.close()

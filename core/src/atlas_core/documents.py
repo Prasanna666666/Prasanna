@@ -1635,24 +1635,30 @@ class DocumentIndex(IndexStore):
             self._conn.execute("DELETE FROM postings WHERE key=?", (row["rel_path"],))
             self._withdrawn.add(row["rel_path"])
 
-    def reread_withdrawn(self, limit: int = 5) -> bool:
-        """DOC-03: read again, now, every file a search just found changed. They are read in batches of at most `limit`, all within this one pass.
-        A stop (cancel, low free space, or an extraction that defers) keeps the unread rest pending for the next pass; a file that is gone is dropped."""
+    def reread_withdrawn(self, *, yield_to: Callable[[], bool] | None = None) -> bool:
+        """DOC-03: read again, now, every file a search just found changed, one file at a time within this one pass.
+        Before every file the pass checks for a cancel, low free space and a foreground request (`yield_to`), so no more than the file in hand is read after any of them.
+        A stop (or an extraction that defers) keeps the unread rest pending: the rows stay `pending` in the index, so coverage and status keep counting them until a later pass reads them.
+        A file that is gone is dropped."""
         self._require()
         with self._lock:
             paths = sorted(self._withdrawn)
             self._withdrawn.clear()
         read = False
         position = 0
+
+        def stop() -> bool:
+            return self.cancelled.is_set() or self.free_bytes() < MIN_FREE_BYTES or (yield_to is not None and yield_to())
+
         try:
             while position < len(paths):
                 self._require()
-                if self.cancelled.is_set() or self.free_bytes() < MIN_FREE_BYTES:
+                if stop():
                     break
-                for rel_path in paths[position : position + max(1, limit)]:
-                    position += 1
-                    if self._reread_one(rel_path):
-                        read = True
+                rel_path = paths[position]
+                position += 1
+                if self._reread_one(rel_path, yield_to=stop):
+                    read = True
         except ExtractionDeferred:
             pass  # the file that deferred stays pending for index maintenance; the files after it are kept below
         finally:
@@ -1661,7 +1667,7 @@ class DocumentIndex(IndexStore):
                     self._withdrawn.update(paths[position:])
         return read
 
-    def _reread_one(self, rel_path: str) -> bool:
+    def _reread_one(self, rel_path: str, *, yield_to: Callable[[], bool] | None = None) -> bool:
         """Index one changed file again from its current bytes. False when it is gone."""
         try:
             found = self.scanner.root.joinpath(rel_path).lstat()
@@ -1673,7 +1679,7 @@ class DocumentIndex(IndexStore):
                     self._conn.execute, "UPDATE docs SET size=?, mtime=? WHERE rel_path=? AND status='pending'", (found.st_size, found.st_mtime, rel_path)
                 )
             )
-        self._index_one(rel_path)
+        self._index_one(rel_path, yield_to=yield_to)
         return True
 
     # -- the retriever: a ranked search over what is indexed so far -------------------------------------------------------------------------------------
