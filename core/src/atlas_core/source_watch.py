@@ -288,6 +288,12 @@ class SourceWatchers:
                 and (grant_id is None or self._same_binding(source_type, grant_id))
             )
 
+    def preparing(self, source: str, grant: str) -> bool:
+        """The owner's opt-in is on now: this watcher prepares, is not paused, and still holds that grant."""
+        with self._lock:
+            entry = self._state.get(source)
+            return entry is not None and entry["prepare_token"] is not None and self.permits_notification(source, grant)
+
     def preparation_current(self, source: str, grant: str, rule: str) -> bool:
         with self._lock:
             entry = self._state.get(source)

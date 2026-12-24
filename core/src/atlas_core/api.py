@@ -156,6 +156,7 @@ FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER clien
 CHANGES, CHANGES_SEEN, CHANGES_PAGE = "/v1/changes", "/v1/changes/seen", "/v1/changes/page"  # owner-only API 1.1 routes
 ATTENTION = "/v1/attention"  # API 1.1 only, an enrolled OWNER client, and only when the Core has the owner's edits store
 PAPERWORK_ZONE_MAX = 80
+ATTENTION_ITEMS = 50  # the contract's bound on one AttentionList
 PHOTO_TIMELINE = "/v1/photos/timeline"
 INDEX_REBUILD = "/v1/storage/rebuild-index"
 STORAGE = "/v1/storage"  # API 1.1 only, an enrolled OWNER client, and only when the Core was given its storage report
@@ -366,6 +367,7 @@ class _ApiPorts(TypedDict, total=False):
     briefing: BriefingPort | None
     briefing_authority: Callable[[], Callable[[], bool]]
     watchers: WatchersPort | None
+    obligations: Callable[[], list[dict[str, Any]]] | None
     places: LocationPort | None
     place_fix: Callable[[dict[str, Any]], None] | None
     memory: MemoryPort | None
@@ -420,6 +422,7 @@ class CoreApi:
         self._erase_versions: dict[str, dict[str, int]] = {}  # approval_id -> the memory versions held for that approval
         self._occasions = ports.get("occasions")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
+        self._obligations = ports.get("obligations")
         self._places, self._place_fix = ports.get("places"), ports.get("place_fix")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
         self._briefing_mail_mark = ports.get("briefing_mail_mark")
@@ -2129,6 +2132,8 @@ class CoreApi:
         except (ValueError, ZoneInfoNotFoundError):
             raise CoreError("invalid_request") from None
         result = self._ops.attention()
+        if self._obligations is not None and (found := self._obligations()):
+            result["items"] = (found + result["items"])[:ATTENTION_ITEMS]
         if today is not None and (counts := self._ops.paperwork_deadlines(today)) is not None:
             result["paperwork"] = counts
         return self._owner_reply(client, result, "AttentionList")

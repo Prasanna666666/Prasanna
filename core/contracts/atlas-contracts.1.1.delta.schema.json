@@ -1867,7 +1867,8 @@
               "area": {
                 "enum": [
                   "calendar",
-                  "contacts"
+                  "contacts",
+                  "documents"
                 ]
               },
               "kind": {
@@ -1875,7 +1876,8 @@
                 "enum": [
                   "calendar_conflict",
                   "possible_duplicate",
-                  "storage_pressure", "place_reminder"
+                  "storage_pressure", "place_reminder",
+                  "unpaid_invoice"
                 ]
               },
               "record_id": {

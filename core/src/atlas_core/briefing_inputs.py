@@ -1,14 +1,30 @@
-"""Scoped local and explicitly connected inputs for a scheduled briefing."""
+"""Scoped local and explicitly connected inputs for a scheduled briefing, and the unresolved items Today shows.
+
+Dated payment obligations (UC-038) are read by code from documents the owner's watcher saw arrive or change, matched against recorded payments
+and listed only while unresolved. Nothing here pays, sends or writes to the owner's records. The saved state is content-free (source id, content
+hash, grant id) and every listing reads the document again under the current grant and watcher settings. A document that is not an invoice with
+exactly one payee, one labelled amount due and one labelled ISO due date gives nothing, never a guess.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+import json
+import re
+import threading
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from .briefing import RECORD_ID, _item, _line, _moment
 from .errors import CoreError
+from .exact import ExactError, parse_date
+from .finance_calc import CalcError, Tx, recorded_money
 from .recordstore import RecordStore
+from .rules import load_rules
+from .state_file import save_json_state
 
 _MAX_TRAVEL_REPORT = 50
 _MIN_TEMP, _MAX_TEMP = -800, 700
@@ -135,3 +151,130 @@ def connected_travel(raw: object, now: datetime) -> dict[str, Any]:
                 _item(f"travel-update:{key}:{_utc(recorded)}:{state}", "trip_update", key, title=_line(_TRAVEL[state] + ": " + name), at=recorded.isoformat())
             )
     return _view(found)
+
+
+# ---- invoices found by the documents watcher ----------------------------------------------------------------
+
+OBLIGATIONS_FILE = "obligations.json"
+MAX_TRACKED = 100
+MAX_SCANNED = 20_000  # characters of one document
+PAID_WINDOW = timedelta(days=60)  # a payment counts from this long before the due date
+_INVOICE = re.compile(r"\binvoice\b", re.I)
+_PAYEE = re.compile(r"^[ \t]*(?:from|payee)[ \t]*:[ \t]*(\S[^\r\n]{0,79}?)[ \t\r]*$", re.I | re.M)
+_AMOUNT = re.compile(
+    r"^[ \t]*(?:amount|total)[ \t]+due[ \t]*:[ \t]*(?:([A-Z]{3})[ \t]*([0-9]{1,12}(?:\.[0-9]{1,2})?)|([0-9]{1,12}(?:\.[0-9]{1,2})?)[ \t]*([A-Z]{3}))[ \t\r]*$",
+    re.I | re.M,
+)
+_DUE = re.compile(r"^[ \t]*(?:due date|payment due|due)[ \t]*:[ \t]*([0-9]{4}-[0-9]{2}-[0-9]{2})[ \t\r]*$", re.I | re.M)
+
+
+@dataclass(frozen=True)
+class Obligation:
+    payee: str
+    amount: Decimal
+    currency: str
+    due: date
+
+
+def extract(text: str) -> Obligation | None:
+    """The one obligation an invoice states, or None when anything is missing or stated twice."""
+    text = text[:MAX_SCANNED]
+    payees, amounts, dues = _PAYEE.findall(text), _AMOUNT.findall(text), _DUE.findall(text)
+    if not _INVOICE.search(text) or not len(payees) == len(amounts) == len(dues) == 1:
+        return None
+    code, number, number_first, code_last = amounts[0]
+    try:
+        return Obligation(payees[0], recorded_money(number or number_first), (code or code_last).upper(), parse_date(dues[0]))
+    except (CalcError, ExactError):
+        return None
+
+
+def unpaid(found: Iterable[tuple[str, Obligation]], txs: Iterable[Tx]) -> list[tuple[str, Obligation]]:
+    """Those with no recorded expense of the same payee, amount and currency near the due date. One payment settles one obligation only."""
+    free = [t for t in txs if t.kind == "expense" and not t.duplicate_of]
+    out = []
+    for ident, item in sorted(found, key=lambda pair: (pair[1].due, pair[0])):
+        payee = " ".join(item.payee.casefold().split())
+        match = next(
+            (
+                t
+                for t in free
+                if (t.amount, t.currency) == (item.amount, item.currency)
+                and " ".join(t.merchant.casefold().split()) == payee
+                and date.fromisoformat(t.day) >= item.due - PAID_WINDOW
+            ),
+            None,
+        )
+        if match is None:
+            out.append((ident, item))
+        else:
+            free.remove(match)
+    return out
+
+
+class Obligations:
+    """`watching(grant)` is the documents watcher's current opt-in; `read(source_id, sha)` gives (name, text) only while that exact version is readable."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        watching: Callable[[str], bool],
+        read: Callable[[str, str], tuple[str, str] | None],
+        payments: Callable[[], list[Tx] | None],
+        today: Callable[[], date],
+    ) -> None:
+        self._file, self._watching, self._read, self._payments, self._today = data_dir / OBLIGATIONS_FILE, watching, read, payments, today
+        self._lock = threading.Lock()
+
+    def _load(self) -> dict[str, list[str]]:
+        try:
+            stored = json.loads(self._file.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return {}  # lost state shows nothing; it never invents an obligation
+        if not isinstance(stored, dict):
+            return {}
+        return {k: v for k, v in stored.items() if isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v)}  # noqa: PLR2004
+
+    def note(self, grant: str, refs: Mapping[str, str]) -> None:
+        """The watcher's changed items: keep those that now state an obligation, once per source id; drop those that no longer do."""
+        if not self._watching(grant):
+            return
+        with self._lock:
+            state = self._load()
+            for ident, sha in refs.items():
+                seen = self._read(ident, sha)
+                state.pop(ident, None)
+                if seen is not None and extract(seen[1]) is not None:
+                    state[ident] = [sha, grant]
+            save_json_state(self._file, dict(list(state.items())[-MAX_TRACKED:]))
+
+    def items(self) -> list[dict[str, Any]]:
+        """Attention items for unresolved obligations. Without permitted, consistent payment records nothing is claimed as unpaid."""
+        with self._lock:
+            state = self._load()
+        found, names = [], {}
+        for ident, (sha, grant) in state.items():
+            if not self._watching(grant) or (seen := self._read(ident, sha)) is None or (item := extract(seen[1])) is None:
+                continue
+            found.append((ident, item))
+            names[ident] = seen[0]
+        txs = self._payments() if found else None
+        if txs is None:
+            return []
+        today = self._today()
+        return [
+            {
+                "kind": "unpaid_invoice",
+                "record_id": ident,
+                "title": _title(item, names[ident]),
+                "priority": "urgent" if item.due < today else "normal",
+                "key": f"invoice:{ident}:{state[ident][0][:16]}",
+                "area": load_rules().document_index_source,
+            }
+            for ident, item in unpaid(found, txs)
+        ]
+
+
+def _title(item: Obligation, name: str) -> str:
+    text = f"{item.payee[:60]}: {item.currency} {item.amount} due {item.due.isoformat()}; no recorded payment found. Source: {name}"
+    return "".join(c if c >= " " else " " for c in text)[:200]

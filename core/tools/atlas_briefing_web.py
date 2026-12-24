@@ -496,7 +496,12 @@ SOON_DAYS = 14
 UPCOMING_SHOWN = 4
 WEEK_DAYS, STRIP_DAYS = 7, 14
 _RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
-_FLAGS = {"calendar_conflict": "Two events overlap", "possible_duplicate": "Possibly recorded twice", "storage_pressure": "Disk space is low"}
+_FLAGS = {
+    "calendar_conflict": "Two events overlap",
+    "possible_duplicate": "Possibly recorded twice",
+    "storage_pressure": "Disk space is low",
+    "unpaid_invoice": "Invoice with no recorded payment",
+}
 
 # (rank, date, title, why, link, action words): the lowest rank and then the earliest date come first
 Entry = tuple[int, date, str, str, str, str]
@@ -603,6 +608,10 @@ def _from_core_notices(link: Any, today: date, notes: list[str]) -> list[Entry]:
     for row in _rows((attention or {}).get("items")):
         kind, ident = str(row.get("kind")), str(row.get("record_id"))
         href = "/settings" if kind == "storage_pressure" else _source_link(str(row.get("area") or "calendar"), ident)
+        if kind == "unpaid_invoice":  # the Core's line is the evidence: payee, amount, due date and source file
+            why = str(row.get("title"))
+            out.append((0 if row.get("priority") == "urgent" else 2, date.min, _FLAGS[kind], why, _source_link("documents", ident), "See evidence"))
+            continue
         rank = 0 if row.get("priority") == "urgent" else 2
         out.append((rank, today, _FLAGS.get(kind, kind), str(row.get("title") or ident), href, "Open"))
     return out
@@ -759,6 +768,11 @@ def today_page(link: Any, today: date, extra: str = "") -> bytes:
 def today_source(link: Any, query: dict[str, list[str]]) -> bytes:
     """One record behind a Today line, read again now."""
     kind, ident = (query.get("kind") or [""])[0], (query.get("id") or [""])[0]
+    if link is not None and kind == "documents" and _RECORD_ID.fullmatch(ident):
+        for row in _rows((link.fetch(ATTENTION) or {}).get("items")):
+            if row.get("kind") == "unpaid_invoice" and row.get("record_id") == ident:
+                back = f"<p><a href='{TODAY_PATH}'>Back to Today</a></p>"
+                return _page("Source", "", f"<p>Read just now from your document. Nothing was paid or sent.</p><p>{_e(row.get('title'))}</p>{back}")
     if link is not None and (kind in COMMITMENTS or kind == "contacts") and _RECORD_ID.fullmatch(ident):
         path = f"{RECORDS}{kind}"
         for _ in range(RECORD_PAGES):

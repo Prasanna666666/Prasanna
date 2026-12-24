@@ -45,7 +45,7 @@ from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
 from .bank_statement import import_statement
 from .briefing import BriefingService, BriefingSources
-from .briefing_inputs import PriorityBriefingMail, connected_travel, connected_weather
+from .briefing_inputs import Obligations, PriorityBriefingMail, connected_travel, connected_weather
 from .briefing_inputs import unavailable as briefing_unavailable
 from .calendar_plan import Window as CalendarWindow
 from .calendar_plan import selection as calendar_selection
@@ -66,7 +66,7 @@ from .egress import EgressGateway
 from .errors import CoreError
 from .events import SafeLog
 from .evidence import StoredSource
-from .finance_calc import MONEY_DOMAIN, CalcError, currently_confirmed_bills, transactions, unusual
+from .finance_calc import MONEY_DOMAIN, CalcError, Tx, currently_confirmed_bills, transactions, unusual
 from .finance_entry import owner_finance_entry
 from .folder_lock import take as take_folder_lock
 from .health import status_payload
@@ -407,6 +407,13 @@ class Core:
             prepare_review=self._prepare_watch_review,
             resumed=self.indexing.choose,
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
+        self.obligations = Obligations(
+            c.data_dir,
+            lambda grant: self.source_watch.preparing(load_rules().document_index_source, grant),
+            self._read_obligation_source,
+            self._recorded_payments,
+            lambda: c.clock().astimezone(c.timezone).date(),
+        )
         self.gateway = Gateway(
             models,
             Router(c.manifest.entries()),
@@ -704,6 +711,7 @@ class Core:
             briefing_authority=self._briefing_reply_authority,
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
+            obligations=self.obligations.items,
             places=self.places,
             place_fix=self._place_fix,
             memory=self.memory,
@@ -1428,8 +1436,30 @@ class Core:
         self._index_slice()
 
     def _prepare_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str]) -> None:
+        if source == load_rules().document_index_source:
+            self.obligations.note(grant, raw_refs)
         day = self.clock().astimezone(self.config.timezone).strftime("%Y%m%d")
         self.service.enqueue_watch_review(source, grant, rule, raw_refs, day)
+
+    def _read_obligation_source(self, ident: str, sha: str) -> tuple[str, str] | None:
+        index = self.indexes.get(load_rules().document_index_source)
+        prints = None if index is None else index.fingerprints()
+        if index is None or prints is None or prints.get(ident, ("", None))[0] != sha:
+            return None
+        source = index.get(ident)
+        return None if source is None or not source.text else (source.title or ident, source.text)
+
+    def _recorded_payments(self) -> list[Tx] | None:
+        """The owner's recorded transactions under the Finance grant held before and after the read; None when they cannot be trusted."""
+        grant = self.access.grant_id(MONEY_DOMAIN)
+        read = self._domain_records(self.config, MONEY_DOMAIN)
+        if grant is None or read is None or MONEY_DOMAIN not in self.access.retain_granted({MONEY_DOMAIN: grant}):
+            return None
+        try:
+            found = transactions(read())
+        except (CalcError, OSError):
+            return None
+        return found if MONEY_DOMAIN in self.access.retain_granted({MONEY_DOMAIN: grant}) else None
 
     def _watch_fingerprints(self, source: str) -> dict[str, tuple[str, str | None]] | None:
         index = self.indexes.get(source)
