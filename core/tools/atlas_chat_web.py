@@ -22,8 +22,9 @@ import atlas_memory_web
 from atlas_consent_web import active_sources
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
-from atlas_search import MAX_QUERY_CHARS, _text_units
+from atlas_search import MAX_QUERY_CHARS, _text_units, unsupported_files
 from atlas_search import search as direct_search
+from atlas_source_web import message_provenance
 
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
@@ -116,12 +117,26 @@ def _review_link(item: dict[str, Any]) -> str:
     return f" · <a href='/attachments/review?q={quote_plus(words)}'>Review this page</a>"
 
 
-def _citations(answer: dict[str, Any], task_id: str = "") -> str:
+def _sender(link: Any, task_id: str, index: int, item: dict[str, Any]) -> str:
+    """UC-047: for a cited message passage, the stored sender and whether the words are quoted earlier text, from the Core's passage read."""
+    locator = (item.get("evidence") or {}).get("locator") or {}
+    read = getattr(link, "citation", None)
+    if locator.get("kind") != "message_part" or read is None:
+        return ""
+    detail = read(task_id, index)
+    if detail is None:
+        return "<br>Stored sender: not available now."
+    sender, label, _ = message_provenance(detail)
+    lines = ([f"Stored sender (From header): {_e(sender)}"] if sender else []) + ([_e(label)] if label else [])
+    return "".join(f"<br>{line}" for line in lines)
+
+
+def _citations(answer: dict[str, Any], task_id: str = "", link: Any = None) -> str:
     items = answer.get("citations") or []
     if not items:
         return ""
     rows = "".join(
-        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}<br><a href='/source?task={_e(task_id)}&amp;n={index}'>Why / show source</a></small></li>"  # DOC-04: the quote keeps its line breaks and spacing
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}{_sender(link, task_id, index, item)}<br><a href='/source?task={_e(task_id)}&amp;n={index}'>Why / show source</a></small></li>"  # DOC-04: the quote keeps its line breaks and spacing
         for index, item in enumerate(items)
         if isinstance(item, dict)
     )
@@ -302,7 +317,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer, task_id)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer, task_id, link)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id)
@@ -620,6 +635,10 @@ def _direct_documents(link: Any, site: Any, query: str) -> tuple[str, set[str]]:
     result = direct_search(site.docs, query)
     if not _documents_allowed(link):  # the last check, after the last read: a source withdrawn meanwhile shows nothing
         return off
+    return heading + _listing(result), {source_id_for(hit.file) for hit in result.hits}
+
+
+def _listing(result: Any) -> str:
     rows = "".join(
         f"<li><span class='pill'>Documents</span> <strong>{_e(hit.file)}</strong><small> {_e(hit.where)} {hit.line}</small>"
         f"<p style='white-space: pre-wrap'>{_e(hit.excerpt[:EXCERPT_LIMIT])}</p>"
@@ -634,14 +653,89 @@ def _direct_documents(link: Any, site: Any, query: str) -> tuple[str, set[str]]:
         "Nothing read here is saved.</small></p>"
         "<p><small>Hidden files and folders (names starting with a dot) and links (symlinks) are not read.</small></p>"
     )
-    return heading + notice + listing + note, {source_id_for(hit.file) for hit in result.hits}
+    return notice + listing + note
 
 
-def on_demand_documents(link: Any, site: Any, words: list[str]) -> str:
-    """PRD-Q05: the documents shortlist of an Ask with nothing indexed: lines holding any of the question's words, read from the folder now."""
+SHORTLIST_FILES = 200  # PRD-Q05: the bounds of one Ask's look through the folder
+SHORTLIST_BYTES = 40 * 1024 * 1024
+EVIDENCE_LINES = 40
+
+
+def documents_grant(link: Any) -> str:
+    return _grant_of(link.fetch(CONSENT_PATH), "documents") if link is not None else ""
+
+
+def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -> str:
+    """PRD-Q05: the documents shortlist of an Ask with nothing indexed. The folder is read now, within stated bounds; nothing is indexed or
+    saved. When a Core is connected, only the matching lines go to its local model, and only exact quotes from them are shown."""
     if site.docs is None or not words:
         return ""
-    return _direct_documents(link, site, " OR ".join(word.casefold() for word in words))[0]
+    heading = "<h3>Documents, read from your folder just now</h3>"
+    off = f"{heading}<p role='status'>Documents: not read, you have not allowed this source.</p>"
+    if not _documents_allowed(link):
+        return off
+    if not site.folder_unchanged():
+        return f"{heading}<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>"
+    words = [word.casefold() for word in words]
+    result = direct_search(site.docs, " OR ".join(words), prefer=words, max_files=SHORTLIST_FILES, max_bytes=SHORTLIST_BYTES)
+    other = unsupported_files(site.docs)
+    answer = _model_answer(link, question.strip(), words, result.hits)
+    if not _documents_allowed(link) or not site.folder_unchanged():  # withdrawn or replaced while reading or answering: show nothing
+        return off
+    bounds = (
+        f"<p><small>One look reads at most {SHORTLIST_FILES} files and {SHORTLIST_BYTES // (1024 * 1024)} MB, files named like your question first, "
+        f"then the newest. Not supported here and not read: {other} file(s) in other formats. To ask about a particular file, use "
+        "Ask about one file.</small></p>"
+    )
+    return heading + answer + _listing(result) + bounds
+
+
+def _model_answer(link: Any, question: str, words: list[str], hits: list[Any]) -> str:
+    """The matching lines, most of the question's words first, go to the Core's picked-text route. A quote is shown only as an exact part of one
+    of those lines, with that line's file and place."""
+    if link is None or not hits:
+        return ""
+    unavailable = "<p role='status'>Model answer: unavailable. {} The matching lines are below.</p>"
+    if not 1 <= len(question) <= COMPARE_QUESTION or not question.isprintable():
+        return unavailable.format(f"It takes a question of at most {COMPARE_QUESTION} characters on one line.")
+    tests = [compile_query(word) for word in words]
+    chosen: list[tuple[int, str, Any]] = []  # (start in the sent text, the line as sent, its hit)
+    size = 0
+    for hit in sorted(hits, key=lambda hit: -sum(test(hit.excerpt) for test in tests)):
+        line = hit.excerpt.replace("\r", "")
+        length = len(line.encode("utf-8"))
+        if len(chosen) == EVIDENCE_LINES or size + length + 1 > COMPARE_BYTES or not line.strip() or "\x00" in line:
+            continue
+        start = chosen[-1][0] + len(chosen[-1][1]) + 1 if chosen else 0
+        chosen.append((start, line, hit))
+        size += length + 1
+    if not chosen:
+        return unavailable.format("No matching line is small enough to send.")
+    text = "\n".join(line for _, line, _ in chosen)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    reply = link.post(FILE_ASK, {"text": text, "original_sha256": digest, "question": question})
+    if reply is None:
+        return unavailable.format("The Core did not answer: it was refused or no local model is available.")
+    items = []
+    if reply.get("status") == "verified_quotes" and reply.get("original_sha256") == digest:
+        for quote_text in (str(q) for q in reply.get("quotes") or []):
+            at = text.find(quote_text) if quote_text.strip() else -1
+            if at < 0:
+                continue
+            for start, line, hit in chosen:  # a quote running over several lines is shown line by line, each with its own place
+                part = line[max(0, at - start) : max(0, at + len(quote_text) - start)]
+                if part.strip():
+                    items.append(
+                        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(part)}</span> "
+                        f"<small>{_e(hit.file)}, {_e(hit.where)} {hit.line}</small></li>"
+                    )
+    if not items:
+        return unavailable.format("Atlas could not verify an exact quote from the matching lines.")
+    left = f" {len(hits) - len(chosen)} further matching line(s) were not sent to it." if len(hits) > len(chosen) else ""
+    return (
+        f"<h4>Cited by your local model</h4><ul class='citations'>{''.join(items)}</ul>"
+        f"<p><small>Exact quotes only, chosen from {len(chosen)} matching line(s); the model saw nothing else of your files.{left}</small></p>"
+    )
 
 
 def direct_only_search(link: Any, site: Any, query: str) -> str:

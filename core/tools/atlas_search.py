@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,6 +33,7 @@ class Result:
     skipped: list[str] = field(default_factory=list)
     read: int = 0  # files searched in full; unreadable, partly readable and over-limit files are never counted here
     notice: str = ""  # shown to the owner: which files were not read and why
+    over_bound: int = 0  # files not read because a bounded look reached its file or byte limit
 
 
 def _files(folder: Path) -> list[Path]:
@@ -106,7 +108,49 @@ def _text_units(path: Path) -> tuple[list[tuple[int, str, str]], bool] | None:
     return [(n, line, "line") for n, line in enumerate(text.splitlines(), start=1)], True
 
 
-def search(folder: Path, query: str) -> Result:
+def unsupported_files(folder: Path) -> int:
+    """How many visible files the search cannot read because of their format. Names only: nothing is opened."""
+    count = 0
+    for root, dirs, names in os.walk(folder, followlinks=False):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        count += sum(1 for n in names if not n.startswith(".") and Path(n).suffix.lower() not in ALLOWED and not (Path(root) / n).is_symlink())
+    return count
+
+
+def _ranked(files: list[Path], prefer: list[str]) -> list[Path]:
+    """Files whose name holds a preferred word first, then the most recently changed."""
+
+    def key(path: Path) -> tuple[bool, float]:
+        try:
+            changed = path.stat().st_mtime
+        except OSError:
+            changed = 0.0
+        name = path.name.casefold()
+        return not any(word in name for word in prefer), -changed
+
+    return sorted(files, key=key)
+
+
+def _within_bounds(folder: Path, files: list[Path], result: Result, max_files: int | None, max_bytes: int | None) -> Iterator[tuple[Path, str]]:
+    """The files to read, in order. A file that is too large, past a bound of this look or gone is counted in `result`, never silently left out."""
+    opened = used = 0
+    for path in files:
+        rel = path.relative_to(folder).as_posix()
+        try:
+            size = path.stat().st_size
+        except OSError:
+            result.unreadable.append(rel)
+            continue
+        if size > MAX_FILE_BYTES:
+            result.skipped.append(rel)
+        elif (max_files is not None and opened >= max_files) or (max_bytes is not None and used + size > max_bytes):
+            result.over_bound += 1
+        else:
+            opened, used = opened + 1, used + size
+            yield path, rel
+
+
+def search(folder: Path, query: str, *, prefer: list[str] | None = None, max_files: int | None = None, max_bytes: int | None = None) -> Result:
     """Lines matching the query (atlas_query syntax: words, OR, groups, -exclude, "phrases", prefix*). Whole words."""
     if not query.strip():
         return Result("refused", reason="Type a word to search for.")
@@ -117,16 +161,10 @@ def search(folder: Path, query: str) -> Result:
     except QueryError as error:
         return Result("refused", reason=str(error))
     result = Result("no_results")
-    for path in _files(folder):
-        rel = path.relative_to(folder).as_posix()
-        try:
-            too_large = path.stat().st_size > MAX_FILE_BYTES
-        except OSError:
-            result.unreadable.append(rel)
-            continue
-        if too_large:
-            result.skipped.append(rel)
-            continue
+    files = _files(folder)
+    if prefer is not None:
+        files = _ranked(files, prefer)
+    for path, rel in _within_bounds(folder, files, result, max_files, max_bytes):
         read = _text_units(path)
         if read is None:
             result.unreadable.append(rel)
@@ -144,16 +182,18 @@ def search(folder: Path, query: str) -> Result:
 
 def _finish(result: Result) -> Result:
     """Set the state: a search that left files unread is never reported as a complete search."""
-    if result.unreadable or result.skipped:
+    if result.unreadable or result.skipped or result.over_bound:
         result.state = "partial" if result.hits else "partial_no_results"
-        result.notice = _notice(result.skipped, result.unreadable)
+        result.notice = _notice(result.skipped, result.unreadable, result.over_bound)
     elif result.hits:
         result.state = "results"
     return result
 
 
-def _notice(skipped: list[str], unreadable: list[str]) -> str:
+def _notice(skipped: list[str], unreadable: list[str], over_bound: int = 0) -> str:
     parts = []
+    if over_bound:
+        parts.append(f"{over_bound} file(s) were not read: this look reached its limit of files or bytes.")
     if skipped:
         parts.append(f"{len(skipped)} file(s) over the size limit were not searched: {', '.join(skipped)}.")
     if unreadable:

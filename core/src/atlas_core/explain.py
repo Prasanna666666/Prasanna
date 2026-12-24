@@ -19,9 +19,14 @@ from kit.audit import supported_figure_labels
 
 from .answer import NUMERIC_DATE
 from .evidence import CitationError, SourceStore, StoredSource, check_citation
+from .mail import body_runs
 from .rules import load_rules
 
 MAX_LISTED = 20  # figures or dates listed per passage
+# UC-047: the summary of a message passage ends with this and the stored From header, so a reader can show the sender apart from the passage.
+SENDER_MARKER = "Stored sender (From header of this message): "
+MAX_SENDER = 200
+MAX_SUMMARY = 2000  # the contract's limit for the summary
 _FIELD = re.compile(r"[a-z][a-z_]{0,31}\Z")
 RECORD_TITLE = "title"  # the record's title line (`record: ...`) is named `title`, like a field
 RECORD_HEADERS = {"Subject": RECORD_TITLE, "Date": "date"}
@@ -67,6 +72,26 @@ def _record_fields(ref: dict[str, Any], source: StoredSource, fields: Sequence[s
     return out
 
 
+def _in_quoted_text(ref: dict[str, Any], source: StoredSource) -> bool:
+    """UC-047: the cited span touches quoted or forwarded text of the stored body, which is not the stored sender's own."""
+    if "body" not in source.parts:
+        return False
+    low, high = source.parts["body"]
+    start, end = ref["span"]["start"], ref["span"]["end"]
+    return any(quoted and low + first < end and low + last > start for first, last, quoted in body_runs(source.text[low:high]))
+
+
+def _stored_sender(source: StoredSource) -> str:
+    """The From header of a stored message, exactly as stored (cut when very long); empty for anything else. Never read from the body."""
+    if source.source_type in _record_domains() or "headers" not in source.parts or "body" not in source.parts:
+        return ""
+    low, high = source.parts["headers"]
+    line = source.text[low:high].split("\n", 1)[0]
+    if not line.startswith("From:"):
+        return ""
+    return line[len("From:") :].strip()[:MAX_SENDER] or "not recorded"
+
+
 def location(ref: dict[str, Any], source: StoredSource) -> dict[str, Any]:  # noqa: PLR0911 - one flat return per locator kind
     """Where the cited passage is, in the same shape for every source type."""
     domains = _record_domains()
@@ -80,6 +105,8 @@ def location(ref: dict[str, Any], source: StoredSource) -> dict[str, Any]:  # no
         return {"kind": "paragraph", "paragraph": locator["block"] + 1} if source.form == "docx" else {"kind": "section", "section": locator["block"] + 1}
     if kind == "message_part":
         part = locator["message_part"]
+        if part == "body" and _in_quoted_text(ref, source):
+            return {"kind": "earlier_message"}
         return {"kind": {"headers": "message_details", "thread": "earlier_message"}.get(part, "message_text")}
     if kind == "header_field":
         return {"kind": "message_details"}
@@ -180,4 +207,9 @@ def inspect(envelope: dict[str, Any], index: int, ref: dict[str, Any], store: So
     where, when, reasons = location(ref, source), version(source), why(envelope, index, store)
     if not reasons["checked"]:
         return None
-    return {"location": where, "version": when, "why": {**reasons, "summary": summary(ref["source_type"], where, when, reasons, index)}}
+    text = summary(ref["source_type"], where, when, reasons, index)
+    sender = _stored_sender(source)
+    if sender:
+        tail = f" {SENDER_MARKER}{sender}"
+        text = text[: MAX_SUMMARY - len(tail)] + tail
+    return {"location": where, "version": when, "why": {**reasons, "summary": text}}

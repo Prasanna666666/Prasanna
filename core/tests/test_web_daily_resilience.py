@@ -475,3 +475,49 @@ def test_an_ask_with_a_core_looks_up_only_while_no_file_or_mail_is_indexed(tmp_p
         if web:
             web.close()
         world.close()
+
+
+# ---- PRD-Q05: an ordinary, unticked Ask with nothing indexed reads the documents folder and cites exactly -----------------------------------------
+
+
+def test_an_unticked_ask_with_nothing_indexed_gives_a_cited_local_answer_and_indexes_nothing(tmp_path, monkeypatch):
+    world = MemoryWorld(tmp_path)
+    (world.docs / "boiler.txt").write_text("Synthetic heading.\n" + CITED + ".\n", encoding="utf-8")
+    (world.docs / "figures.xlsx").write_bytes(b"synthetic, not supported")
+    world.runtime.current = "boiler"
+    world.runtime.scripts["boiler"] = {"mode": "honest", "answer": CITED + ".", "quote": CITED, "lang": "en"}
+    core = _start(world, manual=True)
+    looked: list[list[str]] = []
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "on_demand", lambda connect, words: looked.append(words) or "")
+    web = None
+    try:
+        world.enable(core, "documents", index=False)
+        link = atlas_core_link.CoreLink(world.client())
+        web = Website(world.docs, link)
+        task_id = _ask(web)
+        page = web.call("GET", "/home?task=" + task_id)
+        assert "Cited by your local model" in page and f">{CITED}</span> <small>boiler.txt, line 2</small>" in page
+        assert "No file or mail is indexed" in page and "reads at most 200 files and 40 MB" in page and "1 file(s) in other formats" in page
+        assert looked == [] and core.indexes["documents"].coverage()["total"] == 0
+        assert sorted(p.name for p in world.docs.iterdir() if p.name in ("boiler.txt", "figures.xlsx")) == ["boiler.txt", "figures.xlsx"]
+
+        world.runtime.scripts["boiler"] = {"mode": "honest", "answer": "It costs EUR 99.", "quote": "EUR 99", "lang": "en"}
+        refused = web.call("GET", "/home?task=" + _ask(web))
+        assert "Cited by your local model" not in refused and "could not verify an exact quote" in refused and CITED in refused
+
+        assert link.withdraw("documents")
+        after = web.call("GET", "/home?task=" + task_id)
+        assert "boiler.txt, line 2" not in after and "Looked up just now" not in after
+    finally:
+        if web:
+            web.close()
+        world.close()
+
+
+def test_a_look_past_its_file_or_byte_limit_says_what_was_not_read(tmp_path):
+    (tmp_path / "boiler-note.txt").write_text("synthetic boiler\n", encoding="utf-8")
+    (tmp_path / "other.txt").write_text("synthetic boiler too\n", encoding="utf-8")
+    result = atlas_chat_web.direct_search(tmp_path, "boiler", prefer=["boiler"], max_files=1)
+    assert [hit.file for hit in result.hits] == ["boiler-note.txt"] and result.over_bound == 1 and result.state == "partial"
+    assert "1 file(s) were not read" in result.notice
+    assert atlas_chat_web.direct_search(tmp_path, "boiler", prefer=["boiler"], max_bytes=20).over_bound == 1

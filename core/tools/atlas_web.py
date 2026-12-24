@@ -135,6 +135,7 @@ class Site:
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
+        self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
         """DOC-02: open the chosen folder once and keep its identity (device and inode). Later writes go through this descriptor."""
@@ -422,6 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
             core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
+            core_html = self._kept_lookup(task_id) + core_html
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
@@ -518,7 +520,39 @@ class Handler(BaseHTTPRequestHandler):
         task_id = chat_web.start(self.site.core_link, question)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
+        self._look_in_documents(task_id, question)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _look_in_documents(self, task_id: str, question: str) -> None:
+        """PRD-Q05: an ordinary Ask with no file or mail indexed also reads the allowed documents folder now; kept for this task's page only."""
+        link = self.site.core_link
+        indexed = self._indexed_counts()
+        words = mail_gmail_web.question_words(question)
+        grant = chat_web.documents_grant(link)
+        if indexed is None or indexed[0] or not words or not grant:
+            return
+        block = chat_web.on_demand_documents(link, self.site, words, question)
+        if not block or chat_web.documents_grant(link) != grant:
+            return
+        self.site.lookups[task_id] = (
+            grant,
+            (
+                "<h2>Looked up just now</h2><p>No file or mail is indexed, so your documents folder was read for this question. "
+                "Nothing was indexed or saved.</p>" + block
+            ),
+        )
+        for old in list(self.site.lookups)[: -chat_web.KEPT_COMPARISONS]:
+            self.site.lookups.pop(old, None)
+
+    def _kept_lookup(self, task_id: str) -> str:
+        """What was read for this task, only while the same documents permission stands and the folder is the same."""
+        kept = self.site.lookups.get(task_id)
+        if kept is None:
+            return ""
+        if chat_web.documents_grant(self.site.core_link) != kept[0] or not self.site.folder_unchanged():
+            self.site.lookups.pop(task_id, None)
+            return ""
+        return kept[1]
 
     def _indexed_counts(self) -> tuple[int, int] | None:
         """(indexed files and mail, indexed items of every kind); None when the Core did not say."""
@@ -536,14 +570,11 @@ class Handler(BaseHTTPRequestHandler):
         """PRD-Q05: no file or mail is indexed, so this Ask reads the documents folder and looks up the connected mail now. No index is made.
         Indexed records (finance, calendar and the like) are still answered by the usual task, linked from the page."""
         words = mail_gmail_web.question_words(question)
-        block = (
-            "<h2>Looked up just now</h2><p>No file or mail is indexed, so these are exact passages found for your question's words. "
-            "No answer was written by a model.</p>"
-        )
+        block = "<h2>Looked up just now</h2><p>No file or mail is indexed, so these are exact passages found for your question's words.</p>"
         task_id = chat_web.start(self.site.core_link, question) if records else None
         if task_id is not None:
             block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
-        block += chat_web.on_demand_documents(self.site.core_link, self.site, words)
+        block += chat_web.on_demand_documents(self.site.core_link, self.site, words, question)
         block += mail_gmail_web.on_demand(self.site.mail_connect, words)
         self._home({}, block, question)
 

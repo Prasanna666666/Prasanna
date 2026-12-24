@@ -13,9 +13,14 @@ from urllib.parse import urlencode
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import atlas_chat_web
+import atlas_core_link
 import atlas_web
 from atlas_mail_gmail_web import question_words, read_page, search_page
+from test_app import World
+from test_web_compare_and_filters import Website
 
+from atlas_core.mail import InMemoryMailbox
 from atlas_core.provider_mail_connect import ProviderMailConnect
 from atlas_core.provider_mail_oauth import MailCredentials
 from atlas_core.provider_mail_search import ProviderMailSearch
@@ -296,3 +301,48 @@ def test_the_mail_page_says_gmail_is_connected(tmp_path):
         assert "Gmail is connected on this computer" in web.call("/mail")
     finally:
         web.close()
+
+
+def test_the_indexed_home_answer_shows_the_stored_sender_apart_from_quoted_earlier_text(tmp_path):
+    """UC-047 on the ordinary indexed Home answer and its source page: the stored From header, and no author for quoted earlier words."""
+    quoted = "Pay the synthetic boiler deposit of EUR 40 today"
+    message = {
+        "message_id": "quoted-1",
+        "sender": "Amy Synthetic <amy@example.invalid>",
+        "date": "2026-03-14T09:30:00+00:00",
+        "subject": "Synthetic boiler",
+        "body": f"Please see below.\n\nOn Tuesday Zed wrote:\n{quoted}.\n",
+    }
+    world = World(tmp_path, mail=True)
+    world.clients.register("client-mac-0001", world.key.public_key(), owner=True)
+    world.mailbox = InMemoryMailbox([message])
+    world.runtime.current = "boiler"
+    world.runtime.scripts["boiler"] = {"mode": "honest", "answer": quoted + ".", "quote": quoted, "lang": "en"}
+    core = world.build()
+    core.start()
+    web = None
+    try:
+        world.enable(core, "mail")
+        world.wait_indexed(core, "mail")
+        link = atlas_core_link.CoreLink(world.client())
+        web = Website(world.docs, link)
+        task_id = atlas_chat_web.start(link, "synthetic boiler deposit?")
+        for _ in range(600):
+            if link.task(task_id, "")["state"] in atlas_chat_web.TERMINAL:
+                break
+            threading.Event().wait(0.05)
+        page = web.call("GET", "/home?task=" + task_id)
+        assert "Stored sender (From header): Amy Synthetic &lt;amy@example.invalid&gt;" in page
+        assert "Quoted or forwarded earlier email (Atlas does not say who wrote it)" in page and "Zed &lt;" not in page
+        passages = [link.citation(task_id, n) for n in range(len(link.task(task_id, "answer")["citations"]))]
+        index = next(n for n, p in enumerate(passages) if quoted in p["text"])
+        assert passages[index]["location"] == {"kind": "earlier_message"} and "Amy" not in passages[index]["text"]
+        source = web.call("GET", f"/source?task={task_id}&n={index}")
+        sender = source.split("Stored sender (From header):</strong> ")[1].split("</p>")[0]
+        assert sender == "Amy Synthetic &lt;amy@example.invalid&gt;"
+        assert "Quoted or forwarded earlier email (Atlas does not say who wrote it)" in source
+        assert "Stored sender (From header of this message)" not in source  # shown once, on its own line, not inside the Why text
+    finally:
+        if web:
+            web.close()
+        world.close()

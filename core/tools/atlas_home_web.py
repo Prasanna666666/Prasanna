@@ -138,6 +138,7 @@ def lookup_block(link: Any, query: str) -> str:
 START_NOTE = (  # PRD-Q05: what runs when, said where the owner asks
     "<p><small>Opening this page starts no scan. Search only reads your documents folder when you press it. "
     "Ask uses the Core's index of the sources you allowed (mail too, if allowed). "
+    "While no file or mail is indexed, Ask with the Core also reads your documents folder for that question, within stated limits. "
     "No file or mail is indexed until you ask for indexing or save a running watcher.</small></p>"
 )
 
