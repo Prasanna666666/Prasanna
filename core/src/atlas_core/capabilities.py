@@ -28,7 +28,6 @@ FUTURE = (
     "live_news_feeds",
     "portfolio_account_sync",
     "ambient_context",
-    "location_triggers",
 )
 
 

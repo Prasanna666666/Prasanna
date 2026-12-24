@@ -41,6 +41,7 @@ from .service import (
     DevicesPort,
     DirectMailPort,
     HeatingSchedulePort,
+    LocationPort,
     MemoryPort,
     ModePort,
     NotificationsPort,
@@ -167,6 +168,7 @@ BACKUP_PATHS = frozenset(
 BRIEFING_PATHS = frozenset(
     {"/v1/briefing", "/v1/briefing/schedule", "/v1/briefing/priority-mail"}
 )  # API 1.1 only, an enrolled OWNER client only (UC-014, UC-029)
+PLACE_PATHS = frozenset({"/v1/location-triggers", "/v1/location-triggers/settings", "/v1/location-triggers/fix"})  # UC-037, OWNER only
 WATCHER_PATHS = frozenset({"/v1/watchers", "/v1/watchers/settings"})  # API 1.1 only, an enrolled OWNER client only (UC-038)
 OCCASIONS = "/v1/occasions"
 OCCASION_DATE = "/v1/occasions/date"
@@ -364,6 +366,8 @@ class _ApiPorts(TypedDict, total=False):
     briefing: BriefingPort | None
     briefing_authority: Callable[[], Callable[[], bool]]
     watchers: WatchersPort | None
+    places: LocationPort | None
+    place_fix: Callable[[dict[str, Any]], None] | None
     memory: MemoryPort | None
     diagnostics: Callable[[], dict[str, Any]] | None
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
@@ -416,6 +420,7 @@ class CoreApi:
         self._erase_versions: dict[str, dict[str, int]] = {}  # approval_id -> the memory versions held for that approval
         self._occasions = ports.get("occasions")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
+        self._places, self._place_fix = ports.get("places"), ports.get("place_fix")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
         self._briefing_mail_mark = ports.get("briefing_mail_mark")
         self._workspace = ports.get("workspace")
@@ -510,6 +515,7 @@ class CoreApi:
         handlers.update({p: lambda: self._backup_route(request, path, client) for p in BACKUP_PATHS})
         handlers.update({p: lambda: self._briefing_route(request, path, client) for p in BRIEFING_PATHS})
         handlers.update({p: lambda: self._watcher_route(request, path, client) for p in WATCHER_PATHS})
+        handlers.update({p: lambda: self._place_route(request, path, client) for p in PLACE_PATHS})
         if path in SPACES:
             return self._space_items(request, path, client)
         if path in ATTACHMENT_REVIEW:
@@ -2411,6 +2417,24 @@ class CoreApi:
         validate("WatcherSettings", body, "1.1")
         result = self._watchers.configure(body, owner_active=lambda: self._active_local_owner(client))
         return self._owner_reply(client, result, "WatcherList")
+
+    def _place_route(self, request: Request, path: str, client: str) -> Response:
+        """UC-037: the place reminders (GET), one owner change, or one browser position (POST). Owner client only; no position is kept."""
+        if self._places is None or self._place_fix is None:
+            raise CoreError("not_found")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if request.method != ("GET" if path == "/v1/location-triggers" else "POST"):
+            raise CoreError("invalid_request")
+        if path.endswith("/settings"):
+            body = self._json_body(request)
+            validate("LocationTriggerSettings", body, "1.1")
+            self._places.configure(body, owner_active=lambda: self._active_local_owner(client))
+        elif path.endswith("/fix"):
+            body = self._json_body(request)
+            validate("LocationFix", body, "1.1")
+            self._place_fix(body)
+        return self._owner_reply(client, self._places.status(), "LocationTriggerList")
 
     def _standalone_public_search(self, request: Request, client: str) -> Response:
         if not self._registry.is_owner(client):

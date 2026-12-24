@@ -320,6 +320,13 @@ class WatchersPort(Protocol):
     def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
 
 
+class LocationPort(Protocol):
+    """What the API needs for place reminders (implemented by `location_triggers.LocationTriggers`)."""
+
+    def status(self) -> dict[str, Any]: ...
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+
+
 class OccasionPort(Protocol):
     """What the API needs for UC-024 occasions: the owner's dates, preferences, open commitments and closing one-offs. Drafts are never sent here."""
 

@@ -477,7 +477,24 @@ class Handler(BaseHTTPRequestHandler):
         backup = link.fetch("/v1/backup") if link is not None else None
         storage = link.fetch("/v1/storage") if link is not None else None
         index = link.fetch("/v1/index/status") if link is not None else None
-        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index))
+        places = link.fetch("/v1/location-triggers") if link is not None else None
+        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index, places))
+
+    def _places_post(self, path: str) -> None:
+        """UC-037: one place-reminder form, or one position from the Settings page; the Core makes every check."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        fix = path == "/places/fix"
+        body = atlas_setup_web.fix_body(form) if fix else atlas_setup_web.place_body(form)
+        link = self.site.core_link
+        target = "/v1/location-triggers/fix" if fix else "/v1/location-triggers/settings"
+        reply = link.post(target, body) if link is not None and body is not None else None
+        if fix:
+            return self._send(204 if reply is not None else 400, b"", "text/plain")
+        text = "Saved." if reply is not None else "The Core did not change the place reminder."
+        self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(text)})
 
     def _rebuild_cache_post(self) -> None:
         """UC-044: the owner asks the Core to queue one source's cache rebuild; the Core's signed route makes every check."""
@@ -1038,6 +1055,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._apple_post(parts.path)
         if parts.path == "/settings/rebuild-cache":
             return self._rebuild_cache_post()
+        if parts.path in ("/places", "/places/fix"):
+            return self._places_post(parts.path)
         if parts.path == "/setup/save":
             return self._setup_save()
         if parts.path == "/consent/enable":

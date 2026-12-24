@@ -177,6 +177,7 @@ CATEGORIES = (
     "briefing_ready",
     "source_changed",
     "storage_pressure",
+    "place_reminder",  # UC-037
 )  # the kinds the owner can turn on or off, one switch each
 MAX_KEPT = 200  # notifications kept for the in-app list (the oldest dismissed, then the oldest read, go first; unread ones are kept)
 MAX_SEEN = 5000  # dedupe keys remembered across restarts

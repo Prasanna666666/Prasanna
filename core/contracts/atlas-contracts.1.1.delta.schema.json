@@ -10,6 +10,9 @@
     "TaskRequest"
   ],
   "x-additions": [
+    "LocationTriggerSettings",
+    "LocationFix",
+    "LocationTriggerList",
     "AttachmentCloseRequest",
     "AttachmentPreviewRequest",
     "AttachmentReviewChoices",
@@ -303,6 +306,9 @@
     "OccasionHeldRepairRequest"
   ],
   "$defs": {
+    "LocationTriggerSettings": {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {"action": {"enum": ["add", "enable", "disable", "turn_off"]}, "id": {"type": "string", "pattern": "^place[0-9]{1,9}$"}, "on": {"enum": ["arrive", "leave"]}, "lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}, "radius_m": {"type": "number", "minimum": 100, "maximum": 5000}, "acknowledged_version": {"type": "integer", "minimum": 1}}, "allOf": [{"if": {"properties": {"action": {"const": "add"}}}, "then": {"required": ["lat", "lon", "radius_m", "on"]}}, {"if": {"properties": {"action": {"const": "enable"}}}, "then": {"required": ["id", "acknowledged_version"]}}, {"if": {"properties": {"action": {"const": "disable"}}}, "then": {"required": ["id"]}}], "description": "UC-037: add a place (the Core names it), enable it after the disclosure, disable it, or turn all off. Owner client only."},
+    "LocationFix": {"type": "object", "additionalProperties": false, "required": ["lat", "lon", "accuracy_m"], "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}, "accuracy_m": {"type": "number", "minimum": 0, "maximum": 10000000}}, "description": "One position from the owner's browser; it is not kept."},
+    "LocationTriggerList": {"type": "object", "additionalProperties": false, "required": ["disclosure_version", "wants_location", "triggers"], "properties": {"disclosure_version": {"type": "integer", "minimum": 1}, "wants_location": {"type": "boolean"}, "triggers": {"type": "array", "maxItems": 20, "items": {"type": "object", "additionalProperties": false, "required": ["id", "on", "radius_m", "enabled"], "properties": {"id": {"type": "string", "pattern": "^place[0-9]{1,9}$"}, "on": {"enum": ["arrive", "leave"]}, "radius_m": {"type": "number", "minimum": 100, "maximum": 5000}, "enabled": {"type": "boolean"}}}}}, "description": "The owner's place reminders, without coordinates. Owner client only."},
     "AccountReviewRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -1869,7 +1875,7 @@
                 "enum": [
                   "calendar_conflict",
                   "possible_duplicate",
-                  "storage_pressure"
+                  "storage_pressure", "place_reminder"
                 ]
               },
               "record_id": {
@@ -10218,7 +10224,7 @@
                   "unusual_transaction",
                   "briefing_ready",
                   "source_changed",
-                  "storage_pressure"
+                  "storage_pressure", "place_reminder"
                 ]
               },
               "record_id": {
@@ -10276,7 +10282,7 @@
                   "unusual_transaction",
                   "briefing_ready",
                   "source_changed",
-                  "storage_pressure"
+                  "storage_pressure", "place_reminder"
                 ]
               },
               "on": {
@@ -10305,7 +10311,7 @@
             "unusual_transaction",
             "briefing_ready",
             "source_changed",
-            "storage_pressure"
+            "storage_pressure", "place_reminder"
           ]
         },
         "on": {

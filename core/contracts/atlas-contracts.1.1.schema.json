@@ -1851,7 +1851,8 @@
                 "enum": [
                   "calendar_conflict",
                   "possible_duplicate",
-                  "storage_pressure"
+                  "storage_pressure",
+                  "place_reminder"
                 ]
               },
               "record_id": {
@@ -9090,14 +9091,14 @@
                     "beurre",
                     "boter",
                     "butter",
-                    "bœuf",
+                    "b\u0153uf",
                     "carne bovina",
                     "carne de cerdo",
                     "carne de vacuno",
                     "carne suina",
                     "champignon",
                     "champignons",
-                    "champiñones",
+                    "champi\u00f1ones",
                     "cheese",
                     "chicken",
                     "egg",
@@ -9118,15 +9119,15 @@
                     "gelatin",
                     "gelatina",
                     "gelatine",
-                    "gélatine",
+                    "g\u00e9latine",
                     "huevo",
                     "huevos",
-                    "hähnchenfleisch",
-                    "hühnerei",
-                    "hühnereier",
+                    "h\u00e4hnchenfleisch",
+                    "h\u00fchnerei",
+                    "h\u00fchnereier",
                     "kaas",
                     "kip",
-                    "käse",
+                    "k\u00e4se",
                     "lachs",
                     "lait",
                     "lam",
@@ -9170,45 +9171,45 @@
                     "wei",
                     "whey",
                     "zalm",
-                    "œuf",
-                    "œufs",
-                    "अंडा",
-                    "अंडे",
-                    "दूध",
-                    "पनीर",
-                    "मक्खन",
-                    "मछली",
-                    "मशरूम",
-                    "मांस",
-                    "かつお",
-                    "きのこ",
-                    "さけ",
-                    "さば",
-                    "しいたけ",
-                    "エビ",
-                    "カニ",
-                    "ゼラチン",
-                    "チーズ",
-                    "バター",
-                    "ホエイ",
-                    "マッシュルーム",
-                    "乳成分",
-                    "乳製品",
-                    "卵",
-                    "卵白",
-                    "椎茸",
-                    "海老",
-                    "牛乳",
-                    "牛肉",
-                    "肉エキス",
-                    "脱脂粉乳",
-                    "蟹",
-                    "豚肉",
-                    "魚介",
-                    "魚肉",
-                    "鰹",
-                    "鶏卵",
-                    "鶏肉"
+                    "\u0153uf",
+                    "\u0153ufs",
+                    "\u0905\u0902\u0921\u093e",
+                    "\u0905\u0902\u0921\u0947",
+                    "\u0926\u0942\u0927",
+                    "\u092a\u0928\u0940\u0930",
+                    "\u092e\u0915\u094d\u0916\u0928",
+                    "\u092e\u091b\u0932\u0940",
+                    "\u092e\u0936\u0930\u0942\u092e",
+                    "\u092e\u093e\u0902\u0938",
+                    "\u304b\u3064\u304a",
+                    "\u304d\u306e\u3053",
+                    "\u3055\u3051",
+                    "\u3055\u3070",
+                    "\u3057\u3044\u305f\u3051",
+                    "\u30a8\u30d3",
+                    "\u30ab\u30cb",
+                    "\u30bc\u30e9\u30c1\u30f3",
+                    "\u30c1\u30fc\u30ba",
+                    "\u30d0\u30bf\u30fc",
+                    "\u30db\u30a8\u30a4",
+                    "\u30de\u30c3\u30b7\u30e5\u30eb\u30fc\u30e0",
+                    "\u4e73\u6210\u5206",
+                    "\u4e73\u88fd\u54c1",
+                    "\u5375",
+                    "\u5375\u767d",
+                    "\u690e\u8338",
+                    "\u6d77\u8001",
+                    "\u725b\u4e73",
+                    "\u725b\u8089",
+                    "\u8089\u30a8\u30ad\u30b9",
+                    "\u8131\u8102\u7c89\u4e73",
+                    "\u87f9",
+                    "\u8c5a\u8089",
+                    "\u9b5a\u4ecb",
+                    "\u9b5a\u8089",
+                    "\u9c39",
+                    "\u9d8f\u5375",
+                    "\u9d8f\u8089"
                   ]
                 }
               }
@@ -9516,6 +9517,181 @@
           }
         }
       }
+    },
+    "LocationFix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lat",
+        "lon",
+        "accuracy_m"
+      ],
+      "properties": {
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "accuracy_m": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000
+        }
+      },
+      "description": "One position from the owner's browser; it is not kept."
+    },
+    "LocationTriggerList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disclosure_version",
+        "wants_location",
+        "triggers"
+      ],
+      "properties": {
+        "disclosure_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wants_location": {
+          "type": "boolean"
+        },
+        "triggers": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "on",
+              "radius_m",
+              "enabled"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^place[0-9]{1,9}$"
+              },
+              "on": {
+                "enum": [
+                  "arrive",
+                  "leave"
+                ]
+              },
+              "radius_m": {
+                "type": "number",
+                "minimum": 100,
+                "maximum": 5000
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "The owner's place reminders, without coordinates. Owner client only."
+    },
+    "LocationTriggerSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "add",
+            "enable",
+            "disable",
+            "turn_off"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^place[0-9]{1,9}$"
+        },
+        "on": {
+          "enum": [
+            "arrive",
+            "leave"
+          ]
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "radius_m": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 5000
+        },
+        "acknowledged_version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "add"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "lat",
+              "lon",
+              "radius_m",
+              "on"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "enable"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "acknowledged_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "disable"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "description": "UC-037: add a place (the Core names it), enable it after the disclosure, disable it, or turn all off. Owner client only."
     },
     "Locator": {
       "anyOf": [
@@ -11080,7 +11256,8 @@
                   "unusual_transaction",
                   "briefing_ready",
                   "source_changed",
-                  "storage_pressure"
+                  "storage_pressure",
+                  "place_reminder"
                 ]
               },
               "record_id": {
@@ -11138,7 +11315,8 @@
                   "unusual_transaction",
                   "briefing_ready",
                   "source_changed",
-                  "storage_pressure"
+                  "storage_pressure",
+                  "place_reminder"
                 ]
               },
               "on": {
@@ -11167,7 +11345,8 @@
             "unusual_transaction",
             "briefing_ready",
             "source_changed",
-            "storage_pressure"
+            "storage_pressure",
+            "place_reminder"
           ]
         },
         "on": {

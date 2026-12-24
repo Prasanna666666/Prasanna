@@ -75,6 +75,7 @@ from .health_entry import import_owner_health_csv, import_owner_health_export, o
 from .heating_schedule import HeatingSchedule
 from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, Router, Signals
+from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
@@ -386,6 +387,7 @@ class Core:
         self.notifications = NotificationCenter(
             c.data_dir / "notifications.json", c.notify, lambda: c.clock().astimezone(c.timezone), self._notification_grant_current
         )
+        self.places = LocationTriggers()  # UC-037: in memory only, so every start has all place reminders off
         self._external_watch_ids = tuple(sorted(catalogue())) if c.secrets is not None and c.edits_key is not None else ()
         watch_sources = [*self.indexes, *(EXTERNAL_PREFIX + name for name in self._external_watch_ids)]
         self.source_watch = SourceWatchers(
@@ -697,6 +699,8 @@ class Core:
             briefing_authority=self._briefing_reply_authority,
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
+            places=self.places,
+            place_fix=self._place_fix,
             memory=self.memory,
             memory_erase_fault=self._take_memory_erase_fault,
             occasions=None
@@ -1109,6 +1113,7 @@ class Core:
             ),
             "available",
         )
+        features["location_triggers"] = "available" if self.places.wants_location() else "off"
         features["governed_memory"] = "available" if self.memory is not None else "not_set_up"
         features["scheduled_backups"] = "available" if self.backups is not None else "not_set_up"
         features["phone_pairing"] = "available" if self.device_operations is not None else "not_set_up"
@@ -1118,6 +1123,11 @@ class Core:
         home_state = connectors.get("home", "not_connected") if self.connectors is not None else "not_set_up"
         features["home_energy_report"] = "available" if home_state == "connected" else home_state
         return features
+
+    def _place_fix(self, body: dict[str, Any]) -> None:
+        """UC-037: a crossing becomes one content-free notification; it names no action and the position is not kept."""
+        for n in self.places.fix(body["lat"], body["lon"], body["accuracy_m"]):
+            self.notifications.offer(Notification("place_reminder", n.record_id, n.priority, n.dedupe_key))
 
     def watch(self) -> int:
         """One round of the watchers: what needs the owner's attention becomes a content-free notification, kept durably and offered once (quiet hours hold

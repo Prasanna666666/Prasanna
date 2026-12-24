@@ -14,6 +14,8 @@ from typing import Any
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
+from atlas_core.location_triggers import DISCLOSURE
+
 DOCS_FILE = ".atlas_docs_folder"
 PHOTOS_FILE = ".atlas_photos_folder"
 
@@ -175,6 +177,65 @@ def _storage_card(storage: dict[str, Any] | None, index: dict[str, Any] | None =
     )
 
 
+PLACE_SCRIPT = (
+    "<script>if(navigator.geolocation){navigator.geolocation.watchPosition(function(p){var c=p.coords;fetch('/places/fix',{method:'POST',"
+    "headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({lat:c.latitude,lon:c.longitude,accuracy_m:c.accuracy})});},"
+    "function(){},{enableHighAccuracy:false});}</script>"
+)
+
+
+def place_body(form: dict[str, str]) -> dict[str, Any] | None:
+    """The Core request for one place-reminder form; None when a number is not a number."""
+    action = form.get("action", "")
+    try:
+        if action == "add":
+            numbers = {key: float(form.get(key, "")) for key in ("lat", "lon", "radius_m")}
+            return {"action": action, "on": form.get("on", ""), **numbers}
+        if action == "enable":
+            return {"action": action, "id": form.get("id", ""), "acknowledged_version": int(form.get("acknowledged_version", ""))}
+    except ValueError:
+        return None
+    if action == "disable":
+        return {"action": action, "id": form.get("id", "")}
+    return {"action": action} if action == "turn_off" else None
+
+
+def fix_body(form: dict[str, str]) -> dict[str, float] | None:
+    try:
+        return {key: float(form.get(key, "")) for key in ("lat", "lon", "accuracy_m")}
+    except ValueError:
+        return None
+
+
+def _places_card(places: dict[str, Any] | None) -> str:
+    """UC-037: the disclosure, then add, enable, disable and turn off. The browser is asked for a position only while a reminder is on."""
+    if places is None:
+        return "<p class='muted'>Place reminders are unavailable: the Core is not connected.</p>"
+    version = _e(places.get("disclosure_version"))
+    rows = ""
+    for t in places.get("triggers", []):
+        ident = f"<input type='hidden' name='id' value='{_e(t['id'])}'>"
+        if t["enabled"]:
+            control = f"<input type='hidden' name='action' value='disable'>{ident}<button type='submit'>Turn off</button>"
+        else:
+            control = (
+                f"<input type='hidden' name='action' value='enable'>{ident}<label><input type='checkbox' name='acknowledged_version' "
+                f"value='{version}' required> I have read the permission and battery notes</label> <button type='submit'>Turn on</button>"
+            )
+        state = "on" if t["enabled"] else "off"
+        rows += f"<form method='post' action='/places'><p>{_e(t['id'])}: {_e(t['on'])}, {_e(t['radius_m'])} m, {state}</p>{control}</form>"
+    notes = "".join(f"<p>{_e(DISCLOSURE[key])}</p>" for key in ("permission", "battery", "kept"))
+    return (
+        f"{notes}{rows}<form method='post' action='/places'><input type='hidden' name='action' value='add'>"
+        "<label>Latitude <input name='lat' required></label> <label>Longitude <input name='lon' required></label> "
+        "<label>Radius in metres (100 to 5000) <input name='radius_m' required value='200'></label> "
+        "<label>When I <select name='on'><option>arrive</option><option>leave</option></select></label> "
+        "<button type='submit'>Add place</button></form>"
+        "<form method='post' action='/places'><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>"
+        f"{PLACE_SCRIPT if places.get('wants_location') else ''}"
+    )
+
+
 def settings_page(
     site: Any,
     notice: str = "",
@@ -182,6 +243,7 @@ def settings_page(
     backup: dict[str, Any] | None = None,
     storage: dict[str, Any] | None = None,
     index: dict[str, Any] | None = None,
+    places: dict[str, Any] | None = None,
 ) -> bytes:
     """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
@@ -219,6 +281,7 @@ def settings_page(
         f"<section class='card'><h2>Internet</h2>{internet_card}</section>"
         f"<section class='card'><h2>Backups</h2>{_backup_card(backup)}</section>"
         f"<section class='card'><h2>Storage</h2>{_storage_card(storage, index)}</section>"
+        f"<section class='card'><h2>Place reminders</h2>{_places_card(places)}</section>"
         "<section class='card'><h2>Privacy and sources</h2>"
         "<p class='muted'>See what Atlas may read and turn sources on or off.</p>"
         "<p><a class='btn ghost' href='/consent'>Open privacy and sources</a></p></section>"

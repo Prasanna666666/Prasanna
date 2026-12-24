@@ -37,6 +37,7 @@ FETCH_PATHS = frozenset(
         "/v1/finance/portfolio/saved",  # FIN-05: the saved portfolio snapshot
         "/v1/notifications",  # FIN-02, UC-L25: the watchers' content-free notices
         "/v1/briefing",  # UC-014 / UC-029: the schedule and the latest briefing
+        "/v1/location-triggers",  # UC-037
         "/v1/watchers",  # UC-038: each watched source's state, cadence, budget and counts
         "/v1/consent",
         "/v1/backup",  # UC-L15: the backup status, read only
@@ -87,6 +88,8 @@ POST_PATHS = frozenset(
         "/v1/notifications/read",  # UC-L25
         "/v1/notifications/dismiss",
         "/v1/notifications/preferences",
+        "/v1/location-triggers/settings",  # UC-037
+        "/v1/location-triggers/fix",
         "/v1/watchers/settings",  # UC-038: pause, resume, cadence and daily budget
         "/v1/travel/booking-preview",  # TRV-02: read one quoted offer; no booking
         "/v1/finance/portfolio/preview",  # FIN-05: allocation of the owner's supplied snapshot, not retained

@@ -65,6 +65,7 @@ KINDS = {
     "calendar_conflict": ("Calendar conflict", "/calendar"),
     "possible_duplicate": ("Possible duplicate", "/calendar"),
     "storage_pressure": ("Storage", "/settings"),
+    "place_reminder": ("Place reminder", "/settings"),
     "deadline": ("Deadline", ""),
     "event": ("Event", "/calendar"),
     "trip": ("Trip", "/travel"),
@@ -83,6 +84,7 @@ CATEGORY_NAMES = {
     "briefing_ready": "Briefing ready",
     "source_changed": "Watched source changed",
     "storage_pressure": "Storage space",
+    "place_reminder": "Place reminder",
 }
 # A page to look at, never a run: by the suggested action's area, else by the notification's kind (the watcher round keeps no action name).
 # Storage opens the storage card on Settings; a possible duplicate opens a page of its own that shows the two records.
@@ -94,6 +96,7 @@ _REVIEW_KINDS = {
     "unusual_transaction": "/finance",
     "bill_due": "/finance",
     "storage_pressure": "/settings",
+    "place_reminder": "/settings",
 }
 _STOPPED = {"source_revoked": "disconnected", "not_permitted": "not allowed", "schedule_finished": "its watch period ended"}
 _OPAQUE = re.compile(r"[A-Za-z0-9_-]{1,64}")

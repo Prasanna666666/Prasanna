@@ -14,7 +14,9 @@ Distances use the haversine formula on a sphere of radius 6,371,008.8 m (determi
 from __future__ import annotations
 
 import math
+import secrets
 import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -24,11 +26,11 @@ from .watchers import Notification
 EARTH_RADIUS_M = 6_371_008.8
 MIN_RADIUS_M, MAX_RADIUS_M = 100.0, 5_000.0
 MAX_TRIGGERS = 20
-DISCLOSURE_VERSION = 1
+DISCLOSURE_VERSION = 2
 DISCLOSURE = {
     "version": DISCLOSURE_VERSION,
-    "permission": "Atlas asks your device for its location only while a place reminder is on. You can turn this off at any time in your device settings or here.",
-    "battery": "Watching for arrival or departure uses some extra battery. Atlas asks for region changes, not a continuous location trail.",
+    "permission": "Atlas asks your browser for this device's location only while a place reminder is on and the Settings page is open; your browser asks your permission. You can turn this off at any time in your browser or here.",
+    "battery": "While the Settings page is open with a reminder on, the browser keeps watching this device's position, which uses extra battery.",
     "kept": "Atlas keeps no record of where you have been; only whether you are inside each place you set.",
 }
 
@@ -62,6 +64,8 @@ class LocationTriggers:
         self._triggers: dict[str, Trigger] = {}
         self._acknowledged: int | None = None
         self._fired = 0
+        self._run = secrets.token_hex(8)  # keeps a crossing after a restart distinct from one already delivered
+        self._added = 0
         self._lock = threading.Lock()
 
     @staticmethod
@@ -123,8 +127,29 @@ class LocationTriggers:
                 self._triggers[key] = replace(trigger, inside=inside)
                 if crossed and (inside if trigger.on == "arrive" else not inside):
                     self._fired += 1
-                    out.append(Notification("custom", trigger.trigger_id, "normal", f"location:{trigger.trigger_id}:{self._fired}"))
+                    out.append(Notification("custom", trigger.trigger_id, "normal", f"location:{self._run}:{trigger.trigger_id}:{self._fired}"))
         return out
+
+    def status(self) -> dict[str, Any]:
+        return {"disclosure_version": DISCLOSURE_VERSION, "wants_location": self.wants_location(), "triggers": self.listing()}
+
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """One owner change from the Core route (the body has already matched LocationTriggerSettings)."""
+        if not owner_active():
+            raise CoreError("forbidden")
+        action = body["action"]
+        if action == "turn_off":
+            self.turn_off()
+        elif action == "add":
+            with self._lock:
+                self._added += 1
+                trigger_id = f"place{self._added}"
+            self.add(trigger_id, body["lat"], body["lon"], body["radius_m"], body["on"])
+        elif action == "disable":
+            self.disable(body["id"])
+        elif not self.enable(body["id"], by_owner=True, acknowledged_version=body.get("acknowledged_version")):
+            raise CoreError("invalid_request")
+        return self.status()
 
     def listing(self) -> list[dict[str, Any]]:
         with self._lock:
