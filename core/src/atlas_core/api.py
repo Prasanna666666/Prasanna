@@ -413,6 +413,7 @@ class CoreApi:
         self._notifications, self._capabilities = ports.get("notifications"), ports.get("capabilities")
         self._changes, self._backups, self._memory = ports.get("changes"), ports.get("backups"), ports.get("memory")
         self._memory_erase_fault = ports.get("memory_erase_fault")
+        self._erase_versions: dict[str, dict[str, int]] = {}  # approval_id -> the memory versions held for that approval
         self._occasions = ports.get("occasions")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
@@ -2674,10 +2675,17 @@ class CoreApi:
         # A held request gets a fresh key, so a later request without an approval is never answered from an earlier outcome.
         key = f"{key_prefix}-{approval}" if approval is not None else f"{key_prefix}-{secrets.token_hex(16)}"
         self._memory_erase_fault()  # discard any refusal code left on this thread
+        if approval is not None and self._memory is not None:
+            # UC-028: the approval is for the facts as they were when held; a fact corrected since then is not erased.
+            held = self._erase_versions.get(approval, {})
+            if any(held.get(key, version) != version for key, version in self._memory.versions(memory_ids).items()):
+                raise CoreError("conflict")
         outcome = self._ops.act("memory.erase", payload, key, approval, owner_active=lambda: self._active_local_owner(client))
         if outcome["status"] == "done":
             return self._owner_reply(client, finish(outcome["result"]), schema)
         if outcome["status"] == "needs_approval":
+            if self._memory is not None:
+                self._erase_versions[outcome["approval_id"]] = self._memory.versions(memory_ids)
             return self._owner_reply(client, outcome, "ActionOutcome")
         raise CoreError(self._memory_erase_fault() or "conflict")  # the handler's own refusal code keeps its HTTP status
 

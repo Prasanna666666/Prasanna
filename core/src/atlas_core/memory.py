@@ -238,6 +238,12 @@ class MemoryStore:
             self._sweep()
             return self._visible_view(self._current(memory_id))
 
+    def versions(self, memory_ids: Iterable[str]) -> dict[str, int]:
+        """The stored version of each of these memories that still exists. No fact text is read."""
+        with self._lock:
+            rows = {key: self._conn.execute("SELECT version FROM memories WHERE memory_id=?", (key,)).fetchone() for key in memory_ids}
+            return {key: row["version"] for key, row in rows.items() if row is not None}
+
     def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]:
         """Resolve the requested memory version's private evidence without reading any saved fact text."""
         with self._lock:
@@ -781,6 +787,7 @@ class MemoryPort(Protocol):
         limit: int | None = 200,
     ) -> dict[str, Any]: ...
     def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]: ...
+    def versions(self, memory_ids: Iterable[str]) -> dict[str, int]: ...
     def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]: ...
     def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]: ...
     def relevant_facts(self, text: str) -> list[dict[str, Any]]: ...
