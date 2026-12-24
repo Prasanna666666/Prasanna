@@ -1094,3 +1094,11 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - The Memory page now requires a topic, so a saved fact can match later questions.
 - Not covered: search-only results do not show saved facts; the Home Remember form does not create a source-backed fact from a citation.
 - Tests: test_web_memory.py; web and chat tests 117 passed, 1 skipped, 4 xfailed.
+
+## Priority batch 2: ten website workflows (23 Dec 2026)
+- SRC-07, UC-001: the owner picks one reviewed document on Home and compares it with Finance. The wording about which source is authoritative (Finance for what was paid, the document for what was agreed) is website text, not a Core result. Limits: one file of at most 12,000 bytes; exact figures only when a quote holds one amount with a decimal point; the comparison is held in memory, not saved; the Finance detail shows the cited quote, not the whole record.
+- SRC-08: optional date, size and place filters on the Home question. Only photos can apply them; documents and mail are shown as skipped with the reason. A filtered search writes no model answer.
+- UC-028, UC-051: Memory page categories, expiry and two-step approved deletion with the deletion audit. Limits: the approval binds the memory ID, not its version (the website refuses a changed fact; the Core does not); the page lists the first 30 facts.
+- UC-L23: the owner confirms or takes back a duplicate; all records are kept and the repeat is counted once. An original with confirmed repeats cannot be removed. Candidates are same-day look-alikes only; the list is capped at 100.
+- UC-004, UC-030, UC-L10, PRD-4-14: a goal page over the signed preview and action plan routes, limited to calendar.create and notes.create. Limits: conflicting quotes are flagged only when both carry the same invoice or order number and come from different sources; task terms are shown for goal-preview tasks only.
+- No existing test or guard was changed. New tests use a scripted model and synthetic data; no real model and no browser run.
