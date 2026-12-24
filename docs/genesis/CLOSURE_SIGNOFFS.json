@@ -3,18 +3,18 @@
     "SEC-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "b7236751ac9acd28c6c8431c09d2f5395f908e74148b9c667d86269a8bf2bf01",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "9fe025c62f58a983f1d5df6afc1fc53e5f55bdfad9beb95159c1391208be8dd6",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "MAIL-08": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "58c56c3a754df1bfbd1b498ff5d7bfa9b07a3266cccf95c681ae00c9a372f7ba",
-      "scope": "the exact requirement criterion as stated in R8; not owner release acceptance; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "28a303c98093018f88e81f3a7e37287d1636abb3876aa0d1c823189b73dcb510",
+      "scope": "the exact requirement criterion as stated in R8; not owner release acceptance; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "TRV-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -59,10 +59,10 @@
     "PRD-3-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "ab97ff69c0d76d21dc67ff23dce515555f7be86b9cc692dcd8581b57e1d91da2",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "03059f241fa9837c471765b688bcb995b4c91543b5eef9082b346dc444f876c6",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "PRD-P08": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -219,26 +219,26 @@
     "FIN-02": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "9bec686fb1c77bc58e416c982c2971b0ae2ad090c8f83d80e6a58e442b5263d5",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "c244c709e130a5756143dec0f1a02da163b8990c78ccc385a150f96c823e8897",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "FIN-05": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "ca83afdb1ed1ad6f41c17155cefb9abd16c6e4a11badb3b5122fdee1ada0e22b",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "1999b4ede51a0006a44fa41699af5e51388862adb429431661e29b8bd687dd13",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "HOM-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "5cd93713cc8017caf6879820c9c9a86640494c3fa605c4df7637ad0998774bbb",
-      "scope": "Normal saved schedule readback, scoped synthetic thermostat and measured energy. Original receipt #8024467219.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "aa6d8c69325c759e825eb5acdd0bef27ec4a3fe37c09f6a9ca0aa4f371d9c84e",
+      "scope": "Normal saved schedule readback, scoped synthetic thermostat and measured energy. Original receipt #8024467219.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "PHO-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -267,50 +267,50 @@
     "PRD-Q10": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "f6fc101d54cbfccf91b2393c8cd95898083683f1a660b020aa6e34fa7cf080e9",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "f1c92462fe8ac975e8f23bfd89bd2fd24ea92c83f74dcfecb655a777bf5fa8a2",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "PRD-Q12": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "9cd6164ac47315c0449015b9734ff694ccd3279a3e0576a425b169aeece98e2b",
-      "scope": "ordinary screen failure plain outcome and redacted diagnostic, not all outcome semantics Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "d1245f34ef1a3517573cf489f95aa5260e08342806b0412e2f9c945e30f8beeb",
+      "scope": "ordinary screen failure plain outcome and redacted diagnostic, not all outcome semantics Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "SRC-02": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "05fde33a6eef212ccad0464bd3d5063df34aa56b19bb9fd5ce66e07a1e31a59d",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "6fdb2bd347b64747c87efa9a57cff1837038ac24b284a784bb5691b775a970e7",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "SRC-05": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "374069abf2bc8d4f7d199ed4d9481eab2f3a4f62256ec79fac67a179b8ee4d8e",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "18d04633905ce4b2025a8b97877415238d5ebf491150ad81591b25f0cd98aa25",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "TRV-02": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "a1be9c2da3dc102a16538ff880df8be5d16748a91dd81fc5494d720ea46fef0b",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "484eee695842b9aaeabe65e5ebfac03a949b4bda77fe8e91b5a957e6c0668f47",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-005": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "880555a0579dfff96ab53a9bb8db12f9ca62ec3a00d1bf69d805291903cb57e7",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "1ae6337c2300796a45a5be27639d4037e12ed5778fa44aaf1f7137353c2b5a86",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-006": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -339,18 +339,18 @@
     "UC-015": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "d00ad25204960f032f655116de3c04f5ed0ee80a8642ccd40c9cfd72ecb14e80",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R71: test-only planner assertion changed; prior narrow scope unaffected, 4 ordinary action/letter tests passed; bulk local setup unavailable; former receipt in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "8d2b94e833c8c30f76d6eb16a9e3dc28adb761292c5fe3305c8a60063ab2362c",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R71: test-only planner assertion changed; prior narrow scope unaffected, 4 ordinary action/letter tests passed; bulk local setup unavailable; former receipt in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-023": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "c65b6824dd3418ae637928d60db707d9a3f7556cdeb4391b5e9f8ac0416b43fd",
-      "scope": "Synthetic purchase comparison and durable deadline tracking via briefing; no real purchase or saved edit. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "022b3a576fe1d822d49e58ff06663ef1bfdbd8f0899cf72984387842bfecf468",
+      "scope": "Synthetic purchase comparison and durable deadline tracking via briefing; no real purchase or saved edit. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-024": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -379,18 +379,18 @@
     "UC-031": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "cd0478a0f588a6537355cc98b9d6e411e6c15e2ac2a03285082de2b02e6cfb0e",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "9f6b694f57d75d3a7670e5b75ccb9981bb2bca4cc10ff476e082e7a6e11607f5",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-035": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "271dd9137af28a382ee31106dfb81b2fce399f9240e2c437d1d044d7b606a6cd",
-      "scope": "Ordinary local Actions preview exact before/after, count, actual Run and Undo restore two selected synthetic calendar records.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "15b1a92f5075074472f76407f7efcab871e4af0f06d2f7261b19df0537f9bcf7",
+      "scope": "Ordinary local Actions preview exact before/after, count, actual Run and Undo restore two selected synthetic calendar records.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-039": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -403,10 +403,10 @@
     "UC-044": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "9ae2b563162155e5bcd64c3acf839210c598192a01b563197a8dd273b7259e0d",
-      "scope": "Opted-in source normal cache rebuild, low-space/restart/recovery, original unchanged. Original receipt #8025213893.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "5d9079e9ee55904c1b4d3935d919d493aff63835c3759636292fdb877266fffb",
+      "scope": "Opted-in source normal cache rebuild, low-space/restart/recovery, original unchanged. Original receipt #8025213893.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-L01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -435,10 +435,10 @@
     "UC-L15": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "675a12328abe0c43de0c759b14a043e834d39631c9d4e728d3d8236bc6759f07",
-      "scope": "Ordinary scheduled local backup integrity-only then actual disposable restore drill proven, later backup again integrity-only; no hardware claim.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "4e08a2cf7bd1a0fdc3d5fcc51577b15d0d545eca1fd20481d7175e49d13a42f4",
+      "scope": "Ordinary scheduled local backup integrity-only then actual disposable restore drill proven, later backup again integrity-only; no hardware claim.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-L18": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -451,10 +451,10 @@
     "UC-L23": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "84695cf7ecb158aa642816f0a6e632240ad8b78f53e518e0b14f1793dfae3f05",
-      "scope": "Ordinary Finance confirmed duplicate pair, exact totals and originals retained. Not release acceptance. Original receipt #8014748879; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "0d3749b73da4405c90263cc9be6f59f82d58bb74df15ba11ead065c832f3f2e1",
+      "scope": "Ordinary Finance confirmed duplicate pair, exact totals and originals retained. Not release acceptance. Original receipt #8014748879; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "WRK-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -467,18 +467,18 @@
     "MAIL-01": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "44027cebb5db67a24c0affb738a3afaf187c79b4286073fdac446ebb11d51124",
-      "scope": "Ordinary Home synthetic returned plain-text Gmail subset, bounded to eight returned messages; no live account, full mailbox, attachment content or model answer.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "df78b0acbefad95175b1eb4f3aa7402d23223c18eb46d6ef95f0383ef8380125",
+      "scope": "Ordinary Home synthetic returned plain-text Gmail subset, bounded to eight returned messages; no live account, full mailbox, attachment content or model answer.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "MAIL-02": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "eabe13df975f9d82287fef8140654864a5ac060af0e2dffdee052575f580778b",
-      "scope": "Ordinary Home synthetic returned plain-text Gmail subset, exact sort/filter IDs and counts; no live account, full mailbox, attachment content or model answer.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "3995e7dd5ff11eb28479fedb5c149ad0d4b37c45377e6a0f8846f3b64635e802",
+      "scope": "Ordinary Home synthetic returned plain-text Gmail subset, exact sort/filter IDs and counts; no live account, full mailbox, attachment content or model answer.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "SCR-06": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -491,26 +491,26 @@
     "UC-047": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "d2b2b47239012cc48885134f06ef77c73e41c9d78daae0f7d19c3732f0b6fe7a",
-      "scope": "Ordinary indexed and direct Gmail synthetic provenance: stored From and separately labelled earlier quoted words in Home and source detail. No actual account/native model accuracy.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "576b311eb8edc5842b05fca1406ea3ef6ce457edf26add8790c26f10efd85a97",
+      "scope": "Ordinary indexed and direct Gmail synthetic provenance: stored From and separately labelled earlier quoted words in Home and source detail. No actual account/native model accuracy.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "DOC-01": {
       "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "66e1c7fec362dda382eaa9a62b043dcc2d8ae71459622eb13264752b8deef84c",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: selected-folder direct search; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "db079c9e87a6c5f7b08a481261afc7be3c5c8b6d56adb7d8bddecac551dea35c",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: selected-folder direct search; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "DOC-03": {
       "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "c68e13c34cbe46657359366b6b33c5d4198f301d0c40e1da400bbca7fdf50997",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: direct-search changed-file/no-upfront-index; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "25cec5a76796dc38f43e70f1288759002b24437fc391168538d53b95a42c2791",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: direct-search changed-file/no-upfront-index; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "DOC-04": {
       "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
@@ -523,18 +523,18 @@
     "SRC-07": {
       "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "2107163f0d96cb73f23b1534b20cfe35fa50c425d48ec1a6f5f5a3096cde1f11",
-      "scope": "Ordinary reviewed bounded local rent-vs-lease comparison; two evidence links. Not release acceptance. Original receipt #8014748879; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: explicit reviewed rent-vs-lease comparison with both citations; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "46b0247ef9ec5ab5f2f98a6b5246d91647d7600184721c02f924cc4df2c2dcd1",
+      "scope": "Ordinary reviewed bounded local rent-vs-lease comparison; two evidence links. Not release acceptance. Original receipt #8014748879; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: explicit reviewed rent-vs-lease comparison with both citations; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "SRC-08": {
       "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "3b5a8e13c18ce20ad863d001dbabb350aa4a027c7d27bc7712322838873c6a01",
-      "scope": "Ordinary unified unfiltered search plus time/place/size with explicit skip/counts. Not release acceptance. Original receipt #8016281720; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: non-model unified Search with explicit skips/filters; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "7d3f523ff81b703a2c178207f84fb0f5477b8ec1849f9e7d1372e85adfa17058",
+      "scope": "Ordinary unified unfiltered search plus time/place/size with explicit skip/counts. Not release acceptance. Original receipt #8016281720; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: non-model unified Search with explicit skips/filters; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history. R72: narrow scope unchanged after four application-file delta; current receipt #8040490871, previous receipts in Git history. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "PRD-4-07": {
       "reviewer": "Independent reviewer (R72 incremental scoped, PR #8)",
@@ -555,10 +555,10 @@
     "PRD-P09": {
       "reviewer": "Independent reviewer (R72 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "8f6d0bb9e4909ffb2e169c3bcc4d2dbc6a1688ded79a0eed66eed1ad2734cf0a",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R72 regained prior narrow scope: prior existing source and action traceability paths, not planned answer filename detail; existing path and verification unchanged; 9a2 original exact green CI; no new native or general model qualification. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "81a6f1e3a0edcd12c0a473d0354867563fe46a1b00b1ed07fbce97b3a32d6c02",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R72 regained prior narrow scope: prior existing source and action traceability paths, not planned answer filename detail; existing path and verification unchanged; 9a2 original exact green CI; no new native or general model qualification. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "PRD-Q02": {
       "reviewer": "Independent reviewer (R72 incremental scoped, PR #8)",
@@ -579,66 +579,66 @@
     "UC-001": {
       "reviewer": "Independent reviewer (R72 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "3d1fdf09621ccacf6edfff124175da7a748345238db2d650a32c764176c4d4a0",
-      "scope": "Ordinary reviewed document/Finance exact comparison with signed per-source coverage, unresolved authority, links. Not release acceptance. Original receipt #8016281720; unchanged prior scoped evidence renewed, no broadened feature acceptance. R72 regained prior narrow scope: explicit reviewed document/Finance exact comparison, not general multi-domain planner; existing path and verification unchanged; 9a2 original exact green CI; no new native or general model qualification. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "3c51297a195523cea1174b85cc5d53f187f5c5405501710a0467ab35bb2f646f",
+      "scope": "Ordinary reviewed document/Finance exact comparison with signed per-source coverage, unresolved authority, links. Not release acceptance. Original receipt #8016281720; unchanged prior scoped evidence renewed, no broadened feature acceptance. R72 regained prior narrow scope: explicit reviewed document/Finance exact comparison, not general multi-domain planner; existing path and verification unchanged; 9a2 original exact green CI; no new native or general model qualification. R73 prior narrow scope retained after three app-file delta; current receipt #8041263694; previous evidence in Git history. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-L24": {
       "reviewer": "Independent reviewer (R73 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "85d0faaf1a135613fa0ab90208caa9af7480f29a563fd3a2963f8da4d2341eb5",
-      "scope": "Synthetic resource pressure; foreground Ask, pause and recovery; no physical host claim. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R73 renewed prior narrow scope: prior synthetic resource pressure foreground Ask, pause/recovery with model scheduler unchanged; per-file cancel/pending proof current; no actual foreground document preemption. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "a1040def3f690bf5603505287935207367cf8cbbcdf3ab663c9e5ab0446cf1f9",
+      "scope": "Synthetic resource pressure; foreground Ask, pause and recovery; no physical host claim. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R73 renewed prior narrow scope: prior synthetic resource pressure foreground Ask, pause/recovery with model scheduler unchanged; per-file cancel/pending proof current; no actual foreground document preemption. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-032": {
       "reviewer": "Independent reviewer (R73 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "5b67eb25cdfb748b3e7a3d0db44b17f8937d61a28b3609f405fd10b6c1276f06",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: ordinary synthetic capability screen account state across restart and reconnect; exact prior green CI 18acd5e; no native claim. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "29bf46eea83e7017d36ea0962e0636be08c67af89f22ad283af48b6ba7d1578b",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: ordinary synthetic capability screen account state across restart and reconnect; exact prior green CI 18acd5e; no native claim. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-014": {
       "reviewer": "Independent reviewer (R73 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "d883eff9e856d2327a5debcbce5f47c20d26c400d0aacc7b6de96b3dd487b348",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior scheduled concise local briefing cadence, dedupe and source-linked scope; excludes new Today completeness and UI acceptance. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "284ce741eed9e1da633d3fa8649d4fa5f9f942441229e3cb43d85e8bf72bef1f",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior scheduled concise local briefing cadence, dedupe and source-linked scope; excludes new Today completeness and UI acceptance. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-029": {
       "reviewer": "Independent reviewer (R73 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "91ddd6cccd0486704f0b9b361ada01fbcade05aa49ca04393c015f44a8b0dde3",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior daily local briefing with source links, stated unavailable weather/travel and dedupe; excludes new visual dashboard and real providers. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "132a025edda8f36504bea4a528954cd51182ef04ed86e7413037454b25441009",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior daily local briefing with source links, stated unavailable weather/travel and dedupe; excludes new visual dashboard and real providers. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "EXP-01": {
       "reviewer": "Independent reviewer (R73 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "79dacae54832bba41c855ac44f847fe6e5e67555af82e07dbc24907e1d001bb4",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior scoped permitted input/watch summary, not broad dynamic dashboard or new live coverage. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "de91fcf72ee074adda073023df01056c1c79e2a99aab0c70fe0749a42995b89a",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior scoped permitted input/watch summary, not broad dynamic dashboard or new live coverage. #8041263694. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-038": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "16cbfc43ae19a61e634ddc504bc0ab3c85a836f315d23899c9af18a8c2fa9418",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R74 renewed prior narrow scope: prior scoped watcher cadence/budget/dedupe/pause/disconnect/linked invoice; prior green signed workflow; current typed invoice validator and renderer pass; fresh signed typed workflow pending. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "5fe64d3dec14a175e6a92922d0c5b909cf902c88a6da045ffd3c6d487ce8e5f6",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R74 renewed prior narrow scope: prior scoped watcher cadence/budget/dedupe/pause/disconnect/linked invoice; prior green signed workflow; current typed invoice validator and renderer pass; fresh signed typed workflow pending. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-L25": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "4cb38ab63080608c932335e5ce670d9613b59d4832c8f2c21894a9110e44b273",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R74 renewed prior narrow scope: prior synthetic calendar conflict held during quiet hours, content-free once-only delivery afterward; exact prior green CI, not all-category/native/live. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "f02c2843f84a81528c3744b53969b78444cd7f1e45ca68b217dff5c84323f0af",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R74 renewed prior narrow scope: prior synthetic calendar conflict held during quiet hours, content-free once-only delivery afterward; exact prior green CI, not all-category/native/live. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-L02": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
@@ -659,10 +659,10 @@
     "UC-L07": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "1d5d323344d386a2a9df2c9cd0f69b4b8e6f643546989f17ead41f1fbbe2bf39",
-      "scope": "Local citation survives synthetic optional public lookup outage and recovery. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: ordinary synthetic explicit public lookup outage preserves local citation; no live browsing qualification; previous exact green test, local signed socket unavailable. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "8e320b94dbde919d7b141eec1befb9402c879a318c87244a11a0028d690f6279",
+      "scope": "Local citation survives synthetic optional public lookup outage and recovery. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: ordinary synthetic explicit public lookup outage preserves local citation; no live browsing qualification; previous exact green test, local signed socket unavailable. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "UC-010": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
@@ -699,10 +699,10 @@
     "PRD-Q06": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "df1a97a209608827f8a7183f31227e7a0b3a5f62",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
-      "fingerprint": "401b7771cf7fcaffb11fb62a2de34c36944249f75c71bb0d1dd5634e2facedf3",
-      "scope": "Scoped populated portable website keyboard/label/focus/width checks; no native screen reader or universal audit. R74 renewed prior narrow scope: populated portable website keyboard/label/focus/width checks in prior exact green Chromium CI; no native, visual, or broad accessibility acceptance. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history."
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "c5044c6eec3e9b2bf8501c1be0bf803a0a50102a295c94f6a0526e8437691baa",
+      "scope": "Scoped populated portable website keyboard/label/focus/width checks; no native screen reader or universal audit. R74 renewed prior narrow scope: populated portable website keyboard/label/focus/width checks in prior exact green Chromium CI; no native, visual, or broad accessibility acceptance. #8042043491. No broader approval. R75 retain prior narrow behavior after additive workspace/Home/retriever delta, no new feature scope. #8042811495; prior evidence in Git history. R76 prior narrow behavior retained after additive Finance/Travel/Today changes, exact Core matrices green; no new feature scope. #8043524590; prior evidence in Git history."
     },
     "PRD-Q13": {
       "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
@@ -743,6 +743,22 @@
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042811495",
       "fingerprint": "2c3a5d8965f5e86073e666f856bae3f5430effc1fddbb8a74b2c099afbd3e4b1",
       "scope": "scoped typed technical standards and static literal route parity; not exhaustive dynamic routes or release Original receipt #8004350571 R75 renewed prior narrow scope: prior scoped typed technical standards/static layer/import/traceability/route checks; current static tests and previous exact green CI; latest full CI pending, no exhaustive dynamic routes or release. #8042811495. No broader approval."
+    },
+    "WEB-01": {
+      "reviewer": "Independent reviewer (R76 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "c2386b72f7797bf20df4f021e324e39d9f5369564fb3dcdd931f6c6ccd840a02",
+      "scope": "R76 exact evidence: prior scoped public research off-by-default and configured state; current default config and ordinary off/no saved settings and Home switch tests pass, not general public access or sandbox security. #8043524590. Prior bounded scope retained; historical receipts in Git history."
+    },
+    "SEC-05": {
+      "reviewer": "Independent reviewer (R76 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "90191fd2c401f1e3f43a8ed67a06719336a7f64f",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8043524590",
+      "fingerprint": "9c7bc8dfcdca42651068b67c0c7173a56abd79ec434cc40a911580f65abebef4",
+      "scope": "R76 exact evidence: exact CI51646177923 current source: both Core matrices and normal/failure-path synthetic scans; 5 archives exact head, verified byte size/SHA256/ZIP CRC, 8 members, zero synthetic marker hits; bounded emitted-artifact evidence, no universal data security claim. #8043524590. Prior bounded scope retained; historical receipts in Git history."
     }
   },
   "historical_evidence": "https://github.com/Prasanna666666/Prasanna/blob/7a20fa430f535b4ecfb62caaddf4c24d0bb3dc15/docs/genesis/HISTORICAL_REOPENED_SIGNOFFS_2026-12-24.json",
