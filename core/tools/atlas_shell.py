@@ -6,23 +6,36 @@ from __future__ import annotations
 
 from html import escape
 
-# (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid.
-SECTIONS = (
+# (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid. TOP leads, MY_LIFE is the named group,
+# QUIET sits at the bottom. OTHERS have no rail entry: quick find and in-page links reach them.
+TOP = (
     ("home", "Home", "/home", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
-    ("today", "Dashboard", "/today", "M12 4v2m0 12v2M4 12h2m12 0h2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"),
-    ("search", "Search", "/", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"),
+    ("today", "Today", "/today", "M12 4v2m0 12v2M4 12h2m12 0h2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"),
+)
+MY_LIFE = (
     ("photos", "Photos", "/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
-    ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
+    ("search", "Documents", "/", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
     ("health", "Health", "/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
-    ("finance", "Finance", "/finance", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
-    ("house", "Energy", "/house", "M13 3 5 14h6l-1 7 8-11h-6z"),
-    ("occasions", "Dates", "/occasions", "M7 3v3m10-3v3M4 8h16v12H4zM8 12h3m2 0h3M8 16h3"),
-    ("calendar", "Calendar", "/calendar", "M4 5h16v15H4zM4 10h16M8 3v4m8-4v4M8 14h3m2 0h3M8 17h3"),
-    ("actions", "Actions", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
     ("travel", "Travel", "/travel", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"),
+    ("finance", "Finance", "/finance", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
+    ("house", "Home & Energy", "/house", "M13 3 5 14h6l-1 7 8-11h-6z"),
+)
+QUIET = (
+    ("actions", "Activity", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
     ("settings", "Settings", "/settings", "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3m0 14v3M2 12h3m14 0h3"),
 )
-PALETTE_ITEMS = (*((label, path) for _key, label, path, _icon in SECTIONS), ("Signed-in sites", "/sites"))
+OTHERS = (
+    ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
+    ("occasions", "Dates", "/occasions", "M7 3v3m10-3v3M4 8h16v12H4zM8 12h3m2 0h3M8 16h3"),
+    ("calendar", "Calendar", "/calendar", "M4 5h16v15H4zM4 10h16M8 3v4m8-4v4M8 14h3m2 0h3M8 17h3"),
+)
+SECTIONS = (*TOP, *MY_LIFE, *QUIET, *OTHERS)
+PALETTE_ITEMS = (
+    *((label, path) for _key, label, path, _icon in (*MY_LIFE, *TOP, *QUIET, *OTHERS)),
+    ("Search", "/"),
+    ("Past chats", "/history"),
+    ("Signed-in sites", "/sites"),
+)
 
 
 def _icon(d: str) -> str:
@@ -40,6 +53,7 @@ FAVICON = (
 ).encode()
 FAVICON_LINK = f"<link rel='icon' type='image/svg+xml' href='{FAVICON_PATH}'>".encode()
 INBOX = "M4 13l2.5-7h11L20 13v6H4zM4 13h4.5l1.2 2h4.6l1.2-2H20"
+GRID = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
 PLUG = "M9 2v5M15 2v5M7 7h10v4a5 5 0 0 1-10 0zM12 16v6"
 
 
@@ -49,20 +63,16 @@ def empty_state(title: str, text: str, href: str = "", label: str = "", icon: st
     return f"<div class='empty'><span class='ic'>{_icon(icon)}</span><strong>{escape(title)}</strong><p>{escape(text)}</p>{action}</div>"
 
 
-TOP = ("home", "today")
-RAIL_LABELS = {"home": "New chat"}
+def _link(active: str, key: str, label: str, path: str, icon: str) -> str:
+    current = " aria-current='page'" if key == active else ""
+    return f"<a class='navlink' href='{path}'{current}>{_icon(icon)}<span>{escape(label)}</span></a>"
 
 
 def _links(active: str) -> str:
-    """New chat, Dashboard and Past chats first, then every other section, all in view."""
-    top: list[str] = []
-    apps: list[str] = []
-    for key, label, path, icon in SECTIONS:
-        current = " aria-current='page'" if key == active else ""
-        link = f"<a class='navlink' href='{path}'{current}>{_icon(icon)}<span>{escape(RAIL_LABELS.get(key, label))}</span></a>"
-        (top if key in TOP else apps).append(link)
-    top.append(f"<a class='navlink' href='/history'>{_icon(INBOX)}<span>Past chats</span></a>")
-    return f"{''.join(top)}<p class='rail-head'>Apps</p>{''.join(apps)}"
+    """Home and Today first, then the My life group."""
+    top = "".join(_link(active, *row) for row in TOP)
+    life = "".join(_link(active, *row) for row in MY_LIFE)
+    return f"<div class='rail-top'>{top}</div><p class='rail-head' id='my-life'>My life</p><div role='group' aria-labelledby='my-life'>{life}</div>"
 
 
 def open_shell(active: str) -> str:
@@ -73,6 +83,7 @@ def open_shell(active: str) -> str:
         f"<a class='brand' href='/home' aria-label='Atlas home'>{MARK}<span>Atlas</span></a>"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
         "<div class='side-foot'>"
+        f"<nav class='rail quiet' aria-label='Activity and settings'>{''.join(_link(active, *row) for row in QUIET)}</nav>"
         "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>"
         "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button>"
         "<p class='local'>Your files stay on this computer.<span class='visually-hidden'> Provider searches, such as Gmail, are sent to that provider.</span></p>"
@@ -84,9 +95,13 @@ def open_shell(active: str) -> str:
 def close_shell() -> str:
     """The end of <main>, the phone bottom bar, the quick-find dialog and the script."""
     items = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in PALETTE_ITEMS)
-    tabs = "".join(f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in SECTIONS[:5])
-    # Review finding 6: on phones the side panel is hidden, so this button opens the same quick-find list of every destination.
-    tabs += "<button type='button' id='palette-open-small' aria-label='More sections and quick find' aria-haspopup='dialog'><span aria-hidden='true'>&#8943;</span><span>More</span></button>"
+    bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, *QUIET)]
+    # Review finding 6: on phones the side panel is hidden, so this button opens the quick-find list: My life first in reach, then every destination.
+    bar.insert(
+        2,
+        f"<button type='button' id='palette-open-small' aria-label='My life and quick find' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>",
+    )
+    tabs = "".join(bar)
     return (
         "</main></div>"
         f"<nav class='tabbar' aria-label='Main, small screens'>{tabs}</nav>"

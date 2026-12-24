@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 import sys
-from datetime import date
+from collections import Counter
+from datetime import date, timedelta
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -493,6 +494,7 @@ COMMITMENTS = {
 RECORD_PAGES = 4  # pages of one kind read per visit
 SOON_DAYS = 14
 UPCOMING_SHOWN = 4
+WEEK_DAYS, STRIP_DAYS = 7, 14
 _RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _FLAGS = {"calendar_conflict": "Two events overlap", "possible_duplicate": "Possibly recorded twice", "storage_pressure": "Disk space is low"}
 
@@ -619,18 +621,68 @@ def _changed(link: Any) -> str:
         if kind not in COMMITMENTS:
             continue
         href = "/changes" if change == "removed" else _source_link(kind, str(row.get("id")))
-        rows += f"<li>{_e(change)}: <a href='{_e(href)}'>{_e(row.get('title'))}</a></li>"
+        rows += (
+            f"<li><span class='badge'>{_e(change.capitalize())}</span><div><a href='{_e(href)}'>{_e(row.get('title'))}</a>"
+            f"<small>{_e(COMMITMENTS[kind][0])}</small></div></li>"
+        )
     counts = summary.get("counts") or {}
-    head = f"<p>Since {_e(summary.get('since'))}: {_e(counts.get('added', 0))} added, {_e(counts.get('edited', 0))} edited, {_e(counts.get('removed', 0))} removed.</p>"
-    return head + (f"<ul class='timeline'>{rows}</ul>" if rows else "") + "<p><a href='/changes'>All changes</a></p>"
+    head = (
+        f"<p class='muted'>Since {_e(str(summary.get('since'))[:10])}: {_e(counts.get('added', 0))} added, "
+        f"{_e(counts.get('edited', 0))} edited, {_e(counts.get('removed', 0))} removed. <a href='/changes'>All changes</a></p>"
+    )
+    return head + (f"<ul class='plan'>{rows}</ul>" if rows else "")
 
 
-def _lines(entries: list[Entry]) -> str:
-    return "".join(f"<li><a href='{_e(href)}'>{_e(title)}</a><br><small>{_e(why)}</small></li>" for _rank, _on, title, why, href, _words in entries)
+def _badge(rank: int, on: date) -> str:
+    if on in (date.min, date.max) or rank == 1:
+        return "<span class='badge warn'>Now</span>"
+    return f"<span class='badge{' warn' if rank == 0 else ''}'><b>{on.day}</b> {on.strftime('%b')}</span>"
 
 
-def _more(summary: str, entries: list[Entry]) -> str:
-    return f"<details><summary>{_e(summary)}</summary><ul class='timeline'>{_lines(entries)}</ul></details>" if entries else ""
+def _bucket(entry: Entry, today: date) -> str:
+    """Which summary tile an entry is counted under: waiting on the owner, within seven days, or later."""
+    rank, on = entry[0], entry[1]
+    if rank in (0, 1, 3) or on == date.min:
+        return "waiting"
+    return "week" if (on - today).days <= WEEK_DAYS else "later"
+
+
+def _lines(entries: list[Entry], today: date) -> str:
+    out = ""
+    for entry in entries:
+        rank, on, title, why, href, _words = entry
+        day = "" if on in (date.min, date.max) else on.isoformat()
+        out += (
+            f"<li data-bucket='{_bucket(entry, today)}' data-day='{day}'>{_badge(rank, on)}"
+            f"<div><a href='{_e(href)}'>{_e(title)}</a><small>{_e(why)}</small></div></li>"
+        )
+    return f"<ul class='plan'>{out}</ul>"
+
+
+def _summary(entries: list[Entry], today: date) -> str:
+    """Counts and a fourteen-day strip of the listed entries; each is a button that narrows the list below. Nothing for an empty list."""
+    if not entries:
+        return ""
+    buckets = Counter(_bucket(entry, today) for entry in entries)
+    tiles = "".join(
+        f"<button type='button' class='tile-filter' data-filter='bucket:{key}' aria-pressed='false'{'' if buckets[key] else ' disabled'}>"
+        f"<b>{buckets[key]}</b><span>{label}</span></button>"
+        for key, label in (("waiting", "Waiting"), ("week", "Next 7 days"), ("later", "Later"))
+    )
+    days = [today + timedelta(days=step) for step in range(STRIP_DAYS)]
+    per_day = Counter(entry[1] for entry in entries)
+    most = max((per_day[day] for day in days), default=0) or 1
+    strip = "".join(
+        f"<button type='button' class='day' data-filter='day:{day.isoformat()}' aria-pressed='false'{'' if per_day[day] else ' disabled'} "
+        f"aria-label='{day.day} {day.strftime('%B')}: {per_day[day]} listed'>"
+        f"<i style='height:{round(40 * per_day[day] / most)}px'></i><span>{day.strftime('%a')[0]}</span><em>{day.day}</em></button>"
+        for day in days
+    )
+    return (
+        f"<section class='glance' aria-label='At a glance'><div class='tiles3'>{tiles}</div>"
+        f"<p class='strip-head'>Next 14 days</p><div class='strip'>{strip}</div>"
+        "<p class='muted hint'>Tap a number or a day to narrow the list.</p></section>"
+    )
 
 
 def _today_body(link: Any, today: date) -> str:
@@ -640,36 +692,64 @@ def _today_body(link: Any, today: date) -> str:
     now = sorted(now + bills_now + _from_core_notices(link, today, notes))
     lead = now[0] if now else None
     coming = sorted(entry for entry in coming + bills_coming if entry != lead)
+    waiting = [entry for entry in now[1:] if entry not in coming]
     if lead is not None:
-        _rank, _on, title, why, href, words = lead
+        rank, on, title, why, href, words = lead
+        kind = {0: "Overdue", 1: "Your approval", 3: "High priority"}.get(rank, "Due today" if on == today else "Coming due")
         first = (
-            f"<section class='lead-item' aria-label='Needs you now'><p class='value'>{_e(title)}</p><p>{_e(why)}</p>"
-            f"<a class='btn' href='{_e(href)}'>{_e(words)}</a></section>{_more(f'{len(now) - 1} more waiting for you', now[1:])}"
+            f"<section class='lead-item' aria-label='Needs you now'><span class='kind'>{kind}</span>"
+            f"<p class='value'>{_e(title)}</p><p>{_e(why)}</p><a class='btn' href='{_e(href)}'>{_e(words)}</a></section>"
         )
     else:
         quiet = "Nothing was found in what could be read." if notes else "Nothing needs attention."
-        first = f"<section class='lead-item' aria-label='Needs you now'><p class='value'>{_e(quiet)}</p></section>"
-    gaps = f"<div role='status'><h2>Not complete</h2><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes)}</ul></div>" if notes else ""
-    listed = (
-        f"<ul class='timeline'>{_lines(coming[:UPCOMING_SHOWN])}</ul>" + _more(f"{len(coming) - UPCOMING_SHOWN} later", coming[UPCOMING_SHOWN:])
-        if coming
-        else "<p>No coming commitment was found.</p>"
+        first = f"<section class='quiet-day' aria-label='Needs you now'><p>{_e(quiet)}</p></section>"
+    gaps = f"<div class='gaps' role='status'><strong>Not complete</strong><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes)}</ul></div>" if notes else ""
+    also = f"<h2>Also waiting</h2>{_lines(waiting, today)}" if waiting else ""
+    none = "Nothing else is coming up." if lead is not None else "No coming commitment was found."
+    listed = _lines(coming, today) if coming else f"<p class='muted'>{none}</p>"
+    glance = _summary(waiting + coming, today)
+    status = "<p class='showing' role='status' hidden><span></span> <button type='button' data-filter='all'>Show all</button></p>" if glance else ""
+    return (
+        f"<div class='today-grid{'' if glance else ' single'}'><div class='today-lead'>{first}</div>{glance}"
+        f"<div class='today-list'>{status}<div id='plans'>{also}<h2>Coming up</h2>{listed}</div>"
+        f"<h2>What changed</h2>{_changed(link)}{gaps}</div></div>{f'<script>{TODAY_SCRIPT}</script>' if glance else ''}"
     )
-    return f"{first}{gaps}<h2>What changed</h2>{_changed(link)}<h2>Coming up</h2>{listed}"
+
+
+# Narrows the listed entries to one tile or one day. Without script every entry is shown.
+TODAY_SCRIPT = """
+(function(){
+  var buttons=document.querySelectorAll('.today [data-filter]'),items=document.querySelectorAll('#plans li[data-bucket]');
+  var status=document.querySelector('.today .showing'),current='all';
+  Array.prototype.forEach.call(buttons,function(button){button.onclick=function(){
+    var wanted=button.getAttribute('data-filter');current=wanted===current?'all':wanted;
+    var parts=current.split(':'),count=0,named='';
+    Array.prototype.forEach.call(items,function(li){var show=current==='all'||li.getAttribute('data-'+parts[0])===parts[1];li.hidden=!show;if(show)count++;});
+    Array.prototype.forEach.call(document.querySelectorAll('#plans ul.plan'),function(ul){
+      var empty=!ul.querySelector('li:not([hidden])');ul.hidden=empty;if(ul.previousElementSibling)ul.previousElementSibling.hidden=empty;});
+    Array.prototype.forEach.call(buttons,function(other){
+      var on=other.getAttribute('data-filter')===current;if(other.hasAttribute('aria-pressed'))other.setAttribute('aria-pressed',on?'true':'false');
+      if(on&&other.hasAttribute('aria-pressed'))named=other.getAttribute('aria-label')?other.getAttribute('aria-label').split(':')[0]:other.lastElementChild.textContent;});
+    status.hidden=current==='all';status.firstElementChild.textContent='Showing '+count+' for '+named+'.';
+  };});
+})();
+"""
 
 
 def today_page(link: Any, today: date, extra: str = "") -> bytes:
     """Today, from real records only. `extra` holds the other live panels (briefing, projects, index), already escaped."""
     body = "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today)
+    more = "<p class='more-links'><a href='/calendar'>Calendar</a><a href='/occasions'>Dates</a><a href='/mail'>Mail</a><a href='/history'>Past chats</a></p>"
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas dashboard</title><style>"
+        "<title>Atlas: Today</title><style>"
         + _CSS
         + "</style></head><body>"
         + open_shell("today")
-        + f"<div class='today'><header class='page-head'>{MARK}<h1>Dashboard</h1></header><p class='date'>{today.strftime('%A')} {today.day} {today.strftime('%B %Y')}</p>"
+        + f"<div class='today'><header class='page-head'>{MARK}<h1>Today</h1></header><p class='date'>{today.strftime('%A')} {today.day} {today.strftime('%B %Y')}</p>"
         + body
         + extra
+        + more
         + "</div>"
         + close_shell()
         + "</body></html>"
