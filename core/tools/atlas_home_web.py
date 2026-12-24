@@ -167,7 +167,7 @@ def _conversation_controls(follow: str, temporary: bool) -> str:
             "still kept in Past questions until you delete them. <a href='/home'>End temporary chat</a></p>"
         )
     new = "<p><span class='sr'>Your next question follows this one. </span><a href='/home'>New chat</a></p>" if follow else ""
-    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat<span class='sr'> (reads and saves no saved facts)</span></label></p>"
+    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat (reads and saves no saved facts)</label></p>"
 
 
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
