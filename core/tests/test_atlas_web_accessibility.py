@@ -6,7 +6,6 @@ alt text on every image; no positive tabindex; and that keyboard Tab reaches eve
 from __future__ import annotations
 
 import http.server
-import os
 import sys
 import threading
 from pathlib import Path
@@ -18,11 +17,11 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import atlas_web  # noqa: E402
+from test_site_sessions import CHROMIUM  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-# Here the preinstalled browser; in CI the one `playwright install chromium` put in Playwright's default place.
-CHROMIUM = os.environ.get("ATLAS_TEST_CHROMIUM") or next((str(p) for p in (Path("/opt/pw-browsers/chromium"),) if p.exists()), None)
+# The shared browser choice (see test_site_sessions._chromium) is used by all browser tests.
 PAGES = [
     "/",
     "/?q=boiler",

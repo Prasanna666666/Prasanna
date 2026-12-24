@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import contextlib
 import http.server
-import os
 import threading
 from pathlib import Path
 
 import pytest
+from test_site_sessions import CHROMIUM
 
 from atlas_core.browser_engine import BrowserBlocked, WorkerBrowser
 
-CHROMIUM = os.environ.get("ATLAS_TEST_CHROMIUM") or next((str(p) for p in (Path("/opt/pw-browsers/chromium"),) if p.exists()), None)
 try:
     import playwright  # noqa: F401
 

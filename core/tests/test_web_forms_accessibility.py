@@ -6,7 +6,6 @@ nothing is pushed off the side of the screen. No screen reader is driven, and no
 
 from __future__ import annotations
 
-import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -17,10 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_core_link
 from test_memory import MemoryWorld
+from test_site_sessions import CHROMIUM
 from test_web_compare_and_filters import Website, _indexed
 
 playwright = pytest.importorskip("playwright.sync_api")
-CHROMIUM = os.environ.get("ATLAS_TEST_CHROMIUM") or next((str(p) for p in (Path("/opt/pw-browsers/chromium"),) if p.exists()), None)
 
 WIDTHS = (1280, 390, 320)
 CITED = "The synthetic boiler service costs EUR 80"
