@@ -225,7 +225,12 @@ class _Retriever:
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         index = self._indexes.get(source_type)
-        return [] if index is None else index.search(source_type, query)
+        if index is None:
+            return []
+        found = index.search(source_type, query)
+        if isinstance(index, DocumentIndex) and index.reread_withdrawn():
+            found = index.search(source_type, query)  # DOC-03: a changed file is answered from its current text at once
+        return found
 
     def result_limit(self, source_type: str) -> int | None:
         """PRD-Q09: the most one search of this source returns, so the gate can report a search that hit it."""

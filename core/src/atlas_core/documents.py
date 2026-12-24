@@ -712,6 +712,7 @@ class DocumentIndex(IndexStore):
         self.cancelled = threading.Event()
         self.feed: ChangeFeed | None = None  # UC-039: where arrivals are learned; None is the portable snapshot feed over this index's scanner
         self._watch_lock = threading.Lock()  # one detection or application at a time; the index lock is NOT held while the folder is listed
+        self._withdrawn: set[str] = set()  # paths found changed on disk, to be read again by the search that found them
         self._lock = threading.RLock()
         self._conn = connect(path, key)
         try:  # ATLAS-CORE-084: a constructor that fails after acquiring its connection closes it here, at the acquisition site
@@ -1632,6 +1633,35 @@ class DocumentIndex(IndexStore):
         ).rowcount
         if changed:
             self._conn.execute("DELETE FROM postings WHERE key=?", (row["rel_path"],))
+            self._withdrawn.add(row["rel_path"])
+
+    def reread_withdrawn(self, limit: int = 5) -> bool:
+        """DOC-03: read again, now, the files a search just found changed. At most `limit`; the rest, and any file that is gone, wait for the next run."""
+        self._require()
+        with self._lock:
+            paths = sorted(self._withdrawn)
+            self._withdrawn.clear()
+        read = False
+        for rel_path in paths[:limit]:
+            self._require()
+            if self.cancelled.is_set() or self.free_bytes() < MIN_FREE_BYTES:
+                break
+            try:
+                found = self.scanner.root.joinpath(rel_path).lstat()
+            except OSError:
+                continue
+            with self._lock:
+                self._transaction(
+                    functools.partial(
+                        self._conn.execute, "UPDATE docs SET size=?, mtime=? WHERE rel_path=? AND status='pending'", (found.st_size, found.st_mtime, rel_path)
+                    )
+                )
+            try:
+                self._index_one(rel_path)
+            except ExtractionDeferred:
+                break
+            read = True
+        return read
 
     # -- the retriever: a ranked search over what is indexed so far -------------------------------------------------------------------------------------
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:

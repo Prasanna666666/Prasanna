@@ -965,3 +965,16 @@ def test_the_index_follows_the_saved_folder_file_before_each_search(tmp_path):
     index.search("documents", "tulip")
     assert index.scanner.root == new_root.resolve()
     index.close()
+
+
+def test_the_core_retriever_rereads_a_changed_file_at_once(tmp_path):
+    from atlas_core.app import _Retriever
+
+    index = make(tmp_path, {"paper.txt": "maple receipt"})
+    build(index)
+    retriever = _Retriever({index.source_type: index})
+    (index.scanner.root / "paper.txt").write_text("maple invoice, revised")
+    (hit,) = retriever.search(index.source_type, "maple")
+    assert hit["text"] == "maple invoice, revised" and index.coverage()["complete"]
+    (index.scanner.root / "paper.txt").unlink()
+    assert list(retriever.search(index.source_type, "maple")) == []  # a file that is gone is never answered from old text
