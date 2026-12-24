@@ -21,10 +21,15 @@ def main() -> int:
         config.get("port"),
         config.get("paths"),
     )
+
+    def state() -> dict[str, Any]:
+        return engine.state()
+
     handlers: dict[str, Any] = {
         "ready": lambda: None,
         "open": lambda url: list(engine.open(url)),
         "fill": engine.fill,
+        "state": state,
         "press": lambda selector, expect=None: list(engine.press(selector, expect)),
         "form": lambda selector: list(engine.form(selector)),
         "close": lambda: None,

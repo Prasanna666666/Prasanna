@@ -188,6 +188,36 @@ def _window_gate(route: Any, *, context: Any, permitted: Callable[[str], bool], 
         route.abort()
 
 
+def refuse_web_socket(socket: Any) -> None:
+    """No WebSocket is opened: the request gate cannot see or pin one, so it would escape the profile's limits."""
+    socket.close()
+
+
+def _held(state: Any) -> str:
+    """What the site has given the browser (cookie and local storage values), to tell whether signing in changed it."""
+    cookies = sorted((c.get("domain"), c.get("path"), c.get("name"), c.get("value")) for c in state.get("cookies") or [])
+    return json.dumps([cookies, state.get("origins") or []], sort_keys=True)
+
+
+class _SignIn:
+    """Watches the window. Signed in means: a password box was shown, the last page seen has none, and the site's pass
+    is no longer the one held while the box was shown. A cookie the sign-in page set by itself is not a pass."""
+
+    def __init__(self) -> None:
+        self.before: str | None = None
+        self.finished = False
+
+    def observe(self, context: Any, page: Any) -> None:
+        with contextlib.suppress(Exception):  # a page that is loading or closed: the last answer stands
+            asking = page.locator("input[type=password]:visible").count() > 0
+            held = _held(context.storage_state())
+            if asking:
+                self.before, self.finished = held, False
+            else:
+                page.wait_for_load_state()
+                self.finished = self.before is not None and held != self.before
+
+
 def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing choice)
     root: Path,
     site: str,
@@ -225,17 +255,27 @@ def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing ch
             permitted = lambda url: allowed(url, allowed_hosts, allowed_schemes, port, limits)  # noqa: E731
             gate = partial(_window_gate, context=context, permitted=permitted, address=address)
             context.route("**/*", gate)
+            context.route_web_socket("**/*", refuse_web_socket)
             page = context.new_page()
             page.goto(login_url)
+            watch = _SignIn()
+            watch.observe(context, page)
             if done is not None:
                 done(page)
+                watch.observe(context, page)
             else:
-                page.wait_for_event("close", timeout=SIGN_IN_WAIT_MS)
+                deadline = monotonic() + SIGN_IN_WAIT_MS / 1000
+                while not page.is_closed():
+                    if monotonic() > deadline:
+                        raise SessionError("sign_in_not_finished")
+                    watch.observe(context, page)
+                    with contextlib.suppress(Exception):  # the owner closed the window during the wait
+                        page.wait_for_timeout(300)
             try:
                 state = context.storage_state()
             except Exception:  # noqa: BLE001  (the owner closed the browser before the pass could be read: nothing is saved)
                 raise SessionError("sign_in_not_finished") from None
-            if not state.get("cookies") and not state.get("origins"):
+            if not watch.finished or not (state.get("cookies") or state.get("origins")):
                 return False
             save(root, site, dict(state), key)
             return True
@@ -369,7 +409,19 @@ class SignedSites:
 
     def sign_out(self, host: str) -> bool:
         """Delete the pass. Works with the feature off and without the Keychain."""
-        return sign_out(self.root / "passes", host)
+        with self._lock:
+            return sign_out(self.root / "passes", host)
+
+    def _keep(self, host: str, used: dict[str, Any], now: dict[str, Any], key: bytes) -> None:
+        """Save what the site changed during a read. Never brings back a pass signed out or replaced meanwhile."""
+        with self._lock:
+            root = self.root / "passes"
+            if _held(now) == _held(used) or load(root, host, key) != used:
+                return
+            if now.get("cookies") or now.get("origins"):
+                save(root, host, now, key)
+            else:
+                sign_out(root, host)  # the site took its pass back
 
     def read(self, url: str) -> tuple[str, str]:
         """One page of a signed-in site, inside its profile's host, scheme, port and paths. Reading only: nothing is sent."""
@@ -381,7 +433,8 @@ class SignedSites:
         port = profile.port or (443 if "https" in profile.schemes else 80)
         if not allowed(url, frozenset({host}), profile.schemes, port, profile.allowed_paths):
             raise SessionError("destination_not_allowed")
-        state = load(self.root / "passes", host, self._key())
+        key = self._key()
+        state = load(self.root / "passes", host, key)
         if state is None:
             raise SessionError("not_signed_in")
         browser = None
@@ -397,6 +450,7 @@ class SignedSites:
                 paths=profile.allowed_paths,
             )
             final, text = browser.open(url)
+            self._keep(host, state, browser.state(), key)
         except BrowserBlocked as blocked:
             raise SessionError(blocked.code) from None
         except OSError:
