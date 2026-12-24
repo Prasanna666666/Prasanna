@@ -148,7 +148,7 @@ def _valid_day(value: str) -> bool:
 
 
 def _preview_href(message_id: str, name: str) -> str:
-    return "/mail/attachment?" + urlencode({"message": message_id, "name": name})
+    return "/mail/attachment?" + urlencode({"id": message_id, "name": name})  # the names the handler reads
 
 
 def _entries(mail: MailSite, message: dict[str, Any]) -> list[dict[str, Any]]:
