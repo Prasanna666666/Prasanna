@@ -15,12 +15,14 @@ import os
 import re
 import stat
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from types import ModuleType
 from typing import Any, Protocol
 
 from . import skills
-from .gate import ModelAnswer, ModelContext
+from .gate import ModelAnswer, ModelContext, usage_numbers
 from .intelligence import Preempted, RuntimeFailure
 from .models import VerifiedModel
 from .values import LanguageIn
@@ -182,6 +184,7 @@ class MlxEngine:
         self._import = importer
         self._mod: Any = None
         self._pair: tuple[Any, Any] | None = None
+        self.last_usage: dict[str, float] = {}  # what mlx_lm itself reported for the latest stream
 
     def load(self, path: str) -> None:
         folder = local_model_directory(path)  # mlx_lm must not get a missing path it can interpret as an online model
@@ -200,8 +203,15 @@ class MlxEngine:
         if self._pair is None:
             raise RuntimeFailure("not_loaded")
         run = self._mod.stream_generate
+        self.last_usage = {}
         try:
             for response in run(self._pair[0], self._pair[1], prompt=prompt, max_tokens=max_tokens):
+                reported = {
+                    "input_tokens": getattr(response, "prompt_tokens", None),
+                    "output_tokens": getattr(response, "generation_tokens", None),
+                    "tokens_per_second": getattr(response, "generation_tps", None),
+                }
+                self.last_usage = usage_numbers(reported)
                 yield str(getattr(response, "text", response))
         except Exception:  # noqa: BLE001
             raise RuntimeFailure("inference_failed") from None
@@ -249,15 +259,21 @@ class MlxRuntime:
             raise RuntimeFailure("context_too_large")  # never silently cut the evidence: the caller falls back or reports unavailable
         parts: list[str] = []
         interruptible = getattr(self._engine, "stream_interruptible", None)
+        started, first = monotonic(), None
         try:
             stream = interruptible(prompt, MAX_NEW_TOKENS, should_stop) if callable(interruptible) else self._engine.stream(prompt, MAX_NEW_TOKENS)
             for chunk in stream:
                 if should_stop():
                     raise Preempted
+                first = monotonic() if first is None else first
                 parts.append(chunk)
             if len(parts) >= MAX_NEW_TOKENS:  # one chunk per token: the reply reached the cap and may be cut mid-sentence
                 raise RuntimeFailure("output_too_long")  # refused, never shown as a complete answer
         except Preempted:
             self._loaded.discard(model_id)  # the isolated worker may have been replaced
             raise
-        return parse_answer("".join(parts), context)
+        measured: dict[str, float] = {"generation_ms": round((monotonic() - started) * 1000)}
+        if first is not None:
+            measured["first_token_ms"] = round((first - started) * 1000)
+        measured.update(usage_numbers(getattr(self._engine, "last_usage", None)))
+        return replace(parse_answer("".join(parts), context), metrics=measured)

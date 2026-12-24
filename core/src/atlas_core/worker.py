@@ -129,7 +129,9 @@ def _handle(engine: Any, channel: _Channel, command: dict[str, Any], cancel: thr
                     break
                 channel.send({"chunk": chunk})
         cancelled = cancel.is_set()
-        channel.send({"done": True, "cancelled": cancelled, "resources": {} if cancelled else _resource_metrics(engine)})
+        usage = None if cancelled else getattr(engine, "last_usage", None)
+        done = {"done": True, "cancelled": cancelled, "resources": {} if cancelled else _resource_metrics(engine)}
+        channel.send({**done, "usage": usage} if usage else done)
     else:
         channel.send({"error": "bad_command"})
     return True

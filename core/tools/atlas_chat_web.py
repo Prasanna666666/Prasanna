@@ -389,19 +389,93 @@ def _why_used(link: Any, answer: dict[str, Any]) -> str:
     return f"<details open><summary>Why used: given to the local model</summary><ul>{''.join(rows)}</ul><p><a href='/memory'>Review or correct saved facts</a></p></details>"
 
 
+def _count(value: Any, unit: str = "") -> str:
+    return f"{_e(value)}{unit}" if type(value) in (int, float) else "unavailable"
+
+
+def _details_block(rows: list[tuple[str, str]]) -> str:
+    """One collapsed block under a reply. Values are already escaped."""
+    body = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in rows)
+    return f"<details class='activity'><summary>Details</summary><dl>{body}</dl></details>"
+
+
+def _not_searched(record: Mapping[str, Any], skipped: list[str]) -> str:
+    scope = record.get("source_scope") or []
+    skipped = skipped + [f"{name} (not part of this question)" for kind, name in SOURCE_NAMES.items() if scope and kind not in scope]
+    return "; ".join([*skipped, "the public web"])
+
+
+def _details(answer: dict[str, Any], record: Mapping[str, Any]) -> str:
+    """The model that ran, the numbers the runtime reported, and what was and was not searched. Counts only: no prompt, query or model reasoning."""
+    activity = answer.get("activity")
+    if not isinstance(activity, dict):
+        return _details_block([("Activity", "No record is available for this answer.")])
+    model = answer.get("model")
+    called = bool(activity.get("model_calls"))
+    if not called:
+        name, ran = "none", "No model was called. Atlas wrote a fixed statement."
+    else:
+        ran = "A local model wrote this answer. No cloud model was used."
+        name = "not reported"
+        if isinstance(model, dict):
+            reason = model.get("route_reason")
+            why = f", chosen as {_e(str(reason).replace('_', ' '))}" if reason else ""
+            name = f"{_e(model.get('model_id'))} (role: {_e(model.get('role'))}, runtime: {_e(model.get('runtime'))}{why})"
+    rows = [
+        ("Model used", name),
+        ("Local execution", ran),
+        ("Answer-writing model calls", _count(activity.get("model_calls"))),
+        ("Input tokens", _count(activity.get("input_tokens"))),
+        ("Output tokens", _count(activity.get("output_tokens"))),
+        ("Time to first token", _count(activity.get("first_token_ms"), " ms")),
+        ("Model generation time", _count(activity.get("generation_ms"), " ms")),
+        ("Generation speed", _count(activity.get("tokens_per_second"), " tokens per second")),
+    ]
+    checked = {e.get("source_type"): e for e in (answer.get("coverage") or {}).get("sources") or []}
+    searched = []
+    for entry in activity.get("sources") or []:
+        total = checked.get(entry.get("source_type"), {})
+        of = "" if total.get("total") is None else f" of {_e(total['total'])}"
+        items = f", {_e(total.get('searched'))}{of} items checked" if total else ""
+        searched.append(f"{_e(entry.get('source_type'))}: {_e(entry.get('passages'))} passages retrieved, {_e(entry.get('cited'))} cited{items}")
+    rows.append(("Searched", "; ".join(searched) or "no source record is available"))
+    rows.append(("Extra searches the model asked for", _count(activity.get("model_searches"))))
+    failed = sum(item.get("count", 0) for item in (answer.get("coverage") or {}).get("failed") or [])
+    rows.append(("Items that could not be read", _count(failed)))
+    skipped = [f"{_e(item.get('source_type'))} ({_e(item.get('reason_code'))})" for item in answer.get("not_searched") or [] if isinstance(item, dict)]
+    rows.append(("Not searched", _not_searched(record, skipped)))
+    return _details_block(rows)
+
+
+def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
+    """Details of a reply with no written answer: what was searched without a model."""
+    searched = [
+        f"{_e(e.get('source_type'))}: {_e(e.get('searched'))} of {_e(e.get('total'))} items checked" for e in found.get("coverage") or [] if isinstance(e, dict)
+    ]
+    return _details_block(
+        [
+            ("Model used", "none: no local model wrote a reply"),
+            ("Tokens and timings", "unavailable"),
+            ("Matches shown", _count(len(found.get("results") or []))),
+            ("Searched", "; ".join(searched) or "no source record is available"),
+            ("Not searched", _not_searched(record, [])),
+        ]
+    )
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_why_used(link, answer)}{_citations(answer, task_id, link)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_why_used(link, answer)}{_citations(answer, task_id, link)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}{_details(answer, record)}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
-        return _found(found) + atlas_memory_web.saved_facts(link, task_id)
+        return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)
     if found and found.get("state") in ("no_results", "partial_no_results"):
         partly = " The search was not complete, so more may exist." if found.get("state") == "partial_no_results" else ""
         unavailable = f"No matches in your sources.</p><p>No answer is available or verified, so none is given.{partly}"
-        return f"<p role='status'>{unavailable}</p>{_coverage(found)}{_unconfirmed_link(record)}"
+        return f"<p role='status'>{unavailable}</p>{_coverage(found)}{_unconfirmed_link(record)}{_found_details(found, record)}"
     return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
 
 

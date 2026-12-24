@@ -18,6 +18,7 @@ from contextlib import suppress
 from typing import Any
 
 from . import sandbox
+from .gate import usage_numbers
 from .intelligence import Preempted, RuntimeFailure
 
 STARTUP_SECONDS = 60.0
@@ -56,6 +57,7 @@ class IsolatedEngine:
         self.network_denied: str | None = None  # the mechanism the worker reported (tests, diagnostics)
 
         self.last_resources: dict[str, int] = {}
+        self.last_usage: dict[str, float] = {}  # token counts the worker's engine reported for the latest completed stream
         self.completed_streams = 0  # model preflight distinguishes a fresh measurement from a retained older one
         self.successful_loads = 0  # observable cold loads, never inferred from request order
 
@@ -227,7 +229,7 @@ class IsolatedEngine:
         return self._stream(prompt, max_tokens, interrupted)
 
     def _stream(self, prompt: str, max_tokens: int, interrupted: Callable[[], bool] | None) -> Iterator[str]:
-        self.last_resources = {}
+        self.last_resources, self.last_usage = {}, {}
         self._send({"op": "stream", "prompt": prompt, "max_tokens": max_tokens})
         finished = False
         try:
@@ -238,6 +240,7 @@ class IsolatedEngine:
                 elif reply.get("done"):
                     if not reply.get("cancelled"):
                         self.last_resources = _validated_resources(reply.get("resources"))
+                        self.last_usage = usage_numbers(reply.get("usage"))
                         self.completed_streams += 1
                     finished = True
                     return

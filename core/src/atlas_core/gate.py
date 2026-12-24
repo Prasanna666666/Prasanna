@@ -6,7 +6,7 @@ the token allows, and only a context built here can be given to a model.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -84,6 +84,28 @@ class ModelAnswer:
     language: LanguageIn = field(default_factory=LanguageIn)
     identity: tuple[str, str, str] | None = None  # (model_id, role, runtime) of the model that produced it, set by the gateway; content-free
     route_reason: str | None = None  # closed gateway reason, not output from model text
+    metrics: Mapping[str, float] | None = field(default=None, compare=False)  # numbers the runtime measured for this call; None when it reports none
+
+
+USAGE_COUNTS = ("input_tokens", "output_tokens", "first_token_ms", "generation_ms")
+USAGE_RATES = ("tokens_per_second",)
+_MAX_USAGE = 1 << 40
+
+
+def usage_numbers(value: Any) -> dict[str, float]:
+    """Only the known numeric fields, each a sane number. Anything else a runtime or a worker sends is dropped."""
+    if not isinstance(value, Mapping):
+        return {}
+    out: dict[str, float] = {}
+    for name in USAGE_COUNTS:
+        number = value.get(name)
+        if type(number) is int and 0 <= number <= _MAX_USAGE:
+            out[name] = number
+    for name in USAGE_RATES:
+        rate = value.get(name)
+        if isinstance(rate, (int, float)) and not isinstance(rate, bool) and 0 < rate <= _MAX_USAGE:
+            out[name] = round(float(rate), 2)
+    return out
 
 
 PLANNING = ("plan", "agent_plan")  # contexts that propose work and never see a passage

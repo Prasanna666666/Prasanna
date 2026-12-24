@@ -62,7 +62,19 @@ from .finance_calc import (
     transactions,
     unusual,
 )
-from .gate import ContextBuilder, GatedModel, GatedRetrieval, ModelContext, ModelGateway, ModelUnavailable, Retrieved, Retriever, SourceLabels, task_mode
+from .gate import (
+    ContextBuilder,
+    GatedModel,
+    GatedRetrieval,
+    ModelContext,
+    ModelGateway,
+    ModelUnavailable,
+    Retrieved,
+    Retriever,
+    SourceLabels,
+    task_mode,
+    usage_numbers,
+)
 from .goal_workflow import prepare_goal, reviewed_line_refs
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
 from .ingredient_check import check_label
@@ -1324,7 +1336,7 @@ class TaskService:
     def _no_evidence(self, task_id: str) -> None:
         """Retrieval produced nothing usable (no match, or every item excluded by sensitivity): the model is never called. The 'draft' is a fixed plain statement with no citation
         and no source content, and the answer is marked partial and unverified, so nothing reads as an answer from sources."""
-        payload = {"draft": NO_EVIDENCE_TEXT, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True}
+        payload = {"draft": NO_EVIDENCE_TEXT, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
         self._to(task_id, "drafted", step="drafted", data=payload)
         self._d.faults.hit("after:drafted")
 
@@ -1358,6 +1370,7 @@ class TaskService:
             priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
 
             answer = self._draft_step(task_id, token, context, mode, priority)
+            measured = [dict(answer.metrics or {})]  # one entry per answer-writing model call, numbers only
             added: list[dict[str, Any]] = []
             calls = 0
             limits: dict[str, Any] = {"capped": set(), "excluded": 0}  # what the model's own searches hit (PRD-Q09) or left out (sensitive items)
@@ -1377,13 +1390,14 @@ class TaskService:
                     token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns
                 )
                 answer = self._draft_step(task_id, token, context, mode, priority)
+                measured.append(dict(answer.metrics or {}))
             if skill_calls.looks_like_call(answer.text):
                 answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
         except ModelUnavailable:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
         d.faults.hit("mid:drafted")
-        payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record}
+        payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record, "call_metrics": measured}
         self._commit_restricted(
             {source: list(grant) for source, grant in token.grants.items()},
             {p["evidence"]["source_type"] for p in ranked},
@@ -2549,6 +2563,9 @@ class TaskService:
             out["conflicts"] = conflicts  # API 1.1: cited sources that state different figures for the same thing, each with its source and date
         if own and "model" in saved:
             out["model"] = saved["model"]
+        if own and "call_metrics" in saved:
+            # per-source counts are given only with the coverage saved at answer time: not after one of its sources was withdrawn
+            out["activity"] = _activity(saved, envelope, with_sources="coverage" not in saved or coverage == saved["coverage"])
         if own and "used_facts" in saved:  # "why used": ids and versions; the owner reads the fact text through the memory routes
             facts = [{"memory_id": memory_id, "version": number} for memory_id, number in saved["used_facts"]]
             out["used_context"] = {"facts": facts, "turns": saved["used_turns"]}
@@ -2612,6 +2629,28 @@ class TaskService:
                 event = {**event, "answer": self._upgrade(task_id, answer) if version == "1.1" else answer}
             out.append(event)
         return out
+
+
+def _activity(saved: Mapping[str, Any], envelope: Mapping[str, Any], *, with_sources: bool) -> dict[str, Any]:
+    """What the answer's "Details" shows: counts and measured numbers only, never a query, passage, prompt or model reasoning. A number is given
+    only when every answer-writing call reported it; otherwise it is left out, which the client shows as unavailable."""
+    calls = [usage_numbers(item) for item in saved["call_metrics"]]
+    out: dict[str, Any] = {"model_calls": len(calls), "model_searches": int(saved.get("skill_calls", 0))}
+    for name in ("input_tokens", "output_tokens", "generation_ms"):
+        if calls and all(name in call for call in calls):
+            out[name] = int(sum(call[name] for call in calls))
+    if calls and "first_token_ms" in calls[0]:
+        out["first_token_ms"] = int(calls[0]["first_token_ms"])
+    if len(calls) == 1 and "tokens_per_second" in calls[0]:
+        out["tokens_per_second"] = calls[0]["tokens_per_second"]
+    if with_sources:
+        found: dict[str, set[str]] = {kind: set() for kind in saved.get("coverage_types", [])}
+        for passage in [*saved.get("passages", []), *saved.get("skill_passages", [])]:
+            evidence = passage["evidence"]
+            found.setdefault(evidence["source_type"], set()).add(json.dumps(evidence, sort_keys=True))
+        cited = [c["evidence"]["source_type"] for c in envelope["citations"]]
+        out["sources"] = [{"source_type": kind, "passages": len(found[kind]), "cited": cited.count(kind)} for kind in sorted(found)]
+    return out
 
 
 LIBRARY_LIMIT = 20

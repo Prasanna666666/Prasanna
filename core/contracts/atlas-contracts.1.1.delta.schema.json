@@ -805,6 +805,71 @@
               }
             }
           }
+        },
+        "activity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "model_calls",
+            "model_searches"
+          ],
+          "description": "Per-answer details: counts and measured numbers only. An absent number was not reported by the runtime. No text.",
+          "properties": {
+            "model_calls": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "model_searches": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "first_token_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "generation_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tokens_per_second": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sources": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source_type",
+                  "passages",
+                  "cited"
+                ],
+                "properties": {
+                  "source_type": {
+                    "$ref": "#/$defs/SourceType"
+                  },
+                  "passages": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "cited": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "allOf": [
@@ -9904,6 +9969,7 @@
           "type": "string",
           "enum": [
             "mlx",
+            "llama_cpp",
             "stub"
           ]
         },

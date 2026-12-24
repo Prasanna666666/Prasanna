@@ -22,6 +22,7 @@ class GgufEngine:
         self._import = importer
         self._model: Any = None
         self._context = 0
+        self.last_usage: dict[str, float] = {}
 
     def load(self, path: str, context_tokens: int = DEFAULT_CONTEXT) -> None:
         if type(context_tokens) is not int or not 1 <= context_tokens <= DEFAULT_CONTEXT:
@@ -45,6 +46,7 @@ class GgufEngine:
 
     def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
         model = self._model
+        self.last_usage = {}
         if model is None:
             raise RuntimeFailure("not_loaded")
         try:
@@ -53,6 +55,7 @@ class GgufEngine:
             if not tokens or limit <= 0:
                 raise RuntimeFailure("context_too_large")
             model.reset()
+            self.last_usage = {"input_tokens": len(tokens)}  # counted by the loaded model's tokenizer; its stream reports no output count
             for chunk in model.create_completion(tokens, max_tokens=limit, temperature=0.0, stream=True):
                 value = chunk["choices"][0]["text"]
                 if not isinstance(value, str):
