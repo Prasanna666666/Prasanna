@@ -658,7 +658,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/goal":
             return self._send(200, atlas_goal_web.page(self.site.core_link))
         if parts.path == atlas_letter_web.ROUTE:  # UC-025
-            return self._send(200, atlas_letter_web.page(self.site.core_link is not None))
+            return self._send(200, atlas_letter_web.page(self.site.core_link, query.get("record", [""])[0][:40]))
         if parts.path == "/changes":  # UC-005
             return self._send(200, home_web.changes_page(self.site.core_link, self.site.docs, query.get("cursor", [""])[0][:80]))
         if parts.path == "/history":  # UC-031

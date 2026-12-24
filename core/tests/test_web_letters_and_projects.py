@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import re
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -18,6 +18,7 @@ import atlas_letter_web
 from test_operations_api import OpsWorld
 from test_work_projects import Bridge
 
+from atlas_core.briefing import upcoming_sections
 from atlas_core.connectors import MemorySecrets
 
 TODAY = date(2026, 12, 20)
@@ -67,9 +68,42 @@ def test_a_letter_is_quoted_confirmed_into_a_local_record_and_drafted_without_se
     post(link, "/letters/confirm", form)  # the same form sent twice saves once
     assert len(core.edits.in_domain("admin")) == 1
     renewal = post(link, "/letters/renewal", {"record_id": record.record_id, "last_on": "2026-01-31", "every_months": "1"})
-    assert "Next renewal: 2026-12-31" in renewal and "11 days left" in renewal and "not saved" in renewal
+    assert "Next renewal: 2026-12-31" in renewal and "11 days left" in renewal and "not saved yet" in renewal
     refused = post(link, "/letters/renewal", {"record_id": record.record_id, "last_on": "2030-01-01", "every_months": "1"})
     assert "No renewal date" in refused
+    assert not world.sent
+
+
+def test_saved_letters_reopen_after_reload_and_a_confirmed_renewal_is_kept_beside_the_deadline(world):
+    core, link = start(world)
+    assert "No letter has been saved." in atlas_letter_web.page(link).decode()
+    post(link, "/letters/confirm", hidden(post(link, "/letters/read", {"issuer": "Synthetic Water Board", "letter": LETTER})) | {
+        "issuer": "Synthetic Water Board", "reference": "SWB-2027/114", "due_on": "2027-01-15"})  # fmt: skip
+    record_id = core.edits.in_domain("admin")[0].record.record_id
+    reloaded = atlas_core_link.CoreLink(world.client())  # a new page load: nothing is remembered by the website
+    listed = atlas_letter_web.page(reloaded).decode()
+    assert f"href='/letters?record={record_id}'" in listed and "Reference: SWB-2027/114. Deadline: 2027-01-15." in listed
+    reopened = atlas_letter_web.page(reloaded, record_id).decode()
+    for text in ("Amount GBP 1240.50", "You must pay by 15 January 2027", "Draft only.", "Next renewal: not scheduled"):
+        assert text in reopened
+    preview = post(link, "/letters/renewal", {"record_id": record_id, "last_on": "2026-01-31", "every_months": "12"})
+    assert "Next renewal: 2027-01-31" in preview
+    assert "renewal_on" not in core.edits.in_domain("admin")[0].record.fields  # working it out saves nothing
+    values = hidden(preview.split("action='/letters/renewal/save'>")[1].split("</form>")[0])
+    assert "Nothing was saved" in post(link, "/letters/renewal/save", values | {"next_on": "2028-01-31"})
+    assert "Nothing was saved" in post(link, "/letters/renewal/save", values | {"version": "9", "nonce": "1" * 32})
+    assert "renewal_on" not in core.edits.in_domain("admin")[0].record.fields
+    assert "Renewal schedule saved" in post(link, "/letters/renewal/save", values)
+    (item,) = core.edits.in_domain("admin")
+    fields = item.record.fields
+    assert (fields["due_on"], fields["renewal_on"], fields["renewal_every_months"], fields["renewal_from"]) == ("2027-01-15", "2027-01-31", "12", "2026-01-31")
+    after = atlas_letter_web.page(atlas_core_link.CoreLink(world.client()), record_id).decode()
+    assert "Deadline: 2027-01-15" in after and "Next renewal: 2027-01-31 (every 12 months" in after
+    assert "Next renewal: 2027-01-31." in atlas_letter_web.page(link).decode()
+    items = upcoming_sections([("admin", record_id, item.record.title, fields)], datetime(2027, 1, 30, 9, tzinfo=UTC), "daily", UTC)["deadlines"]["items"]
+    assert any(entry["title"].startswith("Renewal due 2027-01-31") for entry in items)
+    assert core.api._ops.paperwork_deadlines(date(2027, 1, 30)) == {"overdue": 1, "today": 0, "next_seven_days": 1}
+    assert "could not be read" in atlas_letter_web.page(link, "letter-" + "0" * 24).decode()
     assert not world.sent
 
 

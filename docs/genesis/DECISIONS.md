@@ -1119,3 +1119,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 3 track B: finance notice, portfolio panel, booking preview (24 Dec 2026, FIN-02, FIN-05, TRV-02)
 - FIN-05: `PortfolioPreviewResponse` in API 1.1 has an optional `accounts` list (each account and currency kept apart, computed by the Core). API 1.0 is unchanged.
 - TRV-02: the website reads one quoted offer and has no booking or payment control.
+
+## UC-025: saved letters and a persisted renewal (24 Dec 2026, R40)
+- The admin record gains `renewal_from`, `renewal_every_months` and `renewal_on` (dates and a bounded number, no free text). Reusing `due_on` was rejected: it would drop a still-open deadline from the briefing.
+- The briefing and the paperwork deadlines read `renewal_on` as well as `due_on`.

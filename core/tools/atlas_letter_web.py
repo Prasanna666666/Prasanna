@@ -1,9 +1,10 @@
 """The website's official-letter page (UC-025): read a pasted letter, confirm a local admin record, see the renewal and an evidence draft.
 
 The reading, the proposal, the renewal date and the form draft are the Core's own pure functions (`atlas_core.official_letter`), so every reference,
-date and amount shown is quoted with the line it came from and none is produced by a model. Reading saves nothing. The one write is the Core's
-signed `admin.create` action, sent only when the owner presses the confirm button. Nothing is ever sent or submitted. Letter text travels in POST
-bodies, never in the address bar, and everything shown is escaped.
+date and amount shown is quoted with the line it came from and none is produced by a model. Reading saves nothing. The only writes are the Core's
+signed `admin.create` and `admin.edit` (the renewal schedule) actions, each sent only when the owner presses its button. Saved letters are listed and
+reopened from the owner's admin records. Nothing is ever sent or submitted. Letter text travels in POST bodies, never in the address bar (which carries
+only a record's id), and everything shown is escaped.
 """
 
 from __future__ import annotations
@@ -21,13 +22,14 @@ from atlas_core.errors import CoreError
 from atlas_core.official_letter import MAX_LETTER_CHARS, Reading, admin_proposal, form_draft, next_renewal, read_letter
 
 ROUTE = "/letters"
-POST_PATHS = frozenset({"/letters/read", "/letters/confirm", "/letters/renewal"})
+POST_PATHS = frozenset({"/letters/read", "/letters/confirm", "/letters/renewal", "/letters/renewal/save"})
 RECORDS_PATH = "/v1/records/admin"  # the owner's admin records, first page (newest first)
 MAX_FORM_BYTES = 400_000  # a letter of MAX_LETTER_CHARS, percent-encoded
 ISSUER_LIMIT, REFERENCE_LIMIT, EVIDENCE_LIMIT = 120, 60, 1500
 NONCE = re.compile(r"[0-9a-f]{32}\Z")
 RECORD_ID = re.compile(r"letter-[0-9a-f]{24}\Z")
 DRAFT_FIELDS = ["issuer", "reference", "due_on"]
+MAX_PAGES = 20  # record pages followed to list saved letters; more than that is marked partial
 FIELD_NAMES = {"issuer": "Issuer", "reference": "Reference", "due_on": "Deadline", "status": "Status"}
 
 
@@ -57,9 +59,53 @@ def _letter_form(issuer: str = "", letter: str = "") -> str:
     )
 
 
-def page(connected: bool, notice: str = "") -> bytes:
-    warning = "" if connected else "<p role='alert'>The Core is not connected: a letter can be read, but no record can be saved.</p>"
-    return _document(warning + _letter_form(), notice)
+def _records(link: Any) -> tuple[list[dict[str, Any]], bool] | None:
+    """The owner's admin records that came from this page, and whether every page was read. None when the Core did not answer."""
+    path, found = RECORDS_PATH, []
+    for _ in range(MAX_PAGES):
+        listed = link.fetch(path)
+        if not isinstance(listed, dict) or not isinstance(listed.get("records"), list):
+            return None
+        found += [{**r, "record_id": r["id"]} for r in listed["records"] if isinstance(r, dict) and RECORD_ID.fullmatch(str(r.get("id")))]
+        if not listed.get("next_cursor"):
+            return found, True
+        path = f"{RECORDS_PATH}?cursor={listed['next_cursor']}"
+    return found, False
+
+
+def _saved_record(link: Any, record_id: str) -> dict[str, Any] | None:
+    read = _records(link) if RECORD_ID.fullmatch(record_id) else None
+    return next((r for r in read[0] if r["record_id"] == record_id), None) if read else None
+
+
+def _saved_list(link: Any) -> str:
+    read = _records(link)
+    if read is None:
+        return "<p role='alert'>Saved letters could not be read.</p>"
+    records, complete = read
+    items = []
+    for record in records:
+        fields = record.get("fields") or {}
+        renewal = f" Next renewal: {_e(fields['renewal_on'])}." if fields.get("renewal_on") else ""
+        items.append(
+            f"<li><a href='{ROUTE}?record={_e(record['record_id'])}'>{_e(fields.get('issuer') or record.get('title'))}</a>. "
+            f"Reference: {_e(fields.get('reference') or 'not set')}. Deadline: {_e(fields.get('due_on') or 'not set')}.{renewal}</li>"
+        )
+    listed = f"<ul>{''.join(items)}</ul>" if items else "<p>No letter has been saved.</p>"
+    partial = "" if complete else "<p role='status'><strong>Partial list:</strong> not every record was read.</p>"
+    return f"<section class='card'><h2>Saved letters</h2>{partial}{listed}</section>"
+
+
+def page(link: Any, record_id: str = "", notice: str = "") -> bytes:
+    """The start page with the saved letters, or one saved letter reopened by its id."""
+    if link is None:
+        return _document("<p role='alert'>The Core is not connected: a letter can be read, but no record can be saved.</p>" + _letter_form(), notice)
+    if record_id:
+        record = _saved_record(link, record_id)
+        if record is not None:
+            return _document(f"<p><a href='{ROUTE}'>All saved letters</a></p>" + _record_view(record), notice)
+        notice = "That record could not be read."
+    return _document(_letter_form() + _saved_list(link), notice)
 
 
 def _money(amount: dict[str, Any]) -> str:
@@ -130,13 +176,6 @@ def _proposal(reading: Reading, issuer: str, letter: str, nonce: str) -> str:
     )
 
 
-def _saved_record(link: Any, record_id: str) -> dict[str, Any] | None:
-    listed = link.fetch(RECORDS_PATH)
-    rows = listed.get("records") if isinstance(listed, dict) else None
-    found = next((r for r in rows or [] if isinstance(r, dict) and r.get("id") == record_id), None)
-    return None if found is None else {**found, "record_id": record_id}  # the name form_draft cites as each value's source
-
-
 def _renewal_form(record_id: str) -> str:
     return (
         "<form method='post' action='/letters/renewal' class='card'><h2>Renewal</h2><p>If this is renewed regularly, work out the next date.</p>"
@@ -158,8 +197,17 @@ def _record_view(record: dict[str, Any], renewal: str = "") -> str:
     )
     missing = ", ".join(FIELD_NAMES[name] for name in draft["missing"])
     evidence = str(fields.get("evidence_notes") or "")
+    notes = str(fields.get("letter_notes") or "")
+    scheduled = (
+        f"<li>Next renewal: {_e(fields['renewal_on'])} (every {_e(fields.get('renewal_every_months'))} months, "
+        f"last renewed {_e(fields.get('renewal_from'))})</li>"
+        if fields.get("renewal_on")
+        else "<li>Next renewal: not scheduled</li>"
+    )
     return (
-        f"<section class='card'><h2>Saved record</h2><ul>{shown}</ul><p class='muted'>You can undo this on the <a href='/actions'>Actions</a> page.</p></section>"
+        f"<section class='card'><h2>Saved record</h2><ul>{shown}{scheduled}</ul>"
+        + (f"<p>What it asks of you: <q>{_e(notes)}</q></p>" if notes else "")
+        + "<p class='muted'>You can undo a save on the <a href='/actions'>Actions</a> page.</p></section>"
         + renewal
         + _renewal_form(record_id)
         + "<section class='card'><h2>Evidence draft</h2><p><strong>Draft only. Nothing has been sent or submitted.</strong></p>"
@@ -170,14 +218,19 @@ def _record_view(record: dict[str, Any], renewal: str = "") -> str:
     )
 
 
+def _problem(connected: bool, notice: str) -> bytes:
+    warning = "" if connected else "<p role='alert'>The Core is not connected: a letter can be read, but no record can be saved.</p>"
+    return _document(warning + _letter_form(), notice)
+
+
 def _read(form: dict[str, str], connected: bool) -> bytes:
     issuer, letter = form.get("issuer", "").strip()[:ISSUER_LIMIT], form.get("letter", "")
     if not issuer:
-        return page(connected, "Say who sent the letter.")
+        return _problem(connected, "Say who sent the letter.")
     try:
         reading = read_letter(letter)
     except CoreError:
-        return page(connected, f"Paste the letter's text, at most {MAX_LETTER_CHARS} characters.")
+        return _problem(connected, f"Paste the letter's text, at most {MAX_LETTER_CHARS} characters.")
     proposal = _proposal(reading, issuer, letter, uuid.uuid4().hex) if connected else "<p role='alert'>The Core is not connected: nothing can be saved.</p>"
     return _document(_explanation(reading) + proposal + _letter_form(issuer, letter))
 
@@ -187,9 +240,9 @@ def _confirm(form: dict[str, str], link: Any, today: date) -> bytes:
     try:
         reading = read_letter(form.get("letter", ""))
     except CoreError:
-        return page(True, "Nothing was saved. Read the letter again.")
+        return _problem(True, "Nothing was saved. Read the letter again.")
     if not issuer or not NONCE.fullmatch(nonce):
-        return page(True, "Nothing was saved. Read the letter again.")
+        return _problem(True, "Nothing was saved. Read the letter again.")
     fields = admin_proposal(reading, issuer)["fields"]
     # The owner's own entries replace the proposed reference and deadline; an emptied field is left out.
     for name, value in (("reference", form.get("reference", "").strip()[:REFERENCE_LIMIT]), ("due_on", form.get("due_on", "").strip())):
@@ -204,26 +257,61 @@ def _confirm(form: dict[str, str], link: Any, today: date) -> bytes:
     outcome = link.admin_create(payload, f"letter-confirm-{nonce}")
     record = _saved_record(link, record_id) if outcome is not None and outcome.get("status") == "done" else None
     if record is None:
-        return page(True, "The record was not confirmed as saved. Check the deadline is a real date and that Atlas is connected.")
+        return _problem(True, "The record was not confirmed as saved. Check the deadline is a real date and that Atlas is connected.")
     return _document(_record_view(record), "Record saved on this computer. Nothing was sent.")
 
 
-def _renewal(form: dict[str, str], link: Any, today: date) -> bytes:
-    record_id = form.get("record_id", "")
-    record = _saved_record(link, record_id) if RECORD_ID.fullmatch(record_id) else None
-    if record is None:
-        return page(True, "That record could not be read.")
+def _next_date(form: dict[str, str], today: date) -> dict[str, Any] | None:
+    months = form.get("every_months", "")
     try:
-        months = form.get("every_months", "")
-        found = next_renewal(form.get("last_on", ""), int(months) if months.isdigit() else 0, today.isoformat())
+        return next_renewal(form.get("last_on", ""), int(months) if months.isdecimal() and len(months) <= 3 else 0, today.isoformat())  # noqa: PLR2004
     except CoreError:
-        return _document(_record_view(record), "No renewal date: give a past date and a whole number of months from 1 to 120.")
+        return None
+
+
+NO_DATE = "No renewal date: give a past date and a whole number of months from 1 to 120."
+
+
+def _renewal(form: dict[str, str], link: Any, today: date) -> bytes:
+    """Work out the next renewal and offer to save it. Nothing is written here."""
+    record = _saved_record(link, form.get("record_id", ""))
+    if record is None:
+        return _problem(True, "That record could not be read.")
+    found = _next_date(form, today)
+    if found is None:
+        return _document(_record_view(record), NO_DATE)
     clamped = " The day was moved to the last day of a shorter month." if found["clamped"] else ""
+    values = {
+        "record_id": record["record_id"],
+        "version": str(record.get("version", "")),
+        "nonce": uuid.uuid4().hex,
+        "last_on": form["last_on"],
+        "every_months": str(int(form["every_months"])),
+        "next_on": found["due_on"],
+    }
     shown = (
         f"<section class='card' role='status'><h2>Next renewal: {_e(found['due_on'])}</h2><p>{_e(found['days_left'])} days left from {_e(today.isoformat())}. "
-        f"Renewal dates passed since the last one: {_e(found['missed'])}.{clamped} This date is shown only; it is not saved.</p></section>"
+        f"Renewal dates passed since the last one: {_e(found['missed'])}.{clamped} This date is not saved yet.</p>"
+        f"<form method='post' action='/letters/renewal/save'>{_hidden(values)}<p><button class='btn' type='submit'>Save this renewal schedule</button></p></form></section>"
     )
     return _document(_record_view(record, shown))
+
+
+def _save_renewal(form: dict[str, str], link: Any, today: date) -> bytes:
+    """The owner's confirmed schedule, written onto the saved record with `admin.edit`, only if the date shown is still the right one."""
+    record_id, version, nonce = (form.get(name, "") for name in ("record_id", "version", "nonce"))
+    record = _saved_record(link, record_id)
+    if record is None:
+        return _problem(True, "That record could not be read.")
+    found = _next_date(form, today)
+    if found is None or found["due_on"] != form.get("next_on") or not NONCE.fullmatch(nonce) or not re.fullmatch(r"[0-9]{1,9}", version):
+        return _document(_record_view(record), "Nothing was saved. Work out the renewal again.")
+    fields = {"renewal_from": form["last_on"], "renewal_every_months": str(int(form["every_months"])), "renewal_on": found["due_on"]}
+    outcome = link.admin_edit({"id": record_id, "expected_version": int(version), "fields": fields}, f"letter-renew-{nonce}")
+    record = _saved_record(link, record_id) or record
+    if outcome is None or outcome.get("status") != "done":
+        return _document(_record_view(record), "Nothing was saved: the record changed or Atlas did not take it. Work out the renewal again.")
+    return _document(_record_view(record), "Renewal schedule saved on this computer. Nothing was sent.")
 
 
 def handle(path: str, form: dict[str, str], link: Any, today: date) -> bytes:
@@ -231,5 +319,6 @@ def handle(path: str, form: dict[str, str], link: Any, today: date) -> bytes:
     if path == "/letters/read":
         return _read(form, link is not None)
     if link is None:
-        return page(False, "Nothing was saved.")
-    return (_confirm if path == "/letters/confirm" else _renewal)(form, link, today)
+        return page(None, notice="Nothing was saved.")
+    steps = {"/letters/confirm": _confirm, "/letters/renewal": _renewal, "/letters/renewal/save": _save_renewal}
+    return steps[path](form, link, today)

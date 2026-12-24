@@ -21,6 +21,7 @@ from atlas_client import AtlasClient, ClientError  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 WEBSITE_CLIENT = "atlas-website"
+ADMIN_PAGE = re.compile(r"/v1/records/admin\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-025: a later page of the admin records
 TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
 FETCH_PATHS = frozenset(
     {
@@ -170,7 +171,9 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def fetch(self, path: str) -> dict[str, Any] | None:
-        if path not in FETCH_PATHS and not TIMELINE_PAGE.fullmatch(path):  # PHO-01: a timeline page is reachable only by a valid cursor
+        if (
+            path not in FETCH_PATHS and not TIMELINE_PAGE.fullmatch(path) and not ADMIN_PAGE.fullmatch(path)
+        ):  # PHO-01: a timeline page is reachable only by a valid cursor
             return None
         try:
             value = self._client.get(path)
@@ -224,6 +227,15 @@ class CoreLink:
     def admin_create(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
         """UC-025: the one admin change the website may run, `admin.create` (local, reversible), after the owner confirms the proposed record."""
         body = {"action": "admin.create", "payload": dict(payload), "idempotency_key": idempotency_key}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def admin_edit(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """UC-025: `admin.edit` (local, reversible), sent only when the owner confirms a renewal schedule for one saved record."""
+        body = {"action": "admin.edit", "payload": dict(payload), "idempotency_key": idempotency_key}
         try:
             value = self._client.post_json("/v1/actions", body)
         except ClientError:

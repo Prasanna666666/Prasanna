@@ -279,10 +279,11 @@
       "kinds": {"ownership_status": ["owned", "returned", "sold"], "repair_status": ["none", "in_progress", "finished"]}
     },
     "admin": {
-      "fields": ["issuer", "reference", "due_on", "status", "letter_notes", "evidence_notes", "response_draft"],
+      "fields": ["issuer", "reference", "due_on", "status", "letter_notes", "evidence_notes", "response_draft", "renewal_from", "renewal_every_months", "renewal_on"],
       "required": ["status"],
-      "dates": ["due_on"],
-      "kinds": {"status": ["open", "resolved"]}
+      "dates": ["due_on", "renewal_from", "renewal_on"],
+      "kinds": {"status": ["open", "resolved"]},
+      "text_patterns": {"renewal_every_months": "[1-9]|[1-9][0-9]|1[01][0-9]|120"}
     },
     "projects": {
       "fields": ["due_on", "status", "blocked_by", "deliverable", "blocker", "decision", "reference", "employer", "application_stage"],

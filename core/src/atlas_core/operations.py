@@ -158,9 +158,9 @@ class Operations:
         if self._store is None:
             return None
         counts = {"overdue": 0, "today": 0, "next_seven_days": 0}
-        for item in self._store.in_domain("admin"):
-            fields = item.record.fields
-            raw = fields.get("due_on", "")
+        dated = ((item.record.fields, name) for item in self._store.in_domain("admin") for name in ("due_on", "renewal_on"))
+        for fields, name in dated:
+            raw = fields.get(name, "")
             if fields.get("status") != "open" or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
                 continue
             try:
