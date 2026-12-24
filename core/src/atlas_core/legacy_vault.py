@@ -2,6 +2,13 @@
 
 This is not a restore of permissions, keys into a live Keychain, or app credentials.
 Every legacy table, including unmapped history, stays in the opaque catalogue.
+
+The second part reuses the owner's existing photo index from the earlier Aperture app (PRD-P10). The selected catalogue is read from a
+private scratch copy; neither it nor any photo is written, moved or opened (no media file is read at all). The searchable details go into a
+separate encrypted catalogue, built aside and put in place in one step only after its counts agree with the old one; removing that new
+catalogue undoes the import. An index this reader does not understand is refused with the reason in plain words. Not carried over (the old
+catalogue keeps them): face vectors and boxes, picture embeddings, previews, quality flags, trips, moves, full file metadata, object boxes,
+estimated locations and the stored picture analyses.
 """
 
 from __future__ import annotations
@@ -18,6 +25,8 @@ import tempfile
 import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -25,6 +34,7 @@ from typing import Any, BinaryIO
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+from kit.db import EncryptionError, connect
 
 from .backup import MIN_PASSPHRASE, SCRYPT_N, SCRYPT_P, SCRYPT_R, SCRYPT_SALT_BYTES
 from .finance_calc import MONEY_DOMAIN
@@ -40,6 +50,7 @@ from .migration import (
     _recovery_review_digest,
     _scratch_copy,
     _stable_stat,
+    _tables,
     _validate_recovery_selection,
     _verify_original_export,
     check_legacy_batch,
@@ -1174,3 +1185,249 @@ def export_vault_media_labels(
             _publish_recovery(staged, target, parent)
             os.fsync(parent)
         return len(labels)
+
+
+# ---------- reusing the earlier app's photo index (PRD-P10) ----------
+
+NEWEST_VERSION = 15  # the last schema version the old app released
+_FORMAT = "atlas-legacy-photos-1"
+SEARCH_LIMIT = 500
+
+_ITEM_COLUMNS = ("id", "path", "rel_path", "kind", "size", "mtime", "missing")
+_OPTIONAL_ITEM_COLUMNS = ("taken_at", "camera", "lens", "place", "gps_lat", "gps_lon", "sha256")
+# table: (the schema version that created it, the columns read)
+_TABLES = {
+    "items": (1, _ITEM_COLUMNS),
+    "people": (1, ("id", "name", "hidden")),
+    "faces": (1, ("item_id", "person_id")),
+    "captions": (5, ("item_id", "caption")),
+    "photo_labels": (8, ("item_id", "label")),
+    "photo_text": (8, ("item_id", "text")),
+}
+# what becomes a note about a photo: kind, the table it needs, and (item id, text) rows from the old catalogue
+_NOTES = {
+    "label": ("photo_labels", "SELECT item_id, label FROM photo_labels"),
+    "text": ("photo_text", "SELECT item_id, text FROM photo_text"),
+    "caption": ("captions", "SELECT item_id, caption FROM captions"),
+    "search_text": ("fts_content", "SELECT id, c0 FROM fts_content"),  # the old full-text table's own rows (recognised text and captions)
+    "person": (
+        "people",
+        "SELECT DISTINCT f.item_id, p.name FROM faces f JOIN people p ON p.id = f.person_id WHERE p.hidden = 0 AND p.name IS NOT NULL AND p.name <> ''",
+    ),
+}
+_REASONS = {
+    "missing_source": "The selected file could not be read. Is the drive connected?",
+    "source_has_pending_journal": "The old index has unfinished changes in a side file (-wal or -journal). Close the old app so it can finish, then try again.",
+    "original_changed": "The old index changed while it was being read. Close the old app, then try again.",
+    "not_a_database": "The selected file is not a readable, unencrypted SQLite database.",
+}
+_UNCHANGED = " The old index and the photos were not changed."
+
+_SCHEMA = (
+    "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    "CREATE TABLE items (id INTEGER PRIMARY KEY, path TEXT NOT NULL, rel_path TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER, mtime REAL,"
+    " missing INTEGER NOT NULL, taken_at TEXT, camera TEXT, lens TEXT, place TEXT, gps_lat REAL, gps_lon REAL, sha256 TEXT, haystack TEXT NOT NULL)",
+    "CREATE TABLE notes (item_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)",
+    "CREATE INDEX notes_item ON notes(item_id)",
+)
+
+
+class LegacyPhotoIndexError(Exception):
+    """`code` names the refusal; `reason` says it in plain words."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(code)
+        self.code = code
+        self.reason = reason + _UNCHANGED
+
+
+@dataclass(frozen=True)
+class Inspection:
+    location: Path
+    compatible: bool
+    reason: str  # empty when compatible
+    version: int | None = None
+    counts: dict[str, int] = dataclass_field(default_factory=dict)  # rows in each table that is read
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    source_sha256: str
+    version: int
+    photos: int
+    missing: int  # photos the old app had already marked as gone
+    imported: dict[str, int]  # notes carried, per kind
+    skipped: dict[str, int]  # rows left behind per kind: no such photo, or no readable text
+
+
+def _refused(code: str) -> LegacyPhotoIndexError:
+    return LegacyPhotoIndexError(code, _REASONS.get(code, "The old index could not be read."))
+
+
+def _columns(db: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in db.execute("SELECT * FROM pragma_table_info(?)", (table,))}
+
+
+def _check(db: sqlite3.Connection) -> tuple[int, dict[str, int]]:
+    """The schema version and row counts of a catalogue this reader understands; a refusal says what is wrong otherwise."""
+    tables = _tables(db)  # ordinary tables only (never a view), read with query_only on and the schema untrusted
+    version = int(db.execute("PRAGMA user_version").fetchone()[0])
+    if "items" not in tables or version < 1:
+        raise LegacyPhotoIndexError("not_a_photo_index", "This database is not an Aperture photo index.")
+    if version > NEWEST_VERSION:
+        raise LegacyPhotoIndexError("newer_version", f"This index uses schema version {version}; Atlas reads versions 1 to {NEWEST_VERSION}.")
+    for table, (since, wanted) in _TABLES.items():
+        if version < since:
+            continue
+        if table not in tables or not set(wanted) <= _columns(db, table):
+            raise LegacyPhotoIndexError("damaged_schema", f"This index says it is version {version} but its {table} table is missing or incomplete.")
+    if "fts_content" in tables and not {"id", "c0"} <= _columns(db, "fts_content"):
+        raise LegacyPhotoIndexError("damaged_schema", "The full-text table of this index has an unknown layout.")
+    return version, {name: count for name, count in tables.items() if name in _TABLES or name == "fts_content"}
+
+
+@contextmanager
+def _catalogue(source: Path) -> Iterator[tuple[sqlite3.Connection, str]]:
+    """A scratch copy of the selected catalogue; on leaving, the original must still be byte for byte what was copied."""
+    try:
+        with _scratch_copy(source, None) as frozen:
+            yield frozen.conn, frozen.hash
+        _verify_original_export(source, frozen.hash)
+    except MigrationError as error:
+        raise _refused(str(error)) from None
+    except sqlite3.DatabaseError:
+        raise _refused("not_a_database") from None
+
+
+def inspect_legacy_photo_index(source: Path) -> Inspection:
+    """Version, location and compatibility of the one catalogue the owner selected. Writes nothing."""
+    try:
+        with _catalogue(source) as (db, _):
+            version, counts = _check(db)
+    except LegacyPhotoIndexError as error:
+        return Inspection(source, False, error.reason)
+    return Inspection(source, True, "", version, counts)
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _copy(old: sqlite3.Connection, new: sqlite3.Connection) -> tuple[dict[str, int], dict[str, int]]:
+    """Copy every photo row and note; returns the notes carried and left behind, per kind."""
+    present = _columns(old, "items")
+    wanted = _ITEM_COLUMNS + _OPTIONAL_ITEM_COLUMNS
+    select = ", ".join(name if name in present else f"NULL AS {name}" for name in wanted)
+    haystacks: dict[int, list[str]] = {}
+    for row in old.execute(f"SELECT {select} FROM items"):  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+        item = dict(zip(wanted, row, strict=True))
+        for name in ("path", "rel_path", "kind"):
+            item[name] = _text(item[name])
+        haystacks[item["id"]] = [item["rel_path"], *(_text(item[name]) for name in ("camera", "lens", "place", "taken_at"))]
+        new.execute(f"INSERT INTO items VALUES ({', '.join('?' * (len(wanted) + 1))})", (*(item[name] for name in wanted), ""))  # nosec B608 - only "?" marks are formatted in
+    imported: dict[str, int] = {}
+    skipped: dict[str, int] = {}
+    tables = _tables(old)
+    for kind, (table, query) in _NOTES.items():
+        imported[kind] = skipped[kind] = 0
+        if table not in tables:
+            continue
+        for item_id, value in old.execute(query):
+            text = _text(value).strip()
+            if item_id in haystacks and text:
+                haystacks[item_id].append(text)
+                new.execute("INSERT INTO notes VALUES (?, ?, ?)", (item_id, kind, text))
+                imported[kind] += 1
+            else:
+                skipped[kind] += 1
+    new.executemany("UPDATE items SET haystack=? WHERE id=?", [("\n".join(parts).lower(), item_id) for item_id, parts in haystacks.items()])
+    return imported, skipped
+
+
+def _reconcile(old: sqlite3.Connection, new: sqlite3.Connection, imported: dict[str, int], skipped: dict[str, int]) -> tuple[int, int]:
+    """Count both sides independently: every old row is in the new catalogue or counted as left behind. Returns (photos, missing)."""
+    count = "SELECT count(*), coalesce(sum(missing <> 0), 0) FROM items"
+    before, after = tuple(old.execute(count).fetchone()), tuple(new.execute(count).fetchone())
+    agreed = before == after
+    tables = _tables(old)
+    for kind, (table, query) in _NOTES.items():
+        rows = old.execute(f"SELECT count(*) FROM ({query})").fetchone()[0] if table in tables else 0  # nosec B608 - fixed queries above
+        stored = new.execute("SELECT count(*) FROM notes WHERE kind=?", (kind,)).fetchone()[0]
+        agreed = agreed and stored == imported[kind] and stored + skipped[kind] == rows
+    if not agreed:
+        raise LegacyPhotoIndexError("counts_differ", "The imported counts did not match the old index, so nothing was kept.")
+    return int(after[0]), int(after[1])
+
+
+@contextmanager
+def _imported(destination: Path, key: str) -> Iterator[sqlite3.Connection]:
+    """An imported catalogue, opened only if it is one this module made with this key."""
+    if not key or destination.is_symlink() or not destination.is_file():
+        raise LegacyPhotoIndexError("no_imported_index", "There is no imported photo index at that place.")
+    db = None
+    try:
+        db = connect(destination, key)
+        row = db.execute("SELECT value FROM meta WHERE key='format'").fetchone()
+    except Exception:  # noqa: BLE001  (a wrong key, a plain database or any other file: the same refusal, without its error text)
+        row = None
+    try:
+        if db is None or row is None or row[0] != _FORMAT:
+            raise LegacyPhotoIndexError("not_an_imported_index", "That file is not a photo index Atlas imported with this key.")
+        yield db
+    finally:
+        if db is not None:
+            db.close()
+
+
+def import_legacy_photo_index(source: Path, destination: Path, key: str) -> ImportReport:
+    """Import the selected catalogue into an encrypted catalogue at `destination`. A failure leaves an earlier import as it was."""
+    if not key:
+        raise LegacyPhotoIndexError("key_required", "The imported index is stored encrypted and needs its key.")
+    if destination.is_symlink() or destination.resolve().is_relative_to(source.resolve().parent):
+        raise LegacyPhotoIndexError("unsafe_destination", "The imported index must be kept apart from the old index's own folder.")
+    if destination.exists():
+        with _imported(destination, key):
+            pass  # only an earlier import may be replaced
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".atlas-import-", dir=destination.parent) as aside:
+        staged = Path(aside) / "index.db"
+        with _catalogue(source) as (old, digest):
+            version, _ = _check(old)
+            try:
+                new = connect(staged, key)
+            except EncryptionError:
+                raise LegacyPhotoIndexError("encryption_unavailable", "Encrypted storage is not available, so nothing was imported.") from None
+            try:
+                for statement in _SCHEMA:
+                    new.execute(statement)
+                imported, skipped = _copy(old, new)
+                photos, missing = _reconcile(old, new, imported, skipped)
+                new.executemany("INSERT INTO meta VALUES (?, ?)", [("format", _FORMAT), ("source_sha256", digest), ("source_version", str(version))])
+                new.commit()
+            finally:
+                new.close()
+        os.replace(staged, destination)  # reached only after the original was checked unchanged
+    return ImportReport(digest, version, photos, missing, imported, skipped)
+
+
+def search_imported_photos(destination: Path, key: str, query: str, *, limit: int = SEARCH_LIMIT) -> dict[str, Any]:
+    """Photos whose recorded details contain every word (case-insensitive substrings). `total` counts every match, also past `limit`."""
+    words = query.lower().split()
+    with _imported(destination, key) as db:
+        if not words:
+            return {"total": 0, "hits": []}
+        where = " AND ".join("instr(haystack, ?) > 0" for _ in words)
+        total = db.execute(f"SELECT count(*) FROM items WHERE {where}", words).fetchone()[0]  # nosec B608 - fixed clauses; values are bound
+        rows = db.execute(
+            f"SELECT rel_path, kind, taken_at, place, missing FROM items WHERE {where} ORDER BY taken_at DESC, id DESC LIMIT ?",  # nosec B608 - fixed clauses; values are bound
+            [*words, max(0, min(limit, SEARCH_LIMIT))],
+        ).fetchall()
+    hits = [{"rel_path": r[0], "kind": r[1], "taken_at": r[2], "place": r[3], "missing": bool(r[4])} for r in rows]
+    return {"total": int(total), "hits": hits}
+
+
+def remove_imported_photo_index(destination: Path, key: str) -> None:
+    """Undo an import: delete the new catalogue, and only a file that is one."""
+    with _imported(destination, key):
+        pass
+    destination.unlink()
