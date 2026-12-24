@@ -1203,3 +1203,6 @@ The row says exported files are shown when the Core is not running; R8-HLT-01 an
 
 ## Owner: Health and Finance are unavailable without the Core (24 Dec 2026; SCR-01, SCR-05, SCR-06)
 The owner confirmed it in the working session the same day. Health and Finance show as unavailable until the local Core reconnects, with no saved offline figures; typed Travel comparisons stay available. This replaces the 21 December wording about exported files and closes the choice recorded just above.
+
+## SCR-06 reconnect proof (24 Dec 2026)
+- SCR-06 returns to Built: the same Core coming back restores live figures on reload. The consent page now separates files, mail and photos (indexed only when asked) from finance and health records (indexed once turned on).
