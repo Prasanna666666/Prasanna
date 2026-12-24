@@ -1231,3 +1231,11 @@ The running website never connects the mail source that the attachment, draft an
 ## 24 Dec 2026 — UC-037 Partly built; sign-offs on demoted rows removed
 
 UC-037 has only a module, so it is Partly built. Sign-offs for rows moved from Built to Partly built were removed from CLOSURE_SIGNOFFS.json because they cannot count (recommended option); the reviewer's receipts remain on PR #8. Removed: MAIL-05.
+
+## 24 Dec 2026 — Website disconnect and revoke controls
+
+The website can now disconnect a connected app and revoke a device through the existing signed owner routes (recommended option: UC-027 requires owner revocation).
+
+## 24 Dec 2026 — Photo catalogue import held
+
+The import from commit 533ba7ad is removed (recommended option: the guard on database opens is not widened without review). The benchmark stays.
