@@ -213,13 +213,33 @@ def test_an_ask_with_nothing_indexed_looks_up_mail_and_documents_and_indexes_not
     web = three(tmp_path, paths)
     (web.site.docs / "boiler.txt").write_text("The deposit for the boiler was EUR 40.\n", encoding="utf-8")
     try:
-        page = web.call("/chat", {"q": "What was the boiler deposit?"})
+        page = web.call("/chat", {"q": "What was the boiler deposit?", "also_gmail": "1"})
         assert question_words("What was the boiler deposit?") == ["boiler", "deposit"]
         assert "Sent to Gmail: boiler OR deposit" in page and ids(page) == ["idC3", "idB2", "idA1"][1:]
         assert "Pay the boiler deposit of EUR 40 today." in page and "The boiler service is booked." in page
         assert "<strong>boiler.txt</strong><small> line 1</small>" in page and "The deposit for the boiler was EUR 40." in page
         assert len([p for p in paths if "/messages?" in p]) == 1 and len(paths) == 4  # one search and only the returned messages
         assert sorted(p.name for p in web.site.docs.iterdir()) == ["boiler.txt"]
+    finally:
+        web.close()
+
+
+def test_an_unticked_ask_sends_nothing_to_gmail(tmp_path):
+    paths: list[str] = []
+    web = three(tmp_path, paths)
+    try:
+        home = web.call("/home")
+        box = re.search(r"<input[^>]*name='also_gmail'[^>]*>", home)
+        assert box and "checked" not in box[0] and "Also look in my Gmail" in home and "words of your question are sent to Gmail" in home
+        connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=30)
+        headers = {"Cookie": f"{atlas_web.COOKIE}={web.site.token}", "Content-Type": "application/x-www-form-urlencoded"}
+        connection.request("POST", "/chat", urlencode({"q": "What was the boiler deposit?"}), headers)
+        reply = connection.getresponse()
+        reply.read()
+        connection.close()
+        assert reply.status == 303 and paths == []  # the ordinary Ask, with no call to Gmail
+        web.site.mail_connect.disconnect("owner", "gmail")
+        assert "also_gmail" not in web.call("/home")
     finally:
         web.close()
 
@@ -238,7 +258,7 @@ def test_a_slow_provider_lookup_does_not_hold_up_another_local_ask(tmp_path):
     docs.mkdir()
     (docs / "lease.txt").write_text("The synthetic rent is EUR 425.\n", encoding="utf-8")
     web = Home(docs, ProviderMailConnect(sessions))
-    waiting = threading.Thread(target=lambda: answers.append(web.call("/chat", {"q": "boiler deposit"})), daemon=True)
+    waiting = threading.Thread(target=lambda: answers.append(web.call("/chat", {"q": "boiler deposit", "also_gmail": "1"})), daemon=True)
     try:
         waiting.start()
         assert entered.wait(10)

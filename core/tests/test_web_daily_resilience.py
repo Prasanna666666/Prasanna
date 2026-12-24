@@ -60,11 +60,11 @@ def _start(world, *, manual: bool):
     return core
 
 
-def _ask(web: Website, question: str = QUESTION) -> str:
+def _ask(web: Website, question: str = QUESTION, **extra: str) -> str:
     """The Home form as the browser posts it; returns the task id from the redirect."""
     connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=30)
     headers = {"Cookie": f"{atlas_web.COOKIE}={web.site.token}", "Content-Type": "application/x-www-form-urlencoded"}
-    connection.request("POST", "/chat", urlencode({"q": question}), headers)
+    connection.request("POST", "/chat", urlencode({"q": question, **extra}), headers)
     reply = connection.getresponse()
     reply.read()
     location = reply.getheader("Location") or ""
@@ -460,13 +460,16 @@ def test_an_ask_with_a_core_looks_up_only_while_no_file_or_mail_is_indexed(tmp_p
         world.enable(core, "documents", index=False)
         link = atlas_core_link.CoreLink(world.client())
         web = Website(world.docs, link)
-        page = web.call("POST", "/chat", {"q": QUESTION})
+        assert _ask(web) and looked == []  # not ticked: the ordinary task, and no word goes to the provider
+        for task_id in core.tasks.ids_in(("queued",)):
+            link.post(f"/v1/tasks/{task_id}/cancel", {})
+        page = web.call("POST", "/chat", {"q": QUESTION, "also_gmail": "1"})
         assert "No file or mail is indexed" in page and "looked up" in page and f"{CITED}." in page
         assert looked == [["synthetic", "boiler", "service", "cost"]]
         assert core.indexes["documents"].coverage()["total"] == 0 and not core.tasks.ids_in(("queued", "running", "completed", "failed"))
 
         _indexed(core, "documents")
-        assert _ask(web)  # indexed: the ordinary task, and nothing is looked up
+        assert _ask(web, also_gmail="1")  # indexed: the ordinary task, and nothing is looked up
         assert len(looked) == 1
     finally:
         if web:

@@ -163,7 +163,9 @@ def home_controls(connect: object, values: dict[str, str]) -> str:
         f"<p>{field('mail_since', 'Mail from', 'date')}{field('mail_until', 'Mail to', 'date')}"
         f"<label><input form='home-ask' type='checkbox' name='mail_attachments' value='1'{checked}> has attachments</label></p>"
         "<p><button type='submit' form='home-ask' name='mail_search' value='1'>Search Gmail</button></p></details>"
-        "<p><small>While no file or mail is indexed, Ask also sends the main words of your question to your connected Gmail.</small></p>"
+        "<p><label><input form='home-ask' type='checkbox' name='also_gmail' value='1'> Also look in my Gmail</label><br>"
+        "<small>When ticked, the main words of your question are sent to Gmail if no file or mail is indexed. "
+        "When not ticked, Ask sends nothing to Gmail.</small></p>"
     )
 
 

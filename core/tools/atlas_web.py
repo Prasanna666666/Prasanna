@@ -510,7 +510,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 block = chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
-        if question.strip() and mail_gmail_web.connected(self.site.mail_connect):
+        # the question's words go to the provider only with the owner's tick on this Ask
+        if form.get("also_gmail") and question.strip() and mail_gmail_web.connected(self.site.mail_connect):
             indexed = self._indexed_counts()
             if indexed is not None and not indexed[0]:
                 return self._on_demand_ask(question, records=indexed[1] > 0)
