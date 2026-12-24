@@ -4,13 +4,17 @@
 
 from __future__ import annotations
 
+import os
 import re
 from html import escape
+from pathlib import Path
 from typing import Any
 
 from atlas_chat_web import compare_controls, filter_controls
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
+
+from atlas_core.documents import source_id_for
 
 
 def _e(value: object) -> str:
@@ -112,6 +116,8 @@ def home_page(
     if getattr(site, "core_link", None) is not None:
         files = getattr(site, "files", None)
         tools = filter_controls(filters or {}) + compare_controls(files() if files is not None and site.docs is not None else [])
+    elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
+        tools = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
     page = (
         "<div class='home'><section class='hero'>"
         "<p class='eyebrow rise'><i></i>On this computer</p>"
@@ -121,7 +127,9 @@ def home_page(
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
         f"{tools}"
-        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/letters'>Read a letter</a></div>"
+        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/letters'>Read a letter</a>"
+        "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
+        "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a></div>"
         "</section></div>"
     )
     html = (
@@ -264,3 +272,249 @@ def actions_page(connected: bool, receipts: dict[str, Any] | None, notice: str =
         f"<body>{open_shell('actions')}<h1>Actions</h1>{body}{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
+
+
+# ---- UC-005, UC-031, UC-032: "what changed", past questions and "what can Atlas do?" -------------------------------------------------------
+CHANGES_PAGE_PATH, SEEN_PATH = "/v1/changes/page", "/v1/changes/seen"
+CONVERSATIONS_SEARCH, CONVERSATIONS_CHANGE = "/v1/conversations/search", "/v1/conversations/change"
+CAPABILITIES_PATH = "/v1/capabilities"
+POST_PATHS = frozenset({"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/confirm"})
+VIEWS = ("active", "archived", "all")
+MARKS = {"pin": "Pinned.", "unpin": "Unpinned.", "archive": "Archived.", "unarchive": "Restored from the archive."}
+RETENTION = {"kept_until_deleted": "Past questions are kept until you delete them."}
+ANSWER_WORDS = {"ready": "answer saved", "withheld": "answer withheld: a source is no longer allowed", "none": "no answer", "pending": "still running"}
+_TASK = re.compile(r"[A-Za-z0-9_-]{8,64}")
+_CHANGE_CURSOR = re.compile(r"[0-9]{1,10}\.[0-9a-f]{64}")
+
+
+def _page(title: str, body: str) -> bytes:
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{_e(title)}</title><style>" + _CSS + "</style></head>"
+        f"<body>{open_shell('home')}<h1>{_e(title)}</h1><p><a href='/home'>Back to home</a></p>{body}{close_shell()}</body></html>"
+    )
+    return html.encode("utf-8")
+
+
+def _not_connected(title: str) -> bytes:
+    return _page(title, empty_state("The Core is not connected", "Start Atlas with the Core connection to use this.", "/home", "Back to home"))
+
+
+def _status(notice: str) -> str:
+    return f"<p role='status'>{_e(notice)}</p>" if notice else ""
+
+
+def _hidden(**fields: object) -> str:
+    return "".join(f"<input type='hidden' name='{name}' value='{_e(value)}'>" for name, value in fields.items())
+
+
+def _file_names(folder: Path | None) -> dict[str, str]:
+    """The Core's document ids for the files in the folder now, so a change can be shown by name. Names only; no file is opened."""
+    names: dict[str, str] = {}
+    if folder is None:
+        return names
+    for root, dirs, files in os.walk(folder, followlinks=False):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            relative = (Path(root) / name).relative_to(folder).as_posix()
+            names[source_id_for(relative)] = relative
+    return names
+
+
+def _change_rows(summary: dict[str, Any], folder: Path | None) -> str:
+    since = summary.get("since", "")
+    records = "".join(
+        f"<li><strong>{_e(r.get('change'))}</strong>: {_e(r.get('title'))} <small>({_e(r.get('domain'))} record, {_e(r.get('at'))})</small></li>"
+        for r in summary.get("records") or []
+    )
+    sources = [s for s in summary.get("sources") or [] if isinstance(s, dict)]
+    names = _file_names(folder) if any(s.get("source_type") == "documents" for s in sources) else {}
+    rows = []
+    for item in sources:
+        ident = str(item.get("source_id"))
+        name = names.get(ident) if item.get("source_type") == "documents" else None
+        when = f"file time {item['dated']}" if item.get("dated") else f"some time between {since} and {summary.get('as_of')}"
+        rows.append(
+            f"<li><strong>{_e(item.get('change'))}</strong>: {_e(name or 'item ' + ident)} "
+            f"<small>(source: {_e(item.get('source_type'))}; {_e(when)})</small></li>"
+        )
+    listed = records + "".join(rows)
+    return f"<ul>{listed}</ul>" if listed else ""
+
+
+def _changes_body(link: Any, folder: Path | None, cursor: str, notice: str) -> str:
+    if cursor and not _CHANGE_CURSOR.fullmatch(cursor):
+        cursor = ""
+    reply = link.post(CHANGES_PAGE_PATH, {"cursor": cursor or None})
+    if reply is None or not isinstance(reply.get("summary"), dict):
+        return _status(notice) + "<p role='alert'>The Core did not return the changes. The list may have changed: <a href='/changes'>read it again</a>.</p>"
+    summary = reply["summary"]
+    state = summary.get("state")
+    counts = summary.get("counts") or {}
+    if state == "no_baseline":
+        lead = "<p>You have not marked anything as seen yet, so there is nothing to compare with. Mark this as seen to start.</p>"
+    else:
+        lead = (
+            f"<p>Since you last marked as seen ({_e(summary.get('since'))}): {_e(counts.get('added', 0))} added, "
+            f"{_e(counts.get('edited', 0))} edited, {_e(counts.get('removed', 0))} removed. Read at {_e(summary.get('as_of'))}.</p>"
+        )
+        if state == "no_changes":
+            lead += "<p role='status'>No changes.</p>"
+    unchecked = ", ".join(_e(name) for name in summary.get("not_checked") or [])
+    if unchecked:
+        lead += f"<p>Not checked (not allowed, or not fully indexed): {unchecked}.</p>"
+    lead += "<p><small>Files are compared as the index last took them in. After changing files, press Index now on the home page.</small></p>"
+    if reply.get("next_page"):
+        action = f"<p><a href='/changes?cursor={_e(reply['next_page'])}'>Next page</a> (mark as seen is on the last page)</p>"
+    else:
+        fields = _hidden(through_seq=summary.get("through_seq"), sources_digest=summary.get("sources_digest"), seen_receipt=reply.get("seen_receipt") or "")
+        action = f"<form method='post' action='/changes/seen'>{fields}<button type='submit'>Mark as seen</button></form>"
+    return _status(notice) + lead + _change_rows(summary, folder) + action
+
+
+def changes_page(link: Any, folder: Path | None, cursor: str = "", notice: str = "") -> bytes:
+    """UC-005: what was added, edited or removed since the owner last marked it seen, one Core page at a time."""
+    if link is None:
+        return _not_connected("What changed?")
+    return _page("What changed?", _changes_body(link, folder, cursor, notice))
+
+
+def _mark_seen(link: Any, form: dict[str, str], folder: Path | None) -> bytes:
+    position, receipt = form.get("through_seq", ""), form.get("seen_receipt", "")
+    reply = None
+    if position.isascii() and position.isdigit():
+        body = {"through_seq": int(position), "sources_digest": form.get("sources_digest", ""), "seen_receipt": receipt}
+        reply = link.post(SEEN_PATH, body)
+    notice = "Marked as seen." if reply is not None else "Not marked: something changed since this list was read, or the Core refused. Read it again."
+    return changes_page(link, folder, "", notice)
+
+
+def _listing(link: Any, query: str, view: str) -> dict[str, Any] | None:
+    return link.post(CONVERSATIONS_SEARCH, {"query": query, "view": view})
+
+
+def _change_form(task_id: str, change: str, label: str, view: str) -> str:
+    return f"<form method='post' action='/history/change'>{_hidden(task_id=task_id, change=change, view=view)}<button type='submit'>{label}</button></form>"
+
+
+def _conversation(item: dict[str, Any], view: str, query: str) -> str:
+    task_id = str(item.get("task_id"))
+    marks = " · ".join(word for word, on in (("Pinned", item.get("pinned")), ("Archived", item.get("archived"))) if on)
+    pin = _change_form(task_id, "unpin", "Unpin", view) if item.get("pinned") else _change_form(task_id, "pin", "Pin", view)
+    archive = _change_form(task_id, "unarchive", "Unarchive", view) if item.get("archived") else _change_form(task_id, "archive", "Archive", view)
+    delete = f"<form method='post' action='/history/delete'>{_hidden(task_id=task_id, query=query, view=view)}<button type='submit'>Delete…</button></form>"
+    return (
+        f"<li><a href='/home?task={_e(task_id)}'>{_e(item.get('question'))}</a> <small>{_e(item.get('created_at'))} · {_e(item.get('state'))} · "
+        f"{_e(ANSWER_WORDS.get(str(item.get('answer')), 'unknown'))}{' · ' + _e(marks) if marks else ''}</small>{pin}{archive}{delete}</li>"
+    )
+
+
+def history_page(link: Any, query: str = "", view: str = "active", notice: str = "") -> bytes:
+    """UC-031: the Core's own history of past questions; nothing is kept or made up by the website."""
+    if link is None:
+        return _not_connected("Past questions")
+    view = view if view in VIEWS else "active"
+    options = "".join(
+        f"<option value='{v}'{' selected' if v == view else ''}>{label}</option>" for v, label in zip(VIEWS, ("Not archived", "Archived", "All"), strict=True)
+    )
+    search_form = (
+        "<form method='post' action='/history/search'>"
+        f"<label>Words in the question <input name='query' maxlength='200' value='{_e(query)}'></label> "
+        f"<label>Show <select name='view'>{options}</select></label> <button type='submit'>Search</button></form>"
+    )
+    reply = _listing(link, query[:200], view)
+    if reply is None:
+        return _page("Past questions", _status(notice) + search_form + "<p role='alert'>The Core did not return the history.</p>")
+    retention = RETENTION.get(str(reply.get("retention")), "The Core did not say how long questions are kept.")
+    rows = "".join(_conversation(item, view, query) for item in reply.get("items") or [] if isinstance(item, dict))
+    listing = f"<ul>{rows}</ul>" if rows else "<p role='status'>No past questions here.</p>"
+    more = "<p>There are more; search to narrow the list.</p>" if reply.get("more") else ""
+    return _page("Past questions", f"{_status(notice)}<p>{_e(retention)}</p>{search_form}{listing}{more}")
+
+
+def _confirm_delete(link: Any, task_id: str, query: str, view: str) -> bytes:
+    """A deletion cannot be undone, so the page first shows exactly which question would go; only the second button deletes it."""
+    reply = _listing(link, query[:200], view if view in VIEWS else "all")  # the list the owner chose it from
+    item = next((i for i in (reply or {}).get("items") or [] if i.get("task_id") == task_id), None)
+    if item is None:
+        return history_page(link, notice="That question was not found. Nothing was deleted.")
+    body = (
+        f"<p>Delete this question and its answer for good? It cannot be undone.</p><blockquote>{_e(item.get('question'))}</blockquote>"
+        f"<form method='post' action='/history/delete/confirm'>{_hidden(task_id=task_id)}<button type='submit'>Delete it</button></form>"
+        "<p><a href='/history'>Keep it</a></p>"
+    )
+    return _page("Delete a past question", body)
+
+
+def handle(path: str, form: dict[str, str], link: Any, folder: Path | None) -> bytes:
+    """One of the POST forms of the "what changed" and past-question pages."""
+    if link is None:
+        return _not_connected("Atlas")
+    if path == "/changes/seen":
+        return _mark_seen(link, form, folder)
+    return _history_post(path, form, link)
+
+
+def _history_post(path: str, form: dict[str, str], link: Any) -> bytes:
+    view, task_id = form.get("view", "active"), form.get("task_id", "")
+    if path == "/history/search":
+        return history_page(link, form.get("query", "").strip(), view)
+    if not _TASK.fullmatch(task_id):
+        return history_page(link, notice="That question was not found. Nothing was changed.")
+    if path == "/history/delete":
+        return _confirm_delete(link, task_id, form.get("query", ""), view)
+    change = "delete" if path == "/history/delete/confirm" else form.get("change", "")
+    allowed = change in MARKS or path == "/history/delete/confirm"
+    reply = link.post(CONVERSATIONS_CHANGE, {"task_id": task_id, "change": change}) if allowed else None
+    if reply is not None:
+        notice = MARKS.get(change, "Deleted.")
+    elif path == "/history/delete/confirm":
+        notice = "Not deleted: the Core refused. A question still running must be stopped first."
+    else:
+        notice = "The Core did not make that change."
+    return history_page(link, view=view, notice=notice)
+
+
+STATE_WORDS = {
+    "available": "Available",
+    "on": "On",
+    "connected": "Connected",
+    "off": "Off",
+    "not_connected": "Not connected",
+    "needs_attention": "Needs attention",
+    "not_installed": "Not installed",
+    "not_set_up": "Not set up",
+    "not_built": "Not built",
+}
+KIND_TITLES = {
+    "source": "Your sources",
+    "records": "Your records",
+    "connector": "Connections",
+    "research": "Public web search",
+    "browser": "Page reading",
+    "model": "Local models",
+    "action": "Actions",
+    "feature": "Features",
+    "future": "Not built yet",
+}
+
+
+def capabilities_page(link: Any) -> bytes:
+    """UC-032: the Core's capability registry, with each entry's actual state."""
+    title = "What can Atlas do?"
+    if link is None:
+        return _not_connected(title)
+    reply = link.fetch(CAPABILITIES_PATH)
+    if reply is None or not isinstance(reply.get("capabilities"), list):
+        return _page(title, "<p role='alert'>The Core did not return what it can do, so nothing is claimed here.</p>")
+    groups: dict[str, list[str]] = {}
+    for entry in reply["capabilities"]:
+        state = str(entry.get("state"))
+        asks = " · asks you first" if entry.get("asks_first") else ""
+        groups.setdefault(str(entry.get("kind")), []).append(
+            f"<li>{_e(str(entry.get('id')).replace('_', ' '))}: <strong>{_e(STATE_WORDS.get(state, state.replace('_', ' ')))}</strong>{asks}</li>"
+        )
+    order = [*KIND_TITLES, *(kind for kind in groups if kind not in KIND_TITLES)]
+    body = "".join(f"<h2>{_e(KIND_TITLES.get(kind, kind))}</h2><ul>{''.join(groups[kind])}</ul>" for kind in order if kind in groups)
+    lead = "<p>This is what the Core reports now. Only entries marked Available, On or Connected work.</p>"
+    return _page(title, lead + body)

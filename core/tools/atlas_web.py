@@ -156,6 +156,19 @@ class Site:
             with os.fdopen(handle_fd, "wb") as handle:
                 handle.write(data)
 
+    def folder_unchanged(self) -> bool:
+        """DOC-02 / DOC-03: the documents path still names the chosen folder, so a direct search reads that folder and no other."""
+        with self.lock:
+            if self._pinned is None:
+                if not self.docs.is_dir():
+                    return False
+                self._pin()
+            try:
+                now = os.stat(self.docs)
+            except OSError:
+                return False
+            return self._pinned is not None and (now.st_dev, now.st_ino) == self._pinned[1]
+
     def files(self) -> list[str]:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
 
@@ -446,7 +459,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
         if refusal or filters or form.get("search_only"):
-            block = f"<p role='alert'>{html.escape(refusal)}</p>" if refusal else chat_web.filtered_search(self.site.core_link, question, filters)
+            if refusal:
+                block = f"<p role='alert'>{html.escape(refusal)}</p>"
+            elif not filters:  # SRC-02 / DOC-03: documents are read from disk now, with the query language
+                block = chat_web.direct_only_search(self.site.core_link, self.site, question)
+            elif question.strip() and (reason := chat_web.query_refusal(question)):
+                block = chat_web.refused(reason)
+            elif chat_web.has_operators(question):
+                block = chat_web.refused("Operators cannot be combined with filters. Clear the filters or use plain words.")
+            else:
+                block = chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
         task_id = chat_web.start(self.site.core_link, question)
         if task_id is None:
@@ -518,6 +540,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         today = datetime.now().astimezone().date()
         return self._send(200, atlas_letter_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link, today))
+
+    def _home_record_post(self, path: str) -> None:
+        """UC-005 mark as seen; UC-031 search, pin, archive and delete past questions."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._send(200, home_web.handle(path, form, self.site.core_link, self.site.docs))
 
     def _consent_post(self) -> None:
         try:
@@ -620,6 +650,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_goal_web.page(self.site.core_link))
         if parts.path == atlas_letter_web.ROUTE:  # UC-025
             return self._send(200, atlas_letter_web.page(self.site.core_link is not None))
+        if parts.path == "/changes":  # UC-005
+            return self._send(200, home_web.changes_page(self.site.core_link, self.site.docs, query.get("cursor", [""])[0][:80]))
+        if parts.path == "/history":  # UC-031
+            return self._send(200, home_web.history_page(self.site.core_link))
+        if parts.path == "/capabilities":  # UC-032
+            return self._send(200, home_web.capabilities_page(self.site.core_link))
         if self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
@@ -670,6 +706,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._goal_post(parts.path)
         if parts.path in atlas_letter_web.POST_PATHS:
             return self._letter_post(parts.path)
+        if parts.path in home_web.POST_PATHS:
+            return self._home_record_post(parts.path)
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":

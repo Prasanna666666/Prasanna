@@ -42,6 +42,7 @@ FETCH_PATHS = frozenset(
         "/v1/memory/deletions",  # UC-028: the content-free audit of deleted facts
         "/v1/records/admin",  # UC-025: the owner's admin records, first page
         "/v1/work/projects",  # WRK-01: the signed, read-only project snapshot of the connected work service
+        "/v1/capabilities",  # UC-032: what Atlas can do now
     }
 )
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
@@ -67,6 +68,10 @@ POST_PATHS = frozenset(
         "/v1/fetch",
         DOMAIN_ASK,  # SRC-07: one reviewed document compared with Finance, under the owner's existing Finance grant
         "/v1/tasks",
+        "/v1/changes/page",  # UC-005: one page of what changed since the owner last looked
+        "/v1/changes/seen",  # UC-005: the owner marks exactly that summary as seen
+        "/v1/conversations/search",  # UC-031: the owner's past questions
+        "/v1/conversations/change",  # UC-031: pin, archive or delete one
         "/v1/occasions/date",
         "/v1/occasions/preference",
         "/v1/occasions/done",

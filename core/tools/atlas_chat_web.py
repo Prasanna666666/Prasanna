@@ -19,8 +19,11 @@ from urllib.parse import quote, quote_plus, urlencode
 import atlas_memory_web
 from atlas_consent_web import active_sources
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK
-from atlas_search import _text_units
+from atlas_query import QueryError, compile_query
+from atlas_search import MAX_QUERY_CHARS, _text_units
+from atlas_search import search as direct_search
 
+from atlas_core.documents import source_id_for
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
 
@@ -373,16 +376,120 @@ def filtered_search(link: Any, query: str, filters: Mapping[str, Any]) -> str:
         return "<p role='alert'>Nothing is shown: a source's permission changed during the search. Search again.</p>"
     results = [hit for hit in reply.get("results") or [] if isinstance(hit, dict)]
     coverage = {str(entry.get("source_type")): entry for entry in reply.get("coverage") or [] if isinstance(entry, dict)}
-    sources = [*SEARCH_SOURCES, *(source for source in coverage if source not in SEARCH_SOURCES)]
-    status = "".join(f"<li>{_search_status(source, coverage.get(source), filters)}</li>" for source in sources)
     applied = "; ".join(words for _, words in _filter_words(filters))
     matched = sum(entry.get("matched") or 0 for entry in coverage.values())
     more = f"<p>Only the first {len(results)} of {matched} matches are shown.</p>" if matched > len(results) else ""
     listing = f"<ul class='results'>{''.join(_hit(hit) for hit in results)}</ul>" if results else "<p role='status'>No matches in the searched sources.</p>"
     return (
         f"<h2>{'Filtered search' if applied else 'Search results'}</h2><p>Filters: {_e(applied or 'none')}. No answer was written by a model.</p>{listing}{more}"
-        f"<h2>Sources searched</h2><ul class='limits'>{status}<li>Finance records and Health records: not part of this search.</li></ul>"
+        f"{_sources_searched(coverage, filters)}"
     )
+
+
+# ---- SRC-02 / DOC-03: the Home "Search only" path: the query language over documents read from disk at this moment -------------------------------
+_OPERATORS = re.compile(r'["()*]|(?:^|\s)-|(?:^|\s)OR(?=\s|$)')
+DIRECT_SHOWN = 50
+QUERY_HELP = 'Words side by side must all appear; OR (capitals), ( ), -word, "exact phrase" and word* also work.'
+
+
+def query_refusal(query: str) -> str | None:
+    """Why the query cannot be searched, in words for the owner; None when it can. An unreadable query is never searched as something else."""
+    text = query.strip()
+    if not text:
+        return "Type a word to search for."
+    if len(text) > MAX_QUERY_CHARS:
+        return f"The search is longer than {MAX_QUERY_CHARS} characters. Shorten it."
+    try:
+        compile_query(text)
+    except QueryError as error:
+        return str(error)
+    return None
+
+
+def has_operators(query: str) -> bool:
+    return bool(_OPERATORS.search(query))
+
+
+def refused(reason: str) -> str:
+    return f"<p role='alert'>{_e(reason)} Nothing was searched.</p><p><small>{_e(QUERY_HELP)}</small></p>"
+
+
+def _documents_allowed(link: Any) -> bool:
+    """With a Core, documents are read only while its documents consent is current. Without one, the folder chosen at start is the owner's choice."""
+    if link is None:
+        return True
+    fetch = getattr(link, "fetch", None)
+    return fetch is not None and "documents" in active_sources(fetch(CONSENT_PATH))
+
+
+def _direct_documents(link: Any, site: Any, query: str) -> tuple[str, set[str]]:
+    """The documents folder read now (no index, no copy kept). Returns the HTML and the Core source ids of the files shown."""
+    heading = "<h3>Documents, read from your folder just now</h3>"
+    none: set[str] = set()
+    off = f"{heading}<p role='status'>Documents: not read, you have not allowed this source.</p>", none
+    if not _documents_allowed(link):
+        return off
+    if not site.folder_unchanged():
+        return f"{heading}<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>", none
+    result = direct_search(site.docs, query)
+    if not _documents_allowed(link):  # the last check, after the last read: a source withdrawn meanwhile shows nothing
+        return off
+    rows = "".join(
+        f"<li><span class='pill'>Documents</span> <strong>{_e(hit.file)}</strong><small> {_e(hit.where)} {hit.line}</small>"
+        f"<p style='white-space: pre-wrap'>{_e(hit.excerpt[:EXCERPT_LIMIT])}</p>"
+        f"{'<small>' + _e(EXCERPT_CUT) + '</small>' if len(hit.excerpt) > EXCERPT_LIMIT else ''}</li>"
+        for hit in result.hits[:DIRECT_SHOWN]
+    )
+    more = f"<p>Only the first {DIRECT_SHOWN} of {len(result.hits)} matching lines are shown.</p>" if len(result.hits) > DIRECT_SHOWN else ""
+    listing = f"<ul class='results'>{rows}</ul>{more}" if rows else "<p role='status'>No matching line in the files read.</p>"
+    notice = f"<p role='alert'>{_e(result.notice)}</p>" if result.notice else ""
+    note = (
+        f"<p><small>{result.read} file(s) read in full (.txt, .md, .pdf, .docx). Each line or paragraph is matched on its own. "
+        "Nothing read here is saved.</small></p>"
+    )
+    return heading + notice + listing + note, {source_id_for(hit.file) for hit in result.hits}
+
+
+def direct_only_search(link: Any, site: Any, query: str) -> str:
+    """Home "Search only" without filters. Documents are read from disk, so an edit is seen by the next search with no scan. With a Core, plain
+    words also search its saved index (mail, photos, other formats); operators apply to the documents read here only."""
+    reason = query_refusal(query)
+    if reason:
+        return refused(reason)
+    text = query.strip()
+    documents, shown = _direct_documents(link, site, text)
+    head = "<h2>Search results</h2><p>Filters: none. No answer was written by a model.</p>"
+    head += f"<p><small>{_e(QUERY_HELP)}</small></p>{documents}"
+    if link is None:
+        return head + "<p><small>The Core is not connected: only the documents folder was searched.</small></p>"
+    if has_operators(text):
+        return head + (
+            "<p><small>Mail, photos, other document formats and Finance and Health records were not searched: "
+            "operators work only on the documents read above.</small></p>"
+        )
+    return head + _indexed_results(link, text, shown)
+
+
+def _indexed_results(link: Any, query: str, shown: set[str]) -> str:
+    reply = link.post(FETCH, {"query": query, "filters": {}})
+    if reply is None:
+        return "<p role='alert'>The Core did not run the search of the other sources.</p>"
+    if reply.get("state") != "ok":
+        return "<p role='alert'>Other sources are not shown: a source's permission changed during the search. Search again.</p>"
+    test = compile_query(query)
+    found = [hit for hit in reply.get("results") or [] if isinstance(hit, dict)]
+    results = [hit for hit in found if hit.get("source_id") not in shown and ("text" not in hit or test(str(hit["text"])))]
+    coverage = {str(entry.get("source_type")): entry for entry in reply.get("coverage") or [] if isinstance(entry, dict)}
+    matched = sum(entry.get("matched") or 0 for entry in coverage.values())
+    more = f"<p>Only the first {len(found)} of {matched} saved-index matches were looked at.</p>" if matched > len(found) else ""
+    listing = f"<h3>From the saved index</h3><ul class='results'>{''.join(_hit(hit) for hit in results)}</ul>" if results else ""
+    return listing + more + _sources_searched(coverage, {})
+
+
+def _sources_searched(coverage: Mapping[str, Any], filters: Mapping[str, Any]) -> str:
+    sources = [*SEARCH_SOURCES, *(source for source in coverage if source not in SEARCH_SOURCES)]
+    status = "".join(f"<li>{_search_status(source, coverage.get(source), filters)}</li>" for source in sources)
+    return f"<h2>Sources searched</h2><ul class='limits'>{status}<li>Finance records and Health records: not part of this search.</li></ul>"
 
 
 def filter_controls(values: Mapping[str, str]) -> str:
