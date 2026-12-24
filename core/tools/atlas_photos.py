@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import html
+import json
+import os
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 import atlas_cache_box as cache_box  # SEC-06: sealed cache
 from atlas_query import matches, parse
@@ -318,3 +323,263 @@ def events(photos: list[Photo]) -> dict[str, list[Photo]]:
     for photo in photos:
         grouped.setdefault(f"{photo.taken[:10]} · {photo.place or 'no place'}", []).append(photo)
     return dict(sorted(grouped.items(), reverse=True))
+
+
+# ---- The photo workspace: virtual albums, rename, exact-duplicate compare and a reversible trash. Nothing here ever deletes a photo. ----
+ALBUMS_FILE = "albums.json"  # in CACHE_DIR: album name -> photo digests; an album never moves or copies a file
+TRASH_DIR = ".atlas-trash"  # inside the chosen photos folder; hidden, so no search lists it; there is no purge
+MANIFEST = "manifest.json"
+MAX_NAME = 40
+MAX_SHOWN = 500
+KEPT_REVIEWS = 8
+
+
+class WorkspaceError(ValueError):
+    """A plain sentence for the owner; nothing was changed."""
+
+
+def _read_map(path: Path) -> dict:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise WorkspaceError("Atlas's own photo data folder is a link, so nothing was read or written.")
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:  # never overwrite a record that cannot be read: it may be the only way to restore
+        raise WorkspaceError("Atlas's saved photo data could not be read. Nothing was changed.") from error
+    return data if isinstance(data, dict) else {}
+
+
+def _write_map(path: Path, data: dict) -> None:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise WorkspaceError("Atlas's own photo data folder is a link, so nothing was read or written.")
+    path.parent.mkdir(exist_ok=True)
+    temporary = path.with_name(path.name + ".new")
+    temporary.write_text(json.dumps(data, indent=1), "utf-8")
+    os.replace(temporary, path)
+
+
+def photo_albums(folder: Path) -> dict[str, list[str]]:
+    data = cache_box.load_json(folder / CACHE_DIR / ALBUMS_FILE, "albums")  # SEC-06: sealed like the labels; empty when no key is active
+    return data if isinstance(data, dict) else {}
+
+
+def set_album(folder: Path, name: str, digests: list[str], add: bool) -> None:
+    name = name.strip()
+    if not 0 < len(name) <= MAX_NAME or not name.isprintable():
+        raise WorkspaceError(f"Give an album name of 1 to {MAX_NAME} characters.")
+    saved = photo_albums(folder)
+    members = set(saved.get(name, []))
+    members = members | set(digests) if add else members - set(digests)
+    if members:
+        saved[name] = sorted(members)
+    else:
+        saved.pop(name, None)
+    try:
+        cache_box.save_json(folder / CACHE_DIR / ALBUMS_FILE, "albums", saved)
+    except cache_box.CacheLocked:
+        raise WorkspaceError("Albums cannot be saved: the website's Keychain key is not available.") from None
+
+
+def _move(source: Path, target: Path) -> None:
+    """Move one file without ever replacing another: the hard link fails if the target exists."""
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except FileExistsError as error:
+        raise WorkspaceError(f"A file named {target.name} is already there. Nothing was replaced.") from error
+    source.unlink()
+
+
+def _inside(folder: Path, relative: str) -> Path:
+    path = folder / relative
+    if Path(relative).is_absolute() or ".." in Path(relative).parts or path.is_symlink() or not path.parent.resolve().is_relative_to(folder.resolve()):
+        raise WorkspaceError("That is not a file in your photos folder.")
+    return path
+
+
+def _unchanged(folder: Path, relative: str, digest: str) -> Path:
+    path = _inside(folder, relative)
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise WorkspaceError(f"{relative} changed since you reviewed it. Nothing was changed.")
+    return path
+
+
+def _new_name(source: Path, name: str) -> Path:
+    name = name.strip()
+    if not name or Path(name).name != name or name.startswith(".") or not name.isprintable() or len(name) > 120:  # noqa: PLR2004
+        raise WorkspaceError("Give a plain file name, without folders.")
+    if Path(name).suffix.lower() != source.suffix.lower():
+        name += source.suffix  # the file type is never changed by a rename
+    return source.with_name(name)
+
+
+def trash_entries(folder: Path) -> dict[str, dict]:
+    if (folder / TRASH_DIR).is_symlink():
+        raise WorkspaceError("The photo trash is a link, so nothing was read or written.")
+    return _read_map(folder / TRASH_DIR / MANIFEST)
+
+
+def move_to_trash(folder: Path, items: list[tuple[str, str]]) -> int:
+    """Every file is checked against what was reviewed before any one moves. The record is written before each move."""
+    entries = trash_entries(folder)
+    paths = [_unchanged(folder, relative, digest) for relative, digest in items]
+    (folder / TRASH_DIR).mkdir(exist_ok=True)
+    for (relative, digest), path in zip(items, paths, strict=True):
+        ident = secrets.token_hex(8)
+        entries[ident] = {"file": relative, "digest": digest, "at": datetime.now(UTC).isoformat(timespec="seconds")}
+        _write_map(folder / TRASH_DIR / MANIFEST, entries)
+        _move(path, folder / TRASH_DIR / (ident + path.suffix))
+    return len(paths)
+
+
+def restore(folder: Path, ident: str) -> str:
+    entries = trash_entries(folder)
+    entry = entries.get(ident)
+    if entry is None:
+        raise WorkspaceError("That item is not in the trash.")
+    target = _inside(folder, entry["file"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _move(folder / TRASH_DIR / (ident + target.suffix), target)
+    del entries[ident]
+    _write_map(folder / TRASH_DIR / MANIFEST, entries)
+    return entry["file"]
+
+
+def _e(value: object) -> str:
+    return html.escape(str(value))
+
+
+def _card(photo: Photo, labels: dict, *, pick: bool = True) -> str:
+    box = f"<input type='checkbox' name='f' value='{_e(photo.file)}' aria-label='Select {_e(photo.file)}'> " if pick else ""
+    label = f"<br>label: {_e(', '.join(labels[photo.digest]))}" if labels.get(photo.digest) else ""
+    return (
+        f"<label class='card'>{box}<img src='/thumb?f={quote(photo.file)}' alt='{_e(photo.file)}' loading='lazy' style='max-width:100%'>"
+        f"<br><span style='overflow-wrap:anywhere'>{_e(photo.file)}</span><br><small>{_e(photo.taken[:10])}{label}</small></label>"
+    )
+
+
+def grid(folder: Path, photos: list[Photo], labels: dict, album: str = "") -> str:
+    """The thumbnail grid with multi-select and the actions on the selection."""
+    saved = photo_albums(folder)
+    shown = [p for p in photos if not album or p.digest in saved.get(album, [])]
+    chips = "".join(f"<a href='/photos/index?album={quote(n)}'>{_e(n)}</a> " for n in sorted(saved))
+    nav = f"<p class='pill-row'><a href='/photos/index'>All photos</a> {chips}<a href='/photos/duplicates'>Compare duplicates</a> <a href='/photos/trash'>Trash</a></p>"
+    if not shown:
+        return f"<h2>Your photos</h2>{nav}<p>No photos to show.</p>"
+    more = f"<p>Showing the newest {MAX_SHOWN} of {len(shown)}.</p>" if len(shown) > MAX_SHOWN else ""
+    return (
+        f"<h2>{_e(album or 'Your photos')}</h2>{nav}{more}<form method='post' action='/photos/act'>"
+        f"<div class='grid'>{''.join(_card(p, labels) for p in shown[:MAX_SHOWN])}</div>"
+        f"<p><label>Album <input name='album' maxlength='{MAX_NAME}' value='{_e(album)}'></label> "
+        "<button name='action' value='album-add'>Add to album</button> <button name='action' value='album-remove'>Remove from album</button></p>"
+        "<p><label>Label <input name='label' maxlength='40'></label> <button name='action' value='label-add'>Label selected</button> "
+        "<button name='action' value='label-remove'>Remove label</button></p>"
+        "<p><label>New file name <input name='name' maxlength='120'></label> <button name='action' value='rename-review'>Review rename</button></p>"
+        "<p><button name='action' value='trash-review'>Review moving to trash</button></p></form>"
+    )
+
+
+def duplicates_view(folder: Path, photos: list[Photo], labels: dict) -> str:
+    groups = duplicates(photos)
+    if not groups:
+        return "<p>No exact duplicates (files with identical bytes).</p>"
+    by_name = {p.file: p for p in photos}
+    out = []
+    for files in groups:
+        cards = []
+        for number, name in enumerate(files):
+            photo = by_name[name]
+            with Image.open(folder / name) as image:
+                size = f"{image.width} x {image.height} pixels, {photo.size_bytes} bytes"
+            cards.append(
+                f"<div>{_card(photo, labels, pick=False)}<p><small>{_e(size)}<br>date from {_e(photo.source)}<br>{_e(photo.place or 'no place')}</small></p>"
+                f"<label><input type='radio' name='keep' value='{_e(name)}'{' checked' if not number else ''}> Keep this one</label></div>"
+            )
+        out.append(
+            f"<form method='post' action='/photos/act'><h2>Exact duplicates: {len(files)} identical files</h2><div class='grid'>{''.join(cards)}</div>"
+            f"<input type='hidden' name='group' value='{_e(by_name[files[0]].digest)}'>"
+            "<p><button name='action' value='duplicates-review'>Review moving the others to trash</button></p></form>"
+        )
+    return "".join(out)
+
+
+def trash_view(folder: Path) -> str:
+    rows = "".join(
+        f"<li>{_e(entry['file'])} <small>({_e(entry['at'])})</small><form method='post' action='/photos/act'>"
+        f"<input type='hidden' name='id' value='{_e(ident)}'><button name='action' value='restore'>Restore</button></form></li>"
+        for ident, entry in trash_entries(folder).items()
+    )
+    return f"<p>Atlas never empties this trash. The files stay in the {TRASH_DIR} folder inside your photos folder.</p><ul>{rows or '<li>The trash is empty.</li>'}</ul>"
+
+
+def _review(reviews: dict, action: str, items: list[tuple[str, str]], name: str = "") -> str:
+    """The exact files, held in memory under a single-use token: confirming acts on this list and nothing else."""
+    token = secrets.token_urlsafe(16)
+    reviews[token] = (action, items, name)
+    for old in list(reviews)[:-KEPT_REVIEWS]:
+        reviews.pop(old, None)
+    rows = "".join(f"<li><img src='/thumb?f={quote(f)}' alt='' loading='lazy' style='max-width:120px'> {_e(f)}</li>" for f, _ in items)
+    what = f"Rename to {_e(name)}" if action == "rename" else f"Move {len(items)} file(s) to the trash (you can restore them)"
+    return (
+        f"<h2>Review: {what}</h2><ul>{rows}</ul><form method='post' action='/photos/act'><input type='hidden' name='token' value='{token}'>"
+        "<button name='action' value='confirm'>Confirm</button></form><p><a href='/photos/index'>Cancel</a></p>"
+    )
+
+
+def act(folder: Path, photos: list[Photo], reviews: dict, form: dict[str, list[str]]) -> tuple[str, str]:
+    """One workspace action. Returns (notice, review html); only one is non-empty. Only files now listed in the folder can be chosen."""
+
+    def one(key: str) -> str:
+        return form.get(key, [""])[0]
+
+    action = one("action")
+    if action == "confirm":
+        kept = reviews.pop(one("token"), None)
+        if kept is None:
+            raise WorkspaceError("That review was already used or is gone. Nothing was changed.")
+        kind, items, name = kept
+        if kind == "rename":
+            source = _unchanged(folder, *items[0])
+            _move(source, _new_name(source, name))
+            return f"Renamed to {name}.", ""
+        return f"Moved {move_to_trash(folder, items)} file(s) to the trash.", ""
+    if action == "restore":
+        return f"Restored {restore(folder, one('id'))}.", ""
+    return _act_on_photos(folder, photos, reviews, form)
+
+
+def _act_on_photos(folder: Path, photos: list[Photo], reviews: dict, form: dict[str, list[str]]) -> tuple[str, str]:
+    """The actions that start from photos now listed in the folder: a duplicate review or a multi-selection."""
+
+    def one(key: str) -> str:
+        return form.get(key, [""])[0]
+
+    action = one("action")
+    by_name = {p.file: p for p in photos}
+    if action == "duplicates-review":
+        keep = by_name.get(one("keep"))
+        if keep is None or keep.digest != one("group"):
+            raise WorkspaceError("Choose which copy to keep.")
+        return "", _review(reviews, "trash", [(p.file, p.digest) for p in photos if p.digest == keep.digest and p.file != keep.file])
+    chosen = [by_name[f] for f in dict.fromkeys(form.get("f", [])) if f in by_name]
+    if not chosen:
+        raise WorkspaceError("Select at least one photo first.")
+    if action in ("album-add", "album-remove"):
+        set_album(folder, one("album"), [p.digest for p in chosen], action == "album-add")
+        return f"Album updated for {len(chosen)} photo(s). No file was moved.", ""
+    if action in ("label-add", "label-remove"):
+        from atlas_index import change_label
+
+        for photo in chosen:
+            change_label(folder, photo.file, one("label"), action == "label-add")
+        return f"Label updated for {len(chosen)} photo(s).", ""
+    if action == "rename-review":
+        if len(chosen) != 1:
+            raise WorkspaceError("Select exactly one photo to rename.")
+        target = _new_name(folder / chosen[0].file, one("name"))
+        if target.exists():
+            raise WorkspaceError(f"A file named {target.name} is already there. Nothing was replaced.")
+        return "", _review(reviews, "rename", [(chosen[0].file, chosen[0].digest)], target.name)
+    if action == "trash-review":
+        return "", _review(reviews, "trash", [(p.file, p.digest) for p in chosen])
+    raise WorkspaceError("That action is not available.")

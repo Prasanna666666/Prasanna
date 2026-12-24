@@ -44,12 +44,14 @@ import atlas_goal_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
 import atlas_letter_web  # noqa: E402
+import atlas_library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
 import atlas_occasions_web  # noqa: E402
+import atlas_photos  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
@@ -60,6 +62,7 @@ from atlas_index import (  # noqa: E402
     ScanJob,
     build_records,
     change_label,
+    load_labels,
     propose_albums,
     start_scan,
     summarize,
@@ -110,6 +113,8 @@ HEALTH_CORE_PATHS = {
     "/health/medication-log/remove": "/v1/health/medication-log/remove",
 }
 CALENDAR_CREATE = "/calendar/create"
+WORKSPACE_PAGES = frozenset({"/photos/duplicates", "/photos/trash", atlas_library_web.ROUTE})
+WORKSPACE_POSTS = frozenset({"/photos/act", atlas_library_web.COLLECTION_PATH})
 
 
 def safe_name(raw: str) -> str | None:
@@ -146,6 +151,7 @@ class Site:
         # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
+        self.photo_reviews: dict[str, tuple] = {}  # single-use reviews of a rename or a move to trash, in memory only
         self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
@@ -221,7 +227,7 @@ def time_left(seconds: int | None) -> str:
     return f"About {minutes} minute{'s' if minutes != 1 else ''} left."
 
 
-def render_index(site, notice: str = "") -> bytes:
+def render_index(site, notice: str = "", album: str = "") -> bytes:
     """Library page: scan status and controls, saved-data counts, proposed albums, owner labels."""
     job = site.scan.snapshot()
     running = job["status"] == "running"
@@ -284,7 +290,7 @@ def render_index(site, notice: str = "") -> bytes:
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
         "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a> · <a href='/photos/timeline'>Photo timeline</a></p>"
-        f"{notice_html}{status_html}{controls}"
+        f"{notice_html}{atlas_photos.grid(site.photos, photos, load_labels(site.photos), album)}{status_html}{controls}"
         f"<h2>Saved data</h2>{counts_html}"
         "<h2>Proposed albums</h2><p><small>Proposals only. Nothing is moved, copied or saved as an album.</small></p>"
         f"<ul>{proposal_html}</ul>"
@@ -446,6 +452,9 @@ class Handler(BaseHTTPRequestHandler):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
             core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
             core_html = self._kept_lookup(task_id) + core_html
+        chosen = query.get("file", [""])[0]
+        if chosen:  # "Ask about this" from Documents: Home opens with that document; nothing is read until the question is sent
+            core_html = atlas_library_web.ask_card(self.site, chosen)
         compare = query.get("compare", [""])[0]
         if compare:  # BRW-03: the sample comparison's progress and result
             core_html = self.site.browsing.block(compare[:40])
@@ -904,7 +913,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/photos/index":
-            return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200]))
+            return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], query.get("album", [""])[0][:40]))
         if parts.path == "/apple":
             return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self._apple_docs()))
         if parts.path == "/photos/timeline":
@@ -1003,6 +1012,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path in ("/photos/scan", "/photos/stop", "/photos/label"):
             return self.photos_post(parts.path)
+        if parts.path in WORKSPACE_POSTS:
+            return self._workspace_post(parts.path)
         if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
             return self.mail_post(parts.path)
         if parts.path in ("/mail/connect", "/mail/disconnect", "/mail/gmail/ask", "/mail/gmail/answers"):
@@ -1230,8 +1241,10 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _wired_get(self, path: str, query: dict) -> bool:
-        """The GET routes of the Calendar, Actions and mail attachment pages. Returns False for any other path."""
-        if path == "/calendar":
+        """The GET routes of the workspaces, Calendar, Actions and mail attachment pages. Returns False for any other path."""
+        if path in WORKSPACE_PAGES:
+            self._workspace_get(path, query)
+        elif path == "/calendar":
             flat = {key: values[0] for key, values in query.items() if values}
             self._send(200, calendar_web.view(flat, self._fetch(), datetime.now().astimezone()))
         elif path == "/actions":
@@ -1374,6 +1387,58 @@ class Handler(BaseHTTPRequestHandler):
         reply = link.bulk(home_web.BULK_OPS[op], body) if link is not None and body is not None else None
         receipts = link.receipts_page() if link is not None else None
         self._actions_send(receipts, "", reply)
+
+    def _workspace_get(self, path: str, query: dict) -> None:
+        if path == atlas_library_web.ROUTE:
+            return self._send(200, atlas_library_web.browser_page(self.site, query))
+        self._photo_page(path)
+
+    def _workspace_post(self, path: str) -> None:
+        if path == "/photos/act":
+            return self._photo_act()
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._send(303, b"", "text/plain", {"Location": atlas_library_web.collection_post(self.site, form)})
+
+    def _photo_page(self, path: str, body: str = "") -> None:
+        title = "Photo trash" if path == "/photos/trash" else "Compare duplicates"
+        try:
+            if path == "/photos/trash":
+                body = atlas_photos.trash_view(self.site.photos)
+            elif path == "/photos/duplicates":
+                body = atlas_photos.duplicates_view(self.site.photos, _all_photos(self.site), load_labels(self.site.photos))
+            else:
+                title = "Review the exact files"
+        except atlas_photos.WorkspaceError as error:
+            body = f"<p role='alert'>{html.escape(str(error))}</p>"
+        page = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>Atlas {title.lower()}</title><style>{_CSS}</style></head><body>{open_shell('photos')}<h1>{title}</h1>"
+            f"<p><a href='/photos/index'>Back to photos</a></p>{body}{close_shell()}</body></html>"
+        )
+        self._send(200, page.encode())
+
+    def _photo_act(self) -> None:
+        """One workspace action. A rename or a move to trash is only reviewed here; a second, single-use confirmation does it."""
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length <= 0 or length > atlas_library_web.MAX_SELECTION_BYTES:
+            return self._send(400, b"The form is empty or too large.", "text/plain")
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+        if self.site.scan.snapshot()["status"] == "running":
+            return self._send(409, b"A photo scan is running. Stop it or wait, then try again. Nothing was changed.", "text/plain")
+        photos = _all_photos(self.site)
+        try:
+            with self.site.lock:
+                notice, review = atlas_photos.act(self.site.photos, photos, self.site.photo_reviews, form)
+        except (atlas_photos.WorkspaceError, LabelError) as error:
+            notice, review = str(error), ""
+        except OSError:
+            notice, review = "The file could not be changed. Check the trash page: nothing was deleted.", ""
+        if review:
+            return self._photo_page("/photos/act", review)
+        self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
 
     def photos_post(self, path: str) -> None:
         def back(notice: str) -> None:

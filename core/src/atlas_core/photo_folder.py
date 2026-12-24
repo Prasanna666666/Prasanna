@@ -110,8 +110,8 @@ def read_entries(folder: Path) -> list[Entry]:
     for path in sorted(folder.rglob("*")):
         if len(entries) >= MAX_FILES:
             break
-        if path.is_symlink() or not path.is_file():
-            continue
+        if path.is_symlink() or not path.is_file() or any(part.startswith(".") for part in path.relative_to(folder).parts):
+            continue  # hidden entries, including Atlas's photo trash, are not part of the library
         kind = _kind(path)
         if kind is None:
             continue

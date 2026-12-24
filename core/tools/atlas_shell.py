@@ -14,7 +14,7 @@ TOP = (
 )
 MY_LIFE = (
     ("photos", "Photos", "/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
-    ("search", "Documents", "/", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
+    ("search", "Documents", "/documents", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
     ("health", "Health", "/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
     ("travel", "Travel", "/travel", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"),
     ("finance", "Finance", "/finance", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
