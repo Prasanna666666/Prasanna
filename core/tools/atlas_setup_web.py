@@ -101,6 +101,29 @@ def _code(value: object) -> str:
     return _e(_STORAGE_CODES.get(str(value), str(value).replace("_", " ").capitalize()))
 
 
+_REBUILD_STATES = {
+    "idle": "no rebuild asked for",
+    "queued": "rebuild queued; it starts when there is enough free disk space and memory",
+    "rebuilding": "rebuilding now; search results from it are incomplete",
+    "finished": "rebuild finished",
+}
+
+
+def _caches(storage: dict[str, Any]) -> str:
+    """UC-044: each allowed source's derived search cache, with its size and rebuild state. Originals are never held, so they have no size here."""
+    rows = "".join(
+        f"<li>{_e(str(row.get('source_type')).capitalize())} search index: {_size(row.get('bytes'))}, "
+        f"{_e(_REBUILD_STATES.get(str(row.get('state')), 'state unknown'))}.</li>"
+        for row in storage.get("index_rebuilds", [])
+    )
+    if not rows:
+        return ""
+    return (
+        "<p>Rebuildable caches, by source (also counted under Search indexes above):</p>"
+        f"<ul>{rows}</ul><p class='muted'>Your source files and messages stay where they are. Atlas does not count their size here.</p>"
+    )
+
+
 def _storage_card(storage: dict[str, Any] | None) -> str:
     """UC-L24, UC-L25: the Core's storage view as it is now. Read only: there is nothing to press."""
     if storage is None or storage.get("pressure") not in _PRESSURE:
@@ -110,7 +133,7 @@ def _storage_card(storage: dict[str, Any] | None) -> str:
     return (
         f"<p><strong>{_PRESSURE[storage['pressure']]}.</strong> {_size(storage.get('free_bytes'))} free of {_size(storage.get('total_bytes'))}.</p>"
         + (f"<p>Atlas is: {doing}.</p>" if doing else "")
-        + f"<p>What Atlas holds:</p><ul>{held}</ul><p class='muted'>Atlas never deletes your originals, tasks, permissions or backups to make room.</p>"
+        + f"<p>What Atlas holds:</p><ul>{held}</ul>{_caches(storage)}<p class='muted'>Atlas never deletes your originals, tasks, permissions or backups to make room.</p>"
     )
 
 

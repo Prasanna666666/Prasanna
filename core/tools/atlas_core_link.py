@@ -203,6 +203,14 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def public_lookup(self, query: str) -> dict[str, Any]:
+        """UC-L07: one read-only public search of exactly the words the owner typed (POST /v1/web/search; the Core's gates decide). Returns
+        {"result": the page} or {"code": the Core's error code, "message": its plain words}."""
+        try:
+            return {"result": self._client.public_only_search(query)}
+        except ClientError as error:
+            return {"code": error.code, "message": error.message}
+
     def fetch(self, path: str) -> dict[str, Any] | None:
         if path not in FETCH_PATHS and not any(
             page.fullmatch(path) for page in (TIMELINE_PAGE, ADMIN_PAGE, DUPLICATE_PAGE)

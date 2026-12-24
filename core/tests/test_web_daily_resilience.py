@@ -1,0 +1,253 @@
+"""UC-L07, UC-L24, UC-044 and PRD-Q05 as ordinary website workflows: the real handler on a real socket over a real Core, synthetic data only.
+No test reaches the Internet: the public network is a switchable fake."""
+
+from __future__ import annotations
+
+import re
+import sys
+import threading
+from http.client import HTTPConnection
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_chat_web
+import atlas_core_link
+import atlas_mail_web
+import atlas_web
+from test_internet_unavailable import PUBLIC, Network
+from test_memory import MemoryWorld
+from test_web_compare_and_filters import Website, _indexed
+
+from atlas_core.egress import EgressGateway
+from atlas_core.storage import GIB
+
+PROVIDER = "https://search.example.invalid/?q={query}"
+QUESTION = "synthetic boiler service cost?"
+CITED = "The synthetic boiler service costs EUR 80"
+
+
+class Disk:
+    def __init__(self) -> None:
+        self.free = 900 * GIB
+
+    def __call__(self, _path: Path) -> tuple[int, int, int]:
+        return 1000 * GIB, 1000 * GIB - self.free, self.free
+
+
+def _world(tmp_path, *, manual: bool = False, **extra):
+    """A running Core with one permitted, indexed synthetic document. `manual`: the test drives the Core's rounds with `tick`."""
+    world = MemoryWorld(tmp_path, **extra)
+    (world.docs / "boiler.txt").write_text(CITED + ".\n", encoding="utf-8")
+    world.runtime.current = "boiler"
+    world.runtime.scripts["boiler"] = {"mode": "honest", "answer": CITED + ".", "quote": CITED, "lang": "en"}
+    core = _start(world, manual=manual)
+    world.enable(core, "documents")
+    _indexed(core, "documents")
+    link = atlas_core_link.CoreLink(world.client())
+    return world, core, link, Website(world.docs, link)
+
+
+def _start(world, *, manual: bool):
+    core = world.build()
+    if manual:  # no background rounds: nothing runs until the test calls tick
+        core._work = lambda: None
+        core._maintenance_loop = lambda: None
+    core.start()
+    return core
+
+
+def _ask(web: Website, question: str = QUESTION) -> str:
+    """The Home form as the browser posts it; returns the task id from the redirect."""
+    connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=30)
+    headers = {"Cookie": f"{atlas_web.COOKIE}={web.site.token}", "Content-Type": "application/x-www-form-urlencoded"}
+    connection.request("POST", "/chat", urlencode({"q": question}), headers)
+    reply = connection.getresponse()
+    reply.read()
+    location = reply.getheader("Location") or ""
+    connection.close()
+    assert reply.status == 303
+    return parse_qs(urlsplit(location).query)["task"][0]
+
+
+def _finished_page(web: Website, link, task_id: str) -> str:
+    waited = threading.Event()
+    for _ in range(600):
+        if link.task(task_id, "")["state"] in atlas_chat_web.TERMINAL:
+            return web.call("GET", "/home?task=" + task_id)
+        waited.wait(0.05)
+    raise AssertionError("the question did not finish")
+
+
+# ---- UC-L07: the local answer stays; the optional public lookup is marked unavailable -------------------------------------------------------
+
+
+def test_home_keeps_the_local_citation_while_the_explicit_public_lookup_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(atlas_web, "INTERNET_SEARCH_TEMPLATE", PROVIDER)
+    world, core, link, web = _world(tmp_path)
+    network = Network()
+    core.public_research._make = lambda endpoint: EgressGateway(network.transport, search_url=endpoint, resolve=network.resolve, clock=world.clock)
+    try:
+        assert "action='/lookup'" not in web.call("GET", "/home")  # offered only after the owner turns public lookups on
+        connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=30)
+        connection.request("POST", "/internet/connect", "", {"Cookie": f"{atlas_web.COOKIE}={web.site.token}", "Content-Length": "0"})
+        assert connection.getresponse().status == 303
+        connection.close()
+        task_id = _ask(web)
+        local = _finished_page(web, link, task_id)
+        assert CITED in local and "class='citations'" in local and "action='/lookup'" in local
+        assert network.lookups == 0 and network.transport.calls == []  # an ordinary question looks nothing up
+
+        network.drop()
+        page = web.call("POST", "/lookup", {"task": task_id, "lookup": "museum opening hours"})
+        assert "Public lookup: unavailable" in page and "cannot reach the Internet" in page
+        assert "class='citations'" in page and CITED in page and "Public lookup result" not in page
+        assert network.lookups == 1 and network.transport.calls == []
+
+        network.up, network.transport.fail = True, False
+        found = web.call("POST", "/lookup", {"task": task_id, "lookup": "museum opening hours"})
+        assert "Public lookup result" in found and "museum opens at nine" in found and "not part of your answer" in found
+        assert CITED in found and network.transport.calls == [PROVIDER.replace("{query}", "museum%20opening%20hours")]  # only the typed words
+        assert network.resolve("search.example.invalid") == [PUBLIC]
+
+        long = web.call("POST", "/lookup", {"task": task_id, "lookup": "x" * 257})
+        assert "Nothing was looked up" in long and len(network.transport.calls) == 1
+    finally:
+        web.close()
+        world.close()
+
+
+# ---- UC-L24: host pressure and recovery -------------------------------------------------------------------------------------------------------
+
+
+def test_under_host_pressure_a_question_goes_first_pending_work_is_shown_and_it_resumes(tmp_path):
+    disk = Disk()
+    world, core, link, web = _world(tmp_path, manual=True, disk_usage=disk)
+    owner = world.client()
+
+    def pressure(level: str) -> None:
+        assert owner.post_json("/v1/app/host-pressure", {"pressure": level}) == {"pressure": level}
+
+    try:
+        index = core.indexes["documents"]
+        for number in range(3):
+            (world.docs / f"later{number}.txt").write_text(f"Synthetic later note {number}.\n", encoding="utf-8")
+        index.scan()  # listed, not yet taken in
+        background = core.service.highlights()["task_id"]
+        pressure("critical")
+        task_id = _ask(web)
+        waiting = web.call("GET", "/home?task=" + task_id)
+        assert "Thinking. This page refreshes" in waiting and "Waiting: 3." in web.call("GET", "/home")
+
+        core.tick()
+        page = web.call("GET", "/home?task=" + task_id)
+        assert CITED in page and "class='citations'" in page
+        assert core.tasks.record(background)["state"] == "queued"  # held, though it was asked for first
+        assert "Taking in new items is paused: the computer is low on memory." in page and "disk is nearly full" not in page
+        assert "Waiting: 3." in page and link.fetch("/v1/index/status")["paused"] == "memory_pressure"
+
+        pressure("normal")
+        disk.free = 1 * GIB
+        core.tick()
+        full = web.call("GET", "/home")
+        assert "Taking in new items is paused: the disk is nearly full." in full and "low on memory" not in full
+
+        disk.free = 900 * GIB
+        for _ in range(10):
+            core.tick()
+            if index.coverage()["pending"] == 0 and core.tasks.record(background)["state"] != "queued":
+                break
+        recovered = web.call("GET", "/home")
+        assert "Waiting: 0." in recovered and "is paused" not in recovered
+        assert core.tasks.record(background)["state"] in atlas_chat_web.TERMINAL
+    finally:
+        web.close()
+        world.close()
+
+
+# ---- UC-044: the storage card on Settings -----------------------------------------------------------------------------------------------------
+
+
+def test_settings_shows_cache_size_and_a_queued_rebuild_that_recovers_after_a_restart(tmp_path):
+    disk = Disk()
+    world, core, _link, web = _world(tmp_path, manual=True, disk_usage=disk)
+    original = world.docs / "boiler.txt"
+    before = original.read_bytes()
+    try:
+        card = web.call("GET", "/settings")
+        assert re.search(r"Documents search index: [0-9.]+ (KiB|MiB), no rebuild asked for\.", card)
+        assert "Search indexes:" in card and "Atlas does not count their size here" in card
+
+        disk.free = 1 * GIB
+        queued = world.client().post_json("/v1/storage/rebuild-index", {"source_type": "documents"})
+        assert queued == {"source_type": "documents", "state": "queued"}
+        core.tick()
+        card = web.call("GET", "/settings")
+        assert "critically low on space" in card and "rebuild queued; it starts when there is enough free disk space" in card
+        assert "action='/storage" not in card and list(core.indexes["documents"].search("documents", "boiler"))
+
+        web.close()
+        assert core.close()
+        core = _start(world, manual=True)
+        web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+        assert "rebuild queued" in web.call("GET", "/settings")
+
+        disk.free = 900 * GIB
+        for _ in range(10):
+            core.tick()
+            if core.indexes["documents"].rebuild_state() == "finished":
+                break
+        card = web.call("GET", "/settings")
+        assert "rebuild finished" in card and "There is enough free space" in card
+        assert list(core.indexes["documents"].search("documents", "boiler")) and original.read_bytes() == before
+    finally:
+        web.close()
+        world.close()
+
+
+# ---- PRD-Q05: ready without a scan; a slow provider does not hold up a local question ----------------------------------------------------------
+
+
+def test_opening_home_starts_no_scan_and_reads_no_provider(tmp_path, monkeypatch):
+    world, _core, link, web = _world(tmp_path, manual=True)
+    posted, searched, mail_reads = [], [], []
+    real_post = link.post
+    monkeypatch.setattr(web.site, "core_post", lambda path, body: posted.append(path) or real_post(path, body))
+    monkeypatch.setattr(link, "post", web.site.core_post)
+    monkeypatch.setattr(atlas_chat_web, "direct_search", lambda *args: searched.append(args))
+    web.site.mail = atlas_mail_web.MailSite(messages=lambda: mail_reads.append(1) or [], index=None, drafts=None, gateway=None)
+    try:
+        page = web.call("GET", "/home")
+        assert "aria-label='Ask a question'" in page and "Opening this page starts no scan." in page
+        assert "Index now" in page  # the optional indexing action stays the owner's choice
+        assert posted == searched == mail_reads == []
+    finally:
+        web.close()
+        world.close()
+
+
+def test_a_slow_mail_provider_does_not_hold_up_an_ordinary_local_question(tmp_path):
+    world, _core, link, web = _world(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    slow: list[str] = []
+
+    def messages():
+        entered.set()
+        assert release.wait(30)
+        return []
+
+    web.site.mail = atlas_mail_web.MailSite(messages=messages, index=None, drafts=None, gateway=None)
+    search = threading.Thread(target=lambda: slow.append(web.call("GET", "/mail?q=boiler")))
+    try:
+        search.start()
+        assert entered.wait(10)
+        page = _finished_page(web, link, _ask(web))
+        assert CITED in page and "class='citations'" in page
+        assert search.is_alive() and not slow  # the provider is still waiting
+    finally:
+        release.set()
+        search.join(30)
+        web.close()
+        world.close()
+    assert slow and "No messages match." in slow[0]

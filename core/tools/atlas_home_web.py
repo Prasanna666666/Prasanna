@@ -94,6 +94,49 @@ def projects_panel(report: dict[str, Any] | None) -> str:
     return f"<h2>Work projects</h2><p><small>Read just now from your connected work service; nothing is changed there.</small></p>{partial}{listed}"
 
 
+LOOKUP_LIMIT = 256  # the Core's limit for a public query
+LOOKUP_EXCERPT = 1500
+
+
+def lookup_controls(task_id: str) -> str:
+    """UC-L07: the owner types the public words; nothing from their question or files is filled in."""
+    return (
+        "<details><summary>Look something up on the public internet</summary><form method='post' action='/lookup'>"
+        f"{_hidden(task=task_id)}<label>Public words to send <input name='lookup' maxlength='{LOOKUP_LIMIT}' required></label> "
+        "<button type='submit'>Look up</button>"
+        "<p><small>Only these words are sent to your search service. It reads a public page and changes nothing.</small></p></form></details>"
+    )
+
+
+def lookup_block(link: Any, query: str) -> str:
+    """The result of one explicit public lookup, or why it is unavailable. The local answer is separate and is never changed by it."""
+    query = query.strip()
+    if not query or len(query) > LOOKUP_LIMIT:
+        return f"<p role='alert'>Nothing was looked up: type 1 to {LOOKUP_LIMIT} characters.</p>"
+    look = getattr(link, "public_lookup", None)
+    if look is None:
+        return "<p role='alert'>Public lookup: unavailable. The Core is not connected. Nothing was sent.</p>"
+    reply = look(query)
+    page = reply.get("result")
+    if not isinstance(page, dict):
+        return (
+            f"<section role='status'><h2>Public lookup: unavailable</h2><p>{_e(reply.get('message') or 'The lookup did not run.')}</p>"
+            "<p><small>No public result is shown. Answers from your own files are separate and unchanged.</small></p></section>"
+        )
+    text = str(page.get("text", ""))
+    cut = " The page is longer than shown." if page.get("truncated") or len(text) > LOOKUP_EXCERPT else ""
+    return (
+        f"<section role='status'><h2>Public lookup result</h2><p style='white-space: pre-wrap'>{_e(text[:LOOKUP_EXCERPT])}</p>"
+        f"<p><small>From {_e(page.get('domain'))}, read {_e(page.get('retrieved_at'))}. Public web text: not verified and not part of your answer.{cut}</small></p></section>"
+    )
+
+
+START_NOTE = (  # PRD-Q05: what runs when, said where the owner asks
+    "<p><small>Opening this page starts no scan. Search only reads your documents folder when you press it. "
+    "Ask uses the Core's index of the sources you allowed (mail too, if allowed), which the Core builds in the background.</small></p>"
+)
+
+
 def home_page(
     site: Any,
     notice: str = "",
@@ -130,7 +173,7 @@ def home_page(
         "<form id='home-ask' class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
-        f"{tools}"
+        f"{tools}{START_NOTE}"
         f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/letters'>Read a letter</a>"
         "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
         "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a></div>"

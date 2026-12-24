@@ -296,6 +296,13 @@ UNREADABLE_REASON_TEXT = {
 }
 
 
+# UC-L24: why new items are not being taken in; the memory and disk reasons are never worded as each other
+_PAUSED_TEXT = {
+    "disk_pressure": " Taking in new items is paused: the disk is nearly full.",
+    "memory_pressure": " Taking in new items is paused: the computer is low on memory.",
+}
+
+
 def _queue(status: dict) -> str:
     """UC-L03: the document queue (items waiting to be indexed) and the coverage per source (indexed of total), from the Core's index status.
     Counts only; a source the Core did not report is listed as not reported, never guessed."""
@@ -311,7 +318,7 @@ def _queue(status: dict) -> str:
             f"{html.escape(str(row.get('pending')))} waiting; newest indexed: {html.escape(str(newest))}</li>"
         )
     listed = f"<ul>{''.join(rows)}</ul>" if rows else "<p><small>No source is reported by the index yet.</small></p>"
-    paused = " Taking in new items is paused: the disk is nearly full." if status.get("paused") else ""
+    paused = _PAUSED_TEXT.get(str(status.get("paused")), "")
     return f"<h2>Document queue</h2><p role='status'>Waiting: {waiting}. Indexed: {html.escape(str(status.get('indexed')))} of {html.escape(str(status.get('total')))}.{paused}</p>{listed}"
 
 
@@ -401,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
             return ""
         return index_panel(link.fetch("/v1/index/status"), link.fetch("/v1/index/unreadable"))
 
-    def _home(self, query: dict, block: str | None = None, draft: str = "", filters: dict[str, str] | None = None) -> None:
+    def _home(self, query: dict, block: str | None = None, draft: str = "", filters: dict[str, str] | None = None, lookup: str = "") -> None:
         """The home page: the chat block for a task (if one is named), the Internet switch and the index panel (UC-039)."""
         core_html = block
         task_id = query.get("task", [""])[0]
@@ -416,6 +423,8 @@ class Handler(BaseHTTPRequestHandler):
             panel = home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)) + panel
         if link is not None:  # UC-014 / UC-029: the daily briefing, read on each visit
             panel = atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)) + panel
+        # UC-L07: an optional public lookup, beside (never instead of) the local answer
+        panel = lookup + (home_web.lookup_controls(task_id) if internet else "") + panel
         draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
         self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters))
 
@@ -480,6 +489,15 @@ class Handler(BaseHTTPRequestHandler):
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _lookup_post(self) -> None:
+        """UC-L07: the owner's explicit public lookup, shown on Home with the answer that was there."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        task = form.get("task", "")
+        self._home({"task": [task]}, lookup=home_web.lookup_block(self.site.core_link, form.get("lookup", "")))
 
     def _compute_post(self) -> None:
         """PRD-Q10: one exact calculation through the Core's signed route, shown on Home."""
@@ -781,6 +799,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._internet_post(parts.path == "/internet/connect")
         if parts.path == "/chat":
             return self._chat_post()
+        if parts.path == "/lookup":
+            return self._lookup_post()
         if parts.path in ("/compare/review", "/compare/run"):
             return self._compare_post(parts.path)
         if self._wired_post(parts.path):

@@ -158,7 +158,7 @@ class ConsentService:
         indexed = total = 0
         failed: dict[str, int] = {}
         building = limited = False
-        space = False
+        space = memory = False
         newest: float | None = None
         sources: list[dict[str, Any]] = []
         for source_type, report in sorted(reports.items()):
@@ -170,6 +170,7 @@ class ConsentService:
             limited = limited or row.get("coverage_limited") is True
             building = building or row["state"] == "building"
             space = space or report["paused"] == "disk_pressure"
+            memory = memory or report["paused"] == "memory_pressure"
             sources.append(row)
         state = "building" if building else ("needs_attention" if failed or limited else "idle")
         return {
@@ -178,7 +179,7 @@ class ConsentService:
             "total": None if limited else total,
             "newest_indexed": iso_utc(newest),  # the newest permitted item's own timestamp; null when nothing permitted is indexed (never guessed)
             "failed": [{"reason_code": k, "count": v} for k, v in sorted(failed.items())],
-            "paused": "disk_pressure" if space else None,  # S4-X05: the owner is told why nothing new is coming in
+            "paused": "disk_pressure" if space else "memory_pressure" if memory else None,  # S4-X05, UC-L24: why nothing new is coming in
             "sources": sources,
         }
 

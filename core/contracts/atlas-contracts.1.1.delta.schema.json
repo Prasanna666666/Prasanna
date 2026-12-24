@@ -7902,11 +7902,12 @@
             {
               "type": "string",
               "enum": [
-                "disk_pressure"
+                "disk_pressure",
+                "memory_pressure"
               ]
             }
           ],
-          "description": "Why taking in new items is paused, when it is (S4-X05): the disk is nearly full. What is indexed is still searched; nothing is deleted. Absent or null when not paused."
+          "description": "Why taking in new items is paused, when it is (S4-X05, UC-L24): the disk is nearly full, or else the computer is critically low on memory. What is indexed is still searched; nothing is deleted. Absent or null when not paused."
         },
         "sources": {
           "type": "array",
