@@ -1212,3 +1212,6 @@ The owner confirmed it in the working session the same day. Health and Finance s
 - Selected-attachment matches say CSV row and cell, DOCX paragraph, sheet and cell, or slide.
 - An unticked Home Ask with no file or mail indexed reads the permitted documents folder within 200 files and 40 MB, sends only matching lines to the existing picked-text route and shows exact quotes; nothing is stored.
 - The stored From header is appended after a fixed marker to the code-built summary of a checked mail citation, so anyone allowed to read that passage sees it; no contract field was added.
+
+## SCR-01 wording follows the one-chat decision (24 Dec 2026)
+SCR-01 no longer lists a Documents screen or Home links with recent documents: the 22 December decisions made Home the one chat and SCR-02 is Dropped. No code changed.
