@@ -4,8 +4,8 @@
 
 Use this to give someone a read-only copy of instructions they can open if you or your Mac are unavailable. Examples include who to call and where to find papers. Do not include an Atlas password, device unlock code, or account recovery credential. This is not a second Atlas account or a way to restore data.
 
-1. (Historical, Mac app removed.) In Mac Settings, open **Trusted-person access**. Type the instructions, then choose **Review emergency instructions**. Review the exact text. Atlas does not import records, fetch contacts, or choose a recipient.
-2. Choose **Save encrypted packet** and a new filename. Atlas shows an access code only after saving. Keep it separately. Give the encrypted file and code to your trusted person yourself via separate channels.
+1. Run `python -m atlas_core.emergency_packet --write /path/to/packet.atlasemergency` with `atlas-core` installed. Type the instructions, check the exact text shown, then type `save`. Atlas does not import records, fetch contacts, or choose a recipient. An existing file is never replaced.
+2. Atlas shows an access code once, after saving. Keep it separately. Give the encrypted file and code to your trusted person yourself via separate channels.
 3. The trusted person can use the offline reader on a Mac/Linux machine with `atlas-core` installed: `python -m atlas_core.emergency_packet /path/to/packet.atlasemergency`. The reader prompts without echoing the code and prints instructions only to an interactive terminal. Neither reader connects to the owner's Atlas.
 
 Anyone holding both the packet and its code can keep or copy its contents. Atlas cannot recall a delivered file, revoke it, or recover its code. To make changes, create a new packet with a new code and ask the recipient to discard the old copy. Use an up-to-date review date in your instructions if the details change over time.

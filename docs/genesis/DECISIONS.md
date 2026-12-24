@@ -1219,3 +1219,7 @@ SCR-01 no longer lists a Documents screen or Home links with recent documents: t
 ## 24 Dec 2026 — Gmail search button removed; rows of this batch
 
 Owner decision in session: remove the Search Gmail button and build its rules into the chat box; MAIL-01 and MAIL-02 are met through the chat box. Owner direction: use the local model the best way. Not built: the model turning free wording into search rules, and a model-written answer over looked-up mail. The first needs a new free-text contract field and the second needs the website's Gmail connection moved into the Core. Verified on synthetic data only.
+
+## 24 Dec 2026 — Browser rows set to Partly built; emergency packet writer
+
+BRW-01 to BRW-04 were marked Built although the running app never calls the sign-in, pass or profile code, so they are Partly built (recommended option: report what runs). UC-045 gains a command that writes the packet after the owner reviews the exact text; the writer had only existed in the removed Mac app.
