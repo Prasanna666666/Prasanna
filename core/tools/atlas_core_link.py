@@ -380,6 +380,15 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def travel_edit(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """Travel: `travel.edit` (local, reversible), sent only when the owner ticks one booking or packing item of a saved trip. The payload names the trip, its version and the changed field."""
+        body = {"action": "travel.edit", "payload": dict(payload), "idempotency_key": idempotency_key}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
     def inventory_create(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
         """UC-023: `inventory.create` (local, reversible), sent only when the owner saves the reviewed purchase dates."""
         body = {"action": "inventory.create", "payload": dict(payload), "idempotency_key": idempotency_key}

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from atlas_travel_web import compare, request_from_form, travel_page
+from atlas_travel_web import _change, compare, request_from_form, travel_page, trips_section
 
 FORM = {
     "currency": "eur",
@@ -92,3 +92,24 @@ def test_comparison_totals_are_exact_decimals_only_for_a_known_two_decimal_curre
     page = travel_page(FORM, reply, connected=True).decode()
     assert "<td>10.05 EUR</td><td>-0.05 EUR</td>" in page
     assert "<td>1005 minor units</td>" in travel_page(FORM, {**reply, "currency": "JPY"}, connected=True).decode()
+
+
+def test_ticks_are_offered_only_for_unchecked_items_of_a_saved_trip_with_a_version():
+    fields = {"starts": "2027-03-01T09:00:00+01:00", "route_checked": "yes", "packing_checklist": "0\tDocuments\tpass\n1\tcoat\n0\tshoes"}
+    listing = {"records": [{"id": "trip-x", "version": 4, "title": "Synthetic", "fields": fields}]}
+    page = trips_section(listing, None, "trip-x")
+    assert "name='item' value='check:stay_checked'" in page and "name='item' value='check:route_checked'" not in page
+    assert "name='item' value='pack:0'" in page and "name='item' value='pack:2'" in page and "name='item' value='pack:1'" not in page
+    assert "name='version' value='4'" in page
+    no_version = trips_section({"records": [{"id": "trip-x", "title": "Synthetic", "fields": fields}]}, None, "trip-x")
+    assert "name='item'" not in no_version  # without a version the page offers no tick at all
+
+
+def test_a_tick_changes_only_its_own_item_and_an_unknown_or_checked_item_changes_nothing():
+    fields = {"route_checked": "yes", "packing_checklist": "0\tDocuments\tpass\n1\tcoat"}
+    assert _change(fields, "check:route_checked") is None  # already ticked
+    assert _change(fields, "check:journey_status") is None  # not a checklist item
+    assert _change(fields, "check:stay_checked") == ({"stay_checked": "yes"}, "Stay")
+    assert _change(fields, "pack:0") == ({"packing_checklist": "1\tDocuments\tpass\n1\tcoat"}, "pass")
+    assert _change(fields, "pack:1") is None and _change(fields, "pack:7") is None and _change(fields, "pack:x") is None
+    assert _change(fields, "pack:0 ") is None and _change(fields, "delete:route_checked") is None

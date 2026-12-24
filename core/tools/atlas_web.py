@@ -875,6 +875,15 @@ class Handler(BaseHTTPRequestHandler):
             values, result = travel_web.compare(atlas_local_records.ExportedRecords(None, None).post, entered)
         self._send(200, travel_web.travel_page(values, result, connected=self.site.core_post is not None))
 
+    def _travel_action(self, path: str) -> None:
+        """The owner's own tick or undo on a saved trip (Travel checklist). Every change goes through the Core's Action Gateway."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        handle = travel_web.tick if path == travel_web.TICK_PATH else travel_web.undo
+        self._send(*handle(self.site.core_link, form))
+
     def _booking_post(self) -> None:
         """TRV-02: show one quoted booking offer. Read only; nothing is booked or paid."""
         try:
@@ -1064,6 +1073,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._travel_post()
         if parts.path == travel_web.BOOKING_PATH:
             return self._booking_post()
+        if parts.path in travel_web.ACTION_PATHS:
+            return self._travel_action(parts.path)
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
         if parts.path == "/settings/rebuild-cache":

@@ -11,6 +11,7 @@ No live fares, no provider lookups: the figures are only what the owner supplied
 from __future__ import annotations
 
 import re
+import secrets
 from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
@@ -37,6 +38,18 @@ MAX_DAYS = 31
 CHECKLIST = (("route_checked", "Route"), ("stay_checked", "Stay"), ("documents_checked", "Documents"), ("budget_checked", "Budget"))
 CORE_BOOKING_PATH = "/v1/travel/booking-preview"
 QUOTE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
+TICK_PATH, UNDO_PATH = "/travel/tick", "/travel/undo"  # the owner's own ticks on a saved trip, each one reviewable and undoable
+ACTION_PATHS = frozenset({TICK_PATH, UNDO_PATH})
+TRIP_ID = re.compile(r"[A-Za-z0-9._-]{1,120}")
+VERSION = re.compile(r"[0-9]{1,9}")
+NONCE = re.compile(r"[0-9a-f]{32}")
+ACTION_ID = re.compile(r"[0-9a-f]{16}")
+PACK_ITEM = re.compile(r"[0-9]{1,4}")  # a packing row's line number in the saved list
+MAX_PAGES = 10  # trip records are followed page by page, as the admin records are, until the trip is found
+CHECK_LABELS = dict(CHECKLIST)
+REFUSED = "That tick is not valid, so nothing was ticked."
+UNKNOWN_ITEM = "That item is not on this trip's checklist, or it is already ticked. Nothing was ticked."
+STALE = "The trip changed since this page was opened, so nothing was ticked. Open the trip again."
 _BOOKING_STATES = {
     "not_connected": "No travel provider is connected, so there is no quote to show.",
     "no_match": "The provider has no offer with that quote ID.",
@@ -142,19 +155,33 @@ def _day(stamp: object) -> date | None:
         return None
 
 
-def _checklist(fields: dict[str, Any]) -> str:
+def _tick_form(trip_id: str, version: str, item: str, label: str) -> str:
+    """One owner tick: the trip, the version the page showed, the item and a fresh nonce for the Action Gateway's idempotency key."""
+    return (
+        f"<form method='post' action='{TICK_PATH}' class='inline'>"
+        f"<input type='hidden' name='trip' value='{_text(trip_id)}'><input type='hidden' name='version' value='{version}'>"
+        f"<input type='hidden' name='item' value='{item}'><input type='hidden' name='nonce' value='{secrets.token_hex(16)}'>"
+        f"<button type='submit'>Tick {_text(label)}</button></form>"
+    )
+
+
+def _checklist(fields: dict[str, Any], trip_id: str = "", version: str = "") -> str:
+    tickable = bool(TRIP_ID.fullmatch(trip_id) and VERSION.fullmatch(version))  # ticks are offered only for a saved trip with a version
     done = sum(fields.get(name) == "yes" for name, _ in CHECKLIST)
     words = {"yes": "checked", "no": "not checked"}
     items = "".join(
-        f"<li>{'&#10003;' if fields.get(name) == 'yes' else '&#9675;'} {label}: {words.get(str(fields.get(name)), 'not recorded')}</li>"
+        f"<li>{'&#10003;' if fields.get(name) == 'yes' else '&#9675;'} {label}: {words.get(str(fields.get(name)), 'not recorded')}"
+        + (_tick_form(trip_id, version, f"check:{name}", label) if tickable and fields.get(name) != "yes" else "")
+        + "</li>"
         for name, label in CHECKLIST
     )
     packing = []
-    for line in str(fields.get("packing_checklist") or "").split("\n"):
+    for number, line in enumerate(str(fields.get("packing_checklist") or "").split("\n")):
         parts = line.split("\t")
         if len(parts) > 1:
             where = f" ({parts[1]})" if len(parts) > 2 else ""  # noqa: PLR2004 - marker, section, name
-            packing.append(f"<li>{'&#10003; packed' if parts[0] == '1' else '&#9675; to pack'}: {_text(parts[-1] + where)}</li>")
+            tick = _tick_form(trip_id, version, f"pack:{number}", parts[-1]) if tickable and parts[0] == "0" and len(parts) in (2, 3) else ""
+            packing.append(f"<li>{'&#10003; packed' if parts[0] == '1' else '&#9675; to pack'}: {_text(parts[-1] + where)}{tick}</li>")
     packed = sum("&#10003;" in item for item in packing)
     listing = f"<p>Packing: {packed} of {len(packing)} packed.</p><ul>{''.join(packing)}</ul>" if packing else "<p>No packing list is recorded.</p>"
     return (
@@ -215,7 +242,7 @@ def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None 
     return (
         f"{head}<div class='stats'>{cards}</div>{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
         + _timeline(data, None if events is None else list(events.get("records") or []))
-        + _checklist(data)
+        + _checklist(data, str(chosen.get("id") or ""), str(chosen.get("version", "")))
         + "</section>"
     )
 
@@ -313,13 +340,110 @@ def compare(post: Post | None, form: dict[str, str]) -> tuple[dict[str, str], di
     return form, reply
 
 
-def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str = "") -> bytes:
-    """The Travel page as first opened: the owner's recorded trips, then the comparison and booking preview."""
+def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str = "", notice: str = "") -> bytes:
+    """The Travel page as first opened: the owner's recorded trips, then the comparison and booking preview. `notice` is shown above the trips."""
     if fetch is None:
         return travel_page({}, None, connected=False)
     listing = fetch(TRIPS_PATH)
     events = fetch(CALENDAR_PATH) if listing and listing.get("records") else None
-    return travel_page({}, None, True, trips=trips_section(listing, events, selected))
+    return travel_page({}, None, True, trips=notice + trips_section(listing, events, selected))
+
+
+def _notice(text: str, extra: str = "") -> str:
+    return f"<p role='status'>{_text(text)}</p>{extra}"
+
+
+def _trip(fetch: Callable[[str], dict[str, Any] | None], trip_id: str) -> dict[str, Any] | None:
+    """The owner's own trip record with this id, read page by page; None when it is not there or the Core did not answer."""
+    path = TRIPS_PATH
+    for _ in range(MAX_PAGES):
+        listed = fetch(path)
+        if not isinstance(listed, dict) or not isinstance(listed.get("records"), list):
+            return None
+        found = next((row for row in listed["records"] if isinstance(row, dict) and row.get("id") == trip_id), None)
+        if found is not None:
+            return found
+        if not listed.get("next_cursor"):
+            return None
+        path = f"{TRIPS_PATH}?cursor={listed['next_cursor']}"
+    return None
+
+
+def _change(fields: dict[str, Any], item: str) -> tuple[dict[str, str], str] | None:
+    """The one field change a tick makes, and the item's label. None when the item is not on this trip's checklist or is already ticked.
+    A packing row is named by its line number and changes only its marker (0 to 1); the Core checks the whole list again on save."""
+    kind, _, key = item.partition(":")
+    if kind == "check" and key in CHECK_LABELS and fields.get(key) != "yes":
+        return {key: "yes"}, CHECK_LABELS[key]
+    if kind == "pack" and PACK_ITEM.fullmatch(key):
+        lines = str(fields.get("packing_checklist") or "").split("\n")
+        number = int(key)
+        if number < len(lines):
+            parts = lines[number].split("\t")
+            if len(parts) in (2, 3) and parts[0] == "0":
+                lines[number] = "1" + lines[number][1:]
+                return {"packing_checklist": "\n".join(lines)}, parts[-1]
+    return None
+
+
+def _receipt_time(link: Any, action_id: str) -> str:
+    """The time the Action Gateway recorded for this change; the receipt holds no payload."""
+    page = link.receipts_page(action_id=action_id)
+    rows = page.get("receipts") if isinstance(page, dict) else None
+    at = rows[0].get("at") if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    return str(at) if at else "time not recorded"
+
+
+def _tick_result(link: Any, trip_id: str, version: str, item: str, nonce: str) -> tuple[str, str]:
+    """(the notice, the extra HTML under it) for one tick. Nothing is sent unless every check passes."""
+    if not (TRIP_ID.fullmatch(trip_id) and VERSION.fullmatch(version) and NONCE.fullmatch(nonce)):
+        return REFUSED, ""
+    record = _trip(link.fetch, trip_id)
+    if record is None:
+        return "That trip could not be read, so nothing was ticked.", ""
+    if str(record.get("version")) != version:
+        return STALE, ""
+    change = _change(record.get("fields") or {}, item)
+    if change is None:
+        return UNKNOWN_ITEM, ""
+    fields, label = change
+    outcome = link.travel_edit({"id": trip_id, "expected_version": int(version), "fields": fields}, f"travel-tick-{nonce}")
+    if outcome is None or outcome.get("status") != "done" or not ACTION_ID.fullmatch(str(outcome.get("action_id", ""))):
+        return "Nothing was ticked: the trip changed or Atlas did not take it.", ""
+    action_id = str(outcome["action_id"])
+    undo_form = (
+        f"<form method='post' action='{UNDO_PATH}'><input type='hidden' name='action_id' value='{action_id}'>"
+        f"<input type='hidden' name='trip' value='{_text(trip_id)}'><button type='submit'>Undo this tick</button></form>"
+        "<p><small>The change is also listed on the <a href='/actions'>Actions</a> page, with its undo.</small></p>"
+    )
+    return f"Ticked: {label}, at {_receipt_time(link, action_id)}.", undo_form
+
+
+def tick(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
+    """One owner tick on a saved trip. The item must be on that trip's own checklist; the change goes through `travel.edit` with the version the page showed.
+    Any other item, a stale version or a refused save changes nothing and says so."""
+    if link is None:
+        return 200, travel_page({}, None, connected=False)
+    trip_id, version, item, nonce = (form.get(name, "") for name in ("trip", "version", "item", "nonce"))
+    shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
+    notice, extra = _tick_result(link, trip_id, version, item, nonce)
+    return 200, overview(link.fetch, shown, _notice(notice, extra))
+
+
+def undo(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
+    """Undo one tick by its action id. The Core reverses it only if it is still the trip's latest change."""
+    if link is None:
+        return 200, travel_page({}, None, connected=False)
+    trip_id, action_id = form.get("trip", ""), form.get("action_id", "")
+    shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
+    if not ACTION_ID.fullmatch(action_id):
+        return 200, overview(link.fetch, shown, _notice("That undo is not valid, so nothing was changed."))
+    result = link.undo(action_id)
+    if isinstance(result, dict) and result.get("status") == "done" and result.get("code") == "undone":
+        notice = "Undone: the tick is back as it was."
+    else:
+        notice = "Nothing was undone: this change can no longer be undone here. Check the Actions page."
+    return 200, overview(link.fetch, shown, _notice(notice))
 
 
 def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
