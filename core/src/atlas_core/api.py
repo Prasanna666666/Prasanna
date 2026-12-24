@@ -2133,7 +2133,9 @@ class CoreApi:
             raise CoreError("invalid_request") from None
         result = self._ops.attention()
         if self._obligations is not None and (found := self._obligations()):
-            result["items"] = (found + result["items"])[:ATTENTION_ITEMS]
+            combined = found + result["items"]
+            result["items"] = combined[:ATTENTION_ITEMS]
+            result["more"] = bool(result["more"]) or len(combined) > ATTENTION_ITEMS  # items past the bound are said so, as the operations branch does
         if today is not None and (counts := self._ops.paperwork_deadlines(today)) is not None:
             result["paperwork"] = counts
         return self._owner_reply(client, result, "AttentionList")

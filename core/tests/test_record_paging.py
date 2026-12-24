@@ -186,3 +186,38 @@ def test_signed_home_attention_reports_bounds_and_the_review_area_instead_of_sil
         assert len({item["key"] for item in capped["items"]}) == 50
     finally:
         world.close()
+
+
+def test_attention_past_the_bound_with_obligations_says_more_instead_of_cutting_silently(tmp_path, monkeypatch):
+    world = OpsWorld(tmp_path)
+    try:
+        core = world.build()
+        for index in range(3):
+            core.edits.create(
+                Record(
+                    f"overlap-{index}",
+                    "calendar",
+                    "2026-12-18",
+                    f"Synthetic event {index}",
+                    {"starts": "2026-12-18T10:00:00+01:00", "ends": "2026-12-18T11:00:00+01:00"},
+                )
+            )
+        call = _api(world, core)
+        assert call("GET", "/v1/attention")["more"] is False  # three overlaps, nothing to say about overflow
+        obligations = [
+            {
+                "kind": "unpaid_invoice",
+                "record_id": f"invoice-{i}",
+                "title": f"Synthetic invoice {i}",
+                "priority": "normal",
+                "key": f"unpaid_invoice:invoice-{i}",
+            }
+            for i in range(50)
+        ]
+        monkeypatch.setattr(core.api, "_obligations", lambda: obligations)
+        shown = call("GET", "/v1/attention")
+        assert len(shown["items"]) == 50  # the contract's bound holds
+        assert shown["items"] == obligations  # obligations come first, so the overflow is the calendar items
+        assert shown["more"] is True  # the items not shown are said so, never cut silently
+    finally:
+        world.close()

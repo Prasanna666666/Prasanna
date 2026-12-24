@@ -1636,32 +1636,45 @@ class DocumentIndex(IndexStore):
             self._withdrawn.add(row["rel_path"])
 
     def reread_withdrawn(self, limit: int = 5) -> bool:
-        """DOC-03: read again, now, the files a search just found changed. At most `limit`; the rest, and any file that is gone, wait for the next run."""
+        """DOC-03: read again, now, every file a search just found changed. They are read in batches of at most `limit`, all within this one pass.
+        A stop (cancel, low free space, or an extraction that defers) keeps the unread rest pending for the next pass; a file that is gone is dropped."""
         self._require()
         with self._lock:
             paths = sorted(self._withdrawn)
             self._withdrawn.clear()
         read = False
-        for rel_path in paths[:limit]:
-            self._require()
-            if self.cancelled.is_set() or self.free_bytes() < MIN_FREE_BYTES:
-                break
-            try:
-                found = self.scanner.root.joinpath(rel_path).lstat()
-            except OSError:
-                continue
-            with self._lock:
-                self._transaction(
-                    functools.partial(
-                        self._conn.execute, "UPDATE docs SET size=?, mtime=? WHERE rel_path=? AND status='pending'", (found.st_size, found.st_mtime, rel_path)
-                    )
-                )
-            try:
-                self._index_one(rel_path)
-            except ExtractionDeferred:
-                break
-            read = True
+        position = 0
+        try:
+            while position < len(paths):
+                self._require()
+                if self.cancelled.is_set() or self.free_bytes() < MIN_FREE_BYTES:
+                    break
+                for rel_path in paths[position : position + max(1, limit)]:
+                    position += 1
+                    if self._reread_one(rel_path):
+                        read = True
+        except ExtractionDeferred:
+            pass  # the file that deferred stays pending for index maintenance; the files after it are kept below
+        finally:
+            if position < len(paths):
+                with self._lock:
+                    self._withdrawn.update(paths[position:])
         return read
+
+    def _reread_one(self, rel_path: str) -> bool:
+        """Index one changed file again from its current bytes. False when it is gone."""
+        try:
+            found = self.scanner.root.joinpath(rel_path).lstat()
+        except OSError:
+            return False
+        with self._lock:
+            self._transaction(
+                functools.partial(
+                    self._conn.execute, "UPDATE docs SET size=?, mtime=? WHERE rel_path=? AND status='pending'", (found.st_size, found.st_mtime, rel_path)
+                )
+            )
+        self._index_one(rel_path)
+        return True
 
     # -- the retriever: a ranked search over what is indexed so far -------------------------------------------------------------------------------------
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
