@@ -208,7 +208,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         tools = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
     hello = f"<div class='hello'>{MARK}<p>How can I help?</p></div>"
     links = (
-        "<p class='pill-row'><a href='/today'>Dashboard</a><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
+        "<p class='pill-row'><a href='/today'>Today</a><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
         "<a href='/letters'>Read a letter</a><a href='/changes'>What changed?</a><a href='/history'>Past questions</a>"
         "<a href='/capabilities'>Help: what can Atlas do?</a><a href='/capabilities#inventory'>Connected apps and devices</a></p>"
     )
