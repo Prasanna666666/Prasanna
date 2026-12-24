@@ -755,10 +755,10 @@
     "SEC-05": {
       "reviewer": "Independent reviewer (R76 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "reviewed_sha": "c43f2b2e5ce747030bdd3c72fc2572c1e7d83181",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8045621073",
       "fingerprint": "9c7bc8dfcdca42651068b67c0c7173a56abd79ec434cc40a911580f65abebef4",
-      "scope": "Exact docs-only 60f CI51654431639 all5 passed, 5 current ZIPs size/SHA256/CRC validated,8 members zero synthetic sentinel hits; no broader data security guarantee."
+      "scope": "Exact c43f CI51659173764 all5 passed, 5 current ZIPs size/SHA256/CRC validated,8 members zero synthetic sentinel hits; bounded emitted artifact evidence only."
     },
     "MAIL-05": {
       "reviewed_sha": "e0c13a4c47256cb56304181f53845d334be0663c",
@@ -911,6 +911,38 @@
       "fingerprint": "9dcbfb6d2147c6d8c60b30b5101eb19ad97c432c12840545b6d49504ecaffa9b",
       "reviewer": "Independent reviewer (R78 scoped, PR #8)",
       "scope": "portable Core process launch/shutdown, signed streams close and process reap, duplicate start refusal; no native Mac/installer qualification; exact green CI and named JUnit result verification #8044929103."
+    },
+    "BRW-01": {
+      "reviewed_sha": "c43f2b2e5ce747030bdd3c72fc2572c1e7d83181",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8045621073",
+      "fingerprint": "0148b59d63b3448df6653b9534674f6f03b6fd7cb3958827554a3a2b1d635f68",
+      "reviewer": "Independent reviewer (R79 scoped, PR #8)",
+      "scope": "ordinary opt-in localhost real Chromium synthetic owner sign-in/read/sign-out, encrypted pass only; headless synthetic fixture, no real account or owner-visible native window; exact green CI and actual named JUnit verification #8045621073."
+    },
+    "BRW-02": {
+      "reviewed_sha": "c43f2b2e5ce747030bdd3c72fc2572c1e7d83181",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8045621073",
+      "fingerprint": "94931bb399e7e7447439c8bc6632449b2f3e2ee46e5087d406c0065da153c07a",
+      "reviewer": "Independent reviewer (R79 scoped, PR #8)",
+      "scope": "real Chromium fixture with stand-in Keychain encrypted pass, per-site stored pass and no plaintext fallback when key unavailable; native macOS Keychain not qualified; exact green CI and actual named JUnit verification #8045621073."
+    },
+    "BRW-03": {
+      "reviewed_sha": "c43f2b2e5ce747030bdd3c72fc2572c1e7d83181",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8045621073",
+      "fingerprint": "b8b348099cbc4f15d3c11f2b8b15b33e19efa616431aaa3609150a3989a9104f",
+      "reviewer": "Independent reviewer (R79 scoped, PR #8)",
+      "scope": "ordinary real Chromium synthetic signed site configured profile read scope, actual test passed; no universal or live external browser qualification; exact green CI and actual named JUnit verification #8045621073."
+    },
+    "BRW-04": {
+      "reviewed_sha": "c43f2b2e5ce747030bdd3c72fc2572c1e7d83181",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8045621073",
+      "fingerprint": "c5d76e76f077d4f2d8cb7274b43f3284e49d3427ded6d687a8c1c4921f75a066",
+      "reviewer": "Independent reviewer (R79 scoped, PR #8)",
+      "scope": "declared HTTPS site profile scope plus actual localhost real Chromium synthetic sign-in/read in both matrices; no live external HTTPS site qualification; exact green CI and actual named JUnit verification #8045621073."
     }
   },
   "historical_evidence": "https://github.com/Prasanna666666/Prasanna/blob/7a20fa430f535b4ecfb62caaddf4c24d0bb3dc15/docs/genesis/HISTORICAL_REOPENED_SIGNOFFS_2026-12-24.json",
