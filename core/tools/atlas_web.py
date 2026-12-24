@@ -39,6 +39,7 @@ import atlas_chat_web as chat_web  # noqa: E402
 import atlas_compare_web as compare_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
+import atlas_finance_review_web as finance_review_web  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_goal_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
@@ -535,6 +536,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._health_page()
         if path == "/travel":
             return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip)
+        if path == finance_review_web.ROUTE:  # SCR-04: exceptions, sources and scenarios
+            return finance_review_web.handle(path, {}, self.site.core_post, datetime.now().astimezone().date())
         return finance_web.finance_screen(self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch)
 
     def _fetch(self) -> Callable[[str], dict | None]:
@@ -935,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch, query.get("cursor", [""])[0][:80])))
         if parts.path == "/purchases":  # UC-023
             return self._send(200, home_web.purchases_page())
-        if parts.path in ("/health", "/finance", "/travel"):
+        if parts.path in ("/health", "/finance", "/travel", finance_review_web.ROUTE):
             return self._send(200, self._domain_page(parts.path, query.get("trip", [""])[0][:120]))
         if parts.path == "/home":
             return self._home(query)
@@ -1285,6 +1288,8 @@ class Handler(BaseHTTPRequestHandler):
             self._health_post(path)
         elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS | finance_web.MONTH_PATHS:
             self._finance_post(path)
+        elif path in finance_review_web.POST_PATHS:
+            self._finance_review_post(path)
         elif path == CALENDAR_CREATE:
             self._calendar_post(path)
         elif path == "/mail/purge":
@@ -1347,6 +1352,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         status, body = finance_web.handle(path, form, self.site.core_post, self.site.core_fetch, panels=self.site.core_fetch)
         self._send(status, body)
+
+    def _finance_review_post(self, path: str) -> None:
+        """SCR-04: the review's dates, one decision or one scenario; the Core computes and saves."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._send(200, finance_review_web.handle(path, form, self.site.core_post, datetime.now().astimezone().date()))
 
     def _calendar_post(self, path: str) -> None:
         """CAL-01: the create form. The Core's calendar.create is the only write; without a Core connection nothing is saved."""

@@ -1243,6 +1243,28 @@ class DocumentIndex(IndexStore):
             rows = self._conn.execute("SELECT source_id, content_sha, mtime FROM docs WHERE status='indexed'").fetchall()
         return {r["source_id"]: (str(r["content_sha"]), _dated(r["mtime"])) for r in rows}
 
+    def with_words(self, words: Sequence[str], limit: int) -> tuple[list[str], bool]:
+        """The source ids of the readable documents that contain any of these words, newest first, and whether there are more than `limit`. Text the
+        owner confirmed from a scan counts; an unconfirmed scan does not. Ids only: `get` checks permission and the file again before any text is used."""
+        if not self._access.permitted(self.source_type) or not words:
+            return [], False
+        marks = ",".join("?" for _ in words)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT DISTINCT d.source_id, d.mtime FROM postings p JOIN docs d ON d.rel_path=p.key WHERE p.term IN ({marks}) "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                f"AND {_SEARCHABLE} ORDER BY COALESCE(d.mtime,0.0) DESC, d.source_id LIMIT ?",
+                (*words, limit + 1),
+            ).fetchall()
+            found = [row["source_id"] for row in rows]
+            if self.ocr_drafts_available:
+                scans = self._conn.execute(
+                    f"SELECT DISTINCT r.evidence_id FROM ocr_postings p JOIN ocr_reviewed r USING(source_id,page) WHERE p.term IN ({marks}) "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                    "ORDER BY r.evidence_id LIMIT ?",
+                    (*words, limit + 1),
+                ).fetchall()
+                found += [row["evidence_id"] for row in scans]
+        return found[:limit], len(found) > limit
+
     # -- triage: which files could not be read, and why (codes only, never a name or any content) ------------------------------------------------------
     def unreadable(self, limit: int = TRIAGE_LIMIT, *, offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
         """Each file the index could not read (failed or unsupported), as its opaque id, a format code from its extension, its reason code, size and modification time;

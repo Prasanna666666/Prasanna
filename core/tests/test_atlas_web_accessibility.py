@@ -30,6 +30,7 @@ PAGES = [
     "/photos/index",
     "/health",
     "/finance",
+    "/finance/review",
     "/travel",
     "/mail",
     "/mail/drafts",

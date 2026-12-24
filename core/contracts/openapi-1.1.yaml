@@ -2840,6 +2840,66 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/finance/review:
+    post:
+      operationId: financeReview
+      summary: Owner-only Finance exceptions with their source records and document lines, by date and currency, and an optional scenario over the owner's assumptions. Nothing is written.
+      x-atlas-status: served by the Core when it has a Finance record source and the owner has a current grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/FinanceReviewRequest
+      responses:
+        '200':
+          description: The review computed by code from one store snapshot, or a content-free failure code.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/FinanceReview
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/finance/review/decide:
+    post:
+      operationId: financeReviewDecide
+      summary: Save one owner decision about exactly the exception that was shown. No record is deleted or merged and nothing is paid.
+      x-atlas-status: served by the Core when it has a Finance record source and the owner has a current grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/FinanceReviewDecision
+      responses:
+        '200':
+          description: The decision was saved.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/FinanceReviewReceipt
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/month-evidence:
     post:
       operationId: financeMonthEvidence

@@ -1,0 +1,292 @@
+"""UC-017 and SCR-04: the Finance review workspace through the real website handler, the signed Core link and socket, over encrypted stores.
+SYNTHETIC data only."""
+
+from __future__ import annotations
+
+import html
+import re
+import sys
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_core_link
+import atlas_finance_review_web as review_web
+import pytest
+from conftest import KEY
+from test_domains import DomainWorld
+from test_web_compare_and_filters import Website
+
+from atlas_core.contracts import validate
+from atlas_core.finance_review import Ledger, Papers, read_paper, read_papers, scenario, workspace
+from atlas_core.records import Record
+from atlas_core.recordstore import RecordStore, StoredRecords
+
+TODAY = "2026-12-20"
+
+
+def money(rid: str, day: str, amount: str, merchant: str, kind: str = "expense", currency: str = "EUR", **extra: str) -> Record:
+    return Record(
+        rid, "finance", day, f"Synthetic {rid}", {"amount": amount, "currency": currency, "kind": kind, "category": "household", "merchant": merchant, **extra}
+    )
+
+
+LEDGER = [
+    *(money(f"pay-{m}", f"2026-{m}-01", "2000.10", "Synthetic Employer", "income") for m in ("09", "10", "11")),
+    *(money(f"gym-{m}", f"2026-{m}-05", "40.00", "Synthetic Gym") for m in ("09", "11")),
+    money("bank-a", "2026-10-12", "42.50", "Synthetic Market"),
+    money("manual-fin-b", "2026-10-12", "42.50", "Synthetic Market"),
+    money("lamp", "2026-11-14", "33.33", "SYNTH LAMPS 0042 AMS"),
+    money("desk", "2026-11-20", "987.65", "Synthetic Desks"),
+    money("taxi", "2026-11-03", "15.00", "Synthetic Taxi", currency="GBP"),
+    money("bill-1", "2026-11-28", "55.00", "Synthetic Power", "planned_bill"),
+]
+PAPERS = {
+    "desk.txt": "RECEIPT 9\nFrom: Synthetic Desks\nTotal: EUR 987.65\nDate: 2026-11-20\n",
+    "lamp.txt": "Receipt\nStore: Synthetic Lamps\nTotal paid: € 33,33\nDate: 14 November 2026\n",
+    "gym.txt": "Gym contract\nProvider: Synthetic Gym\nMonthly fee: 40.00 EUR\nStart date: 2026-09-01\n",
+    "vague.txt": "Receipt\nStore: Synthetic Cafe\nTotal: 12.00 EUR\nDate: 05/06/2026\n",
+    "note.txt": "A synthetic note about nothing.\n" * 6 + "I lost the receipt.\n",
+}
+
+
+class Bench:
+    def __init__(self, tmp_path: Path, *, documents: bool = True) -> None:
+        self.world = DomainWorld(tmp_path)
+        self.world.clock.now = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+        self.store = RecordStore(tmp_path / "finance.sqlite", KEY + "review", frozenset({"finance"}))
+        for record in LEDGER:
+            self.store.create(record)
+        self.world.sources["finance"] = StoredRecords(self.store, "finance")
+        for name, text in PAPERS.items():
+            (self.world.docs / name).write_text(text, encoding="utf-8")
+        self.core = self.world.build()
+        self.core.start()
+        self.world.enable(self.core, "finance", *(["documents"] if documents else []))
+        if documents:
+            self.index()
+        self.link = atlas_core_link.CoreLink(self.world.client())
+        self.web = Website(self.world.docs, self.link)
+
+    def index(self) -> None:
+        index = self.core.indexes["documents"]
+        index.scan()
+        while index.run(20)["pending"]:
+            pass
+
+    def view(self, **asked) -> dict:
+        view = self.link.post("/v1/finance/review", asked)
+        validate("FinanceReview", view, "1.1")
+        return view
+
+    def item(self, kind: str, payee: str | None = None, where: str = "exceptions") -> dict:
+        (found,) = [i for i in self.view()[where] if i["kind"] == kind and (payee is None or i.get("payee") == payee)]
+        return found
+
+    def press(self, page: str, label: str, near: str) -> str:
+        """Press the one button with this label in the page's block that contains `near`, exactly as a browser would."""
+        blocks = [b for b in re.split(r"(?=<li class='card'>)", page) if near in b and f">{label}</button>" in b]
+        assert len(blocks) == 1, (label, near, len(blocks))
+        form = next(f for f in re.findall(r"<form method='post' action='/finance/review/decide'>.*?</form>", blocks[0]) if f">{label}</button>" in f)
+        fields = {k: html.unescape(v) for k, v in re.findall(r"<input type='hidden' name='([a-z_]+)' value='([^']*)'>", form)}
+        return self.web.call("POST", "/finance/review/decide", fields)
+
+    def close(self) -> None:
+        self.web.close()
+        self.world.close()
+        self.store.close()
+
+
+@pytest.fixture
+def bench(tmp_path):
+    b = Bench(tmp_path)
+    yield b
+    b.close()
+
+
+def test_the_page_lists_each_exception_with_its_own_sources_and_settles_only_exact_matches(bench):
+    assert "href='/finance/review'" in bench.web.call("GET", "/finance")
+    page = bench.web.call("GET", "/finance/review")
+    assert "Needs your decision (5)" in page
+    assert "Possible repeat, 2026-10-12" in page and "Both are still counted." in page
+    assert "Unusual charge, 2026-11-20" in page and "Usual amount: 40.00 EUR." in page
+    assert "Read from <strong>lamp.txt</strong>" in page and "Total paid: € 33,33" in page  # the document's own line
+    assert "No payment recorded for 2026-10." in page and "2026-12" not in re.findall(r"No payment recorded for ([^.]*)\.", page)[0]
+    assert "vague.txt (receipt)" in page and "note.txt" not in page  # a date that reads two ways is not guessed; a passing mention is not a receipt
+    assert "<textarea" not in page
+    settled = bench.item("receipt", "Synthetic Desks", "settled")
+    assert settled["state"] == "matched" and [r["record_id"] for r in settled["records"]] == ["desk"]
+    assert bench.item("bill")["reason"] == "no_payment_recorded"
+    assert "Balance not known: no statement gives one" in page  # never worked out from the records
+
+
+def test_confirming_and_correcting_a_link_persists_across_a_reopened_store_and_can_be_taken_back(bench, tmp_path):
+    page = bench.web.call("GET", "/finance/review")
+    page = bench.press(page, "This is its payment", "SYNTH LAMPS 0042 AMS")
+    assert "Saved. The payment is linked." in page and "Needs your decision (4)" in page
+    linked = bench.item("receipt", "Synthetic Lamps", "settled")
+    assert linked["state"] == "confirmed" and [r["record_id"] for r in linked["records"]] == ["lamp"]
+    again = RecordStore(tmp_path / "finance.sqlite", KEY + "review", frozenset({"finance"}))
+    assert [n[:2] for n in again.finance_ledger()[2].values()] == [("linked", "lamp")]
+    again.close()
+    page = bench.press(page, "Not its payment", "You confirmed this payment.")
+    assert "Taken back." in page and bench.item("receipt", "Synthetic Lamps")["state"] == "open"
+    page = bench.press(page, "Not its payment", "Synthetic Desks</h3><b>987.65 EUR</b></div><p>Matched by code")
+    assert bench.item("receipt", "Synthetic Desks")["reason"] == "no_payment_recorded"  # code does not make the same match again
+    assert {s.record.record_id: s.record for s in bench.store.in_domain("finance")} == {r.record_id: r for r in LEDGER}  # no record changed
+
+
+def test_a_repeat_is_counted_once_only_when_the_owner_says_so_and_nothing_is_removed(bench):
+    october = lambda: next(c for c in bench.view(**{"from": "2026-10-01", "to": "2026-10-31"})["currencies"] if c["currency"] == "EUR")["expense"]  # noqa: E731
+    assert october() == "85.00"
+    page = bench.press(bench.web.call("GET", "/finance/review"), "Same purchase: count once", "Possible repeat")
+    assert october() == "42.50" and len(bench.store.in_domain("finance")) == len(LEDGER)
+    assert bench.item("duplicate", where="settled")["records"][1]["record_id"] == "bank-a"  # the bank's own record is the original
+    page = bench.press(page, "Not a repeat: count both", "Possible repeat")
+    assert october() == "85.00"
+    page = bench.press(page, "Separate purchases: count both", "Possible repeat")
+    assert october() == "85.00" and bench.item("duplicate", where="settled")["reason"] == "kept_separate"
+    page = bench.press(page, "This is expected", "Unusual charge")
+    assert bench.item("unusual", where="settled")["reason"] == "expected"
+    bench.store.create(money("market-c", "2026-10-12", "42.50", "Synthetic Market"))
+    assert len(bench.item("duplicate")["records"]) == 3  # a new look-alike is a new question
+
+
+def test_a_stale_or_foreign_decision_is_refused_and_changes_nothing(bench):
+    lamp = bench.item("receipt", "Synthetic Lamps")
+    body = {"id": lamp["id"], "review": lamp["review"], "decision": "link", "record_id": "lamp"}
+    for bad in ({"record_id": "taxi"}, {"record_id": "missing"}, {"review": "0" * 64}, {"decision": "repeat"}, {"id": "paper-" + "0" * 32}):
+        assert bench.link.post("/v1/finance/review/decide", body | bad) is None
+    bench.store.create(money("lamp-2", "2026-11-15", "33.33", "Another Shop"))  # what the owner saw has changed
+    assert bench.link.post("/v1/finance/review/decide", body) is None
+    assert "Not saved." in bench.web.call("POST", "/finance/review/decide", body)
+    assert bench.store.finance_ledger()[2] == {}
+
+
+def test_a_changed_document_reopens_a_confirmed_link(bench):
+    lamp = bench.item("receipt", "Synthetic Lamps")
+    assert bench.link.post("/v1/finance/review/decide", {"id": lamp["id"], "review": lamp["review"], "decision": "link", "record_id": "lamp"})
+    (bench.world.docs / "lamp.txt").write_text(PAPERS["lamp.txt"].replace("33,33", "35,00"), encoding="utf-8")
+    bench.index()
+    changed = bench.item("receipt", "Synthetic Lamps")
+    assert (changed["state"], changed["reason"], changed["amount"]) == ("needs_review", "evidence_changed", "35.00")
+
+
+def test_a_bill_payment_confirmed_here_is_the_one_the_rest_of_finance_sees(bench):
+    page = bench.press(bench.web.call("GET", "/finance/review"), "No payment expected", "Synthetic Power")
+    assert bench.item("bill", where="settled")["reason"] == "no_payment_expected"
+    bench.press(page, "Look at this again", "Synthetic Power")
+    assert bench.item("bill")["reason"] == "no_payment_recorded"
+    bench.store.create(money("power-paid", "2026-11-28", "55.00", "Synthetic Power"))
+    bill = bench.item("bill")
+    assert bill["reason"] == "one_possible_payment"
+    assert bench.link.post("/v1/finance/review/decide", {"id": bill["id"], "review": bill["review"], "decision": "link", "record_id": "power-paid"})
+    assert bench.item("bill", where="settled")["state"] == "confirmed"
+    assert bench.store.finance_for_review()[1] == {"bill-1": ("power-paid", 1)}
+    assert bench.core._briefing_bills() == {"state": "ready", "bills": []}
+
+
+def test_dates_and_currency_change_the_view_and_currencies_are_never_added(bench):
+    page = bench.web.call("POST", "/finance/review", {"from": "2026-11-01", "to": "2026-11-30", "currency": "GBP"})
+    assert "GBP: net -15.00 GBP" in page and "EUR: net" not in page and "Synthetic Taxi" in page and "Needs your decision (0)" in page
+    assert "5 more outside these dates or this currency." in page
+    page = bench.web.call("POST", "/finance/review", {"from": "2026-11-01", "to": "2026-11-30"})
+    assert "EUR: net 939.12 EUR" in page and "GBP: net -15.00 GBP" in page
+    assert "Those dates are not valid" in bench.web.call("POST", "/finance/review", {"from": "2026-12-01", "to": "2026-11-01"})
+
+
+def test_editing_an_assumption_recomputes_exactly_with_its_uncertainty(bench):
+    page = bench.web.call("GET", "/finance/review")
+    form = {"plan_currency": "EUR", "income": "2000.10", "expense": "100.05", "one_off": "0.33", "months": "12"}
+    assert "3 finished months of EUR" in page and "name='income' inputmode='decimal' maxlength='20' required value='2000.10'" in page
+    plain = bench.web.call("POST", "/finance/review", form)
+    assert "<td>1900.05 EUR</td><td>22800.27 EUR</td><td>not known</td><td>not known</td>" in plain  # 1900.05 x 12 - 0.33
+    assert "The uncertainty is unknown" in plain and "Low case" not in plain
+    full = form | {"expense": "2100.123456", "income_range": "50", "expense_range": "10.5", "starting_balance": "500.00"}
+    changed = bench.web.call("POST", "/finance/review", full)
+    assert "<td>Your assumptions</td><td>-100.023456 EUR</td><td>-1200.611472 EUR</td><td>-700.611472 EUR</td><td>month 5</td>" in changed
+    assert "<td>Low case</td><td>-160.523456 EUR</td>" in changed and "<td>High case</td><td>-39.523456 EUR</td>" in changed
+    for bad in ({"income": "about 5"}, {"income": "1e5"}, {"months": "121"}, {"months": ""}, {"expense": "-5"}):
+        assert "Nothing was calculated." in bench.web.call("POST", "/finance/review", form | bad)
+
+
+def test_documents_and_finance_are_each_read_only_under_their_own_permission(tmp_path):
+    bench = Bench(tmp_path, documents=False)
+    try:
+        view = bench.view()
+        assert view["papers"]["state"] == "off" and not [i for i in view["exceptions"] if "document" in i]
+        assert "Atlas may not read your documents" in bench.web.call("GET", "/finance/review")
+        bench.world.enable(bench.core, "documents")
+        bench.index()
+        assert bench.view()["papers"]["read"] == 3
+        bench.core.designation.withdraw("documents", "withdraw-review-documents")
+        assert bench.view()["papers"]["state"] == "off" and "lamp.txt" not in bench.web.call("GET", "/finance/review")
+        bench.core.designation.withdraw("finance", "withdraw-review-finance")
+        assert bench.link.post("/v1/finance/review", {}) is None
+        page = bench.web.call("GET", "/finance/review")
+        assert "Finance review is not available" in page and "Synthetic Market" not in page
+    finally:
+        bench.close()
+
+
+# ---- the calculations on their own ---------------------------------------------------------------------------------------------------------------
+
+
+def test_a_document_gives_a_figure_only_when_it_states_exactly_one():
+    base = PAPERS["desk.txt"]
+    assert read_paper("d", "v", "desk.txt", base).amount == Decimal("987.65")
+    for text in (
+        base + "Total: EUR 1.00\n",
+        base.replace("EUR ", "$"),
+        base.replace("987.65", "1,234"),
+        base.replace("2026-11-20", "2026-02-30"),
+        base.replace("EUR 987.65", "EUR 0.00"),
+    ):
+        assert read_paper("d", "v", "desk.txt", text) is None
+    assert read_paper("d", "v", "x", base.replace("EUR 987.65", "1.987,65 EUR")).amount == Decimal("1987.65")
+    copies = read_papers([("a", "same", "one.txt", base), ("b", "same", "copy.txt", base)], True)
+    assert len(copies.found) == 1 and copies.checked == 2
+
+
+def ledger(*records: Record) -> Ledger:
+    return Ledger(list(records), {}, {})
+
+
+def papers(*texts: str) -> Papers:
+    return read_papers([(f"s{n}", f"{n:064x}", f"{n}.txt", text) for n, text in enumerate(texts)], True)
+
+
+def test_one_payment_for_two_receipts_is_the_owners_choice_and_a_statement_gives_the_only_balance():
+    receipt = PAPERS["desk.txt"]
+    view = workspace(ledger(money("desk", "2026-11-20", "987.65", "Synthetic Desks")), papers(receipt, receipt + "Copy 2\n"), {}, "g", TODAY)
+    assert [i["reason"] for i in view["exceptions"]] == ["several_possible_payments"] * 2 and not view["settled"]
+    statement = money("st", "2026-11-30", "900.00", "", "statement", period_start="2026-11-01", period_end="2026-11-30", opening="2000.00")
+    view = workspace(ledger(money("desk", "2026-11-20", "987.65", "Synthetic Desks"), statement), Papers(), {}, "g", TODAY)
+    validate("FinanceReview", view, "1.1")
+    (found,) = view["exceptions"]
+    assert (found["expected"], found["difference"]) == ("1012.35", "-112.35")
+    assert view["currencies"][0]["balance"] == {"state": "stated", "amount": "900.00", "as_of": "2026-11-30", "checked": "differs"}
+    early = workspace(ledger(statement), Papers(), {"to": "2026-11-29"}, "g", TODAY)
+    assert early["currencies"][0]["balance"] == {"state": "unknown"}  # a later balance is not claimed for an earlier day
+
+
+def test_only_whole_finished_months_give_a_starting_figure():
+    rows = [money(f"m{n}", f"2026-{n}-10", f"{n}.00", "Shop") for n in ("09", "10", "11", "12")]
+    base = lambda **dates: workspace(ledger(*rows), Papers(), dates, "g", TODAY)["baselines"][0]  # noqa: E731
+    assert (base()["months"], base()["expense"], base()["expense_spread"]) == (3, "10.00", "1.00")
+    assert base(**{"from": "2026-09-02"})["months"] == 2 and base(**{"from": "2026-10-01", "to": "2026-11-29"})["months"] == 1
+
+
+def test_records_that_contradict_each_other_give_no_figure():
+    broken = money("two", "2026-11-20", "2.00", "Shop", duplicate_of="one")
+    assert workspace(ledger(money("one", "2026-11-20", "1.00", "Shop"), broken), Papers(), {}, "g", TODAY) == {"state": "failed", "code": "bad_duplicate"}
+
+
+def test_a_scenario_never_lets_an_amount_fall_below_zero_and_the_page_escapes_what_it_shows():
+    plan = scenario({"currency": "EUR", "income": "10", "expense": "5", "income_range": "50", "expense_range": "50", "months": 2}, {})
+    assert [c["net_per_month"] for c in plan["cases"]] == ["-55.00", "5.00", "60.00"] and "difference" not in plan
+    view = workspace(ledger(money("x", "2026-11-28", "9.00", "<script>x</script>", "planned_bill")), Papers(), {}, "g", TODAY)
+    assert b"<script>x" not in review_web.page(view, {})
+    assert b"not available" in review_web.handle("/finance/review", {}, None, date(2026, 12, 20))

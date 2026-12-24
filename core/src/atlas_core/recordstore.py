@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS medication_log (id TEXT PRIMARY KEY, recorded_at TEXT
 CREATE INDEX IF NOT EXISTS medication_log_recent ON medication_log (recorded_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS medication_log_removed (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS bill_payment_links (plan_id TEXT PRIMARY KEY, expense_id TEXT, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS finance_review_notes (item_id TEXT PRIMARY KEY, decision TEXT, record_id TEXT, evidence TEXT NOT NULL, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS saved_portfolio (slot INTEGER PRIMARY KEY CHECK(slot=1), revision INTEGER NOT NULL, document BLOB);
 CREATE TABLE IF NOT EXISTS briefing_priority_mail (source_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, version TEXT NOT NULL, expires_utc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS approval_queue (approval_id TEXT PRIMARY KEY, expires_utc TEXT NOT NULL, action TEXT NOT NULL, body TEXT NOT NULL);
@@ -92,6 +93,21 @@ class Stored:
     record: Record
     version: int
     deleted: bool
+
+
+@dataclass(frozen=True)
+class FinanceChange:
+    """One owner decision from the Finance review (UC-017): `duplicate` marks or clears a repeat, `bill` links or clears a bill's payment, and `note`
+    saves or (decision None) clears a decision about one exception. `record_id` is the other record, when there is one."""
+
+    kind: str
+    target: str
+    record_id: str | None
+    decision: str | None = None
+    evidence: str = ""
+
+
+FinanceLedger = tuple[list[Record], dict[str, tuple[str | None, int]], dict[str, tuple[str, str | None, str, int]]]
 
 
 def _now() -> datetime:
@@ -697,6 +713,58 @@ class RecordStore:
             finally:
                 self._conn.execute("ROLLBACK")  # read-only snapshot
 
+    def _finance_ledger(self) -> FinanceLedger:
+        notes = {
+            r["item_id"]: (r["decision"] or "", r["record_id"], r["evidence"], int(r["revision"]))
+            for r in self._conn.execute("SELECT * FROM finance_review_notes")
+        }
+        return [item.record for item in self.in_domain(MONEY_DOMAIN)], self._bill_links(), notes
+
+    def finance_ledger(self) -> FinanceLedger:
+        """UC-017: the Finance records, bill links and review decisions of one moment."""
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                return self._finance_ledger()
+            finally:
+                self._conn.execute("ROLLBACK")  # read-only snapshot
+
+    def change_finance_review(self, plan: Callable[..., FinanceChange], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        """One review decision, worked out and written in one transaction, so it acts only on the records it was checked against."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._apply_finance_change(plan(*self._finance_ledger()))
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+
+    def _apply_finance_change(self, change: FinanceChange) -> None:
+        if change.kind == "duplicate":
+            self._mark_finance_duplicate(change.target, change.record_id)
+        elif change.kind == "bill":
+            self._link_bill(change.target, change.record_id)
+        else:  # the row stays when a decision is cleared: its revision makes an older page's decision stale
+            self._conn.execute(
+                "INSERT INTO finance_review_notes (item_id, decision, record_id, evidence, revision) VALUES (?,?,?,?,1) "
+                "ON CONFLICT(item_id) DO UPDATE SET decision=excluded.decision, record_id=excluded.record_id, evidence=excluded.evidence, revision=revision+1",
+                (change.target, change.decision, change.record_id, change.evidence),
+            )
+
+    def _link_bill(self, plan: str, expense: str | None) -> None:
+        self._conn.execute(
+            "INSERT INTO bill_payment_links (plan_id, expense_id, revision) VALUES (?,?,1) "
+            "ON CONFLICT(plan_id) DO UPDATE SET expense_id=excluded.expense_id, revision=revision+1",
+            (plan, expense),
+        )
+
     def change_bill_payment(self, request: dict[str, str], grant: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, str]:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -725,15 +793,11 @@ class RecordStore:
         found: dict[str, str] = next((row for row in rows if row.get("plan_id") == plan), {})
         if found.get("payment_review") != request["payment_review"]:
             raise StoreError("conflict")
-        previous, revision = links.get(plan, (None, 0))
+        previous = links.get(plan, (None, 0))[0]
         candidate = found.get("matching_expense_id") if request["decision"] == "confirm" else None
         if (request["decision"] == "confirm" and candidate is None) or candidate == previous:
             raise StoreError("conflict")
-        self._conn.execute(
-            "INSERT INTO bill_payment_links (plan_id, expense_id, revision) VALUES (?,?,?) "
-            "ON CONFLICT(plan_id) DO UPDATE SET expense_id=excluded.expense_id, revision=excluded.revision",
-            (plan, candidate, revision + 1),
-        )
+        self._link_bill(plan, candidate)
         return {"id": plan, "payment_state": "confirmed" if candidate is not None else "not_confirmed"}
 
     def remove_manual_finance(self, identity: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
@@ -1069,6 +1133,16 @@ class StoredRecords:
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.finance_for_review()
+
+    def finance_ledger(self) -> FinanceLedger:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.finance_ledger()
+
+    def change_finance_review(self, plan: Callable[..., FinanceChange], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        if self.domain != MONEY_DOMAIN:
+            raise StoreError("wrong_domain")
+        self._store.change_finance_review(plan, commit_if_permitted)
 
     def change_bill_payment(self, request: dict[str, str], grant: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, str]:
         if self.domain != MONEY_DOMAIN:

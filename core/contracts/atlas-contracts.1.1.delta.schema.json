@@ -217,6 +217,10 @@
     "RevealDocumentResult",
     "FinanceArchivePage",
     "FinanceArchiveRequest",
+    "FinanceReviewRequest",
+    "FinanceReview",
+    "FinanceReviewDecision",
+    "FinanceReviewReceipt",
     "FinanceMonthEvidenceRequest",
     "FinanceMonthEvidence",
     "OwnerBillPaymentRequest",
@@ -5593,6 +5597,1132 @@
         "cursor": {
           "type": "string",
           "pattern": "^(0|[1-9][0-9]{0,8}):[a-f0-9]{64}$"
+        }
+      }
+    },
+    "FinanceReviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "scenario": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "currency",
+            "income",
+            "expense",
+            "months"
+          ],
+          "properties": {
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "income": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$"
+            },
+            "expense": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$"
+            },
+            "one_off": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$"
+            },
+            "income_range": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$"
+            },
+            "expense_range": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$"
+            },
+            "starting_balance": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,6})?$"
+            },
+            "months": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            }
+          }
+        }
+      }
+    },
+    "FinanceReview": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "today",
+            "known_currencies",
+            "currencies",
+            "exceptions",
+            "exception_count",
+            "exceptions_everywhere",
+            "settled",
+            "settled_count",
+            "papers",
+            "records",
+            "record_count",
+            "baselines",
+            "computed_by_code"
+          ],
+          "properties": {
+            "state": {
+              "const": "ready"
+            },
+            "today": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "known_currencies": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "currencies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "currency",
+                  "count",
+                  "income",
+                  "expense",
+                  "net",
+                  "balance"
+                ],
+                "properties": {
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "income": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "expense": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "net": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "balance": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "state"
+                    ],
+                    "properties": {
+                      "state": {
+                        "enum": [
+                          "unknown",
+                          "several",
+                          "stated"
+                        ]
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                      },
+                      "as_of": {
+                        "type": "string",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                      },
+                      "checked": {
+                        "enum": [
+                          "not_checked",
+                          "adds_up",
+                          "differs"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "exceptions": {
+              "type": "array",
+              "maxItems": 60,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "kind",
+                  "state",
+                  "reason",
+                  "date",
+                  "amount",
+                  "currency",
+                  "records",
+                  "actions",
+                  "review"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^(duplicate|unusual|statement|bill|paper)-[a-f0-9]{32}$"
+                  },
+                  "kind": {
+                    "enum": [
+                      "duplicate",
+                      "unusual",
+                      "statement",
+                      "bill",
+                      "receipt",
+                      "invoice",
+                      "contract"
+                    ]
+                  },
+                  "state": {
+                    "enum": [
+                      "open",
+                      "needs_review",
+                      "matched",
+                      "confirmed",
+                      "settled"
+                    ]
+                  },
+                  "reason": {
+                    "enum": [
+                      "looks_repeated",
+                      "larger_than_usual",
+                      "statement_difference",
+                      "no_payment_recorded",
+                      "one_possible_payment",
+                      "several_possible_payments",
+                      "months_missing",
+                      "evidence_changed",
+                      "matched_exactly",
+                      "confirmed_by_owner",
+                      "repeat_confirmed",
+                      "kept_separate",
+                      "expected",
+                      "no_payment_expected"
+                    ]
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "payee": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                  },
+                  "records": {
+                    "type": "array",
+                    "maxItems": 25,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "date",
+                        "amount",
+                        "currency",
+                        "kind",
+                        "payee",
+                        "category",
+                        "source"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                        },
+                        "date": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "expense",
+                            "income"
+                          ]
+                        },
+                        "payee": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "category": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "source": {
+                          "enum": [
+                            "entered",
+                            "bank_statement",
+                            "earlier_app",
+                            "record"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "more_records": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "candidates": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "date",
+                        "amount",
+                        "currency",
+                        "kind",
+                        "payee",
+                        "category",
+                        "source",
+                        "why",
+                        "difference"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                        },
+                        "date": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "expense",
+                            "income"
+                          ]
+                        },
+                        "payee": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "category": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "source": {
+                          "enum": [
+                            "entered",
+                            "bank_statement",
+                            "earlier_app",
+                            "record"
+                          ]
+                        },
+                        "why": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 3,
+                          "items": {
+                            "enum": [
+                              "same_payee",
+                              "same_amount",
+                              "near_date"
+                            ]
+                          }
+                        },
+                        "difference": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                        }
+                      }
+                    }
+                  },
+                  "actions": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "repeat",
+                        "link",
+                        "settle",
+                        "reopen"
+                      ]
+                    }
+                  },
+                  "typical": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "difference": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "period_start": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "ends": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "missing_months": {
+                    "type": "array",
+                    "maxItems": 25,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                    }
+                  },
+                  "more_missing_months": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "source_id",
+                      "name",
+                      "version",
+                      "quotes"
+                    ],
+                    "properties": {
+                      "source_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "quotes": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                        }
+                      }
+                    }
+                  },
+                  "review": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            },
+            "exception_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "exceptions_everywhere": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "settled": {
+              "type": "array",
+              "maxItems": 60,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "kind",
+                  "state",
+                  "reason",
+                  "date",
+                  "amount",
+                  "currency",
+                  "records",
+                  "actions",
+                  "review"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^(duplicate|unusual|statement|bill|paper)-[a-f0-9]{32}$"
+                  },
+                  "kind": {
+                    "enum": [
+                      "duplicate",
+                      "unusual",
+                      "statement",
+                      "bill",
+                      "receipt",
+                      "invoice",
+                      "contract"
+                    ]
+                  },
+                  "state": {
+                    "enum": [
+                      "open",
+                      "needs_review",
+                      "matched",
+                      "confirmed",
+                      "settled"
+                    ]
+                  },
+                  "reason": {
+                    "enum": [
+                      "looks_repeated",
+                      "larger_than_usual",
+                      "statement_difference",
+                      "no_payment_recorded",
+                      "one_possible_payment",
+                      "several_possible_payments",
+                      "months_missing",
+                      "evidence_changed",
+                      "matched_exactly",
+                      "confirmed_by_owner",
+                      "repeat_confirmed",
+                      "kept_separate",
+                      "expected",
+                      "no_payment_expected"
+                    ]
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "payee": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                  },
+                  "records": {
+                    "type": "array",
+                    "maxItems": 25,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "date",
+                        "amount",
+                        "currency",
+                        "kind",
+                        "payee",
+                        "category",
+                        "source"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                        },
+                        "date": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "expense",
+                            "income"
+                          ]
+                        },
+                        "payee": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "category": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "source": {
+                          "enum": [
+                            "entered",
+                            "bank_statement",
+                            "earlier_app",
+                            "record"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "more_records": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "candidates": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "date",
+                        "amount",
+                        "currency",
+                        "kind",
+                        "payee",
+                        "category",
+                        "source",
+                        "why",
+                        "difference"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                        },
+                        "date": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "expense",
+                            "income"
+                          ]
+                        },
+                        "payee": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "category": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                        },
+                        "source": {
+                          "enum": [
+                            "entered",
+                            "bank_statement",
+                            "earlier_app",
+                            "record"
+                          ]
+                        },
+                        "why": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 3,
+                          "items": {
+                            "enum": [
+                              "same_payee",
+                              "same_amount",
+                              "near_date"
+                            ]
+                          }
+                        },
+                        "difference": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                        }
+                      }
+                    }
+                  },
+                  "actions": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "repeat",
+                        "link",
+                        "settle",
+                        "reopen"
+                      ]
+                    }
+                  },
+                  "typical": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "difference": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "period_start": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "ends": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "missing_months": {
+                    "type": "array",
+                    "maxItems": 25,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                    }
+                  },
+                  "more_missing_months": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "source_id",
+                      "name",
+                      "version",
+                      "quotes"
+                    ],
+                    "properties": {
+                      "source_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "quotes": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                        }
+                      }
+                    }
+                  },
+                  "review": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            },
+            "settled_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "papers": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state",
+                "checked",
+                "read",
+                "unread",
+                "unread_count"
+              ],
+              "properties": {
+                "state": {
+                  "enum": [
+                    "off",
+                    "partial",
+                    "ready"
+                  ]
+                },
+                "checked": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "read": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unread": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "name"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "receipt",
+                          "invoice",
+                          "contract"
+                        ]
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                      }
+                    }
+                  }
+                },
+                "unread_count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "records": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "record_id",
+                  "date",
+                  "amount",
+                  "currency",
+                  "kind",
+                  "payee",
+                  "category",
+                  "source"
+                ],
+                "properties": {
+                  "record_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "kind": {
+                    "enum": [
+                      "expense",
+                      "income"
+                    ]
+                  },
+                  "payee": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                  },
+                  "category": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{0,120}$"
+                  },
+                  "source": {
+                    "enum": [
+                      "entered",
+                      "bank_statement",
+                      "earlier_app",
+                      "record"
+                    ]
+                  }
+                }
+              }
+            },
+            "record_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "baselines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "currency",
+                  "months"
+                ],
+                "properties": {
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "months": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "months_without_records": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "income": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "income_month": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                  },
+                  "income_spread": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "expense": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "expense_month": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                  },
+                  "expense_spread": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "starting_balance": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                  },
+                  "balance_as_of": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  }
+                }
+              }
+            },
+            "scenario": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "currency",
+                "months",
+                "cases",
+                "range",
+                "balance"
+              ],
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "months": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "cases": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "case",
+                      "net_per_month",
+                      "change"
+                    ],
+                    "properties": {
+                      "case": {
+                        "enum": [
+                          "low",
+                          "expected",
+                          "high"
+                        ]
+                      },
+                      "net_per_month": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                      },
+                      "change": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                      },
+                      "ending_balance": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                      },
+                      "below_zero_in_month": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]{0,2}$"
+                      }
+                    }
+                  }
+                },
+                "range": {
+                  "enum": [
+                    "given",
+                    "not_given"
+                  ]
+                },
+                "balance": {
+                  "enum": [
+                    "given",
+                    "unknown"
+                  ]
+                },
+                "recorded_change": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                },
+                "difference": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]{1,24}\\.[0-9]{1,12}$"
+                }
+              }
+            },
+            "computed_by_code": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "code"
+          ],
+          "properties": {
+            "state": {
+              "const": "failed"
+            },
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,48}$"
+            }
+          }
+        }
+      ]
+    },
+    "FinanceReviewDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "review",
+        "decision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(duplicate|unusual|statement|bill|paper)-[a-f0-9]{32}$"
+        },
+        "review": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "decision": {
+          "enum": [
+            "repeat",
+            "link",
+            "settle",
+            "reopen"
+          ]
+        },
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "original_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        }
+      }
+    },
+    "FinanceReviewReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "decision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(duplicate|unusual|statement|bill|paper)-[a-f0-9]{32}$"
+        },
+        "decision": {
+          "enum": [
+            "repeat",
+            "link",
+            "settle",
+            "reopen"
+          ]
         }
       }
     },

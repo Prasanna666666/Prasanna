@@ -36,6 +36,10 @@ NOT_CONNECTED = empty_state(
     "/home",
     "Back to home",
 )
+REVIEW_LINK = (  # SCR-04: the exceptions page
+    "<p><a class='card' href='/finance/review' style='display:block'><strong>Review your money</strong><br>"
+    "Possible repeats, unusual charges, receipts and contracts without a payment, and a plan you can change.</a></p>"
+)
 SIGN_IN = "Sign in to the Core to use this page. Nothing is saved until the Core is connected."
 SUMMARY_PATH = "/v1/finance/summary"
 ENTRY_PATH = "/v1/finance/entry"  # the Core's owner entry route (add)
@@ -273,7 +277,7 @@ def _forms() -> str:
         "<form method='post' action='/finance/remove'>"
         "<label>Record id <input name='id' required pattern='manual-fin-.*' placeholder='manual-fin-...'></label>"
         "<button type='submit'>Remove entry</button></form>"
-        "<h2>Reconcile a statement</h2>"
+        "<h2>Reconcile a statement</h2><p>You normally do not need this: <a href='/finance/review'>Review your money</a> compares your records for you.</p>"
         "<p>Paste one JSON object with two lists, &quot;statement&quot; and &quot;ledger&quot;. Each row has id, booked_on, currency, amount_minor and reference.</p>"
         "<form method='post' action='/finance/reconcile'>"
         "<label>Lists <textarea name='lists' rows='8' required></textarea></label>"
@@ -864,6 +868,8 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
         )
         values, results = what_if or ({}, {})
         if summary.get("state") in ("ready", "empty"):
+            if can_write:
+                parts.append(REVIEW_LINK)
             parts.append(_cards(summary) + _charts(summary, can_write))
             if can_write:
                 parts.append(_what_if(summary, values, results))

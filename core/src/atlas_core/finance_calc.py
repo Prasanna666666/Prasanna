@@ -337,7 +337,7 @@ def _bill_payment(record: Record, match: dict[str, str], links: Mapping[str, tup
     return {"payment_state": state, "payment_review": token}
 
 
-def _matching_bills(records: Iterable[Record], txs: Iterable[Tx]) -> list[tuple[Record, dict[str, str]]]:
+def matching_bills(records: Iterable[Record], txs: Iterable[Tx]) -> list[tuple[Record, dict[str, str]]]:
     rows = sorted(
         (record for record in records if record.domain == MONEY_DOMAIN and record.fields.get("kind") == "planned_bill"),
         key=lambda record: (record.date, record.record_id),
@@ -356,7 +356,7 @@ def currently_confirmed_bills(records: Iterable[Record], txs: Iterable[Tx], link
     confirmed = {item: expense for item, (expense, _) in links.items() if expense is not None}
     return {
         row.record_id
-        for row, match in _matching_bills(records, txs)
+        for row, match in matching_bills(records, txs)
         if row.record_id in confirmed and confirmed[row.record_id] == match.get("matching_expense_id")
     }
 
@@ -365,7 +365,7 @@ def planned_bills(
     records: Iterable[Record], txs: Iterable[Tx] = (), *, links: Mapping[str, tuple[str | None, int]] | None = None, grant: str | None = None
 ) -> dict[str, Any]:
     """Owner plans stay separate from payments; an exact recorded expense is only a candidate."""
-    rows = _matching_bills(records, txs)
+    rows = matching_bills(records, txs)
     if not rows:
         return {}
     return {

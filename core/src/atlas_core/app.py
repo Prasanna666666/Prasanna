@@ -68,6 +68,7 @@ from .events import SafeLog
 from .evidence import StoredSource
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, currently_confirmed_bills, transactions, unusual
 from .finance_entry import owner_finance_entry
+from .finance_review import MAX_PAPERS, PAPER_WORDS, Papers, decide, read_papers, review
 from .folder_lock import take as take_folder_lock
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
@@ -707,6 +708,7 @@ class Core:
             index_rebuild=self._request_index_rebuild,
             photo_timeline=self._photo_timeline,
             finance_entry=self._finance_entry,
+            finance_review=self._finance_review,
             bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
@@ -988,6 +990,33 @@ class Core:
             return receipt
         today = self.clock().astimezone(self.config.timezone).date()
         return owner_finance_entry(source[0], body, today=today, commit_if_permitted=can_commit)
+
+    def _money_papers(self) -> tuple[Papers, Callable[[], bool]]:
+        """The owner's receipts, invoices and contracts, read only under the current Documents grant, and whether that grant still stands."""
+        kind = load_rules().document_index_source
+        index, grant = self.indexes.get(kind), self.access.grant_id(kind)
+        if index is None or grant is None:
+            return Papers(), lambda: True  # no document was read, so nothing here depends on that permission
+        idents, more = index.with_words(PAPER_WORDS, MAX_PAPERS)
+        sources = [(ident, source.version_sha256, source.title or "", source.text) for ident in idents if (source := index.get(ident)) is not None]
+        papers = read_papers(sources, not more and len(sources) == len(idents) and bool(index.coverage()["complete"]))
+
+        def current() -> bool:
+            return kind in self.access.retain_granted({kind: grant})
+
+        return (papers, current) if current() else (Papers(), lambda: True)
+
+    def _finance_review(self, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """UC-017: the Finance review workspace, or one owner decision in it. Finance and Documents are each read under their own grant."""
+        configured = self.config.records.get(MONEY_DOMAIN)
+        if configured is None or not isinstance(configured[0], StoredRecords):
+            raise CoreError("not_found")
+        papers, papers_current = self._money_papers()
+        today = self.clock().astimezone(self.config.timezone).date()
+        if "decision" not in body:
+            return review(configured[0], papers, body, grant, today), papers_current
+        permitted = self._money_commit(grant, owner_active)
+        return decide(configured[0], papers, body, grant, today, lambda commit: papers_current() and permitted(commit)), papers_current
 
     def _add_health_reading(self, config: CoreConfig, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
         configured = config.records.get(HEALTH_DOMAIN)

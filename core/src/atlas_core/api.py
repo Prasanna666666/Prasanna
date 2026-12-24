@@ -152,6 +152,8 @@ BANK_STATEMENT_IMPORT = "/v1/finance/bank-statement"  # API 1.1, owner-chosen CS
 FINANCE_BILL_PAYMENT = "/v1/finance/bill-payment"
 FINANCE_MONTH_EVIDENCE = "/v1/finance/month-evidence"
 FINANCE_ARCHIVE = "/v1/finance/archive"
+FINANCE_REVIEW = "/v1/finance/review"  # UC-017: exceptions, dates and currencies, and a scenario over the owner's assumptions; reads only
+FINANCE_REVIEW_DECIDE = "/v1/finance/review/decide"  # UC-017: one owner decision about one exception
 FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Finance source
 CHANGES, CHANGES_SEEN, CHANGES_PAGE = "/v1/changes", "/v1/changes/seen", "/v1/changes/page"  # owner-only API 1.1 routes
 ATTENTION = "/v1/attention"  # API 1.1 only, an enrolled OWNER client, and only when the Core has the owner's edits store
@@ -375,6 +377,7 @@ class _ApiPorts(TypedDict, total=False):
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     restricted_grant: Callable[[str], str | None]
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
+    finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -448,6 +451,7 @@ class CoreApi:
         self._research_settings_port = ports.get("research_settings")
         self._set_research_settings_port = ports.get("set_research_settings")
         self._finance_entry = ports.get("finance_entry")
+        self._finance_review_port = ports.get("finance_review")
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
@@ -577,6 +581,8 @@ class CoreApi:
             FINANCE_SUMMARY: lambda: self._finance(request, client),
             FINANCE_MONTH_EVIDENCE: lambda: self._finance_month_evidence(request, client),
             FINANCE_ARCHIVE: lambda: self._finance_archive(request, client),
+            FINANCE_REVIEW: lambda: self._finance_review(request, client, "FinanceReviewRequest", "FinanceReview"),
+            FINANCE_REVIEW_DECIDE: lambda: self._finance_review(request, client, "FinanceReviewDecision", "FinanceReviewReceipt"),
             FINANCE_BILL_PAYMENT: lambda: self._bill_payment(request, client),
             "/v1/investments/connected": lambda: self._connected_portfolio(request, client),
             FINANCE_ENTRY: lambda: self._write_finance_entry(request, client, remove=False),
@@ -1124,6 +1130,35 @@ class CoreApi:
         body = self._json_body(request)
         validate("OwnerBillPaymentRequest", body, "1.1")
         return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerBillPaymentReceipt", self._finance_entry)
+
+    def _finance_review(self, request: Request, client: str, asked: str, answered: str) -> Response:
+        """UC-017: owner only, under the Finance grant; what it read from documents is also withheld if the Documents grant goes before delivery."""
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        port = self._finance_review_port
+        if port is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate(asked, body, "1.1")
+        documents: list[Callable[[], bool]] = []
+
+        def operate(body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+            result, current = port(body, grant, owner_active)
+            documents.append(current)
+            return result
+
+        reply = self._restricted_entry_reply(client, MONEY_DOMAIN, body, answered, operate)
+        finance_guard = reply.delivery_guard
+
+        def recheck() -> None:
+            if finance_guard is not None:
+                finance_guard()
+            self._check_current_read(documents[0])
+
+        reply.delivery_guard = recheck
+        return reply
 
     def _connected_portfolio(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):

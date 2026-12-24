@@ -168,6 +168,7 @@ LAYER = {
     "health": 5,
     "health_entry": 5,
     "finance_entry": 5,
+    "finance_review": 5,  # UC-017: exceptions, matches and scenarios by code over the Finance store and the owner's documents
     "bank_statement": 5,  # FIN-03: owner-chosen CSV/OFX bank statements into Finance records, exact and idempotent
     "devices": 2,
     "maintenance": 9,

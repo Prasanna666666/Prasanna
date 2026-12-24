@@ -1290,3 +1290,14 @@ Only [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md) reports live independent require
 ## 24 Dec 2026 — One visual system for every website page
 
 The owner asked for every page to be reviewed and redrawn, not only Home. Recommended option taken: redraw the shared stylesheet and shell that every page already uses, and change page markup only where the layout needed it. Each part of life has its own colour (`TERRITORIES` in `core/tools/atlas_style.py`), readable at 4.5:1 in both themes; Home, Today, Activity and Settings keep the brand teal. Home leads with the question box; attach, camera and microphone sit in it, and the last two stay disabled with their reason. No route, form field, Core contract or consent step changed. There is still no model selector, because no Core contract supports one. This is implementation evidence only; acceptance stays with the independent reviewer.
+
+## 24 Dec 2026 — Finance review: Atlas prepares the exceptions, the owner decides (UC-017, SCR-04)
+
+`/finance/review` lists possible repeats, unusual charges, statements that do not add up, unpaid bills, and receipts, invoices and contracts without a payment, each with its records and the document's own lines. Recommended options taken, each the safest one:
+
+- Code matches a document to a payment only when payee, amount, currency and date fit exactly one of each. Anything less is offered with its difference for the owner to choose. Nothing is merged or deleted.
+- A document counts only when it states one labelled amount and one unambiguous date. The others are listed by name, not guessed. `$` is not read as a currency because it names several.
+- A decision is bound to a digest of what was shown. If a record, document or permission changed since, it is refused and the current list is shown. A confirmed link whose document or payment later changes is reopened.
+- Documents are read only under the Documents permission, checked again before the answer leaves the Core. Finance permission alone still gives every record-based exception.
+- A balance is only what a statement says, on its date. Without one it stays unknown, also in a scenario.
+- A scenario starts from the middle recorded whole month (a real month, not an average) and the farthest other month as its range. Low and high cases are the ends of the owner's own ranges. Assumptions are not saved.

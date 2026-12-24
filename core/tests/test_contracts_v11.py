@@ -837,6 +837,8 @@ NEW_PATHS = {
     "/v1/finance/summary",
     "/v1/finance/month-evidence",
     "/v1/finance/archive",
+    "/v1/finance/review",  # UC-017: exceptions, dates, currencies and a scenario; reads only
+    "/v1/finance/review/decide",  # UC-017: one owner decision about one exception
     "/v1/travel/packing-import/preview",
     "/v1/finance/portfolio/saved",
     "/v1/finance/portfolio/saved/clear",
