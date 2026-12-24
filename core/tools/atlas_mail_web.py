@@ -67,12 +67,26 @@ NOT_CONNECTED = empty_state(
 )
 
 
-GMAIL_CONNECTED = empty_state(
-    "Gmail is connected on this computer",
-    "Search it from Home: tick Also look in my Gmail and type, for example, emails about the boiler. Nothing is indexed here.",
-    "/home",
-    "Open Home",
-    PLUG,
+GMAIL_CONNECTED = (
+    empty_state(
+        "Gmail is connected on this computer",
+        "Search it from the chat box on Home: tick Also look in my Gmail and type, for example, emails about the boiler. Nothing is indexed here.",
+        "/home",
+        "Open Home",
+        PLUG,
+    )
+    + "<p><a href='/mail/connect'>Disconnect or reconnect Gmail</a></p>"
+)
+
+MAIL_PAGE_NOT_CONNECTED = (
+    empty_state(
+        "Mail is not connected on this computer",
+        "Connect Gmail to ask for mail in the Home chat box. Your drafts and approvals still work.",
+        "/mail/connect",
+        "Connect Gmail",
+        PLUG,
+    )
+    + "<p><a href='/mail/drafts'>Open drafts</a></p>"
 )
 
 
@@ -96,7 +110,7 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]], *, gmail: b
         "<button type='submit'>Search</button></form>"
     )
     if mail is None:
-        return _page("Mail", GMAIL_CONNECTED if gmail else NOT_CONNECTED)
+        return _page("Mail", GMAIL_CONNECTED if gmail else MAIL_PAGE_NOT_CONNECTED)
     query = first("q").strip()
     if not query:
         return _page("Mail", form + "<p>Type words to search mail and attachment text. Use quotes for exact phrases and - to leave a word out.</p>")

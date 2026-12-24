@@ -188,7 +188,7 @@ def home_page(
         f"{tools}{mail_controls(getattr(site, 'mail_connect', None))}{START_NOTE}"
         f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/purchases'>Purchases</a><a class='btn' href='/letters'>Read a letter</a>"
         "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
-        "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a></div>"
+        "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a><a class='btn' href='/capabilities#inventory'>Connected apps and devices</a></div>"
         "</section></div>"
     )
     html = (
@@ -664,9 +664,11 @@ def actions_page(
 CHANGES_PAGE_PATH, SEEN_PATH = "/v1/changes/page", "/v1/changes/seen"
 CONVERSATIONS_SEARCH, CONVERSATIONS_CHANGE = "/v1/conversations/search", "/v1/conversations/change"
 CAPABILITIES_PATH = "/v1/capabilities"
-POST_PATHS = frozenset(
-    {"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"}
-) | frozenset({"/house/preview", "/house/set", "/house/undo", "/house/arm", "/house/stop"})
+POST_PATHS = (
+    frozenset({"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"})
+    | frozenset({"/house/preview", "/house/set", "/house/undo", "/house/arm", "/house/stop"})
+    | frozenset({"/capabilities/disconnect", "/capabilities/revoke-device"})
+)
 REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval routes, used for a deletion only
 VIEWS = ("active", "archived", "all")
 HISTORY_QUERY_LIMIT = 200  # the search box's own limit
@@ -872,10 +874,12 @@ def _decide_delete(link: Any, form: dict[str, str], *, approve: bool) -> bytes:
     return history_page(link, notice="Deleted." if result.get("deleted") is True else "The deletion was not confirmed. Check the list.")
 
 
-def handle(path: str, form: dict[str, str], link: Any, folder: Path | None) -> bytes:
+def handle(path: str, form: dict[str, str], link: Any, folder: Path | None, gmail: str = "") -> bytes:
     """One of the POST forms of the "what changed" and past-question pages."""
     if link is None:
         return _not_connected("Atlas")
+    if path.startswith("/capabilities/"):
+        return _inventory_post(path, form, link, gmail)
     if path.startswith("/house/"):
         return _house_post(path, form, link)
     if path == "/changes/seen":
@@ -922,14 +926,110 @@ KIND_TITLES = {
 }
 
 
-def capabilities_page(link: Any) -> bytes:
-    """UC-032: the Core's capability registry, with each entry's actual state."""
+CONNECTORS_PATH, DEVICE_LIST_PATH = "/v1/connectors", "/v1/devices"
+CONNECTOR_STATES = {"connected": "Connected", "needs_attention": "Needs attention"}
+
+
+def _revoke_button(action: str, name: str, value: str, label: str) -> str:
+    return f"<form method='post' action='{action}'><input type='hidden' name='{name}' value='{_e(value)}'><button type='submit'>{_e(label)}</button></form>"
+
+
+def _connected_apps(link: Any, gmail: str) -> str:
+    """UC-027: every connected app with its state, what it can read and change, and a way to disconnect it."""
+    items = []
+    if gmail in ("connected", "waiting"):
+        state = "Connected" if gmail == "connected" else "Waiting for Google"
+        items.append(
+            f"<h3>Gmail (this website's sign-in)</h3><p>State: <strong>{state}</strong>. Can read: your mail (read only). Cannot send, change or delete.</p>"
+            "<form method='post' action='/mail/disconnect'><button type='submit'>Disconnect Gmail</button></form>"
+        )
+    reply = link.fetch(CONNECTORS_PATH) if link is not None else None
+    listed = reply.get("connectors") if isinstance(reply, dict) else None
+    if link is None:
+        items.append("<p>The Core is not connected, so apps connected through it cannot be listed.</p>")
+    elif not isinstance(listed, list):
+        items.append("<p role='alert'>The Core did not return the connected apps, so none are claimed here.</p>")
+    else:
+        for app in (a for a in listed if a.get("state") in CONNECTOR_STATES):
+            problem = f" ({_e(app['problem'])})" if app.get("problem") else ""
+            reads = ", ".join(str(scope).replace("_", " ") for scope in app.get("read_scopes") or []) or "nothing"
+            writes = "".join(
+                f"<li>{_e(w['title'])}: {'asks you each time' if w['approval'] == 'always' else 'does not ask; it can be undone'}</li>"
+                for w in app.get("writes") or []
+            )
+            items.append(
+                f"<h3>{_e(app['title'])}</h3><p>State: <strong>{CONNECTOR_STATES[app['state']]}</strong>{problem}. Can read: {_e(reads)}.</p>"
+                + (f"<p>Can change:</p><ul>{writes}</ul>" if writes else "<p>Cannot change anything.</p>")
+                + _revoke_button("/capabilities/disconnect", "connector", app["id"], f"Disconnect {app['title']}")
+            )
+    return "<h2>Connected apps</h2>" + ("".join(items) or "<p>No app is connected.</p>")
+
+
+def _devices(link: Any) -> str:
+    """UC-027: the enrolled devices. A revoked device stays listed with the time the Core recorded."""
+    reply = link.fetch(DEVICE_LIST_PATH)
+    listed = reply.get("devices") if isinstance(reply, dict) else None
+    if not isinstance(listed, list):
+        return "<h2>Your devices</h2><p role='alert'>The Core did not return the devices, so none are claimed here.</p>"
+    items = []
+    for device in listed:
+        name = f"{device.get('label') or 'Unnamed device'} ({device['device_id']})"
+        head = f"<h3>{_e(name)}</h3><p>Paired {_e(str(device.get('paired_at'))[:10])}. "
+        if device.get("revoked") or device.get("revoked_at"):
+            when = str(device.get("revoked_at") or "at a time that was not recorded")
+            items.append(head + f"<strong>Revoked</strong>: {_e(when)}. It can no longer use Atlas.</p>")
+        else:
+            items.append(
+                head
+                + "<strong>Active</strong>. It can use Atlas as a paired device, not as the owner.</p>"
+                + _revoke_button("/capabilities/revoke-device", "device", device["device_id"], f"Revoke {name}")
+            )
+    return "<h2>Your devices</h2>" + ("".join(items) or "<p>No device is paired.</p>")
+
+
+def _inventory(link: Any, gmail: str) -> str:
+    return "<section id='inventory'>" + _connected_apps(link, gmail) + (_devices(link) if link is not None else "") + "</section>"
+
+
+def _receipt(text: str) -> str:
+    return f"<section role='status'><h2>Receipt</h2><p>{_e(text)}</p><p><a href='/actions'>What Atlas has done</a></p></section>"
+
+
+def _inventory_post(path: str, form: dict[str, str], link: Any, gmail: str) -> bytes:
+    """One revocation, then the page read again from the Core, so what it shows is the Core's state and not the request."""
+    if path == "/capabilities/disconnect":
+        reply = link.disconnect_connector(form.get("connector", ""))
+        if reply is None or reply.get("state") != "not_connected":
+            text = "The Core did not confirm the disconnection. Check the state below."
+        else:
+            text = f"{reply.get('title')}: disconnected. The Core deleted its stored sign-in and now reports Not connected."
+    else:
+        device = form.get("device", "")
+        reply = link.revoke_device(device)
+        if reply is None or reply.get("revoked") is not True:
+            text = "The Core did not revoke that device. The last owner cannot be revoked. Check the state below."
+        else:
+            text = f"Device {device}: revoked. The Core records the time in the list below."
+    return capabilities_page(link, gmail, _receipt(text))
+
+
+def capabilities_page(link: Any, gmail: str = "", receipt: str = "") -> bytes:
+    """UC-027, UC-032: connected apps and devices with their revoke controls, then the Core's capability registry with each actual state."""
     title = "What can Atlas do?"
     if link is None:
-        return _not_connected(title)
+        return (
+            _page(
+                title,
+                _inventory(None, gmail)
+                + empty_state("The Core is not connected", "Start Atlas with the Core connection to use this.", "/home", "Back to home"),
+            )
+            if gmail in ("connected", "waiting")
+            else _not_connected(title)
+        )
+    top = receipt + _inventory(link, gmail)
     reply = link.fetch(CAPABILITIES_PATH)
     if reply is None or not isinstance(reply.get("capabilities"), list):
-        return _page(title, "<p role='alert'>The Core did not return what it can do, so nothing is claimed here.</p>")
+        return _page(title, top + "<p role='alert'>The Core did not return what it can do, so nothing is claimed here.</p>")
     groups: dict[str, list[str]] = {}
     for entry in reply["capabilities"]:
         state = str(entry.get("state"))
@@ -940,7 +1040,7 @@ def capabilities_page(link: Any) -> bytes:
     order = [*KIND_TITLES, *(kind for kind in groups if kind not in KIND_TITLES)]
     body = "".join(f"<h2>{_e(KIND_TITLES.get(kind, kind))}</h2><ul>{''.join(groups[kind])}</ul>" for kind in order if kind in groups)
     lead = "<p>This is what the Core reports now. Only entries marked Available, On or Connected work.</p>"
-    return _page(title, lead + body)
+    return _page(title, top + lead + body)
 
 
 # ---- HOM-01, UC-019, UC-052: energy, thermostat and heating schedule from the connected home bridge ------------------------------------------

@@ -3,6 +3,7 @@ disconnected through the signed owner routes; the pages then show what stopped. 
 
 from __future__ import annotations
 
+import base64
 import http.client
 import http.server
 import re
@@ -16,8 +17,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+import atlas_client
 import atlas_core_link
 import atlas_web
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
 from test_operations_api import OpsWorld
 
@@ -220,3 +223,46 @@ def test_uc027_the_inventory_shows_a_permission_taken_back_and_the_revocation(we
     web.connector("home", "disconnect")
     assert "<li>home: <strong>Not connected</strong></li>" in web.page("/capabilities")
     assert web.home.applied == 0
+
+
+def test_uc027_the_owner_sees_each_connected_app_with_its_scopes_and_disconnects_it_from_the_page(web):
+    assert "No app is connected." in web.page("/capabilities")
+    web.connector("home", "connect")
+    web.connector("weather", "connect")
+    held = web.previewed()
+    shown = web.page("/capabilities")
+    assert "<h3>Home and devices</h3><p>State: <strong>Connected</strong>. Can read: device state, energy, environment." in shown
+    assert "Set a thermostat target temperature: does not ask; it can be undone" in shown
+    assert "Unlock a door or disable an alarm: asks you each time" in shown
+    assert hidden(shown, "/capabilities/disconnect") == {"connector": "home"}
+    assert "synthetic-account" not in shown and CREDENTIALS["address"] not in shown
+
+    done = web.page("/capabilities/disconnect", {"connector": "home"})
+
+    assert "<h2>Receipt</h2><p>Home and devices: disconnected." in done
+    assert "<h3>Home and devices</h3>" not in done and "value='weather'" in done
+    assert "<li>home: <strong>Not connected</strong></li>" in done
+    assert "Not changed: connector revoked." in web.page("/house/set", held)
+    assert "did not confirm" in web.page("/capabilities/disconnect", {"connector": "../devices"})
+
+
+def test_uc027_the_owner_sees_enrolled_devices_and_revokes_one_from_the_page(web):
+    offer = web.client.open_pairing_offer()
+    key = Ed25519PrivateKey.generate()
+    phone = atlas_client.AtlasClient(str(web.world.sock), key, "new-phone-0001", clock=web.world.clock)
+    public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
+    phone.pair_device(offer["code"], "new-phone-0001", "<Synthetic> phone", public, "nonce-abcdefgh")
+    assert phone.get("/v1/index/status") is not None
+
+    shown = web.page("/capabilities")
+    assert "<h3>&lt;Synthetic&gt; phone (new-phone-0001)</h3>" in shown and "<strong>Active</strong>" in shown
+    assert hidden(shown, "/capabilities/revoke-device") == {"device": "new-phone-0001"}
+
+    done = web.page("/capabilities/revoke-device", {"device": "new-phone-0001"})
+
+    assert "<h2>Receipt</h2><p>Device new-phone-0001: revoked." in done
+    assert "<strong>Revoked</strong>: 2" in done and "action='/capabilities/revoke-device'" not in done
+    with pytest.raises(atlas_client.ClientError):
+        phone.get("/v1/index/status")
+    assert "did not revoke that device" in web.page("/capabilities/revoke-device", {"device": "unknown-device-1"})
+    assert "did not revoke that device" in web.page("/capabilities/revoke-device", {"device": "client-mac-0001"})  # the last owner stays

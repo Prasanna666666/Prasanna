@@ -55,6 +55,8 @@ FETCH_PATHS = frozenset(
         "/v1/records/admin",  # UC-025: the owner's admin records, first page
         "/v1/work/projects",  # WRK-01: the signed, read-only project snapshot of the connected work service
         "/v1/capabilities",  # UC-032: what Atlas can do now
+        "/v1/connectors",  # UC-027: each connected app, its state and scopes; credentials are never part of it
+        "/v1/devices",  # UC-027: the enrolled devices and when each was revoked
         "/v1/home/devices",  # UC-019 / HOM-01: thermostat state from the connected home bridge
         "/v1/home/energy",  # UC-052 / HOM-01: the meter report, read on each visit
         "/v1/home/heating-schedule",  # UC-019: the armed heating program, if any
@@ -159,6 +161,8 @@ ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this sh
 HEATING_FIELDS = frozenset({"id", "version", "expected_tenths_c", "target_tenths_c"})
 HEATING_KEY = re.compile(r"web-heat-[A-Za-z0-9_-]{16,64}")
 SEED_BYTES = 32
+CONNECTOR_ID = re.compile(r"[a-z_]{3,30}")  # UC-027: the two ids the website may revoke
+DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 APPROVAL_ID = re.compile(r"[0-9a-f]{16}")
 
@@ -280,6 +284,26 @@ class CoreLink:
         except ClientError:
             return False
         return True
+
+    def disconnect_connector(self, connector_id: str) -> dict[str, Any] | None:
+        """UC-027: disconnect one app through the signed owner route. It only ever reduces what Atlas may do."""
+        if not CONNECTOR_ID.fullmatch(connector_id):
+            return None
+        try:
+            value = self._client.post_json(f"/v1/connectors/{connector_id}/disconnect", {})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def revoke_device(self, device_id: str) -> dict[str, Any] | None:
+        """UC-027: revoke one enrolled device through the signed owner route. The Core refuses the last owner."""
+        if not DEVICE_ID.fullmatch(device_id):
+            return None
+        try:
+            value = self._client.post_json("/v1/devices/revoke", {"device_id": device_id})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
 
     def apple_action(self, name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
         """Run one Apple Reminders or Notes change through the Core's Action Gateway (APL-01). Only the names in APPLE_ACTIONS are sent,

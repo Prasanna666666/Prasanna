@@ -696,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
             form = {key: str(value) for key, value in read_form(self).items()}
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
-        self._send(200, home_web.handle(path, form, self.site.core_link, self.site.docs))
+        self._send(200, home_web.handle(path, form, self.site.core_link, self.site.docs, self._gmail_state()))
 
     def _briefing_post(self, path: str) -> None:
         """UC-014, UC-L25, UC-038: one briefing, notification or watched-source form, sent to the Core."""
@@ -843,7 +843,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/house":  # HOM-01, UC-019, UC-052
             return self._send(200, home_web.house_page(self.site.core_link, query.get("tariff", [""])[0][:12]))
         if parts.path == "/capabilities":  # UC-032
-            return self._send(200, home_web.capabilities_page(self.site.core_link))
+            return self._send(200, home_web.capabilities_page(self.site.core_link, self._gmail_state()))
         if parts.path in atlas_briefing_web.GET_PAGES:
             return self._send(200, atlas_briefing_web.get(parts.path, query, self.site.core_link))
         if self._wired_get(parts.path, query):
@@ -874,6 +874,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.mail_post(parts.path)
         if parts.path == "/mail/connect":
             return self._mail_connect_post()
+        if parts.path == "/mail/disconnect":  # MAIL-09: the owner drops the Gmail sign-in; this only removes access
+            notice = mail_connect_web.disconnect(self.site.mail_connect)
+            return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice)})
         if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
             if self.site.core_post is None:
                 return self._send(200, atlas_attachment_web.render("", None, "Sign in to the Core to confirm text."))
@@ -1008,6 +1011,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413, voice_web.read_json((413, {"status": "type_instead", "code": "audio_too_long"})), "application/json")
         status, answer = voice_web.listen(self.site.speech, self.rfile.read(length))
         self._send(status, voice_web.read_json((status, answer)), "application/json")
+
+    def _gmail_state(self) -> str:
+        """The website's own Gmail sign-in, for the UC-027 inventory. A local check: nothing is sent."""
+        connect = self.site.mail_connect
+        return "" if connect is None else connect.status(mail_gmail_web.OWNER, mail_gmail_web.PROVIDER, owner_current=lambda: True)
 
     def _mail_connect_post(self) -> None:
         try:
