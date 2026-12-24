@@ -1159,3 +1159,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 5 track B: purchases, balances and separate Finance and Health Ask (24 Dec 2026, UC-023, UC-017, PRD-O02)
 - The website's Core link also sends the existing `/v1/domain/ask` and `inventory.create`; the Core's grant and action checks are unchanged.
 - The Purchases page calls the Core's `purchase_compare` function directly; no new route.
+
+## R46: saved schedule slot and readings over time (24 Dec 2026, HOM-01, UC-052)
+- The heating schedule status (API 1.1) returns the saved zone and slot, built from enums, patterns and integers only; the page shows weekday, time, zone and target after reload.
+- The Energy page lists each device's completed measured days and recent indoor readings with time, quality and what was not shown.
