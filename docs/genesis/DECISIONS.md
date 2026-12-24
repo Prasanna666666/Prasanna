@@ -1200,3 +1200,6 @@ The reviewer relayed this in PR #8 comment 8026022492; the owner confirmed it in
 
 ## SCR-06 is Partly built until the owner chooses (24 Dec 2026, SCR-06; reviewer R53)
 The row says exported files are shown when the Core is not running; R8-HLT-01 and R10 refuse them because no grant can be checked. Recommended: keep the refusal and reword the row. The alternative is a separately granted, dated read-only export. The wording is the owner's, so it is not changed here.
+
+## Owner: Health and Finance are unavailable without the Core (24 Dec 2026; SCR-01, SCR-05, SCR-06)
+The owner confirmed it in the working session the same day. Health and Finance show as unavailable until the local Core reconnects, with no saved offline figures; typed Travel comparisons stay available. This replaces the 21 December wording about exported files and closes the choice recorded just above.
