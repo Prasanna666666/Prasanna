@@ -4,6 +4,7 @@ refused and shown rather than cut, and Search only says what it never reads."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 from datetime import UTC, datetime
 from http.client import HTTPConnection
@@ -14,14 +15,21 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+import atlas_core_link
 import atlas_web
+from conftest import KEY
+from test_domains import fin
 from test_memory import MemoryWorld
 from test_planner import _run, _world
+from test_reviewed_domain_ask import Fixture
 from test_skill_loop import _script
+from test_web_compare_and_filters import LEASE, QUESTION, Website, _indexed
 from test_web_limits import ask, start
 from test_web_search_and_records import _search, _start
 
+from atlas_core.contracts import validate
 from atlas_core.coverage import build_coverage
+from atlas_core.records import InMemoryRecords
 from atlas_core.speech import MAX_TEXT_CHARS, SpeechInput
 
 LIMIT_SENTENCE = "only part of it was used, because a search or listing limit was reached"
@@ -168,3 +176,89 @@ def test_search_only_says_hidden_folders_and_links_are_not_read(tmp_path):
     finally:
         web.close()
         world_.close()
+
+
+def _rent_records(count):
+    return [fin(f"r{n}", f"2026-10-{n + 1:02d}", "412.30") for n in range(count)]
+
+
+def _compare(tmp_path, count):
+    """Home's compare workflow over a real Core with `count` synthetic Finance records. Returns the reply and the page."""
+    records = {"finance": (InMemoryRecords("finance", _rent_records(count)), KEY + "fin")}
+    world_ = MemoryWorld(tmp_path, records=records)
+    (world_.docs / "lease.txt").write_text(LEASE, encoding="utf-8")
+    world_.runtime.current = "lease"
+    world_.runtime.scripts["lease"] = {"mode": "honest_all", "lang": "en", "answer": "The records differ.", "quotes": ["EUR 425.00", "412.30"]}
+    core = world_.build()
+    core.start()
+    web = None
+    try:
+        link = atlas_core_link.CoreLink(world_.client())
+        web = Website(world_.docs, link)
+        for source in ("finance", "documents"):
+            world_.os.set(source, "granted")
+            assert link.enable(source, f"nonce-q09-{source}") is not None
+        _indexed(core, "finance")
+        form = {"file": "lease.txt", "question": QUESTION}
+        digest = re.search(r"name='digest' value='([0-9a-f]{64})'", web.call("POST", "/compare/review", form)).group(1)
+        page = web.call("POST", "/compare/run", form | {"digest": digest})
+        kept = list(web.site.comparisons.values())
+        assert len(kept) == 1, page
+        return kept[0]["report"], page
+    finally:
+        if web is not None:
+            web.close()
+        world_.close()
+
+
+@pytest.mark.parametrize("count", [8, 12])
+def test_a_comparison_whose_record_search_hit_the_limit_says_so_and_is_not_complete(tmp_path, count):
+    report, page = _compare(tmp_path, count)
+    assert report["search_limit_reached"] is True and report["left_out"] >= 6
+    assert report["coverage"][0] == {"source_type": "finance", "total": count, "searched": count, "complete": False}
+    assert "The Finance search reached its limit: other matching records may exist and were not read." in page
+    assert f"Finance records: {count} of {count} searched, not complete." in page
+
+
+def test_a_comparison_under_the_record_limit_is_still_complete(tmp_path):
+    report, page = _compare(tmp_path, 1)
+    assert "search_limit_reached" not in report and report["coverage"][0]["complete"] is True
+    assert "reached its limit" not in page and "Finance records: 1 of 1 searched, complete." in page
+
+
+def test_the_provider_message_reply_with_left_out_records_and_a_limited_search_is_valid_for_the_contract():
+    reply = {
+        "status": "verified_quotes",
+        "original_sha256": "a" * 64,
+        "domain": "finance",
+        "mail_quotes": ["synthetic"],
+        "domain_citations": [
+            {
+                "evidence": {
+                    "source_id": "m" + "0" * 24,
+                    "source_type": "finance",
+                    "version_sha256": "b" * 64,
+                    "locator": {"kind": "span_only"},
+                    "span": {"start": 0, "end": 9},
+                },
+                "quote": "synthetic",
+            }
+        ],
+        "left_out": 6,
+        "search_limit_reached": True,
+    }
+    validate("ProviderDomainEvidence", reply | {"document_sha256": "c" * 64, "document_quotes": ["synthetic"]}, "1.1")
+
+
+@pytest.mark.parametrize(("returned", "expected"), [(7, False), (8, True)])
+def test_a_reviewed_domain_search_returning_exactly_the_limit_counts_as_possibly_more(returned, expected):
+    class Exact(Fixture):
+        result_limit = 8
+
+        def search(self, source_type, query):
+            for _ in range(returned):
+                yield from Fixture.search(self, source_type, query)
+
+    exact = Exact()
+    report, _ = exact.ask.answer(exact.request, lambda: True)
+    assert report["status"] == "verified_quotes" and report.get("search_limit_reached", False) is expected

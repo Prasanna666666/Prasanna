@@ -795,12 +795,16 @@ def compare_run(link: Any, folder: Path, name: str, digest: str, question: str, 
     if reply is None or _grants(link) != (finance, documents):
         return _alert("The Core did not run the comparison: it was refused, a permission changed, or no local model is available.")
     if reply.get("status") != "verified_quotes":
-        return _alert("No comparison is shown: Atlas could not verify an exact quote from both the document and a Finance record.")
+        limited = f" {SEARCH_LIMITED}" if reply.get("search_limit_reached") else ""
+        return _alert("No comparison is shown: Atlas could not verify an exact quote from both the document and a Finance record." + limited)
     key = secrets.token_urlsafe(12)
     kept[key] = {"file": name, "digest": digest, "finance_grant": finance, "documents_grant": documents, "report": reply}
     for old in list(kept)[:-KEPT_COMPARISONS]:
         del kept[old]
     return comparison(key, kept[key], text)
+
+
+SEARCH_LIMITED = "The Finance search reached its limit: other matching records may exist and were not read."
 
 
 def _line_around(text: str, quote_text: str) -> str:
@@ -880,6 +884,7 @@ def comparison(key: str, kept: Mapping[str, Any], text: str) -> str:
         + _side(f"Document {kept['file']}", agreed_text, agreed_currency, file_quotes, links("file", len(file_quotes)))
         + AUTHORITY
         + _searched(report)
+        + (f"<p role='status'>{_e(SEARCH_LIMITED)}</p>" if report.get("search_limit_reached") else "")
         + (
             f"<p><small>At least {_e(left)} further quotes or passages were not shown or read: a comparison reads and shows only a few from each "
             "side. Name the payment or date in the question to compare others.</small></p>"

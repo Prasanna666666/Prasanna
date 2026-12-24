@@ -71,6 +71,13 @@ class _ExplicitDomainRetriever:
     joined: _JoinedSources
     underlying: Retriever
 
+    def result_limit(self, source_type: str) -> int | None:
+        """PRD-Q09: the most this bounded search returns, so the gate reports a search that hit it. None when the underlying search has no limit."""
+        limit = getattr(self.underlying, "result_limit", None)
+        if callable(limit):
+            limit = limit(source_type)
+        return None if limit is None else min(limit, _MAX_CANDIDATES)
+
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         if source_type != self.joined.domain or not self.joined.permitted():
             raise PolicyViolation("passage_not_permitted")
@@ -168,8 +175,10 @@ class ReviewedDomainAsk:
         domain = GatedRetrieval(labels).fetch(combined, joined.bounded(self.retriever), query, now, policy, self.clock, only=request.domain)
         passages = [p for item in joined.originals for p in _passages(item.source, query)[:_MAX_PER_SOURCE]] + domain.passages[:_MAX_PER_SOURCE]
         context = ContextBuilder(labels, rules).build(combined, query, passages, self.clock())
+        # PRD-Q09: a search that returned its full limit may have left records unread; the reply says so whether or not a quote was verified.
+        cut = {"search_limit_reached": True} if domain.capped_types or joined.candidates_left_out else {}
         if {p["evidence"]["source_type"] for p in context.passages} != set(kinds):
-            return _report(request, (), rules.document_index_source), joined.permitted
+            return _report(request, (), rules.document_index_source) | cut, joined.permitted
         draft = generate_authorized_context(self.model, labels, policy, combined, context, self.clock)
         report = _report(request, _checked(draft.citations, context.passages, joined), rules.document_index_source)
         if report["status"] == "verified_quotes":
@@ -193,7 +202,7 @@ class ReviewedDomainAsk:
 
         if not current():
             raise PolicyViolation("passage_not_permitted")
-        return report, current
+        return report | cut, current
 
 
 def _checked(
