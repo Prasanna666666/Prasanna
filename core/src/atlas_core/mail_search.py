@@ -202,7 +202,8 @@ def _name(tokens: list[tuple[str, str, bool]], at: int) -> tuple[str, int]:
     return " ".join(name), at
 
 
-def _rules(rest: str) -> MailRequest:  # noqa: C901, PLR0912, PLR0915 - one branch per rule
+def _tokenise(rest: str) -> list[tuple[str, str, bool]]:
+    """(minus sign, text, quoted) for each word, quoted phrase and comma, without a closing "please" or "thanks"."""
     if rest.count('"') % 2 or rest.count("“") != rest.count("”"):
         raise _Unclear("A quotation mark is not closed.")
     tokens: list[tuple[str, str, bool]] = []
@@ -219,108 +220,140 @@ def _rules(rest: str) -> MailRequest:  # noqa: C901, PLR0912, PLR0915 - one bran
                 tokens.append((sign, phrase, True))
     while tokens and _bare(tokens[-1]) in ("please", "thanks", ","):
         tokens.pop()
-    words: list[str] = []
-    excluded: list[str] = []
-    found: dict[str, Any] = {}
+    return tokens
 
-    def once(key: str, value: object, what: str) -> None:
-        if key in found:
+
+class _Reader:
+    """Reads the tokens of one request, one rule at a time, in the order the rules are listed in `_rule`."""
+
+    def __init__(self, tokens: list[tuple[str, str, bool]]) -> None:
+        self.tokens = tokens
+        self.at = 0
+        self.words: list[str] = []
+        self.excluded: list[str] = []
+        self.found: dict[str, Any] = {}
+        self.after_exclusion = False
+
+    def read(self) -> MailRequest:
+        while self.at < len(self.tokens):
+            self._step()
+        return self._request()
+
+    def _following(self) -> str:
+        return _bare(self.tokens[self.at]) if self.at < len(self.tokens) else ""
+
+    def _once(self, key: str, value: object, what: str) -> None:
+        if key in self.found:
             raise _Unclear(f"The {what} is given twice.")
-        found[key] = value
+        self.found[key] = value
 
-    at = 0
-    after_exclusion = False
-    while at < len(tokens):
-        sign, text, quoted = tokens[at]
-        low = _bare(tokens[at])
-        following = _bare(tokens[at + 1]) if at + 1 < len(tokens) else ""
-        at += 1
+    def _step(self) -> None:
+        token = self.tokens[self.at]
+        sign, text, quoted = token
+        low = _bare(token)
+        self.at += 1
+        following = self._following()
         if quoted:
-            (excluded if sign else words).append(text)
-            after_exclusion = bool(sign)
-            continue
-        if low == "," or low in _ARTICLES:
-            continue
-        if low == "and":
-            if after_exclusion and following not in _CLAUSES and not following.startswith("-"):
+            (self.excluded if sign else self.words).append(text)
+            self.after_exclusion = bool(sign)
+        elif low == "," or low in _ARTICLES:
+            return
+        elif low == "and":
+            if self.after_exclusion and following not in _CLAUSES and not following.startswith("-"):
                 raise _Unclear('It is unclear whether the word after "and" is also left out. Write "not" before each word to leave out.')
-            continue
-        after_exclusion = False
-        if low == "not" or (text.startswith("-") and len(text) > 1):
-            term = text[1:]
-            if low == "not":
-                while at < len(tokens) and _bare(tokens[at]) in _ARTICLES:
-                    at += 1
-                if at == len(tokens) or tokens[at][1] == "," or _bare(tokens[at]) in _CLAUSES | _UNREAD:
-                    raise _Unclear('Say which word to leave out after "not".')
-                term = tokens[at][1]
-                at += 1
-            excluded.append(term)
-            after_exclusion = True
-        elif low == "from":
-            name, at = _name(tokens, at)
-            once("sender", name, "sender")
-        elif low in _INTRODUCERS:
-            continue
-        elif low == "that" and following in ("mention", "mentions", "contain", "contains", "say", "says", "have", "has"):
-            at += 0 if following in ("have", "has") else 1
-        elif low in ("with", "have", "has"):
-            skip = at
-            while skip < len(tokens) and _bare(tokens[skip]) in _ARTICLES:
-                skip += 1
-            target = _bare(tokens[skip]) if skip < len(tokens) else ""
-            if target in ("attachment", "attachments"):
-                found["attachments"] = True
-                at = skip + 1
-            elif low == "with" and target in ("word", "words", "phrase"):
-                at = skip + 1
-            else:
-                raise _Unclear('After "with" Atlas understands "attachments" or "the words ...".')
-        elif low in ("since", "before"):
-            day, at = _date(tokens, at, low)
-            once("since" if low == "since" else "until", day if low == "since" else day - timedelta(days=1), "start date" if low == "since" else "end date")
-        elif low == "between":
-            first, at = _date(tokens, at, low)
-            if at == len(tokens) or _bare(tokens[at]) != "and":
-                raise _Unclear('Write two full dates as "between 2026-03-01 and 2026-03-31".')
-            last, at = _date(tokens, at + 1, low)
-            once("since", first, "start date")
-            once("until", last, "end date")
-        elif low in ("newest", "oldest") and following == "first":
-            once("order", ("date", low == "newest"), "order")
-            at += 1
-        elif low in ("sort", "sorted"):
-            key = at + 1 if following == "by" else at
-            by = _bare(tokens[key]) if key < len(tokens) else ""
-            if by not in SORTS:
-                raise _Unclear('Atlas can sort by date, sender or subject, or show "newest first" or "oldest first".')
-            once("order", (by, by == "date"), "order")
-            at = key + 1
-        elif (
-            not re.search(r"\w", text)
-            or re.match(r"[a-z_]+:\S", low)
-            or low in _UNREAD
-            or (low in ("in", "on") and (following in _MONTHS or re.match(r"\d", following)))
-        ):
-            raise _Unclear(f'Atlas could not tell what "{text}" means here. If it is a word the message must hold, put it in quotes.')
         else:
-            words.append(text)
-    since, until = found.get("since"), found.get("until")
-    if since and until and since > until:
-        raise _Unclear("The dates leave no day to search: the start is after the end.")
-    if not words and not found.get("sender"):
-        raise _Unclear('Give at least one word the message must hold, or a sender, for example "emails from Amy about the boiler".')
-    sort, descending = found.get("order", ("date", True))
-    return MailRequest(
-        tuple(words),
-        tuple(excluded),
-        found.get("sender"),
-        since.isoformat() if since else None,
-        until.isoformat() if until else None,
-        bool(found.get("attachments")),
-        sort,
-        descending,
-    )
+            self.after_exclusion = False
+            self._rule(text, low, following)
+
+    def _rule(self, text: str, low: str, following: str) -> None:
+        if low == "not" or (text.startswith("-") and len(text) > 1):
+            self._leave_out(text, low)
+        elif low == "from":
+            name, self.at = _name(self.tokens, self.at)
+            self._once("sender", name, "sender")
+        elif low in _INTRODUCERS:
+            return
+        elif low == "that" and following in ("mention", "mentions", "contain", "contains", "say", "says", "have", "has"):
+            self.at += 0 if following in ("have", "has") else 1
+        elif low in ("with", "have", "has"):
+            self._with(low)
+        elif low in ("since", "before", "between"):
+            self._dates(low)
+        elif low in ("newest", "oldest") and following == "first":
+            self._once("order", ("date", low == "newest"), "order")
+            self.at += 1
+        elif low in ("sort", "sorted"):
+            self._sort(following)
+        else:
+            self._plain(text, low, following)
+
+    def _leave_out(self, text: str, low: str) -> None:
+        term = text[1:]
+        if low == "not":
+            while self._following() in _ARTICLES:
+                self.at += 1
+            if self.at == len(self.tokens) or self.tokens[self.at][1] == "," or self._following() in _CLAUSES | _UNREAD:
+                raise _Unclear('Say which word to leave out after "not".')
+            term = self.tokens[self.at][1]
+            self.at += 1
+        self.excluded.append(term)
+        self.after_exclusion = True
+
+    def _with(self, low: str) -> None:
+        skip = self.at
+        while skip < len(self.tokens) and _bare(self.tokens[skip]) in _ARTICLES:
+            skip += 1
+        target = _bare(self.tokens[skip]) if skip < len(self.tokens) else ""
+        if target in ("attachment", "attachments"):
+            self.found["attachments"] = True
+        elif not (low == "with" and target in ("word", "words", "phrase")):
+            raise _Unclear('After "with" Atlas understands "attachments" or "the words ...".')
+        self.at = skip + 1
+
+    def _dates(self, low: str) -> None:
+        first, self.at = _date(self.tokens, self.at, low)
+        if low == "since":
+            self._once("since", first, "start date")
+        elif low == "before":
+            self._once("until", first - timedelta(days=1), "end date")
+        else:
+            if self._following() != "and":
+                raise _Unclear('Write two full dates as "between 2026-03-01 and 2026-03-31".')
+            last, self.at = _date(self.tokens, self.at + 1, low)
+            self._once("since", first, "start date")
+            self._once("until", last, "end date")
+
+    def _sort(self, following: str) -> None:
+        key = self.at + 1 if following == "by" else self.at
+        by = _bare(self.tokens[key]) if key < len(self.tokens) else ""
+        if by not in SORTS:
+            raise _Unclear('Atlas can sort by date, sender or subject, or show "newest first" or "oldest first".')
+        self._once("order", (by, by == "date"), "order")
+        self.at = key + 1
+
+    def _plain(self, text: str, low: str, following: str) -> None:
+        dated = low in ("in", "on") and (following in _MONTHS or re.match(r"\d", following))
+        if not re.search(r"\w", text) or re.match(r"[a-z_]+:\S", low) or low in _UNREAD or dated:
+            raise _Unclear(f'Atlas could not tell what "{text}" means here. If it is a word the message must hold, put it in quotes.')
+        self.words.append(text)
+
+    def _request(self) -> MailRequest:
+        since, until = self.found.get("since"), self.found.get("until")
+        if since and until and since > until:
+            raise _Unclear("The dates leave no day to search: the start is after the end.")
+        if not self.words and not self.found.get("sender"):
+            raise _Unclear('Give at least one word the message must hold, or a sender, for example "emails from Amy about the boiler".')
+        sort, descending = self.found.get("order", ("date", True))
+        return MailRequest(
+            tuple(self.words),
+            tuple(self.excluded),
+            self.found.get("sender"),
+            since.isoformat() if since else None,
+            until.isoformat() if until else None,
+            bool(self.found.get("attachments")),
+            sort,
+            descending,
+        )
 
 
 def parse_request(text: str) -> MailRequest | None:
@@ -332,7 +365,7 @@ def parse_request(text: str) -> MailRequest | None:
     if len(stripped) > MAX_QUERY_CHARS:
         return MailRequest(problem=f"A mail request can be at most {MAX_QUERY_CHARS} characters.")
     try:
-        return _rules(rest)
+        return _Reader(_tokenise(rest)).read()
     except _Unclear as unclear:
         return MailRequest(problem=str(unclear))
     except OverflowError:
