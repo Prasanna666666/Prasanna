@@ -755,10 +755,10 @@
     "SEC-05": {
       "reviewer": "Independent reviewer (R76 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "e0c13a4c47256cb56304181f53845d334be0663c",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044252767",
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
       "fingerprint": "9c7bc8dfcdca42651068b67c0c7173a56abd79ec434cc40a911580f65abebef4",
-      "scope": "Exact e0c current source CI51650763003: 5 ZIP archives exact byte size/SHA256/CRC, 8 members, zero synthetic sentinel hits; both Core matrices and deliberate clean/seeded failure-path checks. Bounded emitted artifact evidence only; no universal security claim."
+      "scope": "Exact docs-only 60f CI51654431639 all5 passed, 5 current ZIPs size/SHA256/CRC validated,8 members zero synthetic sentinel hits; no broader data security guarantee."
     },
     "MAIL-05": {
       "reviewed_sha": "e0c13a4c47256cb56304181f53845d334be0663c",
@@ -855,6 +855,62 @@
       "fingerprint": "f03bbd86244e67c5259edbf9a506512e5bf6c1c71894b3bb3a794eebb9c546ed",
       "reviewer": "Independent reviewer (R77 scoped, PR #8)",
       "scope": "ordinary Home localhost HTTP renders five synthetic typed terminal outcomes and next-step words; prior exact signed Home cases plus typed mapping green; no universal task or native qualification; exact reference #8044252767."
+    },
+    "CON-03": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "a9cd5af163484e8fb363f88f6a9223882350e389f1b0490334920204d12ff708",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "ordinary synthetic signed connector read/access and custody scope; explicit connect, exact home energy reading and disconnect unavailable, real providers/native separate; exact green CI and named JUnit result verification #8044929103."
+    },
+    "PRD-4-08": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "d9e8a138b646f1b70f343b1101cd4d785a994e2559886515abc3127596d1238e",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "ordinary synthetic signed Home energy and Today read only with granted explicit connection; no broader connector or live data claim; exact green CI and named JUnit result verification #8044929103."
+    },
+    "UC-L29": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "0f10fa66736fc44daa31c07adb1d9d6587ce91c90b965c7d6f778fe7766cf40b",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "exact terms in synthetic signed purchase quote/receipt and ordinary read-only Travel booking preview; no real merchant purchase booking or payment; exact green CI and named JUnit result verification #8044929103."
+    },
+    "UC-L20": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "199d0271f3c7aeeeee0e223917d45bf21849d01791ebbed054f2d32294a622a4",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "signed owner reviewed source-linked memory privacy preview and approved batched deletion with audit and source intact, ordinary Memory website; not universal erasure; exact green CI and named JUnit result verification #8044929103."
+    },
+    "PRD-Q09": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "079be6072cb51060f9460d61f52dde182128cdfbfc1225d5b89f0cec817eda31",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "ordinary signed explicit passage cap partial answer, comparison limit disclosed and Search only visible exclusions; not universal dynamic caps; exact green CI and named JUnit result verification #8044929103."
+    },
+    "PRD-P10": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "d63b2d68a44ea325bc03ec038ddb6f120b5d71d650b77a26207c07dc3d1720c9",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "disposable synthetic legacy Finance reconciliation, original bytes retained, durable migration and rollback; not actual old photo catalogue/native migration; exact green CI and named JUnit result verification #8044929103."
+    },
+    "CORE-01": {
+      "reviewed_sha": "60f2bf075e6f9729e580f2ec6f5519d910e988c9",
+      "date": "2026-12-24",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8044929103",
+      "fingerprint": "9dcbfb6d2147c6d8c60b30b5101eb19ad97c432c12840545b6d49504ecaffa9b",
+      "reviewer": "Independent reviewer (R78 scoped, PR #8)",
+      "scope": "portable Core process launch/shutdown, signed streams close and process reap, duplicate start refusal; no native Mac/installer qualification; exact green CI and named JUnit result verification #8044929103."
     }
   },
   "historical_evidence": "https://github.com/Prasanna666666/Prasanna/blob/7a20fa430f535b4ecfb62caaddf4c24d0bb3dc15/docs/genesis/HISTORICAL_REOPENED_SIGNOFFS_2026-12-24.json",
