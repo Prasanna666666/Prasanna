@@ -1193,3 +1193,7 @@ The reviewer relayed this in PR #8 comment 8026022492; the owner confirmed it in
 - The Settings storage card offers a cache rebuild only for a source chosen for indexing.
 - On-screen and launcher wording now matches the code: no Health or Finance from exported files without the Core. The refusal is kept (safest, as since R8/R10).
 - Fixed launcher paths with spaces, narrow-width form overflow and missing focus marks; first-use consent states when indexing happens.
+
+## Batch 6 tracks A and B (24 Dec 2026, MAIL-01, MAIL-02, UC-047, SCR-01, MAIL-03, PRD-O04, PRD-Q05)
+- A Home Ask sends words from the question to Gmail only when the owner ticks "Also look in my Gmail" (unticked by default), because questions can hold health or money words. Ticked and with nothing indexed, it reads the documents folder once and at most the returned messages, and builds no index.
+- One selected mail attachment can be reviewed on the website through the existing signed routes; no mailbox-wide attachment reading.
