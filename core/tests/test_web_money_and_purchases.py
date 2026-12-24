@@ -218,3 +218,115 @@ def test_the_website_link_sends_only_the_reviewed_inventory_create_by_name():
     atlas_core_link.CoreLink(Client()).inventory_create({"id": "purchase-x"}, "purchase-save-x")  # type: ignore[arg-type]
     assert sent == [("/v1/actions", "inventory.create")]
     assert atlas_home_web.PURCHASE_PATHS.isdisjoint(atlas_web.HEALTH_CORE_PATHS)
+
+
+def _pick_form(page: str, record_id: str) -> dict[str, str]:
+    (name,) = re.findall(rf"name='(pick_[0-9]+)' value='{record_id}'", page)
+    return {name: record_id}
+
+
+def test_each_cash_flow_line_opens_its_records_and_bills_show_their_source_record(tmp_path):
+    world = DomainWorld(tmp_path)
+    world.clock.now = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+    store = RecordStore(tmp_path / "finance.sqlite", KEY + "web-evidence", frozenset({"finance"}))
+    plan = Record("legacy-plan-1", "finance", "2026-12-28", "Synthetic power bill", {"amount": "55.00", "currency": "EUR", "kind": "planned_bill"})
+    for record in [*LEDGER, plan]:
+        store.create(record)
+    world.sources["finance"] = StoredRecords(store, "finance")
+    web = None
+    try:
+        core = world.build()
+        core.start()
+        world.enable(core, "finance")
+        web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+        page = web.call("GET", "/finance")
+        assert "<td>source record: legacy-plan-1</td>" in page and "<td>source records: g1, g2, g3</td>" in page
+        assert page.count("action='/finance/month-evidence'") == 5  # the EUR and USD cash flow lines and the three month lines
+        usd = web.call("POST", "/finance/month-evidence", {"month": "2026-12", "currency": "USD"})
+        assert "Records for 2026-12, USD" in usd and "1 records. Income 0.00, expense 15.00, net -15.00." in usd
+        assert "<td>u1</td><td>2026-12-03</td><td>15.00</td><td>expense</td><td>Synthetic Shop</td>" in usd and "<td>g3</td>" not in usd
+        eur = web.call("POST", "/finance/month-evidence", {"month": "2026-12", "currency": "EUR"})
+        assert "<td>g3</td>" in eur and "<td>i1</td>" in eur and "<td>u1</td>" not in eur
+        assert "Nothing was read" in web.call("POST", "/finance/month-evidence", {"month": "December", "currency": "USD"})
+        core.designation.withdraw("finance", "withdraw-before-evidence")
+        assert "<td>u1</td>" not in web.call("POST", "/finance/month-evidence", {"month": "2026-12", "currency": "USD"})
+    finally:
+        if web is not None:
+            web.close()
+        world.close()
+        store.close()
+
+
+def test_owner_picked_stored_records_are_the_only_ones_read_and_each_is_cited_by_its_id(tmp_path):
+    world = DomainWorld(tmp_path)
+    world.clock.now = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+    money = RecordStore(tmp_path / "finance.sqlite", KEY + "web-pick-money", frozenset({"finance"}))
+    for record in LEDGER:
+        money.create(record)
+    body = RecordStore(tmp_path / "health.sqlite", KEY + "web-pick-health", frozenset({"health"}))
+    body.create(
+        Record(
+            "hr-1",
+            "health",
+            "2026-12-10T07:00:00+00:00",
+            "resting heart rate",
+            {"measure": "resting heart rate", "unit": "bpm", "value": "58", "basis": "measured"},
+        )
+    )
+    body.change_medication_log(
+        {"id": "med-entry-0001", "recorded_at": "2026-12-11T07:00:00+00:00", "name": "Synthetic tablet", "note": "after breakfast"},
+        lambda commit: commit() or True,
+    )
+    world.sources["finance"], world.sources["health"] = StoredRecords(money, "finance"), StoredRecords(body, "health")
+    seen: list[str] = []
+    for case, quote in (("money", "15.00"), ("pulse", "58"), ("pill", "after breakfast")):
+        world.runtime.scripts[case] = {"mode": "honest_all", "lang": "en", "answer": f"{quote}.", "quotes": [quote]}
+    web = None
+    try:
+        core = world.build()
+        core.start()
+        real = core._picked_record_lines
+
+        def spy(domain, ids):
+            lines = real(domain, ids)
+            seen.extend(lines)
+            return lines
+
+        core._picked_record_lines = spy
+        link = atlas_core_link.CoreLink(world.client())
+        web = Website(world.docs, link)
+        world.runtime.current = "money"
+        ask = {"question": "What did the shop cost?", "pick_0": "u1"}
+        assert "the Finance grant may be off" in web.call("POST", "/finance/ask", ask)
+        assert seen == []  # nothing was read without the grant
+        world.enable(core, "finance")
+        usd = web.call("POST", "/finance/month-evidence", {"month": "2026-12", "currency": "USD"})
+        answered = web.call("POST", "/finance/ask", {"question": ask["question"], **_pick_form(usd, "u1")})
+        assert "Stored Finance record u1, line 1. Finance source, exact quote: <span class='quote'>15.00</span>" in answered
+        assert seen and all(line.startswith("record id: u1; date: 2026-12-03; ") and "Synthetic Shop" in line for line in seen)
+        assert "pick 1 to 8 stored records" in web.call("POST", "/finance/ask", {"question": "What?"})
+        for foreign in ("hr-1", "med-entry-0001", "no-such-record"):  # another domain's row or an unknown id is never read in
+            assert "The Core did not answer" in web.call("POST", "/finance/ask", {"question": "What?", "pick_0": foreign})
+        world.runtime.current = "pulse"
+        assert "the Health grant may be off" in web.call("POST", "/health/ask", {"question": "What was my heart rate?", "pick_0": "hr-1"})
+
+        world.enable(core, "health")
+        page = web.call("GET", "/health")
+        assert "Ask about stored Health records" in page and "Ask about Health lines" in page
+        answered = web.call("POST", "/health/ask", {"question": "What was my heart rate?", **_pick_form(page, "hr-1")})
+        assert "Stored Health record hr-1, line 1. Health source, exact quote: <span class='quote'>58</span>" in answered
+        world.runtime.current = "pill"
+        answered = web.call("POST", "/health/ask", {"question": "When is the tablet?", **_pick_form(page, "med-entry-0001")})
+        assert "Stored Health record med-entry-0001, line 1." in answered and "Finance source" not in answered
+        assert "The Core did not answer" in web.call("POST", "/health/ask", {"question": "What?", "pick_0": "u1"})
+        core.designation.withdraw("health", "withdraw-before-pick")
+        before = len(seen)
+        assert "the Health grant may be off" in web.call("POST", "/health/ask", {"question": "What?", "pick_0": "hr-1"})
+        assert len(seen) == before
+        assert not core.tasks.ids_in(("queued", "running", "completed", "failed"))
+    finally:
+        if web is not None:
+            web.close()
+        world.close()
+        money.close()
+        body.close()

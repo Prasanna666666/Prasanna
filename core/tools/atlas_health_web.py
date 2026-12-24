@@ -11,7 +11,7 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
-from atlas_finance_web import ask_form
+from atlas_finance_web import ask_form, stored_picker
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -127,6 +127,21 @@ def _forms() -> str:
     )
 
 
+def _stored_choices(summary: dict[str, Any], medications: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """The stored rows the Core names with an id: the latest reading of each measure and the medication entries shown on this page."""
+    choices = [
+        (item["latest_record_id"], f"{item['latest']['date']} {item['measure']} {item['latest']['value']} {item['unit']}{_source(item['latest'])}")
+        for item in summary.get("measures", [])
+        if item.get("latest_record_id")
+    ]
+    entries = (medications or {}).get("entries", [])
+    return choices + [(entry["id"], f"{entry['recorded_at']} medication entry {entry['name']}") for entry in entries]
+
+
+def _source(latest: dict[str, Any]) -> str:
+    return f", from {latest['source']}" if latest.get("source") else ""
+
+
 def health_page(
     summary: dict[str, Any] | None,
     *,
@@ -156,6 +171,7 @@ def health_page(
             parts.append(_forms() if writable else _NOT_WRITABLE)
             if writable:
                 parts.append(ask_form("health"))
+                parts.append(stored_picker("health", _stored_choices(summary, medications)))
         body = asked + "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

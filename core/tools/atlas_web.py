@@ -938,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
             self._purchase_post(path)
         elif path in HEALTH_CORE_PATHS:
             self._health_post(path)
-        elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS:
+        elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS | finance_web.MONTH_PATHS:
             self._finance_post(path)
         elif path == CALENDAR_CREATE:
             self._calendar_post(path)

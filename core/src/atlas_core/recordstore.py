@@ -539,6 +539,13 @@ class RecordStore:
                 rows = self._conn.execute(header + "WHERE (recorded_at, id)<(?,?) " + order, (edge["recorded_at"], edge["id"])).fetchall()
             return {"entries": [dict(row) for row in rows[:50]], "has_earlier": len(rows) > 50}  # noqa: PLR2004 - fixed response size
 
+    def medication_entries(self, ids: list[str]) -> list[dict[str, Any]]:
+        """The stored entries with exactly these ids; an id that is not stored is simply absent."""
+        marks = ",".join("?" * len(ids))
+        with self._lock:
+            rows = self._conn.execute(f"SELECT id, recorded_at, name, note FROM medication_log WHERE id IN ({marks})", ids).fetchall()
+            return [dict(row) for row in rows]
+
     def change_medication_log(self, payload: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -1009,6 +1016,11 @@ class StoredRecords:
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.medication_log(before)
+
+    def owner_medication_entries(self, ids: list[str]) -> list[dict[str, Any]]:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.medication_entries(ids)
 
     def change_owner_medication_log(self, entry: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         if self.domain != HEALTH_DOMAIN:

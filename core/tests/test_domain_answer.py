@@ -4,9 +4,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from atlas_core.domain_answer import answer_domain_question
+from atlas_core.contracts import ContractError, validate
+from atlas_core.domain_answer import answer_domain_question, stored_lines
 from atlas_core.errors import CoreError
 from atlas_core.gate import ModelAnswer
+from atlas_core.records import Record
 from atlas_core.values import LanguageIn
 
 NOW = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
@@ -181,3 +183,28 @@ def test_finance_and_health_are_kept_in_separate_stores_with_their_own_keys(tmp_
         assert (c.data_dir / "finance.db").read_bytes() != (c.data_dir / "health.db").read_bytes()
     finally:
         assert core.close()
+
+
+def test_picked_record_lines_need_every_id_to_name_exactly_one_stored_row():
+    rows = [Record("r1", "health", "2026-12-10", "pulse", {"measure": "pulse", "unit": "bpm", "value": "58", "basis": "measured"})]
+    entry = {"id": "r1", "recorded_at": "2026-12-11T07:00:00+00:00", "name": "Synthetic tablet", "note": "two\nlines"}
+    (line,) = stored_lines(["r1"], rows, [])
+    assert line.startswith("record id: r1; date: 2026-12-10; ") and "value: 58" in line and line.isprintable()
+    for ids, entries, code in ((["r1", "r2"], [], "not_found"), (["r1"], [entry], "conflict")):
+        with pytest.raises(CoreError) as refused:
+            stored_lines(ids, rows, entries)
+        assert refused.value.args[0] == code
+
+
+def test_the_route_contract_takes_pasted_lines_or_record_ids_never_both_or_neither():
+    body = {"domain": "finance", "question": "What was the rent?"}
+    validate("RestrictedDomainQuestion", body | {"record_ids": ["r1"]}, "1.1")
+    for bad in (
+        body,
+        body | {"record_ids": ["r1"], "lines": ["x"]},
+        body | {"record_ids": []},
+        body | {"record_ids": ["a b"]},
+        body | {"record_ids": [f"r{n}" for n in range(9)]},
+    ):
+        with pytest.raises(ContractError):
+            validate("RestrictedDomainQuestion", bad, "1.1")

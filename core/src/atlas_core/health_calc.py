@@ -62,12 +62,16 @@ def _plain(value: Decimal) -> str:
 def summarise(records: Iterable[Record]) -> list[dict[str, Any]]:
     """One entry per (measure, unit): how many readings, the latest, the exact minimum and maximum, the rounded average, and how many were measured, estimated or unlabelled."""
     groups: dict[tuple[str, str], list[Reading]] = defaultdict(list)
+    newest: dict[tuple[str, str], tuple[str, str]] = {}  # (date, record id) of the reading reported as latest
     for r in records:
         if r.domain != HEALTH_DOMAIN:
             continue
-        groups[(r.fields["measure"], r.fields["unit"])].append(
+        key, when = (r.fields["measure"], r.fields["unit"]), utc_recorded_date(r.date)
+        if key not in newest or when >= newest[key][0]:  # the same tie rule as the stable sort below: the later record wins
+            newest[key] = (when, r.record_id)
+        groups[key].append(
             (
-                utc_recorded_date(r.date),
+                when,
                 Decimal(r.fields["value"]),
                 r.fields.get("basis", "unlabelled"),
                 KNOWN_SOURCES.get(r.fields.get("source", "")),
@@ -84,6 +88,7 @@ def summarise(records: Iterable[Record]) -> list[dict[str, Any]]:
                 "unit": unit,
                 "count": len(rows),
                 "latest": _reported_reading(rows[-1]),
+                "latest_record_id": newest[(measure, unit)][1],
                 "trend": _boundaries(rows),
                 "minimum": _plain(min(values)),
                 "maximum": _plain(max(values)),

@@ -1,6 +1,6 @@
 """G-021 / PRD §10: the local model reads owner-authorised Finance or Health records, one domain per answer.
 
-The caller passes owner-approved, redacted text lines for one restricted domain and the grant the owner made for exactly that domain. The
+The caller passes owner-approved text lines (pasted, or rendered from the stored records the owner picked) for one restricted domain and the grant the owner made for exactly that domain. The
 answer goes through the same gate as every other answer (`answer_ephemeral_source`): the policy must allow this domain under a current
 grant at a ceiling that reaches the domain's restricted label, every passage is re-judged, and the model gets only a context the gate built.
 Nothing is stored, indexed or saved as a task. A grant for another domain never opens this one (the grant is looked up per domain).
@@ -20,6 +20,7 @@ from .errors import CoreError
 from .evidence import StoredSource
 from .gate import ModelGateway, ModelUnavailable, SourceLabels, answer_ephemeral_source
 from .policy import PURPOSE, PolicyEngine, PolicyViolation
+from .records import Record, render
 from .rules import load_rules
 
 MAX_QUESTION = 500
@@ -54,6 +55,22 @@ class _DomainRecords:
         ]
 
 
+def stored_lines(ids: Sequence[str], records: Sequence[Record], entries: Sequence[dict[str, Any]]) -> list[str]:
+    """One line per picked id, in the order picked: the stored record or medication entry with exactly that id. Raises `not_found` when any id
+    is not stored in this domain and `conflict` when an id names more than one thing; nothing else is read into the answer."""
+    found: dict[str, list[str]] = {identity: [] for identity in ids}
+    for record in records:
+        if record.record_id in found:
+            found[record.record_id].append(f"date: {record.date}; " + "; ".join(render(record).split("\n")))
+    for entry in entries:
+        found[entry["id"]].append(f"medication entry; recorded at: {entry['recorded_at']}; name: {entry['name']}; note: {entry['note']}")
+    if any(not rows for rows in found.values()):
+        raise CoreError("not_found")
+    if any(len(rows) > 1 for rows in found.values()):
+        raise CoreError("conflict")
+    return ["".join(c if c.isprintable() else " " for c in f"record id: {identity}; {found[identity][0]}") for identity in ids]
+
+
 def answer_domain_question(
     domain: str,
     lines: Sequence[str],
@@ -61,8 +78,10 @@ def answer_domain_question(
     current_grant: Callable[[str], str | None],
     model: ModelGateway,
     clock: Callable[[], datetime],
+    *,
+    numbered: bool = False,
 ) -> dict[str, Any]:
-    """Answer one question from one restricted domain's approved lines. Raises `source_denied` for any missing, revoked or changed grant."""
+    """With `numbered`, each citation's locator is the block (line) index, so a picked record is named by its position. Answer one question from one restricted domain's approved lines. Raises `source_denied` for any missing, revoked or changed grant."""
     rules = load_rules()
     if not rules.is_restricted(domain):
         raise CoreError("invalid_request")
@@ -92,6 +111,11 @@ def answer_domain_question(
         sensitivity=rules.sensitivity_of(domain),
     )
     private = _DomainRecords(source, grant_id, current_grant)
+    passages = _passages(source, query)
+    if numbered:
+        starts = {lo: index for index, (lo, _) in enumerate(source.blocks)}
+        for passage in passages:
+            passage["evidence"]["locator"] = {"kind": "block", "block": starts[passage["evidence"]["span"]["start"]]}
     try:
         draft, context = answer_ephemeral_source(
             model,
@@ -100,7 +124,7 @@ def answer_domain_question(
             rules,
             domain,
             query,
-            _passages(source, query),
+            passages,
             clock,
         )
         envelope = build_envelope(

@@ -6508,6 +6508,10 @@
               "payment_review": {
                 "type": "string",
                 "pattern": "^[a-f0-9]{64}$"
+              },
+              "record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
               }
             }
           }
@@ -8066,6 +8070,10 @@
                   }
                 ],
                 "description": "The earliest and latest recorded date in one exact measure and unit. No extrapolation. A difference is unavailable if an endpoint has conflicting readings or only one calendar date is recorded."
+              },
+              "latest_record_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,120}$"
               }
             }
           }
@@ -14951,8 +14959,7 @@
       "additionalProperties": false,
       "required": [
         "domain",
-        "question",
-        "lines"
+        "question"
       ],
       "properties": {
         "domain": {
@@ -14976,8 +14983,30 @@
             "minLength": 1,
             "maxLength": 400
           }
+        },
+        "record_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,120}$"
+          }
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "lines"
+          ]
+        },
+        {
+          "required": [
+            "record_ids"
+          ]
+        }
+      ]
     },
     "RevealDocumentRequest": {
       "type": "object",

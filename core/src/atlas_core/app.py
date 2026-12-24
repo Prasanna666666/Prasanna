@@ -61,7 +61,7 @@ from .device_backup import PUBLIC_CORE
 from .devices import CoreIdentity, DeviceDirectory
 from .documents import ARRIVAL_BATCH, BackgroundYield, DocumentIndex, OCRWorker
 from .documents import SCHEMA_VERSION as documents_schema
-from .domain_answer import answer_domain_question
+from .domain_answer import answer_domain_question, stored_lines
 from .egress import EgressGateway
 from .errors import CoreError
 from .events import SafeLog
@@ -548,8 +548,32 @@ class Core:
         """G-021 / PRD-O02: the grant is read now and again at delivery; the owner check is the API's. A grant that changes in between refuses the answer."""
         domain = body["domain"]
         grant = self.access.grant_id(domain)
-        envelope = answer_domain_question(domain, body["lines"], body["question"], self.access.grant_id, self.gateway, self.clock)
-        return envelope, lambda: grant is not None and self.access.grant_id(domain) == grant
+        picked = body.get("record_ids")
+        lines = body["lines"] if picked is None else self._picked_record_lines(domain, picked)
+        envelope = answer_domain_question(domain, lines, body["question"], self.access.grant_id, self.gateway, self.clock, numbered=picked is not None)
+
+        def current() -> bool:
+            if grant is None or self.access.grant_id(domain) != grant:
+                return False
+            if picked is None:
+                return True
+            try:
+                return self._picked_record_lines(domain, picked) == lines  # a picked record that changed or was removed is not answered from
+            except CoreError:
+                return False
+
+        return envelope, current
+
+    def _picked_record_lines(self, domain: str, ids: list[str]) -> list[str]:
+        """PRD-O02: exactly the stored records the owner picked, read only under this domain's grant AND the platform permission."""
+        if PolicyEngine(self.access).decide([domain], self.clock())[1] is None:
+            raise CoreError("source_denied")
+        read = self._domain_records(self.config, domain)
+        if read is None:
+            raise CoreError("not_found")
+        configured = self.config.records[domain][0]
+        entries = configured.owner_medication_entries(ids) if domain == HEALTH_DOMAIN and isinstance(configured, StoredRecords) else []
+        return stored_lines(ids, [record for record in read() if record.domain == domain], entries)
 
     def _answer_mail_domain(
         self,

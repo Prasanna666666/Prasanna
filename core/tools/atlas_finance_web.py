@@ -41,12 +41,15 @@ RECONCILE_PATH = "/v1/finance/statement-reconcile"
 BANK_STATEMENT_PATH = "/v1/finance/bank-statement"  # FIN-03: the Core's owner CSV or OFX import
 STATEMENT_PATH = "/finance/bank-statement"
 # website path -> the Core route it calls; the website paths are the only ones this module accepts
+MONTH_PATH = "/finance/month-evidence"  # UC-017: the records behind one displayed month and currency
+CORE_MONTH_PATH = "/v1/finance/month-evidence"
 POST_PATHS = frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile", STATEMENT_PATH})
 # UC-L23: the owner's duplicate confirmation and its undo, both sent to the Core's entry route
 DUPLICATE_PATHS = frozenset({"/finance/duplicate", "/finance/duplicate/clear"})
 # FIN-05: preview a holdings snapshot, then save exactly the reviewed one
 PORTFOLIO_PATHS = frozenset({"/finance/portfolio/preview", "/finance/portfolio/save"})
 PORTFOLIO_PREVIEW_PATH = "/v1/finance/portfolio/preview"
+MONTH_PATHS = frozenset({MONTH_PATH})  # a read, kept apart from the writing forms
 PORTFOLIO_SAVED_PATH = "/v1/finance/portfolio/saved"
 NOTIFICATIONS_PATH = "/v1/notifications"
 # PRD-O02: website Ask path -> the one restricted domain it names; the Core's route re-checks that domain's grant
@@ -55,6 +58,7 @@ CORE_ASK_PATH = "/v1/domain/ask"
 MAX_ASK_QUESTION = 500  # RestrictedDomainQuestion in the 1.1 contract
 MAX_ASK_LINES = 200
 MAX_ASK_LINE = 400
+MAX_PICKED = 8  # RestrictedDomainQuestion.record_ids: every picked record is given to the model
 MAX_ASK_FORM = 3 * 80_000  # a URL-encoded character is at most three bytes; the Core limits the request itself
 _DOMAIN_LABELS = {"finance": "Finance", "health": "Health"}
 MAX_SNAPSHOT_BYTES = 64 * 1024  # the Core's request body limit
@@ -82,6 +86,8 @@ _WHOLE = re.compile(r"^[1-9][0-9]{0,11}$")
 _ONE_PLACE = re.compile(r"^[0-9]{1,12}\.[0-9]$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 _RECORD_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+_MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+_CURSOR = re.compile(r"^(0|[1-9][0-9]{0,8}):[a-f0-9]{64}$")
 _TEXT_CONTROL = re.compile(r"[\x00-\x1f]")
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
 _SECTIONS = (
@@ -97,12 +103,74 @@ def _text(value: object) -> str:
     return escape(str(value), quote=True)
 
 
-def _rows(items: list[Any]) -> str:
+_CELL_NAMES = {"record_ids": "source records", "record_id": "source record", "plan_id": "source record", "matching_expense_id": "matching expense record"}
+
+
+def _cell(name: str, value: object) -> str:
+    shown = ", ".join(str(item) for item in value) if isinstance(value, list) else value
+    return f"<td>{_text(_CELL_NAMES.get(name, name))}: {_text(shown)}</td>"
+
+
+def _month_button(month: object, currency: object, cursor: str = "", label: str = "Show contributing records") -> str:
+    hidden = {"month": month, "currency": currency, **({"cursor": cursor} if cursor else {})}
+    fields = "".join(f"<input type='hidden' name='{name}' value='{_text(value)}'>" for name, value in hidden.items())
+    return f"<form method='post' action='{MONTH_PATH}'>{fields}<button type='submit'>{_text(label)}</button></form>"
+
+
+def _rows(items: list[Any], currency: object = None) -> str:
+    """One row per item. With `currency`, a row that names a month also opens that month's records in its own (or the given) currency."""
     out = []
     for item in items:
-        cells = "".join(f"<td>{_text(k)}: {_text(v)}</td>" for k, v in item.items()) if isinstance(item, dict) else f"<td>{_text(item)}</td>"
+        cells = "".join(_cell(k, v) for k, v in item.items()) if isinstance(item, dict) else f"<td>{_text(item)}</td>"
+        if currency is not None and isinstance(item, dict) and "month" in item:
+            cells += f"<td>{_month_button(item['month'], item.get('currency', currency))}</td>"
         out.append(f"<tr>{cells}</tr>")
     return "".join(out)
+
+
+def _month_evidence(evidence: dict[str, Any] | None) -> str:
+    """UC-017 and PRD-O02: the Core's records for one month and currency, each with its id, and the owner's pick of records to ask about."""
+    if evidence is None:
+        return ""
+    if evidence.get("state") != "ready":
+        reason = {"changed": "The records changed. Open the month again.", "denied": "Your Finance grant does not allow this."}
+        return _notice(reason.get(str(evidence.get("state")), "The records for that month cannot be shown."))
+    month, currency = evidence.get("month"), evidence.get("currency")
+    rows = "".join(
+        f"<tr><td><input type='checkbox' name='pick_{index}' value='{_text(r.get('record_id'))}' aria-label='Ask about record {_text(r.get('record_id'))}'></td>"
+        + "".join(f"<td>{_text(r.get(key, ''))}</td>" for key in ("record_id", "date", "amount", "kind", "payee", "category"))
+        + "</tr>"
+        for index, r in enumerate(evidence.get("rows", []))
+    )
+    heads = "".join(f"<th>{h}</th>" for h in ("Pick", "Record id", "Date", "Amount", "Kind", "Payee", "Category"))
+    pages = "".join(
+        _month_button(month, currency, evidence[key], label) for key, label in (("previous", "Previous records"), ("next", "Next records")) if evidence.get(key)
+    )
+    return (
+        f"<section><h2>Records for {_text(month)}, {_text(currency)}</h2>"
+        f"<p>{_text(evidence.get('count'))} records. Income {_text(evidence.get('income'))}, expense {_text(evidence.get('expense'))}, "
+        f"net {_text(evidence.get('net'))}. Computed by code from these records.</p>"
+        f"<form method='post' action='/finance/ask'><table><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table>"
+        f"<label>Finance question about the picked records (1 to {MAX_PICKED}) <input name='question' required maxlength='{MAX_ASK_QUESTION}'></label>"
+        f"<button type='submit'>Ask about picked Finance records</button></form>{pages}</section>"
+    )
+
+
+def stored_picker(domain: str, choices: list[tuple[str, str]]) -> str:
+    """PRD-O02: the owner picks stored records of one domain; only those are read for the answer."""
+    if not choices:
+        return ""
+    label = _DOMAIN_LABELS[domain]
+    boxes = "".join(
+        f"<label><input type='checkbox' name='pick_{index}' value='{_text(identity)}'> {_text(text)} (record {_text(identity)})</label>"
+        for index, (identity, text) in enumerate(choices)
+    )
+    return (
+        f"<section><h2>Ask about stored {label} records</h2><p>Only the records you pick are read, under your {label} grant. Nothing is saved.</p>"
+        f"<form method='post' action='/{domain}/ask'>{boxes}"
+        f"<label>{label} question about the picked records (1 to {MAX_PICKED}) <input name='question' required maxlength='{MAX_ASK_QUESTION}'></label>"
+        f"<button type='submit'>Ask about picked {label} records</button></form></section>"
+    )
 
 
 def _notice(text: str) -> str:
@@ -285,18 +353,24 @@ def ask_result(domain: str, form: dict[str, str], post: Post) -> str:
     label = _DOMAIN_LABELS[domain]
     question = form.get("question", "").strip()
     lines = [line.strip() for line in form.get("lines", "").splitlines() if line.strip()]
-    if (
-        not 1 <= len(question) <= MAX_ASK_QUESTION
-        or not question.isprintable()
-        or not 1 <= len(lines) <= MAX_ASK_LINES
-        or any(len(line) > MAX_ASK_LINE for line in lines)
-    ):
-        return _notice(f"Give one question and 1 to {MAX_ASK_LINES} lines of at most {MAX_ASK_LINE} characters. Nothing was asked.")
-    reply = post(CORE_ASK_PATH, {"domain": domain, "question": question, "lines": lines})
+    picked = list(dict.fromkeys(value for key, value in form.items() if key.startswith("pick_")))
+    asked = 1 <= len(question) <= MAX_ASK_QUESTION and question.isprintable()
+    body: dict[str, Any] = {"domain": domain, "question": question}
+    if picked or "lines" not in form:
+        if not asked or not 1 <= len(picked) <= MAX_PICKED or not all(_RECORD_ID.match(i) for i in picked):
+            return _notice(f"Give one question and pick 1 to {MAX_PICKED} stored records. Nothing was asked.")
+        body["record_ids"] = picked
+    else:
+        if not asked or not 1 <= len(lines) <= MAX_ASK_LINES or any(len(line) > MAX_ASK_LINE for line in lines):
+            return _notice(f"Give one question and 1 to {MAX_ASK_LINES} lines of at most {MAX_ASK_LINE} characters. Nothing was asked.")
+        body["lines"] = lines
+    reply = post(CORE_ASK_PATH, body)
     if not isinstance(reply, dict) or not isinstance(reply.get("answer"), str) or not isinstance(reply.get("citations"), list):
         return _notice(f"The Core did not answer: the {label} grant may be off or no local model is available.")
     quotes = "".join(
-        f"<li>{label} source, exact quote: <span class='quote'>{_text(c.get('quote'))}</span></li>" for c in reply["citations"] if isinstance(c, dict)
+        f"<li>{_cited_record(label, picked, c)}{label} source, exact quote: <span class='quote'>{_text(c.get('quote'))}</span></li>"
+        for c in reply["citations"]
+        if isinstance(c, dict)
     )
     checked = (reply.get("verification") or {}).get("status", "unverified")
     limits = ", ".join(_text(str(item).replace("_", " ")) for item in reply.get("limitations") or [])
@@ -306,6 +380,14 @@ def ask_result(domain: str, form: dict[str, str], post: Post) -> str:
         + (f"<ul class='citations'>{quotes}</ul>" if quotes else f"<p>No {label} quote supports an answer.</p>")
         + (f"<p>Limits: {limits}.</p>" if limits else "")
     )
+
+
+def _cited_record(label: str, picked: list[str], citation: dict[str, Any]) -> str:
+    """The stored row a citation points at: the Core numbers picked records in the order sent."""
+    block = ((citation.get("evidence") or {}).get("locator") or {}).get("block")
+    if not picked or type(block) is not int or not 0 <= block < len(picked):
+        return ""
+    return f"Stored {label} record {_text(picked[block])}, line {block + 1}. "
 
 
 def _reconciliation(answer: dict[str, Any] | None) -> str:
@@ -470,7 +552,8 @@ def finance_page(
         for key, title in _SECTIONS:
             items = summary.get(key)
             if isinstance(items, list) and items:
-                parts.append(f"<h2>{_text(title)}</h2><table><tbody>{_rows(items)}</tbody></table>")
+                opens = summary.get("currency", "") if can_write and key in ("cash_flow", "months") else None
+                parts.append(f"<h2>{_text(title)}</h2><table><tbody>{_rows(items, opens)}</tbody></table>")
         parts.append(_statement_checks(summary.get("statements")))
         records = [r for r in summary.get("duplicate_records") or [] if isinstance(r, dict)]
         parts.append(_duplicates(summary.get("possible_duplicates")))
@@ -580,6 +663,27 @@ def finance_screen(
         alerts=watch_notice(panels),
         portfolio=portfolio_panel(panels, can_write=can_write, review=review) if panels is not None else "",
     )
+
+
+def _month_records(post: Post, form: dict[str, str]) -> tuple[str, dict[str, Any] | None]:
+    """UC-017: one signed evidence read for one displayed month and currency line."""
+    month, currency, cursor = form.get("month", ""), form.get("currency", ""), form.get("cursor", "")
+    if not _MONTH.match(month) or not _CURRENCY.match(currency) or (cursor and not _CURSOR.match(cursor)):
+        return "Choose a month from the list. Nothing was read.", None
+    answer = post(CORE_MONTH_PATH, {"month": month, "currency": currency, **({"cursor": cursor} if cursor else {})})
+    if not isinstance(answer, dict) or "state" not in answer:
+        return "The Core did not show the records: check your Finance grant.", None
+    return "", answer
+
+
+def handle_month(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None, panels: Fetch | None = None) -> tuple[int, bytes]:
+    """UC-017: the records behind one line, shown above the Core's current figures."""
+    if post is None or fetch is None:
+        return 200, _page(None, None)
+    notice, evidence = _month_records(post, form)
+    portfolio = portfolio_panel(panels, can_write=True) if panels is not None else ""
+    shown = _month_evidence(evidence) + watch_notice(panels)
+    return 200, finance_page(finance_summary(fetch), notice, can_write=True, alerts=shown, portfolio=portfolio)
 
 
 def ask_screen(path: str, form: dict[str, str], post: Post, fetch: Fetch) -> bytes:
@@ -714,8 +818,8 @@ def handle(
     panels: Fetch | None = None,
 ) -> tuple[int, bytes]:
     """A POST from the Finance page: validated here, then one or two signed Core calls, then the page with the Core's answer."""
-    if path in DUPLICATE_PATHS | PORTFOLIO_PATHS:
-        other = handle_duplicate if path in DUPLICATE_PATHS else handle_portfolio
+    if path in DUPLICATE_PATHS | PORTFOLIO_PATHS | MONTH_PATHS:
+        other = handle_month if path == MONTH_PATH else handle_duplicate if path in DUPLICATE_PATHS else handle_portfolio
         return other(path, form, post, fetch, panels)
     if path not in POST_PATHS:
         return 404, b"Not found"

@@ -375,7 +375,7 @@ def planned_bills(
                 "due_date": row.date[:DAY_LENGTH],
                 "amount": row.fields["amount"],
                 "currency": row.fields["currency"],
-                **({"plan_id": row.record_id} if _MANUAL_PLAN_ID.fullmatch(row.record_id) else {}),
+                **({"plan_id": row.record_id} if _MANUAL_PLAN_ID.fullmatch(row.record_id) else {"record_id": row.record_id}),  # the plan's own source record
                 **match,
                 **_bill_payment(row, match, links or {}, grant),
             }
