@@ -56,7 +56,8 @@ LAYER = {
     "documents": 4,
     "document_details": 4,  # best-effort properties of documents: standard library, defusedxml and pypdf only
     "document_formats": 1,
-    "document_worker": 2,
+    "document_worker": 1,  # imports only the sandbox and the formats
+    "public_parser": 1,  # untrusted HTML and feeds, parsed in a separate confined process
     "document_service": 3,  # the replacement document reader client (not yet enabled); talks to its worker over a local pipe
     "reviewed_domain_ask": 6,  # ephemeral join through the Core policy gate
     "domain_answer": 6,  # G-021: one restricted Finance or Health answer through the same local gate

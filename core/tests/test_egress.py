@@ -497,11 +497,10 @@ def test_the_taint_set_keeps_fingerprints_not_text():
 def test_publication_time_is_never_invented_from_an_update_or_ambiguous_metadata(metadata):
     from datetime import UTC, datetime
 
-    from atlas_core.egress import _parse_public_text
+    from atlas_core.public_parser import parse_page
 
-    text, publication = _parse_public_text(
+    text, publication, _ = parse_page(
         (metadata + "<p>Archive notice.</p>").encode(),
-        "text/html",
         datetime(2026, 12, 17, 9, tzinfo=UTC),
     )
     assert "Archive notice." in text and publication is None

@@ -26,13 +26,12 @@ from concurrent.futures import Future
 from contextlib import closing, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from html.parser import HTMLParser
 from threading import BoundedSemaphore, Lock, Thread, Timer
 from time import monotonic
 from typing import Protocol
 from urllib.parse import SplitResult, quote, unquote_plus, urljoin, urlsplit
 
-from .web_forms import form_outline
+from .public_parser import ParserUnavailable, parse_page
 
 MAX_BYTES = 512 * 1024
 MAX_TEXT_CHARS = 200_000
@@ -312,46 +311,6 @@ class AuditRecord:
     at: str
     status: str
     bytes: int
-
-
-class _Text(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self._skip = 0
-        self.publication: set[str] = set()
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self._skip += tag in ("script", "style", "template", "noscript")
-        if not self._skip and tag == "meta":
-            values = dict(attrs)
-            stamp = values.get("content")
-            if values.get("property") == "article:published_time" and stamp is not None and len(stamp) <= 40:  # noqa: PLR2004
-                self.publication.add(stamp)
-
-    def handle_endtag(self, tag: str) -> None:
-        self._skip -= tag in ("script", "style", "template", "noscript") and self._skip > 0
-
-    def handle_data(self, data: str) -> None:
-        if not self._skip:
-            self.parts.append(data)
-
-
-def _parse_public_text(body: bytes, kind: str, fetched: datetime) -> tuple[str, str | None]:
-    raw = body.decode("utf-8", "replace")
-    if kind not in ("text/html", "application/xhtml+xml"):
-        return raw, None
-    extractor = _Text()
-    extractor.feed(raw)
-    publication = None
-    if len(extractor.publication) == 1:
-        try:
-            parsed = datetime.fromisoformat(next(iter(extractor.publication)).replace("Z", "+00:00"))
-            if parsed.utcoffset() is not None and parsed <= fetched:
-                publication = parsed.isoformat()
-        except (ValueError, OverflowError):
-            pass
-    return " ".join("".join(extractor.parts).split()), publication
 
 
 def public_address(host: str, resolve: Callable[[str], Iterable[str]]) -> bool:
@@ -688,9 +647,13 @@ class EgressGateway:
             self._check_allowed(still_allowed)
             self._audit(AuditRecord(host, purpose, "public_query", fetched.isoformat(), "ok", size))
             return WebDocument(current, host, fetched.isoformat(), hashlib.sha256(body).hexdigest(), content, False, ())
-        raw, publication = _parse_public_text(body, kind, fetched)
+        raw, publication, forms = body.decode("utf-8", "replace"), None, None
+        if kind in ("text/html", "application/xhtml+xml"):
+            try:
+                raw, publication, forms = parse_page(body, fetched, outline=outline and not truncated)  # in the parser's own process
+            except (ParserUnavailable, ValueError):
+                raise self._refuse("parser_unavailable", host, purpose) from None
         flags = ("instruction_like_text",) if INSTRUCTION_LIKE.search(raw) else ()
-        forms = form_outline(body) if outline and not truncated and kind in ("text/html", "application/xhtml+xml") else None
         truncated = truncated or len(raw) > MAX_TEXT_CHARS
         self._check_allowed(still_allowed)
         self._audit(AuditRecord(host, purpose, "public_query", self._clock().isoformat(), "ok", size))

@@ -1,0 +1,71 @@
+# ADR: hybrid privacy isolation
+
+**Date:** 24 December 2026 · **Status:** decided by the owner (hybrid, [purpose-led audit](PURPOSE_LED_UI_AUDIT.md), "Owner-approved hybrid Mac isolation architecture"; PR #8 comments 8037102059 and 8037161271). Only the first boundary (section 5) is built. **This is not an accepted isolation guarantee.** Stage 3 F-11 stays release-blocking.
+
+Related: [TARGET_ARCHITECTURE.md](TARGET_ARCHITECTURE.md) sections 1, 10 and 20, [INTERNET_AND_NETWORK_POLICY.md](INTERNET_AND_NETWORK_POLICY.md).
+
+## 1. Decision and reasons
+
+- **Private Core and private data: native on the owner's Mac.** Keychain holds the store keys, and Core is the only component that opens stores.
+- **Model inference: native MLX in its own worker process.** Apple unified memory and Metal are not available to an ordinary Linux container, so containing the model in Docker would lose the runtime the product is built around.
+- **Network-facing and untrusted-content workers (browser, research fetch, parsers): a second boundary** with no view of private stores or credentials. The target is a container or VM, or an equivalently verified OS sandbox. Until one is built and qualified, they are separate processes with the limits in section 5.
+- **Not chosen: everything in Docker.** On macOS, containers run in a Linux VM. That gives no Keychain or Metal, and it neither encrypts private data nor by itself proves isolation. No paid product is required.
+- **Trade-off:** a VM or container for the workers adds memory, start-up time, an image to update and a second thing that can fail. A native sandbox profile costs less but has not been verified least-privilege on any Mac.
+
+## 2. Data, access and keys
+
+| Data | Where it lives | Who may access it | Keys |
+|---|---|---|---|
+| Tasks, designation, document and mail indexes, memory, owner edits, Finance and Health records, photo metadata | Core data folder, SQLCipher-encrypted stores | Core only | Keychain on macOS; the photo and draft keys are derived from stored keys |
+| Owner's original files and Apple Mail | Where the owner keeps them | Core reads; the document parser gets bytes only, never a path | OS permissions; FileVault |
+| Core identity key, device list, web host list | Core data folder, mode 0600 | Core only | File permissions only |
+| Connector and sign-in secrets | Keychain (connectors); encrypted session passes (sites) | Core; the browser worker receives the session state of the one signed-in site it is driving | Keychain |
+| Model weights, prompt, answer | Model folder; model worker memory | Model worker: the prompt it is given and the staged model folder | Signed model manifest |
+| Public page and feed bytes | Memory, during one request | Egress gateway (Core), then the parser worker | None |
+
+Hosts without Keychain (Linux development, synthetic data) take the database key from `ATLAS_DB_KEY_FILE` or `ATLAS_DB_KEY`; an unkeyed store there is not encrypted. The production Core factory refuses to build outside macOS.
+
+## 3. Component access and network exposure
+
+| Component | Private stores | Network | Listens on |
+|---|---|---|---|
+| Core | Yes (sole owner) | Outbound only through the egress gateway, connector transport and pairing/relay paths | A private Unix socket; device access as in the remote-access design |
+| Local website | No direct store contract; calls Core | None of its own intended | 127.0.0.1 only |
+| Model worker | None | Denied (Linux seccomp; macOS profile refused until verified, so the worker does not start there) | Pipe |
+| Document parser | None intended; bytes in, checked result out | Denied on Linux; refused on macOS until verified | Pipe |
+| Public-content parser | None intended (section 5) | Denied on Linux; **not denied on macOS** | Pipe |
+| Browser worker | None intended; scrubbed environment, empty temporary home | Yes, restricted by the browser engine's host list and pinned addresses, not by the OS | Pipe |
+| Public fetch (`UrllibTransport`) | **Runs inside Core** | Public HTTPS to checked, pinned addresses | None |
+
+## 4. Failure and recovery
+
+- A parser that crashes, times out, exceeds its limits or replies outside the typed shape: the request is refused (`parser_unavailable` for a page, an internal error for a feed). Core never parses that content itself as a fallback. Nothing is stored, so the owner retries.
+- Linux worker without a working seccomp filter: it exits before reading content, or Core rejects its reply.
+- Model or document worker that cannot be confined: it is not started; source access and search stay available.
+- Core stop, restart or lost Keychain access: Core does not open stores without keys. Backup, key restore and device re-pairing follow the existing Stage 4 procedures; the parser holds no state to restore.
+- A container or VM that will not start (when built): web and untrusted parsing become unavailable and are reported as such. It must not fall back to unconfined execution.
+
+## 5. First boundary built: the public-content parser
+
+`core/src/atlas_core/public_parser.py`. Public HTML (text, publication time, form outline) and RSS/Atom feeds, fetched or imported from a file the owner chose, are parsed in a fresh process for each item.
+
+- Environment: `PYTHONPATH` (the package and `defusedxml` only), `PYTHONNOUSERSITE`, `PYTHONDONTWRITEBYTECODE`. Working folder `/`, no inherited descriptors, no shell.
+- Channel: one fixed JSON header and the bytes in; one JSON reply out, size-bounded and checked field by field.
+- Linux: the worker denies itself all sockets, and caps memory, CPU, file writes and core dumps before reading.
+- Tests: `core/tests/test_public_parser.py` (run on Linux).
+
+## 6. Not isolated, not verified
+
+- **File reads are not confined.** The parser, browser and Linux document workers run as the same user as Core. Code execution in one of them could read any file that user can read, including key files and encrypted stores. A scrubbed environment is not a filesystem boundary.
+- **No container or VM exists yet.**
+- **macOS:** the public-content parser is only a separate process with a scrubbed environment: no network denial and no file restriction. This keeps public reading working and is no weaker than the in-Core parsing it replaces. The model and document workers remain refused until a least-privilege profile is verified on a Mac. Nothing here has been run on the owner's Mac.
+- **Still inside Core:** the HTTPS client, TLS and HTTP parsing, redirect handling, decoding of JSON and plain text from web and connector providers, mail parsing, and the other parsers not listed in section 5.
+- **Browser worker:** Chromium's own sandbox and the engine's host checks are relied on; there is no Atlas OS boundary around it, and it can be started with `no_sandbox`.
+- **Output is still untrusted.** A compromised parser can return false text within the typed shape. It gains no authority, but the text may be wrong.
+- No adversarial testing or independent review of this boundary has been done.
+
+## 7. Next steps
+
+1. Filesystem confinement for the parser and browser workers (Linux: Landlock or a container with no private mounts; macOS: a verified deny-by-default profile or a VM).
+2. Move the public fetch into that boundary behind a typed request that carries only a checked URL and address.
+3. Qualify on the target Mac with synthetic data: keys, worker profiles, failure and recovery.

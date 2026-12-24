@@ -87,9 +87,9 @@ from .mail_compose import ComposeError, DraftStore
 from .memory import OWNER_KINDS, MemoryPort
 from .migration import MigrationError, legacy_packing_preview
 from .news_desk import briefing_payload
-from .news_file import imported_feed
 from .orchestrator import supervise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
+from .public_parser import ParserUnavailable, parse_feed
 from .records import Record
 from .review import run_review
 from .rules import load_rules
@@ -2410,7 +2410,9 @@ class TaskService:
     @staticmethod
     def news_file_preview(text: str, now: datetime) -> dict[str, Any]:
         try:
-            return imported_feed(text, now)
+            return parse_feed(text, now)  # in the parser's own process
+        except ParserUnavailable:
+            raise CoreError("internal_error") from None
         except (ValueError, UnicodeEncodeError):
             raise CoreError("invalid_request") from None
 

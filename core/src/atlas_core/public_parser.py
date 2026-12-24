@@ -1,0 +1,199 @@
+"""The untrusted public-content parser, run in its own process (docs/genesis/ADR_HYBRID_ISOLATION.md).
+
+HTML pages and RSS/Atom feeds are attacker-controlled. The Core sends one request (a fixed JSON header line and the bytes) over a private pipe
+to a fresh worker and accepts only a reply of the exact shape checked here. The worker gets no environment of the Core's, no path, credential,
+store or grant; its working folder is "/". On Linux it also denies itself network sockets (seccomp) and caps memory, CPU and file writes before
+reading; the Core refuses a Linux reply that does not report that. It does NOT confine file reads, and on macOS the worker is only a separate
+process with no operating-system confinement. A failure is a refusal: the Core never falls back to parsing in its own process.
+"""
+
+from __future__ import annotations
+
+import json
+import resource
+import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
+import sys
+from datetime import datetime
+from functools import lru_cache
+from html.parser import HTMLParser
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Any
+
+from . import sandbox
+from .document_formats import ExtractionError
+from .document_worker import _exchange, _limit
+from .news_file import MAX_DISPLAY, imported_feed
+from .web_forms import MAX_FIELDS, MAX_FORMS, form_outline
+
+MAX_INPUT = 2_000_000
+PARSE_SECONDS = 15.0
+_MEMORY = 768 * 1024 * 1024
+_HEADLINE_REQUIRED = frozenset({"id", "title", "published", "reported_date_kind", "source_url"})
+_HEADLINE_OPTIONAL = frozenset({"publisher_category", "publisher_excerpt", "reported_updated_at"})
+_FIELD_KINDS = frozenset({"text", "email", "phone", "website", "number", "checkbox", "choice", "date", "password", "upload"})
+
+
+class ParserUnavailable(RuntimeError):
+    """The isolated worker did not return a valid reply; nothing was parsed in the Core."""
+
+
+class _Text(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+        self.publication: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._skip += tag in ("script", "style", "template", "noscript")
+        if not self._skip and tag == "meta":
+            values = dict(attrs)
+            stamp = values.get("content")
+            if values.get("property") == "article:published_time" and stamp is not None and len(stamp) <= 40:  # noqa: PLR2004
+                self.publication.add(stamp)
+
+    def handle_endtag(self, tag: str) -> None:
+        self._skip -= tag in ("script", "style", "template", "noscript") and self._skip > 0
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def _publication(stamp: str, fetched: datetime) -> str | None:
+    try:
+        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if parsed.utcoffset() is not None and parsed <= fetched:
+            return parsed.isoformat()
+    except (ValueError, OverflowError):
+        pass
+    return None
+
+
+def _page(body: bytes, fetched: datetime, outline: bool) -> dict[str, Any]:
+    extractor = _Text()
+    extractor.feed(body.decode("utf-8", "replace"))
+    stamp = next(iter(extractor.publication)) if len(extractor.publication) == 1 else None
+    return {
+        "text": " ".join("".join(extractor.parts).split()),
+        "publication": None if stamp is None else _publication(stamp, fetched),
+        "forms": form_outline(body) if outline else None,
+    }
+
+
+# -- the Core's side -------------------------------------------------------------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _import_paths() -> tuple[str, ...]:
+    """Only where this package and its one parsing dependency live; never the caller's PYTHONPATH."""
+    paths = [str(Path(__file__).resolve().parents[1])]
+    spec = find_spec("defusedxml")
+    if spec is not None and spec.origin is not None:
+        paths.append(str(Path(spec.origin).resolve().parents[1]))
+    return tuple(dict.fromkeys(paths))
+
+
+def _ask(header: dict[str, object], body: bytes) -> dict[str, Any]:
+    if len(body) > MAX_INPUT:
+        raise ParserUnavailable("oversized")
+    command = [sys.executable, "-P", "-B", "-m", "atlas_core.public_parser"]
+    try:
+        raw = _exchange(command, json.dumps(header).encode() + b"\n" + body, timeout=PARSE_SECONDS, import_paths=_import_paths())
+        reply = json.loads(raw)
+        expected = "seccomp" if sys.platform.startswith("linux") else "process_only"
+        if not isinstance(reply, dict) or set(reply) != {"confined", "result"} or reply["confined"] != expected:
+            raise ParserUnavailable("unconfined_or_malformed")
+        result = reply["result"]
+        if result is not None and not isinstance(result, dict):
+            raise ParserUnavailable("malformed")
+    except (ExtractionError, OSError, subprocess.SubprocessError, ValueError, RecursionError):
+        raise ParserUnavailable("worker_failed") from None
+    if result is None:
+        raise ValueError("invalid content")  # the worker refused the content itself
+    return result
+
+
+def _valid_forms(forms: object) -> bool:
+    if forms is None:
+        return True
+    if not isinstance(forms, dict) or set(forms) != {"forms", "partial"} or type(forms["partial"]) is not bool:
+        return False
+    listed = forms["forms"]
+    if not isinstance(listed, list) or len(listed) > MAX_FORMS:
+        return False
+    return all(
+        isinstance(form, dict)
+        and set(form) == {"fields", "partial"}
+        and type(form["partial"]) is bool
+        and isinstance(form["fields"], list)
+        and len(form["fields"]) <= MAX_FIELDS
+        and all(isinstance(f, dict) and set(f) == {"kind", "required"} and f["kind"] in _FIELD_KINDS and type(f["required"]) is bool for f in form["fields"])
+        for form in listed
+    )
+
+
+def parse_page(body: bytes, fetched: datetime, *, outline: bool = False) -> tuple[str, str | None, dict[str, object] | None]:
+    """(visible text, checked publication time, form outline) of one HTML response."""
+    result = _ask({"op": "page", "at": fetched.isoformat(), "outline": outline}, body)
+    if set(result) != {"text", "publication", "forms"}:
+        raise ParserUnavailable("malformed")
+    text, stamp, forms = result["text"], result["publication"], result["forms"]
+    if not isinstance(text, str) or len(text) > len(body) or not (stamp is None or isinstance(stamp, str)):
+        raise ParserUnavailable("malformed")
+    if not _valid_forms(forms) or (forms is not None and not outline):
+        raise ParserUnavailable("malformed")
+    return text, None if stamp is None else _publication(stamp, fetched), forms
+
+
+def parse_feed(text: str, now: datetime) -> dict[str, Any]:
+    """`news_file.imported_feed` in the worker; ValueError for a feed it refuses."""
+    result = _ask({"op": "feed", "at": now.isoformat()}, text.encode("utf-8"))
+    if set(result) != {"entry_count", "accepted", "headlines", "omitted"}:
+        raise ParserUnavailable("malformed")
+    rows = result["headlines"]
+    if any(type(result[k]) is not int or result[k] < 0 for k in ("entry_count", "accepted", "omitted")):
+        raise ParserUnavailable("malformed")
+    if not isinstance(rows, list) or len(rows) > MAX_DISPLAY:
+        raise ParserUnavailable("malformed")
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or not _HEADLINE_REQUIRED <= set(row) <= _HEADLINE_REQUIRED | _HEADLINE_OPTIONAL
+            or not all(isinstance(value, str) for value in row.values())
+            or not row["source_url"].startswith("https://")
+        ):
+            raise ParserUnavailable("malformed")
+    return result
+
+
+# -- the worker's side -----------------------------------------------------------------------------------------------------------------------------
+
+
+def _confine() -> str:
+    _limit(resource.RLIMIT_CORE, 0)
+    _limit(resource.RLIMIT_FSIZE, 0)
+    _limit(resource.RLIMIT_CPU, int(PARSE_SECONDS) + 1)
+    if not sys.platform.startswith("linux"):
+        return "process_only"  # macOS: no verified profile yet; the ADR records this
+    _limit(resource.RLIMIT_AS, _MEMORY)
+    return sandbox.install_network_deny(allow_unix=False)
+
+
+def main() -> int:
+    confined = _confine()  # before any untrusted byte is read; a failure ends the process without a reply
+    header = json.loads(sys.stdin.buffer.readline())
+    body = sys.stdin.buffer.read(MAX_INPUT + 1)
+    at = datetime.fromisoformat(header["at"])
+    result: dict[str, Any] | None
+    try:
+        result = _page(body, at, header["outline"]) if header["op"] == "page" else imported_feed(body.decode("utf-8"), at)
+    except ValueError:
+        result = None
+    sys.stdout.write(json.dumps({"confined": confined, "result": result}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

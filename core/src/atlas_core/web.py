@@ -24,7 +24,7 @@ from .browser import Browser, run_browser_workflow
 from .browser_engine import BrowserBlocked
 from .egress import Denied, EgressGateway, _resolve, public_result, resolve_public_addresses
 from .errors import CoreError
-from .news_file import imported_feed
+from .public_parser import ParserUnavailable, parse_feed
 from .state_file import save_json_state
 from .wikipedia_workflow import WikipediaWorkflow
 
@@ -203,7 +203,9 @@ class WebReader:
             raise CoreError("not_found")
         try:
             xml = fetch.fetch_feed_on_allowed_host(url, host, address, lambda: self._egress_authority(current))
-            preview = imported_feed(xml, self._clock())
+            preview = parse_feed(xml, self._clock())
+        except ParserUnavailable:
+            raise CoreError("internal_error") from None
         except Denied as blocked:
             raise self._web_error(blocked) from None
         except ValueError:
