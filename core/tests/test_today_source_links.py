@@ -167,3 +167,122 @@ def test_a_calendar_overlap_on_today_opens_to_both_events_and_says_when_one_is_g
         assert "Synthetic standup" not in gone and "Synthetic dentist" not in gone and "Built from this line" not in gone
     finally:
         web.close()
+
+
+# ---- R75: the invoice source is the record and version the Core lists, and the document must state the same payee, date and amount ----
+
+INVOICE_LINE = "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: bill.txt"
+
+
+def _invoice_listing(title: str = INVOICE_LINE, *, ident: str = "doc-1", key: str = "invoice:doc-1:aaaaaaaaaaaaaaaa") -> dict:
+    return {
+        "items": [
+            {
+                "kind": "unpaid_invoice",
+                "record_id": ident,
+                "title": title,
+                "priority": "normal",
+                "key": key,
+                "due_on": "2030-01-05",
+                "area": "documents",
+            }
+        ]
+    }
+
+
+class _Core:
+    """A Core stub whose attention listing is answered in turn: the last listing repeats."""
+
+    def __init__(self, *listings):
+        self.listings = list(listings)
+        self.reads = 0
+
+    def fetch(self, path):
+        if path != "/v1/attention":
+            return None
+        self.reads += 1
+        return self.listings.pop(0) if len(self.listings) > 1 else self.listings[0]
+
+
+def _source(core, ident, document, kind="documents"):
+    return atlas_briefing_web.today_source(core, {"kind": [kind], "id": [ident]}, document).decode()
+
+
+def _document(text):
+    names = []
+
+    def read(name):
+        names.append(name)
+        return (text, "digest")
+
+    return read, names
+
+
+@pytest.mark.parametrize(
+    "other_text",
+    [
+        INVOICE.replace("Synthetic Energy", "Other Power"),  # same file name, different payee
+        INVOICE.replace("2030-01-05", "2030-02-05"),  # same amount, different due date
+        INVOICE.replace("412.30", "1412.30"),  # a similar amount that contains the line's figure
+        INVOICE.replace("EUR 412.30", "USD 412.30"),  # same figure, different currency
+    ],
+)
+def test_a_document_with_the_same_file_name_but_a_different_payee_date_or_amount_is_not_the_source(other_text):
+    core = _Core(_invoice_listing())
+    read, names = _document(other_text)
+    page = _source(core, "doc-1", read)
+    assert names == ["bill.txt"]  # the one named file is read, and nothing it says is shown
+    assert "The document has changed since this line was made" in page and "Built from this line" in page
+    assert "<pre" not in page and "Amount due" not in page and "Other Power" not in page and "1412.30" not in page
+
+
+def test_a_document_is_not_the_source_of_a_different_record_listed_under_another_id():
+    core = _Core(_invoice_listing(ident="doc-1"))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-2", read)
+    assert names == []  # no record doc-2 is listed, so its file is not read
+    assert "This invoice is not on Today now" in page and "<pre" not in page and "Amount due" not in page
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: archive.zip/bill.txt",
+        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: mail.eml!bill.txt",
+        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: ../bill.txt",
+        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: .hidden.txt",
+    ],
+)
+def test_a_nested_source_without_verified_provenance_shows_no_text(title):
+    core = _Core(_invoice_listing(title))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == []  # a nested or non-plain name is never read as if it were the owner's file
+    assert "nested or not a file in your documents folder" in page and "Built from this line" in page
+    assert "<pre" not in page and "Amount due" not in page
+
+
+def test_a_line_cut_at_the_Core_length_limit_shows_no_text_because_its_source_name_may_be_incomplete():
+    cut = "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: invoice-2030-01-05-synthetic-energy-long-name"
+    cut = cut + "-" * (200 - len(cut))  # the Core's cap: its name may be a prefix of another file's name
+    core = _Core(_invoice_listing(cut))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == [] and "<pre" not in page
+
+
+def test_the_record_version_must_still_be_the_listed_one_after_the_document_is_read():
+    """If the Core now lists the record under another version, the text read is not the version the line was made from."""
+    core = _Core(_invoice_listing(), _invoice_listing(key="invoice:doc-1:bbbbbbbbbbbbbbbb"))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == ["bill.txt"]
+    assert "The record has changed since this line was made" in page and "<pre" not in page and "Amount due" not in page
+
+
+def test_the_exact_payee_date_and_amount_with_the_listed_version_still_shows_the_document_text():
+    core = _Core(_invoice_listing())
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == ["bill.txt"]
+    assert "Read just now from your document." in page and "Amount due: EUR 412.30" in page and "<pre" in page

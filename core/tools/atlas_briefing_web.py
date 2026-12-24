@@ -9,8 +9,9 @@ from __future__ import annotations
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
+from decimal import Decimal
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from atlas_shell import MARK, close_shell, open_shell
 from atlas_style import CSS as _CSS
 
+from atlas_core.briefing_inputs import Obligation, extract
 from atlas_core.watchers import notification_id
 
 BRIEFING = "/v1/briefing"
@@ -497,7 +499,13 @@ SOON_DAYS = 14
 UPCOMING_SHOWN = 4
 WEEK_DAYS, STRIP_DAYS = 7, 14
 _RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
-CURRENCY_AND_AMOUNT = 2  # an invoice line's figure is its currency code and its amount
+INVOICE_LINE_MAX = 200  # the Core cuts an invoice line at this length, so a line this long may have lost its end (the source name)
+# the Core's unpaid-invoice line: payee, currency and amount, due date, then the source file's name (see atlas_core.briefing_inputs._title)
+_INVOICE_LINE = re.compile(
+    r"(?P<payee>.+?): (?P<currency>[A-Z]{3}) (?P<amount>[0-9]{1,12}(?:\.[0-9]{1,2})?) due (?P<due>[0-9]{4}-[0-9]{2}-[0-9]{2}); "
+    r"no recorded payment found\. Source: (?P<name>.+)"
+)
+_BARE_FILE_NAME = re.compile(r"[^/\\:#>|!\x00-\x1f]{1,200}")  # a plain name in the documents folder: no path, no archive or nested marker
 CONFLICT_KEY = re.compile(r"conflict:([A-Za-z0-9._-]{1,128}):([A-Za-z0-9._-]{1,128})")  # the Core's key for an overlap: the first and second event
 _FLAGS = {
     "calendar_conflict": "Two events overlap",
@@ -811,40 +819,56 @@ def _record_table(row: dict[str, Any]) -> str:
     return "<table><tbody>" + "".join(f"<tr><th scope='row'>{_e(name)}</th><td>{_e(value)}</td></tr>" for name, value in shown) + "</tbody></table>"
 
 
-def _invoice_figure(line: str) -> str:
-    """The amount the Core's line states (its last figure before the due date), or '' when the line has no such shape."""
-    head = line.split("; no recorded payment", 1)[0]
-    amount = head.rsplit(": ", 1)[-1].split(" due ")[0].split()
-    return amount[-1] if len(amount) == CURRENCY_AND_AMOUNT else ""
+def _invoice_row(reply: Mapping[str, Any], ident: str) -> dict[str, Any] | None:
+    """The Core's unpaid-invoice row for this source record, or None when it is not listed now."""
+    return next((r for r in _rows(reply.get("items")) if r.get("kind") == "unpaid_invoice" and str(r.get("record_id")) == ident), None)
+
+
+def _same_invoice(line: re.Match[str], found: Obligation, name: str) -> bool:
+    """The document's own payee, currency, amount and due date are exactly the line's, and the file is the one the line names."""
+    return (
+        found.payee[:60] == line.group("payee")
+        and found.currency == line.group("currency")
+        and found.amount == Decimal(line.group("amount"))
+        and found.due.isoformat() == line.group("due")
+        and name == line.group("name")
+    )
 
 
 def _invoice_source(link: Any, ident: str, document: Callable[[str], tuple[str, str]] | None) -> bytes:
-    """An unpaid invoice's line, with the document's own text when that document still states the same amount."""
+    """An unpaid invoice's line, with the document's own text only when the line's source record, its version and the document's exact
+    payee, date and amount all agree. Anything else shows the line and no text."""
     reply = link.fetch(ATTENTION)
     if reply is None:
         return _unanswered()
-    row = next((r for r in _rows(reply.get("items")) if r.get("kind") == "unpaid_invoice" and str(r.get("record_id")) == ident), None)
+    row = _invoice_row(reply, ident)
     if row is None:
         return _page(
             "Source", "", f"<p role='status'>This invoice is not on Today now: its document was removed, or it no longer shows as unpaid.</p>{_back()}"
         )
-    line = str(row.get("title") or "")
-    name = line.rsplit("Source: ", 1)[-1] if "Source: " in line else ""
-    if document is None:
+    line, key = str(row.get("title") or ""), str(row.get("key") or "")
+    match = _INVOICE_LINE.fullmatch(line) if len(line) < INVOICE_LINE_MAX else None
+    name = match.group("name") if match else ""
+    if match is None:
+        note, text = "The line is not in the form Atlas reads, so its document is not identified and its text is not shown.", ""
+    elif not _BARE_FILE_NAME.fullmatch(name) or name.startswith("."):  # a nested source (inside another file or a mail) has no verified provenance here
+        note, text = "The source is nested or not a file in your documents folder, so its provenance is not verified and its text is not shown.", ""
+    elif document is None:
         note, text = "Its document is not opened from here.", ""
-    elif not name:
-        note, text = "The document's name is not on this line, so its text is not shown.", ""
     else:
         try:
-            text = document(name)[0]
+            read = document(name)[0]
         except (ValueError, OSError):
             note, text = "The document is no longer in your documents folder, or cannot be read now, so its text is not shown.", ""
         else:
-            figure = _invoice_figure(line)
-            if not figure or figure not in text:
+            found = extract(read)
+            again = link.fetch(ATTENTION)  # the version check: the Core must still list this record under the same version after the read
+            if found is None or not _same_invoice(match, found, name):
                 note, text = "The document has changed since this line was made, so its text is not shown.", ""
+            elif again is None or (current := _invoice_row(again, ident)) is None or str(current.get("key") or "") != key:
+                note, text = "The record has changed since this line was made, so its text is not shown.", ""
             else:
-                note = "Read just now from your document."
+                note, text = "Read just now from your document.", read
     body = f"<p>Built from this line: {_e(line)}</p>" + (f"<pre style='white-space:pre-wrap'>{_e(text)}</pre>" if text else "")
     return _page("Source", "", f"{body}<p role='status'>{_e(note)} Nothing was paid or sent.</p>{_back()}")
 
