@@ -515,11 +515,11 @@ class Handler(BaseHTTPRequestHandler):
         notice = {"ok": "Turned on.", "refused": "The Core did not turn that on."}.get(query.get("notice", [""])[0], "")
         self._send(200, consent_web.page(state, link is not None, notice).encode())
 
-    def _domain_page(self, path: str) -> bytes:
+    def _domain_page(self, path: str, trip: str = "") -> bytes:
         if path == "/health":
             return self._health_page()
         if path == "/travel":
-            return travel_web.travel_page({}, None, connected=self.site.core_post is not None)
+            return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip)
         return finance_web.finance_screen(self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch)
 
     def _fetch(self) -> Callable[[str], dict | None]:
@@ -912,7 +912,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/purchases":  # UC-023
             return self._send(200, home_web.purchases_page())
         if parts.path in ("/health", "/finance", "/travel"):
-            return self._send(200, self._domain_page(parts.path))
+            return self._send(200, self._domain_page(parts.path, query.get("trip", [""])[0][:120]))
         if parts.path == "/home":
             return self._home(query)
         if parts.path == atlas_briefing_web.TODAY_PATH:
@@ -958,7 +958,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/history":  # UC-031
             return self._send(200, home_web.history_page(self.site.core_link))
         if parts.path == "/house":  # HOM-01, UC-019, UC-052
-            return self._send(200, home_web.house_page(self.site.core_link, query.get("tariff", [""])[0][:12]))
+            return self._send(
+                200, home_web.house_page(self.site.core_link, query.get("tariff", [""])[0][:12], compare_tariff=query.get("compare", [""])[0][:12])
+            )
         if parts.path == "/capabilities":  # UC-032
             return self._send(200, home_web.capabilities_page(self.site.core_link, self._gmail_state()))
         if parts.path in atlas_briefing_web.GET_PAGES:

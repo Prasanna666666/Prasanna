@@ -309,3 +309,14 @@ def test_bounded_device_days_and_readings_say_how_many_were_left_out(house):
     page = atlas_home_web.house_page(link).decode()
     assert "2 earlier day(s) of this window not shown." in page and "2 earlier reading(s) not shown." in page
     assert page.count("no complete measured day") == 7 and "2026-12-08 (UTC)" not in page
+
+
+def test_the_chart_marks_measured_days_and_two_tariffs_are_compared_exactly(house):
+    _, _, bridge, link = house
+    day, next_day = "2026-12-16T00:00:00+00:00", "2026-12-17T00:00:00+00:00"
+    bridge.energy = {"starts_at": day, "ends_at": next_day, "intervals": [_interval(day, next_day, 2500)]}
+    page = atlas_home_web.house_page(link, "0.30", compare_tariff="0.25").decode()
+    assert "<title>2026-12-16: 2500 Wh measured</title>" in page
+    assert "<td>EUR 0.30</td><td>EUR 0.75</td>" in page and "<td>EUR 0.25</td><td>EUR 0.63</td>" in page
+    assert "Difference (second minus first): EUR -0.12." in page
+    assert "Cost comparison" not in atlas_home_web.house_page(link, "0.30").decode()

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import date, timedelta
+from decimal import Decimal
 from html import escape
 from typing import Any
 
@@ -28,6 +30,11 @@ CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
 CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
 BOOKING_PATH = "/travel/booking-preview"
+TRIPS_PATH, CALENDAR_PATH = "/v1/records/travel", "/v1/records/calendar"
+# ISO 4217 currencies whose minor unit is 1/100. For any other code only the whole minor units are shown: the decimal place is not assumed.
+TWO_DECIMALS = frozenset({"AUD", "CAD", "CHF", "CNY", "DKK", "EUR", "GBP", "HKD", "INR", "NOK", "NZD", "SEK", "SGD", "USD"})
+MAX_DAYS = 31
+CHECKLIST = (("route_checked", "Route"), ("stay_checked", "Stay"), ("documents_checked", "Documents"), ("budget_checked", "Budget"))
 CORE_BOOKING_PATH = "/v1/travel/booking-preview"
 QUOTE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _BOOKING_STATES = {
@@ -120,6 +127,99 @@ def _form(values: dict[str, str]) -> str:
     )
 
 
+def _amount(minor: object, currency: object) -> str:
+    """An exact decimal reading of whole minor units (no float), or the minor units alone when the currency's decimal place is not known."""
+    if type(minor) is int and str(currency) in TWO_DECIMALS:
+        return f"{Decimal(minor).scaleb(-2):.2f} {currency}"
+    return "unknown" if minor is None else f"{minor} minor units"
+
+
+def _day(stamp: object) -> date | None:
+    """The calendar date written in the record, in the record's own offset."""
+    try:
+        return date.fromisoformat(str(stamp)[:10])
+    except ValueError:
+        return None
+
+
+def _checklist(fields: dict[str, Any]) -> str:
+    done = sum(fields.get(name) == "yes" for name, _ in CHECKLIST)
+    words = {"yes": "checked", "no": "not checked"}
+    items = "".join(
+        f"<li>{'&#10003;' if fields.get(name) == 'yes' else '&#9675;'} {label}: {words.get(str(fields.get(name)), 'not recorded')}</li>"
+        for name, label in CHECKLIST
+    )
+    packing = []
+    for line in str(fields.get("packing_checklist") or "").split("\n"):
+        parts = line.split("\t")
+        if len(parts) > 1:
+            where = f" ({parts[1]})" if len(parts) > 2 else ""  # noqa: PLR2004 - marker, section, name
+            packing.append(f"<li>{'&#10003; packed' if parts[0] == '1' else '&#9675; to pack'}: {_text(parts[-1] + where)}</li>")
+    packed = sum("&#10003;" in item for item in packing)
+    listing = f"<p>Packing: {packed} of {len(packing)} packed.</p><ul>{''.join(packing)}</ul>" if packing else "<p>No packing list is recorded.</p>"
+    return (
+        f"<h3>Booking and budget checklist</h3><p><progress max='{len(CHECKLIST)}' value='{done}'></progress> {done} of {len(CHECKLIST)} checks done</p>"
+        f"<p>Booking: {_text(fields.get('booking') or 'none recorded')}</p><ul>{items}</ul>{listing}"
+        "<p><small>A trip record holds no amounts. Exact totals come from the option comparison and the booking preview below.</small></p>"
+    )
+
+
+def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None) -> str:
+    first = _day(fields.get("starts"))
+    if first is None:
+        return "<h3>Itinerary</h3><p>This trip has no readable start date.</p>"
+    last = max(_day(fields.get("ends")) or first, first)
+    total = (last - first).days + 1
+    days = []
+    for number in range(min(total, MAX_DAYS)):
+        day = first + timedelta(days=number)
+        entries = []
+        if day == first:
+            entries.append(f"Trip starts: {_text(fields.get('starts'))}")
+        for event in events or []:
+            data = event.get("fields") or {}
+            if _day(data.get("starts")) == day:
+                place = f" at {data['location']}" if data.get("location") else ""
+                entries.append(_text(f"{str(data.get('starts'))[11:16]} {event.get('title', '')}{place} (calendar)"))
+        if day == last and fields.get("ends"):
+            entries.append(f"Trip ends: {_text(fields.get('ends'))}")
+        body = "".join(f"<li>{entry}</li>" for entry in entries) or "<li>Nothing recorded for this day.</li>"
+        days.append(f"<li><strong>Day {number + 1}, {day.strftime('%a')} {day.isoformat()}</strong><ul>{body}</ul></li>")
+    more = f"<p>{total - MAX_DAYS} later day(s) not shown.</p>" if total > MAX_DAYS else ""
+    missing = "<p role='status'>Calendar records were not returned, so calendar events are not included.</p>" if events is None else ""
+    return f"<h3>Itinerary</h3>{missing}<ol class='itinerary'>{''.join(days)}</ol>{more}"
+
+
+def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None = None, selected: str = "") -> str:
+    """Trip cards from the owner's own travel records; the chosen card opens its day-by-day itinerary and checklist. Read only."""
+    head = "<h2>Your trips</h2>"
+    if listing is None:
+        return head + "<p role='status'>Trips are not shown: the Core did not return travel records (check the Travel permission in Settings).</p>"
+    trips = sorted(listing.get("records") or [], key=lambda row: str((row.get("fields") or {}).get("starts", "")))
+    if not trips:
+        return head + "<p>No trip records yet.</p>"
+    chosen = next((row for row in trips if row.get("id") == selected), trips[0])
+    cards = ""
+    for row in trips:
+        data = row.get("fields") or {}
+        current = " aria-current='true'" if row is chosen else ""
+        done = sum(data.get(name) == "yes" for name, _ in CHECKLIST)
+        cards += (
+            f"<a class='card' href='/travel?trip={_text(row.get('id'))}'{current}><strong>{_text(row.get('title'))}</strong>"
+            f"<br>{_text(str(data.get('starts', ''))[:10])} to {_text(str(data.get('ends') or 'not recorded')[:10])}"
+            f"<br>{_text(str(data.get('journey_status') or 'status not recorded').replace('_', ' '))} &middot; {done} of {len(CHECKLIST)} checks</a>"
+        )
+    data = chosen.get("fields") or {}
+    note = f"<p>Note: {_text(data['note'])}</p>" if data.get("note") else ""
+    more = "<p><small>Only the first page of trip records is shown.</small></p>" if listing.get("next_cursor") else ""
+    return (
+        f"{head}<div class='stats'>{cards}</div>{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
+        + _timeline(data, None if events is None else list(events.get("records") or []))
+        + _checklist(data)
+        + "</section>"
+    )
+
+
 def _offer(offer: dict[str, Any]) -> str:
     """Every term as the Core reports it; amounts stay whole minor units."""
     currency, fee = offer.get("currency", ""), offer.get("refund_fee_minor")
@@ -128,6 +228,7 @@ def _offer(offer: dict[str, Any]) -> str:
         ("Provider", offer.get("provider")),
         ("Quote ID", offer.get("id")),
         ("Total price, all fees included (minor units)", f"{offer.get('total_minor')} {currency}"),
+        ("Total price, exact", _amount(offer.get("total_minor"), currency)),
         ("Travellers", offer.get("travellers")),
         ("Quote expires", offer.get("expires_at")),
         ("Refund terms", _REFUNDS.get(str(offer.get("refund_policy")), "Refund terms are unknown")),
@@ -164,6 +265,7 @@ def travel_page(
     quote_id: str = "",
     preview: dict[str, Any] | None = None,
     booking_notice: str = "",
+    trips: str = "",
 ) -> bytes:
     if not connected:
         body = NOT_CONNECTED
@@ -176,20 +278,24 @@ def travel_page(
         ) + _form(values)
     else:
         lowest = ", ".join(_text(i) for i in result.get("lowest_cost_ids", [])) or "none"
+        currency = result.get("currency") or values.get("currency", "").strip().upper()
         rows = "".join(
-            f"<tr><td>{_text(o['id'])}</td><td>{_text(o['total_minor'])}</td><td>{_text(o['remaining_budget_minor'])}</td><td>{_text(', '.join(o.get('missing', [])) or '-')}</td></tr>"
+            f"<tr><td>{_text(o['id'])}</td><td>{_text(o['total_minor'])}</td><td>{_text(o['remaining_budget_minor'])}</td>"
+            f"<td>{_text(_amount(o['total_minor'], currency))}</td><td>{_text(_amount(o['remaining_budget_minor'], currency))}</td>"
+            f"<td>{_text(', '.join(o.get('missing', [])) or '-')}</td></tr>"
             for o in result.get("options", [])
         )
         body = (
             f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by code on this computer from the amounts you entered.</p>"
-            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>" + _form(values)
+            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Total, exact</th><th>Left, exact</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
+            + _form(values)
         )
     if connected:
         body += _booking_section(quote_id, preview, booking_notice)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Travel</title><style>" + _CSS + "</style></head>"
-        f"<body>{open_shell('travel')}<h1>Travel</h1>{body}{close_shell()}</body></html>"
+        f"<body>{open_shell('travel')}<h1>Travel</h1>{trips}{body}{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
 
@@ -205,6 +311,15 @@ def compare(post: Post | None, form: dict[str, str]) -> tuple[dict[str, str], di
     if not isinstance(reply, dict) or reply.get("status") != "supplied_quotes_only" or "options" not in reply:
         return form, None
     return form, reply
+
+
+def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str = "") -> bytes:
+    """The Travel page as first opened: the owner's recorded trips, then the comparison and booking preview."""
+    if fetch is None:
+        return travel_page({}, None, connected=False)
+    listing = fetch(TRIPS_PATH)
+    events = fetch(CALENDAR_PATH) if listing and listing.get("records") else None
+    return travel_page({}, None, True, trips=trips_section(listing, events, selected))
 
 
 def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:

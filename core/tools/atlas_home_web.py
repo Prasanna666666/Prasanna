@@ -1083,6 +1083,9 @@ def capabilities_page(link: Any, gmail: str = "", receipt: str = "") -> bytes:
 
 # ---- HOM-01, UC-019, UC-052: energy, thermostat and heating schedule from the connected home bridge ------------------------------------------
 ENERGY_PATH, DEVICES_PATH = "/v1/home/energy", "/v1/home/devices"
+INVENTORY_PATH = "/v1/records/inventory"
+CHART_DAYS = 31
+_DUE = (("warranty_until", "Warranty ends"), ("return_by", "Return by"), ("repair_due", "Repair due"))
 SCHEDULE_PATH, SCHEDULE_STOP_PATH = "/v1/home/heating-schedule", "/v1/home/heating-schedule/stop"
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 HEATING_ZONE = "Europe/Amsterdam"
@@ -1180,7 +1183,76 @@ def _comfort_section(readings: list[dict[str, Any]], window: list[str]) -> str:
     )
 
 
-def _energy_section(report: dict[str, Any] | None, tariff: str) -> str:
+def _energy_chart(measured: list[dict[str, Any]], window: list[str]) -> str:
+    """One bar per day of the window from completed measured days only; a day without one is a marked gap, never a zero bar."""
+    values = {row["day"]: row["energy_wh"] for row in measured}
+    days = window[-CHART_DAYS:]
+    top = max((values.get(day, 0) for day in days), default=0)
+    if not any(day in values for day in days):
+        return ""
+    marks = ""
+    for index, day in enumerate(days):
+        x = index * 24
+        if day in values:
+            height = round(values[day] * 100 / top) if top else 0
+            marks += f"<rect x='{x + 2}' y='{110 - height}' width='20' height='{height}' rx='3' fill='var(--accent)'><title>{_e(day)}: {_e(values[day])} Wh measured</title></rect>"
+        else:
+            marks += (
+                f"<text x='{x + 12}' y='108' text-anchor='middle' fill='var(--muted)' font-size='10'>?<title>{_e(day)}: no complete measured day</title></text>"
+            )
+    return (
+        f"<figure><figcaption>Measured Wh per UTC day, {_e(days[0])} to {_e(days[-1])}. Highest: {_e(top)} Wh. ? marks a day with no complete measurement.</figcaption>"
+        f"<svg viewBox='0 0 {len(days) * 24} 112' width='100%' height='160' preserveAspectRatio='xMinYMax meet' role='img' aria-label='Measured energy per day'>"
+        f"{marks}<line x1='0' y1='111' x2='{len(days) * 24}' y2='111' stroke='var(--line)'/></svg></figure>"
+    )
+
+
+def _cost_comparison(measured: list[dict[str, Any]], tariff: str, other: str) -> str:
+    """The same measured energy at the owner's two tariffs, by exact decimal arithmetic."""
+    if not (tariff and other and measured):
+        return ""
+    wh = sum(row["energy_wh"] for row in measured)
+    kwh = Decimal(wh) / 1000
+    first, second = ((kwh * Decimal(rate)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for rate in (tariff, other))
+    return (
+        f"<h3>Cost comparison</h3><p>{len(measured)} completed measured day(s), {kwh.normalize():f} kWh.</p>"
+        f"<table><thead><tr><th>Tariff per kWh</th><th>Estimate</th></tr></thead><tbody><tr><td>EUR {_e(tariff)}</td><td>EUR {first}</td></tr>"
+        f"<tr><td>EUR {_e(other)}</td><td>EUR {second}</td></tr></tbody></table><p>Difference (second minus first): EUR {second - first}. Not a bill.</p>"
+    )
+
+
+def _inventory_section(listing: dict[str, Any] | None) -> str:
+    """Warranty, return and repair dates from the owner's inventory records, in date order."""
+    head = "<h2>Inventory and maintenance</h2>"
+    if listing is None:
+        return head + "<p role='status'>The Core did not return inventory records (check the permission in Settings), so none are shown.</p>"
+    rows = listing.get("records") or []
+    if not rows:
+        return head + "<p>No inventory records yet.</p>"
+    events, undated = [], []
+    for row in rows:
+        data = row.get("fields") or {}
+        about = [str(data[name]) for name in ("category", "location") if data.get(name)]
+        if data.get("repair_status") == "in_progress":
+            about.append("repair in progress")
+        if data.get("ownership_status") in ("returned", "sold"):
+            about.append(str(data["ownership_status"]))
+        label = str(row.get("title", "")) + (f" ({', '.join(about)})" if about else "")
+        dated = [(str(data[name]), words) for name, words in _DUE if data.get(name)]
+        events += [(day, words, label) for day, words in dated]
+        if not dated:
+            undated.append(label)
+    body = head
+    if events:
+        body += (
+            "<ol class='timeline'>" + "".join(f"<li><strong>{_e(day)}</strong> {_e(words)}: {_e(label)}</li>" for day, words, label in sorted(events)) + "</ol>"
+        )
+    if undated:
+        body += "<h3>No date recorded</h3><ul>" + "".join(f"<li>{_e(label)}</li>" for label in undated) + "</ul>"
+    return body + ("<p><small>Only the first page of inventory records is shown.</small></p>" if listing.get("next_cursor") else "")
+
+
+def _energy_section(report: dict[str, Any] | None, tariff: str, other: str = "") -> str:
     head = "<h2>Energy</h2>"
     summary = (report or {}).get("summary")
     if report is None or report.get("status") != "available" or not isinstance(summary, dict):
@@ -1209,12 +1281,19 @@ def _energy_section(report: dict[str, Any] | None, tariff: str) -> str:
         f"<li>{_e(d['day'])}: {_e(d['energy_wh'])} Wh measured. Cost: {_e(_cost(d['energy_wh'], tariff))}.</li>"
         for d in (summary.get("measured_days") or [])[-DAYS_SHOWN:]
     )
+    body += _energy_chart(summary.get("measured_days") or [], window)
     body += f"<h3>Completed days (latest {DAYS_SHOWN} at most)</h3>" + (
         f"<ul>{days}</ul>" if days else "<p>No completed measured day in this window, so no cost.</p>"
     )
-    return body + (
-        "<form method='get' action='/house'><label>Your tariff, EUR per kWh (not saved) "
-        f"<input name='tariff' inputmode='decimal' maxlength='10' value='{_e(tariff)}'></label> <button type='submit'>Estimate cost</button></form>"
+    return (
+        body
+        + (
+            "<form method='get' action='/house'><label>Your tariff, EUR per kWh (not saved) "
+            f"<input name='tariff' inputmode='decimal' maxlength='10' value='{_e(tariff)}'></label> "
+            "<label>Compare with, EUR per kWh (optional) "
+            f"<input name='compare' inputmode='decimal' maxlength='10' value='{_e(other)}'></label> <button type='submit'>Estimate cost</button></form>"
+        )
+        + _cost_comparison(summary.get("measured_days") or [], tariff, other)
     )
 
 
@@ -1278,7 +1357,7 @@ def _schedule_section(status: dict[str, Any] | None, devices: dict[str, Any] | N
     return body
 
 
-def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "") -> bytes:
+def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "", compare_tariff: str = "") -> bytes:
     """The compact panel: energy, thermostat state and schedule, each from its own signed Core read."""
     title = "Home energy"
     if link is None:
@@ -1286,9 +1365,14 @@ def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "") -
     tariff = tariff.strip()
     if tariff and not _TARIFF.fullmatch(tariff):
         notice, tariff = "That tariff was not understood, so no cost is shown. Use a number such as 0.30.", ""
+    compare_tariff = compare_tariff.strip()
+    if compare_tariff and not _TARIFF.fullmatch(compare_tariff):
+        notice, compare_tariff = "The second tariff was not understood, so no comparison is shown.", ""
     devices = link.fetch(DEVICES_PATH)
-    body = _status(notice) + extra + _energy_section(link.fetch(ENERGY_PATH), tariff)
-    return _house_html(title, body + _device_section(devices) + _schedule_section(link.fetch(SCHEDULE_PATH), devices))
+    body = _status(notice) + extra + _energy_section(link.fetch(ENERGY_PATH), tariff, compare_tariff)
+    return _house_html(
+        title, body + _device_section(devices) + _schedule_section(link.fetch(SCHEDULE_PATH), devices) + _inventory_section(link.fetch(INVENTORY_PATH))
+    )
 
 
 def _house_html(title: str, body: str) -> bytes:

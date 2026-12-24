@@ -53,6 +53,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/travel",  # Today: the owner's own trips, projects and commitments, first page (the owner's grants apply)
         "/v1/records/projects",
         "/v1/records/commitments",
+        "/v1/records/inventory",  # Home & Energy: warranty, return and repair dates, first page, read only
         "/v1/records/contacts",  # UC-L25: the two contacts of a possible-duplicate notice
         "/v1/attention",  # UC-L25: which two records a possible-duplicate notice is about
         "/v1/storage",  # UC-L24, UC-L25: the storage view, read only

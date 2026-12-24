@@ -80,3 +80,15 @@ def test_the_form_offers_the_core_check_values_as_labeled_selects():
     for name in ("entry1", "diet2", "access2"):
         assert f"<select name='{name}'>" in page
     assert page.count("<option value='not_checked' selected>") == 9
+
+
+def test_comparison_totals_are_exact_decimals_only_for_a_known_two_decimal_currency():
+    reply = {
+        "status": "supplied_quotes_only",
+        "currency": "EUR",
+        "lowest_cost_ids": [],
+        "options": [{"id": "a", "total_minor": 1005, "remaining_budget_minor": -5, "missing": []}],
+    }
+    page = travel_page(FORM, reply, connected=True).decode()
+    assert "<td>10.05 EUR</td><td>-0.05 EUR</td>" in page
+    assert "<td>1005 minor units</td>" in travel_page(FORM, {**reply, "currency": "JPY"}, connected=True).decode()
