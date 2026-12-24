@@ -251,10 +251,14 @@ class CoreLink:
 
     def enable(self, source: str, nonce: str) -> dict[str, Any] | None:
         """Turn one source on for the owner. Only sources in ENABLEABLE, with a fresh single-use nonce."""
-        if source not in ENABLEABLE or not NONCE.fullmatch(nonce):
+        return self.enable_group([source], nonce)
+
+    def enable_group(self, sources: list[str], nonce: str) -> dict[str, Any] | None:
+        """PRD-O01: the sources the owner ticked in one Get Started review, as one consent request under the same rules."""
+        if not sources or any(source not in ENABLEABLE for source in sources) or not NONCE.fullmatch(nonce):
             return None
         try:
-            value = self._client.enable_sources([source], nonce)
+            value = self._client.enable_sources(sources, nonce)
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

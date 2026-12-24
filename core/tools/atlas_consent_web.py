@@ -29,6 +29,25 @@ def active_sources(state: dict[str, Any] | None) -> set[str]:
     return {g.get("source_type") for g in state.get("grants", []) if isinstance(g, dict) and not g.get("revoked")}
 
 
+def chosen(form: dict[str, str]) -> list[str]:
+    """The sources one submitted form asks for: a single button's source, or the boxes ticked in the Get Started group."""
+    if "source" in form:
+        return [form["source"]]
+    return [s for s in LABELS if form.get(f"get_{s}") == "yes"]
+
+
+def _get_started(off: list[str]) -> str:
+    """PRD-O01: one review and one choice for several sources. No box is ticked for the owner."""
+    if not off:
+        return ""
+    boxes = "".join(f"<label><input type='checkbox' name='get_{s}' value='yes'> {html.escape(LABELS[s].capitalize())}</label><br>" for s in off)
+    return (
+        "<form method='post' action='/consent/enable' class='card'><fieldset><legend>Get started: tick what Atlas may read</legend>"
+        f"{boxes}</fieldset><p>One choice covers routine reading, search and answers from the ticked sources. Your system may still ask for its own "
+        "permission.</p><button type='submit'>Allow the ticked sources</button></form>"
+    )
+
+
 def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str:
     banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""
     if not connected:
@@ -49,7 +68,7 @@ def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str
             "<p>Files, mail and photos: Turning a source on does not index it. They are indexed only after you press Index now on "
             "<a href='/home'>Home</a>, or save a watcher for that source that is not paused.</p>"
             "<p>Finance and health records are different: once you turn them on, Atlas indexes them on its own, without Index now.</p>"
-            f"<h2>On</h2><ul>{listed}</ul>{forms}"
+            f"<h2>On</h2><ul>{listed}</ul>{_get_started([s for s in LABELS if s not in on])}{forms}"
         )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

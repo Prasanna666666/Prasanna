@@ -712,8 +712,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         link = self.site.core_link
-        source = str(form.get("source", ""))
-        reply = link.enable(source, consent_web.new_nonce()) if link is not None else None
+        sources = consent_web.chosen(form)
+        reply = link.enable_group(sources, consent_web.new_nonce()) if link is not None else None
         result = "ok" if reply is not None else "refused"
         self._send(303, b"", "text/plain", {"Location": "/consent?notice=" + result})
 
