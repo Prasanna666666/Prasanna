@@ -1225,6 +1225,9 @@ class TaskService:
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no model, or the model failed: the plan is optional, so the reads still run with the owner's question
             d.store.note(task_id, {"plan_refused": True}, d.clock())
+        except _StepCrashed:
+            # an unclassified planning error: the plan is optional, so it degrades to no plan and the direct search answer stands (not a crash of the task)
+            text = ""
         plan = chat_plan.validate(text, token.permitted, question)
         d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason}}, d.clock())
         return plan.queries

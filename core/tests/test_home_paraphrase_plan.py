@@ -117,3 +117,28 @@ def test_the_sources_entry_names_the_document_the_figure_came_from(world, site):
     scripted(core, {"lookups": [{"source": "documents", "query": PLAN_QUERY}]}, [])
     _, _, shown = ask_on_home(world, core, *site, QUESTION)
     assert FIGURE_DOC in body_text(shown)
+
+
+def test_an_unclassified_planning_error_degrades_to_no_plan_and_the_direct_result_stands(world, site):  # noqa: F811
+    core = world.open()
+    seen: list = []
+
+    def generate(token, context, now):
+        seen.append({"purpose": context.purpose, "passages": list(context.passages)})
+        if context.purpose == "plan":
+            raise ValueError("planner adapter broke")  # not a RuntimeFailure or ModelUnavailable: unclassified
+        cited = [p for p in context.passages if NEARBY_TEXT in p["text"]]
+        text = "The house keys are kept in the blue drawer." if cited else "Not found."
+        return ModelAnswer(text=text, citations=tuple({"evidence": p["evidence"], "quote": NEARBY_TEXT} for p in cited[:1]))
+
+    core.service._model.generate = generate
+    task_id, record, shown = ask_on_home(world, core, *site, "where are the house keys kept?")
+
+    assert record["state"] == "completed"  # the planning error does not fail the task
+    assert [call["purpose"] for call in seen] == ["plan", "answer"]  # the plan was attempted once, then the drafting call ran
+    assert FIGURE not in body_text(shown)  # the answer carries no figure that no passage or plan produced
+    assert any(NEARBY_TEXT in p["text"] for p in seen[-1]["passages"])  # the direct search result is what the answer is drawn from
+    plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
+    # no plan: each permitted source is read with the owner's question
+    assert plan["queries"] and all(q == "where are the house keys kept?" for q in plan["queries"].values())
+    assert "The house keys are kept in the blue drawer." in body_text(shown)
