@@ -1163,3 +1163,6 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## R46: saved schedule slot and readings over time (24 Dec 2026, HOM-01, UC-052)
 - The heating schedule status (API 1.1) returns the saved zone and slot, built from enums, patterns and integers only; the page shows weekday, time, zone and target after reload.
 - The Energy page lists each device's completed measured days and recent indoor readings with time, quality and what was not shown.
+
+## R47: owner rebuild control on the storage card (24 Dec 2026, UC-044)
+- The website may send the existing signed `/v1/storage/rebuild-index` for one source, from an explicit button; the Core's checks are unchanged and originals are not touched.
