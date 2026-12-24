@@ -1,4 +1,4 @@
-"""Offline reader for a manually delivered, read-only Atlas emergency packet."""
+"""Offline writer and reader for a manually delivered, read-only Atlas emergency packet. Nothing is sent and no Atlas data is opened."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ _TAG_BYTES = 16
 _OVERHEAD = len(_HEADER) + _NONCE_BYTES + _TAG_BYTES
 _PACKET_LIMIT = _OVERHEAD + _TEXT_LIMIT
 _FAILURE = "Couldn't open the packet. Check the file and its access code."
+_UNSAVED = "Couldn't save the packet. Use plain text of at most 16 KiB and a new file name."
 
 
 def open_packet(packet: bytes, code: str) -> str:
@@ -39,9 +40,22 @@ def open_packet(packet: bytes, code: str) -> str:
         instructions = AESGCM(key).decrypt(sealed[:_NONCE_BYTES], sealed[_NONCE_BYTES:], _HEADER).decode("utf-8")
     except (InvalidTag, ValueError):
         raise ValueError(_FAILURE) from None
-    if not instructions.strip() or any(unicodedata.category(char) in {"Cc", "Cf"} and char not in "\n\r\t" for char in instructions):
+    if not _plain_text(instructions):
         raise ValueError(_FAILURE)
     return instructions
+
+
+def _plain_text(instructions: str) -> bool:
+    return bool(instructions.strip()) and not any(unicodedata.category(char) in {"Cc", "Cf"} and char not in "\n\r\t" for char in instructions)
+
+
+def seal_packet(instructions: str) -> tuple[bytes, str]:
+    """Encrypt the reviewed instructions under a fresh key. Returns the packet and its access code; the code is never in the packet."""
+    clear = instructions.encode("utf-8")
+    if len(clear) > _TEXT_LIMIT or not _plain_text(instructions):
+        raise ValueError(_UNSAVED)
+    key, nonce = AESGCM.generate_key(bit_length=_KEY_BYTES * 8), os.urandom(_NONCE_BYTES)
+    return _HEADER + nonce + AESGCM(key).encrypt(nonce, clear, _HEADER), base64.b64encode(key).decode("ascii")
 
 
 def read_packet(file: Path, code: str) -> str:
@@ -52,13 +66,41 @@ def read_packet(file: Path, code: str) -> str:
         return open_packet(stream.read(_PACKET_LIMIT + 1), code)
 
 
+def _write(file: Path) -> int:
+    """The owner types the instructions, reviews the exact text, and only then saves it to a new file."""
+    print("Type the emergency instructions. End with a line holding only a full stop.", file=sys.stderr)
+    lines: list[str] = []
+    try:
+        while (line := input()) != ".":
+            lines.append(line)
+        instructions = "".join(f"{line}\n" for line in lines)
+        packet, code = seal_packet(instructions)
+        print(f"Review the exact instructions:\n{instructions}", end="")
+        if input("Type save to write the encrypted packet: ") != "save":
+            print("Nothing was saved.", file=sys.stderr)
+            return 1
+        descriptor = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(packet)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except (OSError, ValueError, EOFError):
+        print(_UNSAVED, file=sys.stderr)
+        return 1
+    print(f"Saved. Access code (shown once, keep it apart from the file): {code}\nAtlas sent nothing.")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Read an Atlas emergency packet without connecting to Atlas.")
+    parser = argparse.ArgumentParser(description="Write or read an Atlas emergency packet without connecting to Atlas.")
     parser.add_argument("file", type=Path)
+    parser.add_argument("--write", action="store_true", help="type, review and save a new packet instead of reading one")
     arguments = parser.parse_args(argv)
     if not sys.stdin.isatty() or not sys.stderr.isatty() or not sys.stdout.isatty():
         print("Use an interactive terminal so Atlas can hide the code and avoid redirecting the instructions.", file=sys.stderr)
         return 2
+    if arguments.write:
+        return _write(arguments.file)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)

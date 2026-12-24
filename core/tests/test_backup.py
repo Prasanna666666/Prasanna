@@ -888,6 +888,49 @@ def test_replacement_restore_requires_the_fresh_device_code_without_reviving_old
         fresh.close()
 
 
+def test_backup_verify_replacement_restore_reconcile_and_fresh_enrolment_through_the_owner_commands(world, tmp_path):
+    """UC-040 normal workflow: the maintenance commands, then a real Core on the replacement location with a fresh owner."""
+    import base64
+    import hashlib
+
+    from test_first_use_workflow import CLIENT, SETUP_CODE, _api
+    from test_maintenance import cli
+
+    task_id, _ = a_core_with_a_finished_task(world)
+    live = world.tmp / "core"
+    code, line, _ = cli(["backup", str(live), str(tmp_path / "backups")])
+    assert (code, line.startswith("backup: ok ")) == (0, True)
+    (folder,) = (tmp_path / "backups").iterdir()
+    assert "authenticated" in cli(["verify", str(folder)])[1]
+
+    target = tmp_path / "replacement" / "core"
+    code, line, keys = cli(["restore-replacement", str(folder), str(target)])
+    assert code == 0 and "re-enrol on this Mac" in line
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    from kit.db import connect
+
+    restored = connect(target / "tasks.db", keys["db:tasks.db"])
+    try:
+        for table, count in manifest["files"]["tasks.db"]["rows"].items():
+            assert restored.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0] == count
+    finally:
+        restored.close()
+    copied = target / "history" / "designation-history.db"
+    assert hashlib.sha256(copied.read_bytes()).hexdigest() == manifest["files"]["designation.db"]["sha256"]
+
+    fresh = World(target.parent, durable_clients=True, bootstrap_code=SETUP_CODE)
+    try:
+        core = fresh.build()
+        assert not core.clients.has_owner()
+        call = _api(fresh, core)
+        public_key = base64.b64encode(fresh.key.public_key().public_bytes_raw()).decode()
+        call("POST", "/v1/enrol", {"client_id": CLIENT, "role": "owner", "public_key": public_key, "bootstrap_code": SETUP_CODE}, status=201, signed=False)
+        assert call("GET", "/v1/consent")["grants"] == []
+        assert call("GET", f"/v1/tasks/{task_id}")["task_id"] == task_id
+    finally:
+        fresh.close()
+
+
 def test_encrypted_restore_rehearsal_uses_signed_requests_without_reusing_old_identity_or_source_grant(tmp_path):
     """Keep the live-socket tests; this additionally verifies the real encrypted stores and signed API in-process."""
     from conftest import request
