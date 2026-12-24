@@ -253,9 +253,13 @@ class AtlasClient:
         """The owner's past questions (API 1.1; owner client only): pinned first, then newest first; `query` matches the question text, `view` is active, archived or all."""
         return self._json("POST", "/v1/conversations/search", {"query": query, "view": view})
 
-    def change_conversation(self, task_id: str, change: str) -> dict[str, Any]:
-        """Pin, unpin, archive, unarchive or delete one conversation (API 1.1; owner client only). Delete removes it from the Core for good."""
-        return self._json("POST", "/v1/conversations/change", {"task_id": task_id, "change": change})
+    def change_conversation(self, task_id: str, change: str, approval_id: str | None = None) -> dict[str, Any]:
+        """Pin, unpin, archive, unarchive or delete one conversation (API 1.1; owner client only). Delete removes it from the Core for good: without an
+        approval_id it answers needs_approval and deletes nothing; with the owner's approval of exactly this conversation it deletes it."""
+        body = {"task_id": task_id, "change": change}
+        if approval_id is not None:
+            body["approval_id"] = approval_id
+        return self._json("POST", "/v1/conversations/change", body)
 
     def update_status(self) -> dict[str, Any]:
         """The installed app version and whether a rollback is possible (API 1.1; owner client only; absent unless the Core manages its own install)."""

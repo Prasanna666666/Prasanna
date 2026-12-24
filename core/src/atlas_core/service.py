@@ -2262,11 +2262,17 @@ class TaskService:
             return "none"  # cancelled, expired or failed before an answer was saved
         return "withheld" if "answer_withheld" in envelope["limitations"] else "ready"
 
-    def change_conversation(self, task_id: str, change: str) -> dict[str, Any]:
-        """Pin, unpin, archive, unarchive or delete one conversation. Delete removes the task, its question, events and answer from the Core's store for good."""
+    def require_deletable(self, task_id: str) -> None:
+        """Refuse before an approval is asked for: the conversation must exist (not_found) and be finished (conflict)."""
+        if self._d.store.record(task_id)["state"] not in TERMINAL:
+            raise CoreError("conflict", task_id)
+
+    def change_conversation(self, task_id: str, change: str, *, authorized: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Pin, unpin, archive, unarchive or delete one conversation. Delete removes the task, its question, events and answer from the Core's store for good;
+        it cannot be undone, so the API reaches it only through the approved `conversation.erase` action (PRD 4.4 category 3)."""
         store = self._d.store
         if change == "delete":
-            store.delete(task_id, self._d.clock())
+            store.delete(task_id, self._d.clock(), authorized=authorized)
             return {"task_id": task_id, "change": change, "pinned": False, "archived": False, "deleted": True}
         marks = {"pin": {"pinned": True}, "unpin": {"pinned": False}, "archive": {"archived": True}, "unarchive": {"archived": False}}[change]
         now = store.mark(task_id, **marks)

@@ -4326,9 +4326,14 @@
             "unarchive",
             "delete"
           ]
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "For delete only: the single-use approval for deleting this exact conversation, from a needs_approval answer."
         }
       },
-      "description": "Change one conversation. Delete removes the task, its question, events and answer from the Core for good; only a finished task can be deleted. Owner client only."
+      "description": "Change one conversation. Delete removes the task, its question, events and answer from the Core for good; only a finished task can be deleted. Without an approval_id a delete answers needs_approval (category 3) and deletes nothing. Owner client only."
     },
     "ConversationChanged": {
       "type": "object",

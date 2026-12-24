@@ -13,8 +13,11 @@ from test_app import World as AppWorld
 from test_client import atlas_client
 
 from atlas_core import contracts
+from atlas_core.actions import ActionGateway
 from atlas_core.contracts import ContractError
 from atlas_core.errors import CoreError
+from atlas_core.operations import Operations
+from atlas_core.record_actions import register_conversation_erase
 from atlas_core.service import HIGHLIGHTS_QUESTION
 from atlas_core.tasks import SCHEMA_VERSION, TaskStore
 
@@ -22,9 +25,17 @@ V = "1.1"
 SEARCH, CHANGE = "/v1/conversations/search", "/v1/conversations/change"
 
 
+def govern_deletion(h: Harness) -> Harness:
+    """The app's own conversation.erase registration on an in-memory Action Gateway, so a deletion needs an approval (PRD 4.4 category 3)."""
+    gateway = ActionGateway()
+    register_conversation_erase(gateway, lambda tid, authorized: h.w.service.change_conversation(tid, "delete", authorized=authorized))
+    h.api._ops = Operations(gateway, None)
+    return h
+
+
 @pytest.fixture
 def h(tmp_path) -> Harness:
-    return Harness(World(tmp_path, [grant("documents")]))
+    return govern_deletion(Harness(World(tmp_path, [grant("documents")])))
 
 
 def ask(h: Harness, objective: str, key: str) -> str:
@@ -42,7 +53,13 @@ def search(h: Harness, query: str = "", view: str = "active") -> dict:
 
 
 def change(h: Harness, task_id: str, what: str) -> tuple[int, dict]:
-    status, body = h.json("POST", CHANGE, {"task_id": task_id, "change": what}, version=V)
+    """One change. A delete goes through the owner's approval: the held answer, the approval, then the approved delete."""
+    body_out = {"task_id": task_id, "change": what}
+    status, body = h.json("POST", CHANGE, body_out, version=V)
+    if what == "delete" and status == 200:
+        assert body["status"] == "needs_approval" and body["code"] == "category_3"
+        assert h.json("POST", "/v1/actions/approve", {"approval_id": body["approval_id"]}, version=V)[0] == 200
+        status, body = h.json("POST", CHANGE, {**body_out, "approval_id": body["approval_id"]}, version=V)
     if status == 200:
         contracts.validate("ConversationChanged", body, V)
     return status, body
@@ -249,6 +266,7 @@ def test_history_and_marks_survive_a_restart_of_the_service(h):
 @pytest.fixture
 def app(tmp_path):
     w = AppWorld(tmp_path)
+    w.extra = {"edits_key": KEY + "e"}  # the Action Gateway, as the app runs it
     w.clients.register("client-mac-0001", w.key.public_key(), owner=True)
     yield w
     w.close()
@@ -278,7 +296,10 @@ def test_end_to_end_the_history_survives_a_core_restart_and_delete_really_remove
     assert client.conversations()["items"] == [] and client.conversations(view="archived")["items"][0]["pinned"] is True
     assert client.answer(task_id)["answer"]  # still readable before deletion
 
-    done = client.change_conversation(task_id, "delete")
+    held = client.change_conversation(task_id, "delete")
+    assert held["status"] == "needs_approval" and client.conversations(view="all")["items"]
+    assert client.approve(held["approval_id"])
+    done = client.change_conversation(task_id, "delete", held["approval_id"])
     contracts.validate("ConversationChanged", done, V)
     assert done["deleted"] is True and client.conversations(view="all")["items"] == []
     with pytest.raises(atlas_client.ClientError) as e:
@@ -315,3 +336,70 @@ def test_end_to_end_a_member_client_cannot_read_the_history(app):
         member.conversations()
     assert e.value.code == "forbidden"
     assert json.loads(json.dumps(app.client().conversations())) == {"items": [], "more": False, "retention": "kept_until_deleted"}
+
+
+# ---- PRD 4.4 category 3: a deletion needs the owner's single-use approval of exactly that conversation -------------------------------------------------
+def delete(h: Harness, task_id: str, approval: str | None = None) -> tuple[int, dict]:
+    body = {"task_id": task_id, "change": "delete", **({} if approval is None else {"approval_id": approval})}
+    return h.json("POST", CHANGE, body, version=V)
+
+
+def ids(h: Harness) -> set[str]:
+    return {i["task_id"] for i in search(h, view="all")["items"]}
+
+
+def test_nothing_is_deleted_without_a_granted_approval_of_exactly_that_conversation_used_once(h):
+    first = ask(h, "Synthetic first question", "idem-key-c030")
+    second = ask(h, "Synthetic second question", "idem-key-c031")
+    status, held = delete(h, first)
+    assert status == 200 and held["status"] == "needs_approval" and held["exact_payload"] == {"task_id": first}
+    contracts.validate("ActionOutcome", held, V)
+    status, again = delete(h, first, held["approval_id"])  # asked for, never granted
+    assert status == 200 and again["status"] == "needs_approval" and ids(h) == {first, second}
+
+    assert h.json("POST", "/v1/actions/approve", {"approval_id": held["approval_id"]}, version=V)[0] == 200
+    status, other = delete(h, second, held["approval_id"])  # a changed target
+    assert status == 200 and other["status"] == "needs_approval" and ids(h) == {first, second}
+    status, done = delete(h, first, held["approval_id"])
+    assert status == 200 and done["deleted"] is True and ids(h) == {second}
+    status, reused = delete(h, second, held["approval_id"])  # a used approval
+    assert status != 200 or reused["status"] == "needs_approval"
+    assert delete(h, first, held["approval_id"])[0] == 404 and ids(h) == {second}
+
+
+def test_a_declined_approval_deletes_nothing_and_pin_and_archive_take_no_approval(h):
+    tid = ask(h, "Synthetic question to keep", "idem-key-c032")
+    _, held = delete(h, tid)
+    h.json("POST", "/v1/actions/approve", {"approval_id": held["approval_id"], "decision": "decline"}, version=V)
+    status, out = delete(h, tid, held["approval_id"])
+    assert status == 200 and out["status"] == "needs_approval" and ids(h) == {tid}
+    status, out = h.json("POST", CHANGE, {"task_id": tid, "change": "pin", "approval_id": held["approval_id"]}, version=V)
+    assert status == 400 and out["code"] == "invalid_request"
+    for what in ("pin", "unpin", "archive", "unarchive"):
+        status, out = h.json("POST", CHANGE, {"task_id": tid, "change": what}, version=V)
+        assert status == 200 and out["deleted"] is False, what
+
+
+def test_without_an_action_gateway_nothing_can_be_deleted(tmp_path):
+    bare = Harness(World(tmp_path, [grant("documents")]))
+    tid = ask(bare, "Synthetic question", "idem-key-c033")
+    assert delete(bare, tid)[0] == 404 and ids(bare) == {tid}
+
+
+def test_the_deletion_audit_of_the_running_core_never_holds_the_question_text(app):
+    core = app.build()
+    core.start()
+    app.enable(core, "documents")
+    app.wait_indexed(core)
+    client = app.client()
+    question, scope = app.question("en-total")
+    task_id = client.ask(question, scope)
+    client.result(task_id)
+    held = client.change_conversation(task_id, "delete")
+    assert client.approve(held["approval_id"])
+    assert client.change_conversation(task_id, "delete", held["approval_id"])["deleted"] is True
+    data = app.tmp / "core"
+    audit = (data / "actions-audit.jsonl").read_text(encoding="utf-8")
+    assert "conversation.erase" in audit and held["approval_id"] in audit
+    for name in ("actions-audit.jsonl", "actions-approvals.jsonl", "actions-idempotency.jsonl"):
+        assert question not in (data / name).read_text(encoding="utf-8"), name

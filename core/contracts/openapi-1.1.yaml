@@ -2401,7 +2401,7 @@ paths:
   /v1/conversations/change:
     post:
       operationId: changeConversation
-      summary: Pin, unpin, archive, unarchive or delete one conversation. Delete removes it from the Core for good; only a finished task can be deleted. Only an enrolled owner client may call it.
+      summary: Pin, unpin, archive, unarchive or delete one conversation. Delete removes it from the Core for good; only a finished task can be deleted, and only with the owner's approval. Only an enrolled owner client may call it.
       x-atlas-status: served by the Core (conversation history, UC-031); API 1.1 additive
       requestBody:
         required: true
@@ -2413,12 +2413,14 @@ paths:
       - $ref: '#/components/parameters/ApiVersion'
       responses:
         '200':
-          description: The conversation's marks after the change
+          description: The conversation's marks after the change, or for a delete without an approval_id the needs_approval outcome (nothing deleted)
           headers: *id001
           content:
             application/json:
               schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ConversationChanged
+                oneOf:
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/ConversationChanged
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionOutcome
         '400':
           $ref: '#/components/responses/ErrorVersioned'
         '401':

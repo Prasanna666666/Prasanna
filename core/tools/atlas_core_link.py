@@ -71,7 +71,7 @@ POST_PATHS = frozenset(
         "/v1/changes/page",  # UC-005: one page of what changed since the owner last looked
         "/v1/changes/seen",  # UC-005: the owner marks exactly that summary as seen
         "/v1/conversations/search",  # UC-031: the owner's past questions
-        "/v1/conversations/change",  # UC-031: pin, archive or delete one
+        "/v1/conversations/change",  # UC-031: pin, archive, or delete one with the owner's approval
         "/v1/occasions/date",
         "/v1/occasions/preference",
         "/v1/occasions/done",

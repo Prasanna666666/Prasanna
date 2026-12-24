@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 
 import pytest
-from conftest import request
+from conftest import KEY, request
 from test_app import World
 from test_first_use_workflow import CLIENT, _api
 
@@ -14,6 +14,7 @@ from atlas_core.service import SimulatedCrash
 
 def test_history_reopens_the_same_question_after_recovery_and_persists_owner_changes(tmp_path):
     world = World(tmp_path, durable_clients=True, bootstrap_code="fixture-setup-history")
+    world.extra = {"edits_key": KEY + "e"}  # the Action Gateway, as the app runs it: a deletion is held until approved
     try:
         core = world.build()
         call = _api(world, core)
@@ -68,7 +69,11 @@ def test_history_reopens_the_same_question_after_recovery_and_persists_owner_cha
         assert not history()
         (archived,) = history("archived")
         assert archived["task_id"] == task_id and archived["pinned"] and archived["answer"] == "ready"
-        assert call("POST", change, {"task_id": task_id, "change": "delete"})["deleted"]
+        delete = {"task_id": task_id, "change": "delete"}
+        held = call("POST", change, delete)
+        assert (held["status"], held["code"]) == ("needs_approval", "category_3") and history("all")
+        assert call("POST", "/v1/actions/approve", {"approval_id": held["approval_id"]})["granted"]
+        assert call("POST", change, {**delete, "approval_id": held["approval_id"]})["deleted"]
         assert not history("all")
         call("GET", f"{target}/answer", status=404)
         mark = dict(core.tasks._conn.execute("SELECT key_mark, erased_at FROM deleted_task_requests").fetchone())

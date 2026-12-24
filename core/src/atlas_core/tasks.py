@@ -547,7 +547,7 @@ class TaskStore:
             self._conn.execute("UPDATE tasks SET pinned=?, archived=? WHERE task_id=?", (int(now_pinned), int(now_archived), task_id))
         return {"pinned": now_pinned, "archived": now_archived}
 
-    def delete(self, task_id: str, now: datetime) -> None:
+    def delete(self, task_id: str, now: datetime, *, authorized: Callable[[], bool] = lambda: True) -> None:
         """The owner deletes one conversation: the task with its question, checkpoint, stream events and saved answer are removed in one transaction, and the freed pages are
         overwritten (secure_delete). Keep a keyed retry mark and erasure date only, not the task ID, objective, original request key, or answer.
         Only a finished task can be deleted (an unfinished one is a conflict: cancel it first)."""
@@ -562,6 +562,8 @@ class TaskStore:
                 )
                 for table in ("task_events", "answers", "task_handoffs", "tasks"):
                     self._conn.execute(f"DELETE FROM {table} WHERE task_id=?", (task_id,))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                if not authorized():  # the approval and the owner are checked again before the deletion is kept
+                    raise CoreError("forbidden")
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")

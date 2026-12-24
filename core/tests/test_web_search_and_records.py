@@ -182,11 +182,23 @@ def test_past_questions_are_searched_pinned_archived_and_deleted_only_after_conf
         assert task_id not in web.call("POST", "/history/search", {"query": "zzz", "view": "all"})
         assert "Restored from the archive." in change("unarchive")
         assert "did not make that change" in change("delete")  # deleting goes only through the confirmation
-        confirm = web.call("POST", "/history/delete", {"task_id": task_id})
-        assert "cannot be undone" in confirm and "synthetic boiler service cost?" in confirm
+
+        def ask_delete() -> dict[str, str]:
+            confirm = web.call("POST", "/history/delete", {"task_id": task_id})
+            assert "cannot be undone" in confirm and "What does the synthetic boiler service cost?</blockquote>" in confirm
+            return dict(re.findall(r"name='(task_id|approval_id)' value='([^']*)'", confirm))
+
+        held = ask_delete()
         assert task_id in web.call("GET", "/history")  # nothing was deleted by asking
-        assert "Deleted." in web.call("POST", "/history/delete/confirm", {"task_id": task_id})
+        assert "Kept. Nothing was deleted." in web.call("POST", "/history/delete/keep", held)
+        assert "not waiting for this question" in web.call("POST", "/history/delete/approve", held)  # a declined approval is gone
+        held = ask_delete()
+        other = {**held, "task_id": "task-another-0001"}
+        assert "not waiting for this question" in web.call("POST", "/history/delete/approve", other)
+        assert task_id in web.call("GET", "/history")
+        assert "Deleted." in web.call("POST", "/history/delete/approve", held)
         assert task_id not in web.call("POST", "/history/search", {"query": "", "view": "all"})
+        assert "not waiting for this question" in web.call("POST", "/history/delete/approve", held)  # used once
     finally:
         web.close()
         world.close()
