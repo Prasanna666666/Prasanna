@@ -18,6 +18,7 @@ from atlas_style import CSS as _CSS
 
 SEARCH, REMEMBER, CORRECT, SOURCE = "/v1/memory/search", "/v1/memory/remember", "/v1/memory/correct", "/v1/memory/source"
 EXPIRY, DELETE, DELETIONS = "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"
+PROPOSE, DECIDE_PROPOSAL = "/v1/memory/propose", "/v1/memory/propose/decide"  # PRD-P05: nothing is saved until the owner accepts
 REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval route, used for a deletion only
 PATHS = (
     "/memory/search",
@@ -28,6 +29,9 @@ PATHS = (
     "/memory/delete",
     "/memory/delete/approve",
     "/memory/delete/keep",
+    "/memory/feedback",
+    "/memory/feedback/save",
+    "/memory/feedback/decline",
 )
 CATEGORIES = ("preference", "goal", "priority", "commitment", "life_context")  # the Core's closed list
 CONFIDENCE = ("confirmed", "likely", "uncertain")
@@ -50,6 +54,8 @@ FACTS_SHOWN = 5  # saved facts shown beside one answer; the rest are counted and
 
 def _why(provenance: dict[str, Any]) -> str:
     reason = WHY.get(str(provenance.get("kind")), "The origin of this fact is not recorded.")
+    if provenance.get("from_feedback"):
+        reason = "You accepted this from your feedback on an answer."
     where = [f"Source: {_e(provenance['source_id'])}." if provenance.get("source_id") else ""]
     where.append(f"Location: {_e(provenance['location'])}." if provenance.get("location") else "")
     return " ".join([reason, *[part for part in where if part]])
@@ -300,6 +306,68 @@ def _correct(form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes
     return page(post, fetch, notice="Correction saved." if changed else "Nothing changed: the value was the same or the fact has changed since you opened it.")
 
 
+def feedback_form(task_id: str) -> str:
+    """PRD-P05: under an ordinary answer, the owner can say what was right or wrong. Sending it saves nothing."""
+    return (
+        "<details class='feedback'><summary>Give feedback</summary>"
+        f"<form method='post' action='/memory/feedback'>{_hidden(task=task_id)}<label>What should Atlas know next time? "
+        f"<input name='feedback' size='48' maxlength='{TEXT_LIMIT}' required></label> <button type='submit'>Send</button></form>"
+        "<p><small>Atlas proposes what to remember. Nothing is saved until you accept it.</small></p></details>"
+    )
+
+
+def _proposal(made: dict[str, Any], task_id: str) -> str:
+    """The proposed fact, editable, with the two owner decisions. Correcting a fact that the answer used keeps its history."""
+    hidden = _hidden(proposal_id=made["proposal_id"], task=task_id)
+    how = (
+        "The local model chose these words from your feedback."
+        if made["chosen_by"] == "local_model"
+        else "These are your own words. Shorten them to the lasting fact."
+    )
+    choices = "".join(f"<option value='{_e(fact['memory_id'])}'>Correct: {_e(fact['text'])}</option>" for fact in made["may_correct"])
+    save_as = f"<label>Save as <select name='corrects'><option value=''>A new fact</option>{choices}</select></label> " if choices else ""
+    return (
+        f"<section class='card'><h2>Remember this?</h2><p>{how} Nothing is saved yet.</p>"
+        f"<form method='post' action='/memory/feedback/save'>{hidden}<label>Fact <input name='text' size='48' maxlength='{TEXT_LIMIT}' required value='{_e(made['text'])}'></label> "
+        f"{save_as}<label>Category <select name='category'>{_options(CATEGORIES, 'preference', 'none')}</select></label> "
+        f"<label>Topic (optional) <input name='topic' maxlength='{TOPIC_LIMIT}'></label> <label>Expires (optional) <input name='expires' type='datetime-local'></label> "
+        "<button class='btn' type='submit'>Save this fact</button></form>"
+        f"<form method='post' action='/memory/feedback/decline'>{hidden}<button class='btn ghost' type='submit'>Do not save</button></form></section>"
+    )
+
+
+def _feedback(path: str, form: dict[str, str], post: Any, fetch: Any) -> bytes:
+    if path != "/memory/feedback":
+        return _decide_feedback(form, post, fetch, accept=path.endswith("save"))
+    text = " ".join(form.get("feedback", "").split())
+    if long := _too_long(("feedback", text, TEXT_LIMIT)):
+        return page(post, fetch, notice=f"Nothing was sent: {long}")
+    made = post(PROPOSE, {"task_id": form.get("task", ""), "feedback": text}) if text else None
+    if made is None:
+        return page(post, fetch, notice="Nothing was proposed and nothing was saved. A temporary chat cannot be used for this.")
+    return page(post, fetch, confirm=_proposal(made, form.get("task", "")))
+
+
+def _decide_feedback(form: dict[str, str], post: Any, fetch: Any, *, accept: bool) -> bytes:
+    """The owner's decision. Only accepting saves, and it saves exactly the text in the box."""
+    body: dict[str, Any] = {"proposal_id": form.get("proposal_id", ""), "decision": "accept" if accept else "decline"}
+    if not accept:
+        return page(post, fetch, notice="Not saved." if post(DECIDE_PROPOSAL, body) else "Nothing was saved. That proposal has already ended.")
+    body["text"] = " ".join(form.get("text", "").split())
+    if form.get("corrects"):
+        body["corrects"] = form["corrects"]
+    else:
+        topic = " ".join(form.get("topic", "").split())
+        body |= {"topic": topic} if topic else {}
+        body |= {"category": form["category"]} if form.get("category") in CATEGORIES else {}
+        expires = _expiry(form["expires"]) if form.get("expires") else ""
+        if expires is None:
+            return page(post, fetch, notice="Nothing was saved: the expiry is not a date and time.")
+        body |= {"expires_at": expires} if expires else {}
+    saved = post(DECIDE_PROPOSAL, body) if body["text"] else None
+    return page(post, fetch, notice="Saved." if saved else "Nothing was saved: the proposal has ended, the fact has changed, or the text is not valid.")
+
+
 def _on_fact(path: str, form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes:
     """A form about one saved fact, at the version the owner saw."""
     memory_id = form.get("memory_id", "")
@@ -324,8 +392,8 @@ def handle(path: str, form: dict[str, str], post: Any, fetch: Any = None) -> byt
         if long := _too_long(("search", query, QUERY_LIMIT)):
             return page(post, fetch, notice=f"Nothing was searched: {long}")
         return page(post, fetch, query=query, category=form.get("category", ""), cursor=form.get("cursor", "")[:100])
-    if path == "/memory/remember":
-        return _remember(form, post, fetch)
+    if path.startswith(("/memory/remember", "/memory/feedback")):
+        return _remember(form, post, fetch) if path == "/memory/remember" else _feedback(path, form, post, fetch)
     version = form.get("version", "")
     if not version.isdigit():
         return page(post, fetch, notice="That request was not valid, so nothing changed.")

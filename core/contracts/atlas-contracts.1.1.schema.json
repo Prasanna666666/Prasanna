@@ -6117,6 +6117,154 @@
         }
       }
     },
+    "FactProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "proposal_id",
+        "text",
+        "chosen_by",
+        "may_correct",
+        "expires_at"
+      ],
+      "description": "PRD-P05: a proposal waiting for the owner. It is held in the Core's memory only and is used for no answer.",
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "pattern": "^fact-[a-f0-9]{32}$"
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The proposed fact: words taken exactly from the feedback."
+        },
+        "chosen_by": {
+          "type": "string",
+          "enum": [
+            "local_model",
+            "your_words"
+          ],
+          "description": "local_model pointed at these words; your_words means the feedback is offered as written."
+        },
+        "may_correct": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "memory_id",
+              "version",
+              "text"
+            ],
+            "properties": {
+              "memory_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+                "description": "The saved fact that answer used."
+              }
+            }
+          }
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "FactProposalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "proposal_id",
+        "decision"
+      ],
+      "description": "PRD-P05: the owner's decision on one proposal. Taken once.",
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "pattern": "^fact-[a-f0-9]{32}$"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "decline"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The exact text the owner accepts; required to accept."
+        },
+        "topic": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,120}$",
+          "description": "Optional owner-written topic."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "preference",
+            "goal",
+            "priority",
+            "commitment",
+            "life_context"
+          ]
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "corrects": {
+          "$ref": "#/$defs/Opaque",
+          "description": "Correct this saved fact, one of may_correct, instead of adding a new one."
+        }
+      }
+    },
+    "FactProposalOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "saved",
+            "declined"
+          ]
+        },
+        "memory": {
+          "$ref": "#/$defs/MemoryRecord"
+        }
+      }
+    },
+    "FactProposalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "feedback"
+      ],
+      "description": "PRD-P05: ask Atlas to propose one fact from the owner's feedback on an answer. Refused for a temporary chat. Saves nothing.",
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "feedback": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The owner's feedback on that answer, on one line. Never saved or logged."
+        }
+      }
+    },
     "FetchRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -8659,6 +8807,371 @@
         }
       }
     },
+    "Goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "goal_id",
+        "text",
+        "text_version",
+        "plan_version",
+        "priority",
+        "created_at",
+        "expires_at",
+        "milestones",
+        "progress"
+      ],
+      "description": "UC-051: one goal of the owner (a governed memory of category goal) with its milestones, progress and evidence. Owner client only.",
+      "properties": {
+        "goal_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The goal in the owner's words, on one line. Owner client only; never logged."
+        },
+        "text_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "plan_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "description": "The owner's own priority for this goal; it can be changed at any time."
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "milestones": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "milestone_id",
+              "title",
+              "due",
+              "due_state",
+              "state",
+              "proof",
+              "done_at",
+              "evidence",
+              "earlier"
+            ],
+            "properties": {
+              "milestone_id": {
+                "type": "string",
+                "pattern": "^ms-[a-f0-9]{16}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,200}$",
+                "description": "The milestone in the owner's words, on one line. Owner client only; never logged."
+              },
+              "due": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "description": "A calendar date, YYYY-MM-DD."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "due_state": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "later",
+                  "soon",
+                  "overdue"
+                ],
+                "description": "From the calendar date, by code; soon is within 7 days."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "done",
+                  "set_aside"
+                ]
+              },
+              "proof": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "owner",
+                  "evidence",
+                  "evidence_lost"
+                ],
+                "description": "What supports done: the owner's word, a linked passage that is still current, or a link that no longer resolves."
+              },
+              "done_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidence": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state",
+                    "source_type",
+                    "linked_at"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "current",
+                        "unavailable"
+                      ],
+                      "description": "unavailable: the source changed, was removed, or is no longer permitted; no text is given."
+                    },
+                    "source_type": {
+                      "$ref": "#/$defs/SourceType"
+                    },
+                    "linked_at": {
+                      "$ref": "#/$defs/Timestamp"
+                    },
+                    "preview": {
+                      "$ref": "#/$defs/MemorySourcePreview"
+                    }
+                  }
+                }
+              },
+              "earlier": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "title",
+                    "replaced_at"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000-\\u001f]{1,200}$",
+                      "description": "The milestone in the owner's words, on one line. Owner client only; never logged."
+                    },
+                    "replaced_at": {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  }
+                },
+                "description": "Earlier wording, oldest first."
+              }
+            }
+          }
+        },
+        "progress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "done",
+            "total",
+            "with_evidence"
+          ],
+          "description": "Counts of milestones by code; one that is set aside is not counted.",
+          "properties": {
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "with_evidence": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "prepared": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "task_id",
+            "prepared_at"
+          ],
+          "description": "The ordinary question whose answer is the prepared next step. The answer stays with that question.",
+          "properties": {
+            "task_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "prepared_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "milestone_id": {
+              "type": "string",
+              "pattern": "^ms-[a-f0-9]{16}$"
+            }
+          }
+        }
+      }
+    },
+    "GoalChangeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "goal_id",
+        "expected_version",
+        "change"
+      ],
+      "description": "UC-051: one change to one goal's plan. Nothing is erased: a milestone is set aside and can be reopened. Owner client only.",
+      "properties": {
+        "goal_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The plan version the owner saw; a stale one is a conflict."
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "priority",
+            "add_milestone",
+            "edit_milestone",
+            "complete",
+            "reopen",
+            "set_aside",
+            "link_evidence",
+            "unlink_evidence",
+            "prepared"
+          ]
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "description": "The owner's own priority for this goal; it can be changed at any time."
+        },
+        "milestone_id": {
+          "type": "string",
+          "pattern": "^ms-[a-f0-9]{16}$"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,200}$",
+          "description": "The milestone in the owner's words, on one line. Owner client only; never logged."
+        },
+        "due": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "A calendar date, YYYY-MM-DD."
+        },
+        "citation": {
+          "$ref": "#/$defs/RevealDocumentRequest"
+        },
+        "evidence_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9
+        },
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        }
+      }
+    },
+    "GoalList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "as_of",
+        "goals",
+        "truncated"
+      ],
+      "description": "UC-051: the owner's goals, most important first.",
+      "properties": {
+        "as_of": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "A calendar date, YYYY-MM-DD."
+        },
+        "goals": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/Goal"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "focus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "goal_id",
+            "reasons"
+          ],
+          "description": "The one place to act next, chosen by fixed rules: the owner's priority, then the date, then the plan's order.",
+          "properties": {
+            "goal_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "milestone_id": {
+              "type": "string",
+              "pattern": "^ms-[a-f0-9]{16}$"
+            },
+            "reasons": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "priority_high",
+                  "priority_medium",
+                  "priority_low",
+                  "overdue",
+                  "due_soon",
+                  "next_in_plan",
+                  "no_milestones"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "GoalPreviewRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -9101,6 +9614,56 @@
         "steps",
         "sources"
       ]
+    },
+    "GoalSaveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "description": "UC-051: save a goal, with its first milestones. Owner client only.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,2000}$",
+          "description": "The goal in the owner's words, on one line. Owner client only; never logged."
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "description": "The owner's own priority for this goal; it can be changed at any time."
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "milestones": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,200}$",
+                "description": "The milestone in the owner's words, on one line. Owner client only; never logged."
+              },
+              "due": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "description": "A calendar date, YYYY-MM-DD."
+              }
+            }
+          }
+        }
+      }
     },
     "HandoffList": {
       "type": "object",
@@ -12630,6 +13193,10 @@
               ],
               "description": "The owner said it, the owner corrected an earlier value, or it cites a source the Core holds."
             },
+            "from_feedback": {
+              "const": true,
+              "description": "The owner accepted this from a proposal made from their feedback on an answer."
+            },
             "source_id": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._-]{1,120}$"
@@ -12712,6 +13279,10 @@
                       "source"
                     ],
                     "description": "The owner said it, the owner corrected an earlier value, or it cites a source the Core holds."
+                  },
+                  "from_feedback": {
+                    "const": true,
+                    "description": "The owner accepted this from a proposal made from their feedback on an answer."
                   },
                   "source_id": {
                     "type": "string",

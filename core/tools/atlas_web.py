@@ -43,6 +43,7 @@ import atlas_core_link  # noqa: E402
 import atlas_finance_review_web as finance_review_web  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_goal_web  # noqa: E402
+import atlas_goals_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
 import atlas_household_web  # noqa: E402
@@ -522,6 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
         link = self.site.core_link
         extra = finance_web.watch_notice(self.site.core_fetch)  # FIN-02: the watcher's notice stays in the open
+        extra += atlas_goals_web.today_line(link)  # UC-051: the goal step that matters most now
         if link is not None:  # UC-014 / UC-029: the daily briefing, read on each visit
             extra += _fold("Daily briefing", atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)))
         if link is not None:  # WRK-01: the connected work service's project status, read on each visit
@@ -848,6 +850,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         return self._send(200, atlas_goal_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link))
 
+    def _goals_post(self, path: str) -> None:
+        """UC-051: one form of the Goals page."""
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        return self._send(200, atlas_goals_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link))
+
     def _letter_post(self, path: str) -> None:
         try:
             form = read_form(self, atlas_letter_web.MAX_FORM_BYTES)
@@ -1127,6 +1137,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._memory_post(parts.path)
         if parts.path in atlas_goal_web.POST_PATHS:
             return self._goal_post(parts.path)
+        if parts.path in atlas_goals_web.POST_PATHS:
+            return self._goals_post(parts.path)
         if parts.path in atlas_letter_web.POST_PATHS:
             return self._letter_post(parts.path)
         if parts.path in atlas_briefing_web.POST_PATHS:
@@ -1338,6 +1350,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _wired_get(self, path: str, query: dict) -> bool:
         """The GET routes of the workspaces, Calendar, Actions and mail attachment pages. Returns False for any other path."""
+        if path == "/goals":  # UC-051
+            self._send(200, atlas_goals_web.page(self.site.core_link, task_id=query.get("task", [""])[0][:64]))
+            return True
         if path in WORKSPACE_PAGES:
             self._workspace_get(path, query)
         elif path == "/calendar":

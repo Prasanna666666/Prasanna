@@ -538,8 +538,11 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "") ->
         sources = _citations(answer, task_id, link)
         if sources:
             sources = f"<details class='sources'><summary>Sources ({len(answer['citations'])})</summary>{sources}</details>"
+        after = "" if record.get("temporary") else atlas_memory_web.feedback_form(task_id)  # UC-059: a temporary chat offers nothing that saves
+        if sources and after:
+            sources += f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>"
         about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
-        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}</div>"
+        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{after}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)

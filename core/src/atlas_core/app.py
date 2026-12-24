@@ -66,10 +66,12 @@ from .egress import EgressGateway
 from .errors import CoreError
 from .events import SafeLog
 from .evidence import StoredSource
+from .fact_proposals import FactProposals
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, currently_confirmed_bills, transactions, unusual
 from .finance_entry import owner_finance_entry
 from .finance_review import MAX_PAPERS, PAPER_WORDS, Papers, decide, read_papers, review
 from .folder_lock import take as take_folder_lock
+from .goals import GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
 from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
@@ -666,6 +668,43 @@ class Core:
         except CoreError:
             return None
 
+    def _own_ordinary_task(self, task_id: str, client: str) -> None:
+        """UC-059: a goal or a proposed fact may rest only on the owner's own question in an ordinary chat, never on a temporary one."""
+        if self.tasks.creator(task_id) != client:
+            raise CoreError("not_found")
+        if self.service.is_temporary(task_id):
+            raise CoreError("conflict", task_id)
+
+    def _facts_used_by(self, task_id: str, client: str) -> list[str]:
+        self._own_ordinary_task(task_id, client)
+        used = self.service.answer_v11(task_id).get("used_context") or {"facts": []}
+        return [fact["memory_id"] for fact in used["facts"]]
+
+    def _goal_book(self, c: CoreConfig) -> GoalBook | None:
+        """UC-051: goals and milestones over the memory store."""
+        if self.memory is None:
+            return None
+        return GoalBook(
+            self.memory,
+            citation=self.service.memory_citation,
+            binding=self._memory_source_binding,
+            preview=self.service.saved_memory_source,
+            own_task=self._own_ordinary_task,
+            clock=self.clock,
+            today=lambda: self.clock().astimezone(c.timezone).date(),
+        )
+
+    def _fact_proposals(self) -> FactProposals | None:
+        """PRD-P05: a fact proposed from the owner's feedback, chosen by the same exact-quote check as a question about one picked text."""
+        if self.memory is None:
+            return None
+        return FactProposals(
+            self.memory,
+            quotes=lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
+            used_facts=self._facts_used_by,
+            clock=self.clock,
+        )
+
     def _memory_source_binding(self, source_id: str) -> tuple[str, str] | None:
         for source_type, index in self.indexes.items():
             grant = self.access.grant_id(source_type)
@@ -742,6 +781,8 @@ class Core:
             place_fix=self._place_fix,
             memory=self.memory,
             memory_erase_fault=self._take_memory_erase_fault,
+            goals=self._goal_book(c),
+            fact_proposals=self._fact_proposals(),
             occasions=None
             if self.memory is None
             else OccasionsAdapter(

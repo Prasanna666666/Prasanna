@@ -1,0 +1,266 @@
+"""UC-059, UC-051 and PRD-P05 end to end: the website handler, the signed Core socket, a real Core and a scripted local model, with synthetic data only."""
+
+from __future__ import annotations
+
+import html
+import re
+import time
+from datetime import timedelta
+
+import pytest
+from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
+
+from atlas_core.fact_proposals import QUESTION
+from atlas_core.gate import ModelAnswer, ModelUnavailable
+from atlas_core.goals import next_step_question
+from atlas_core.mlx_runtime import build_prompt
+
+DEPOSIT = "The Fernhill course deposit of 120.00 euro was paid on 2026-11-02."
+GOAL, PAID, ENROL = "Finish the Fernhill pottery course", "Pay the Fernhill course deposit", "Enrol for the Fernhill spring term"
+NEW_FACT = "I dislike olives"
+
+
+class Cited(Chat):
+    """The chat world with a cited document. The scripted model quotes it, and points at words of the owner's feedback."""
+
+    points_at = NEW_FACT
+
+    def __init__(self, tmp_path):
+        super().__init__(tmp_path)
+        (self.world.docs / "deposit.txt").write_text(DEPOSIT, encoding="utf-8")
+        self.reindex()
+
+    def reindex(self):
+        index = self.core.indexes["documents"]
+        index.scan()
+        index.run()
+
+    def _complete(self, model_id, context, max_context, should_stop=lambda: False):
+        if context.question == QUESTION:
+            self.seen.append(context)
+            if self.points_at is None:
+                raise ModelUnavailable("no_model")
+            evidence = context.passages[0]["evidence"]
+            return ModelAnswer(self.points_at, ({"evidence": evidence, "quote": self.points_at},))
+        paid = next((p for p in context.passages if p["text"].strip() == DEPOSIT), None)
+        if "Fernhill" in context.question and paid is not None and context.purpose == "answer":
+            self.seen.append(context)
+            return ModelAnswer(DEPOSIT, ({"evidence": paid["evidence"], "quote": DEPOSIT},))
+        return super()._complete(model_id, context, max_context, should_stop)
+
+    def facts(self):
+        return [item["text"] for item in self.world.client().search_memory("")["items"]]
+
+    def goals(self):
+        return self.link.fetch("/v1/goals")
+
+    def goal(self):
+        return self.goals()["goals"][0]
+
+    def page(self, path):
+        status, _, body = self.request("GET", path)
+        assert status == 200
+        return body
+
+    def post(self, path, form):
+        status, _, body = self.request("POST", path, form)
+        assert status == 200
+        return html.unescape(body)
+
+    def change(self, change, milestone=None, **more):
+        goal = self.goal()
+        form = {"goal_id": goal["goal_id"], "version": goal["plan_version"], "change": change, **more}
+        if milestone:
+            form["milestone_id"] = next(m["milestone_id"] for m in goal["milestones"] if m["title"] == milestone)
+        return self.post("/goals/change", form)
+
+
+@pytest.fixture
+def world(tmp_path):
+    made = Cited(tmp_path)
+    yield made
+    made.close()
+
+
+def form_of(page, action):
+    """The hidden and text fields of one shown form, as a browser would send them."""
+    block = next(part for part in re.findall(r"<form.*?</form>", page, re.S) if f"action='{action}'" in part)
+    return {name: html.unescape(value) for name, value in re.findall(r"<input[^>]*? name='(\w+)'[^>]*? value='([^']*)'", block)}
+
+
+# ---- UC-059: temporary chat ----------------------------------------------------------------------------------------------------------------------
+def test_a_temporary_chat_uses_no_saved_fact_saves_none_and_still_shows_its_approved_source(world):
+    saved = world.link.post("/v1/memory/remember", {"text": PREFERENCE, "topic": "diet", "category": "preference"})
+    _, normal = world.ask(FIRST)
+    assert OPTIONS in normal and f"Saved fact: {PREFERENCE}" in normal and world.seen[-1].facts == (PREFERENCE,)
+    assert "Give feedback" in normal
+
+    _, page = world.ask(FIRST, temporary="1")
+    assert "Chicken pie." in page and PREFERENCE not in page and "Give feedback" not in page
+    assert world.seen[-1].facts == () and PREFERENCE not in build_prompt(world.seen[-1])
+    for told in ("no saved facts are read or saved", "still kept in Past questions until you delete them", "ends when you end it or start a new chat"):
+        assert told in page
+
+    task, page = world.ask(f"{NEW_FACT}. When was the Fernhill deposit paid?", page)  # a new fact, and a question an allowed source answers
+    assert world.link.task(task, "")["temporary"] is True and world.seen[-1].facts == ()
+    assert "Sources (1)" in page and DEPOSIT in page and "Show source" not in page.split("Sources (1)")[0]
+    assert "used_context" not in world.answer(task) or world.answer(task)["used_context"]["facts"] == []
+    assert world.facts() == [PREFERENCE]
+
+    # Nothing in the Core accepts a temporary answer as a base for something saved
+    citation = {"task_id": task, "citation_index": 0, "expected_version": world.answer(task)["citations"][0]["evidence"]["version_sha256"]}
+    assert world.link.post("/v1/memory/remember", {"text": NEW_FACT, "citation": citation}) is None
+    assert world.link.post("/v1/memory/propose", {"task_id": task, "feedback": NEW_FACT}) is None
+    assert "Nothing was proposed" in world.post("/memory/feedback", {"task": task, "feedback": NEW_FACT})
+    world.post("/goals/save", {"text": GOAL, "milestones": PAID})
+    goal = world.goal()
+    ordinary, _ = world.ask("When was the Fernhill deposit paid?")
+    linked = {"goal_id": goal["goal_id"], "expected_version": 1, "change": "link_evidence", "milestone_id": goal["milestones"][0]["milestone_id"]}
+    assert world.link.post("/v1/goals/change", {**linked, "citation": citation}) is None
+    assert world.link.post("/v1/goals/change", {**linked, "change": "prepared", "task_id": task}) is None
+    used = world.page(f"/goals?task={ordinary}")
+    assert "Evidence from your question" in used and "<p class='bubble you'>When was the Fernhill deposit paid?</p>" in used and "Link as evidence" in used
+    assert "A temporary chat cannot be used as evidence" in world.page(f"/goals?task={task}")
+    assert world.goal() == goal and sorted(world.facts()) == [GOAL, PREFERENCE]
+
+    ended = re.search(r"<a href='([^']*)'>End temporary chat</a>", page)[1]
+    home = world.page(ended)
+    assert "Temporary chat ended. Saved facts are used again." in home and "name='follow_temporary'" not in home
+    _, again = world.ask(FIRST, home)
+    assert OPTIONS in again and world.seen[-1].facts == (PREFERENCE,) and world.seen[-1].turns == ()
+    assert world.answer(world.link.task(world.ask(FIRST)[0], "")["task_id"])["used_context"]["facts"] == [{"memory_id": saved["memory_id"], "version": 1}]
+
+
+def test_a_temporary_chat_reads_no_source_the_owner_has_not_allowed(world):
+    grant = next(g for g in world.link.fetch("/v1/consent")["grants"] if g["source_type"] == "documents" and not g.get("revoked"))
+    world.world.client().withdraw(grant["grant_id"])
+    task, page = world.ask("When was the Fernhill deposit paid?", temporary="1")
+    assert DEPOSIT not in page and world.link.task(task, "")["state"] == "failed" and world.seen == []
+
+
+# ---- UC-051: goals and milestones ----------------------------------------------------------------------------------------------------------------
+def test_a_goal_gets_a_prepared_step_and_its_source_becomes_evidence_for_the_milestone(world):
+    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    assert (
+        "Goal saved." in page and "0 of 2 milestones done, 0 with evidence" in page and f"Next: {PAID}" in page and "you gave this goal high priority" in page
+    )
+    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    task = world.goal()["prepared"]["task_id"]
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    page = world.page("/goals")
+    assert "Prepared next step" in page and DEPOSIT in page and "Written by the local model" in page
+    assert world.seen[-1].question == next_step_question(world.goal(), world.goal()["prepared"]["milestone_id"])
+    assert world.goal()["progress"] == {"done": 0, "total": 2, "with_evidence": 0}  # preparing changed nothing
+
+    goal = world.goal()
+    evidence = form_of(page, "/goals/evidence") | {"milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"}
+    page = world.post("/goals/evidence", evidence | {"change": "complete"})
+    assert "Evidence linked and milestone marked done." in page and "1 of 2 milestones done, 1 with evidence" in page
+    assert "Done, with evidence from your sources." in page and f"<q>{DEPOSIT}</q>" in page and f"Next: {ENROL}" in page
+    assert "Nothing was linked" in world.post("/goals/evidence", evidence | {"change": "complete"})  # the page was stale
+    world.restart()
+    assert world.goal()["progress"] == {"done": 1, "total": 2, "with_evidence": 1}
+
+    (world.world.docs / "deposit.txt").write_text("The Fernhill course deposit was returned.", encoding="utf-8")
+    world.reindex()
+    page = world.page("/goals")
+    assert "its linked source has changed or is no longer allowed" in page and "120.00" not in page.split("Prepared next step")[-1].split(GOAL)[-1]
+    assert world.goal()["progress"] == {"done": 1, "total": 2, "with_evidence": 0}
+
+
+def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world):
+    today = world.world.clock().date()
+    world.post("/goals/save", {"text": "Learn the ukulele", "priority": "medium", "milestones": "Buy strings"})
+    world.world.clock.advance(1)
+    world.post("/goals/save", {"text": GOAL, "priority": "low"})
+    found = world.goals()
+    assert [goal["text"] for goal in found["goals"]] == ["Learn the ukulele", GOAL] and found["focus"]["reasons"] == ["priority_medium", "next_in_plan"]
+    low = found["goals"][1]
+    world.post("/goals/change", {"goal_id": low["goal_id"], "version": low["plan_version"], "change": "priority", "priority": "high"})
+    assert world.goals()["focus"] == {"goal_id": low["goal_id"], "reasons": ["priority_high", "no_milestones"]}
+    world.change("add_milestone", title=ENROL, due=(today - timedelta(days=1)).isoformat())
+    world.change("add_milestone", title=PAID, due=(today + timedelta(days=3)).isoformat())
+    assert world.goals()["focus"]["reasons"] == ["priority_high", "overdue"]
+    today_page = world.page("/today")
+    assert "Your goal" in today_page and f"<a href='/goals'>{ENROL}</a>" in today_page
+    assert "Saved." in world.change("edit_milestone", ENROL, title="Enrol for the autumn term", due=(today + timedelta(days=60)).isoformat())
+    assert world.goals()["focus"]["reasons"] == ["priority_high", "due_soon"] and "Earlier wording" in world.page("/goals")
+    world.change("set_aside", PAID)
+    assert world.goal()["progress"]["total"] == 1 and "Set aside (1)" in world.page("/goals")
+    world.change("reopen", PAID)
+    world.change("complete", PAID)
+    assert world.goal()["progress"] == {"done": 1, "total": 2, "with_evidence": 0} and "No evidence is linked." in world.page("/goals")
+    assert "Nothing changed" in world.post("/goals/change", {"goal_id": low["goal_id"], "version": 1, "change": "priority", "priority": "low"})
+    assert "Nothing changed" in world.change("add_milestone", title="Bad date", due="2026-02-31")
+
+    goal = world.goal()
+    ids = {"memory_id": goal["goal_id"], "version": goal["text_version"]}
+    assert "Correction saved." in world.post("/goals/correct", ids | {"text": "Finish the Fernhill glazing course"})
+    assert world.goal()["text"] == "Finish the Fernhill glazing course" and len(world.goal()["milestones"]) == 2
+    ids["version"] = 2
+    held = world.post("/memory/delete", ids)
+    assert "Approve this deletion?" in held and len(world.goals()["goals"]) == 2  # still there until approved
+    assert "Deleted." in world.post("/memory/delete/approve", form_of(held, "/memory/delete/approve"))
+    kept = world.goals()["goals"]
+    assert [item["text"] for item in kept] == ["Learn the ukulele"]
+    rows = world.core.memory._conn.execute("SELECT memory_id FROM goal_plans").fetchall()
+    assert [row["memory_id"] for row in rows] == [kept[0]["goal_id"]]  # the milestones were erased with the goal
+    owner = world.world.client()
+    owner.set_memory_expiry(kept[0]["goal_id"], 1, (world.world.clock() + timedelta(seconds=60)).isoformat())
+    assert "Expires 2026" in world.page("/goals")
+    world.world.clock.advance(120)
+    assert world.goals()["goals"] == [] and "No goals yet" in world.page("/goals")
+    assert world.core.memory._conn.execute("SELECT count(*) FROM goal_plans").fetchone()[0] == 0
+
+
+# ---- PRD-P05: a fact proposed from feedback ------------------------------------------------------------------------------------------------------
+def test_a_fact_from_feedback_is_saved_and_used_only_after_the_owner_accepts(world):
+    _, page = world.ask(FIRST)
+    sent = form_of(page, "/memory/feedback") | {"feedback": f"Nice, but {NEW_FACT} and it was late."}
+    card = world.post("/memory/feedback", sent)
+    assert "Remember this?" in card and form_of(card, "/memory/feedback/save")["text"] == NEW_FACT and "The local model chose these words" in card
+    assert world.facts() == []
+    world.ask("Any more ideas for supper?")
+    assert world.seen[-1].facts == ()  # a waiting proposal influences nothing
+    assert "Not saved." in world.post("/memory/feedback/decline", form_of(card, "/memory/feedback/decline"))
+    accept = form_of(card, "/memory/feedback/save") | {"category": "preference"}
+    assert "Nothing was saved" in world.post("/memory/feedback/save", accept) and world.facts() == []  # declined for good
+
+    card = world.post("/memory/feedback", sent)
+    accept = form_of(card, "/memory/feedback/save") | {"category": "preference"}
+    saved = world.post("/memory/feedback/save", accept)
+    assert "Saved." in saved and "You accepted this from your feedback on an answer." in saved
+    assert "Nothing was saved" in world.post("/memory/feedback/save", accept) and world.facts() == [NEW_FACT]  # taken once
+    world.ask("Any more ideas for supper?")
+    assert world.seen[-1].facts == (NEW_FACT,)
+    assert not any(NEW_FACT in line or "Nice, but" in line for line in world.world.lines)  # nothing of it is logged
+
+
+def test_feedback_can_correct_the_fact_the_answer_used_and_the_old_value_stops_being_used(world):
+    saved = world.link.post("/v1/memory/remember", {"text": PREFERENCE, "topic": "diet", "category": "preference"})
+    other = world.link.post("/v1/memory/remember", {"text": "The bicycle is green", "topic": "bicycle"})
+    task, _ = world.ask(FIRST)
+    world.points_at = None  # no model: the owner's own words are offered, and said to be so
+    card = world.post("/memory/feedback", {"task": task, "feedback": CORRECTED})
+    assert "These are your own words" in card and f"Correct: {PREFERENCE}" in card and "Correct: The bicycle" not in card
+    accept = form_of(card, "/memory/feedback/save")
+    assert "Nothing was saved" in world.post("/memory/feedback/save", accept | {"corrects": other["memory_id"]})  # only a fact that answer used
+    assert "Saved." in world.post("/memory/feedback/save", accept | {"corrects": saved["memory_id"]})
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["memory_id"] == saved["memory_id"])
+    assert (record["text"], record["version"], record["history"][0]["text"]) == (CORRECTED, 2, PREFERENCE)
+    _, page = world.ask(FIRST)
+    assert "Fish stew." in page and world.seen[-1].facts == (CORRECTED,)
+
+
+def test_a_proposal_ends_after_thirty_minutes_and_at_a_restart(world):
+    task, _ = world.ask(FIRST)
+    first = world.link.post("/v1/memory/propose", {"task_id": task, "feedback": NEW_FACT})
+    world.world.clock.advance(31 * 60)
+    accept = {"decision": "accept", "text": NEW_FACT}
+    assert world.link.post("/v1/memory/propose/decide", {"proposal_id": first["proposal_id"], **accept}) is None
+    second = world.link.post("/v1/memory/propose", {"task_id": task, "feedback": NEW_FACT})
+    world.restart()
+    assert world.link.post("/v1/memory/propose/decide", {"proposal_id": second["proposal_id"], **accept}) is None and world.facts() == []

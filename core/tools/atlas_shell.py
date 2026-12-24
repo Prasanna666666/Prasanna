@@ -33,6 +33,7 @@ SECTIONS = (*TOP, *MY_LIFE, *QUIET, *OTHERS)
 PALETTE_ITEMS = (
     *((label, path) for _key, label, path, _icon in (*MY_LIFE, *TOP, *QUIET, *OTHERS)),
     ("Search", "/"),
+    ("Goals", "/goals"),
     ("Past chats", "/history"),
     ("Meals and activity", "/week"),
     ("Household", "/household"),

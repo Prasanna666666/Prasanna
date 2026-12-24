@@ -1317,3 +1317,12 @@ Reviewer decision (PR #8 comments 8041263694 and 8043497968): no literal hit is 
 - Sending stays unavailable: no send permission is asked for, and tests use a fake sender.
 - Connecting a service needs the owner's tick for each scope; none is ticked beforehand. The Core keeps the choice and refuses the rest, a write before any approval is asked for (tighten only: a link made without a choice keeps every catalogue scope, as before).
 - Connected apps and devices moved from the capability page to `/connections`, so there is one place for them.
+
+## 24 Dec 2026 — Goals, facts proposed from feedback, and the temporary chat proof (UC-051, PRD-P05, UC-059)
+
+- **A goal is a saved fact of the category "goal".** Its words, correction history, expiry and approval-gated deletion therefore keep the rules saved facts already have. Its priority and milestones are kept beside it and are erased with it.
+- **Progress is counted by code, never by the model.** A milestone is done only when the owner marks it. A linked source counts as evidence only while its permission and its exact version are current; otherwise the page says the source has changed or is no longer allowed.
+- **What matters most is a fixed rule:** the owner's priority, then the date, then the plan order. The page shows the reason.
+- **"Prepare the next step" is one ordinary question to the local model over allowed sources.** It changes nothing. The owner links a source from the answer or adds a milestone.
+- **A fact is proposed only when the owner sends feedback on an ordinary answer.** The proposal must be an exact quote of the owner's words; without a usable model reply the owner's own words are shown and labelled so. It is held in memory only for 30 minutes, ends at a restart, can be used once, and is saved only after the owner accepts it. It can correct only a fact that the answer used.
+- **A temporary chat is refused as a base for anything saved:** facts, proposals, goal evidence and prepared steps. It still shows the allowed sources it read.

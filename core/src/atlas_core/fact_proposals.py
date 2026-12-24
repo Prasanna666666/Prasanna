@@ -1,0 +1,139 @@
+"""PRD-P05: Atlas proposes one fact from the owner's feedback on an answer. Nothing is saved until the owner accepts it.
+
+* **Only the owner's words.** The local model may only point at words in the feedback; the exact-quote check returns text that is really there, so a proposal can never
+  hold an invented figure, date or name. Without a model, or when it points at nothing, the owner's own words are offered as written.
+* **Held in memory only.** A proposal waits in this process for 30 minutes. It is not written to a file, not logged and not used for any answer.
+* **The owner's decision is the save.** Accepting saves exactly the text the owner sent back, once. It may correct a saved fact that the answer used, at the version
+  the owner saw, instead of adding a second fact. Declining forgets the proposal.
+* **Never from a temporary chat** (UC-059), and only for the owner's own question.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Protocol
+
+from .errors import CoreError
+
+QUESTION = "Which words state a lasting preference, decision or fact about the owner that Atlas should remember? Quote only those words."
+WAIT = timedelta(minutes=30)
+MAX_WAITING = 20
+MAX_TEXT = 2000
+
+
+class ProposalMemory(Protocol):
+    def get(self, memory_id: str) -> dict[str, Any]: ...
+    def remember(
+        self,
+        text: str,
+        *,
+        expires_at: str | None = None,
+        topic: str | None = None,
+        category: str | None = None,
+        from_feedback: bool = False,
+        owner_active: Callable[[], bool],
+    ) -> dict[str, Any]: ...
+    def correct(self, memory_id: str, expected_version: int, text: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class _Waiting:
+    client: str
+    until: datetime
+    facts: dict[str, int]  # the saved facts that answer used, at the version offered for correction
+
+
+class FactProposals:
+    def __init__(
+        self,
+        memory: ProposalMemory,
+        *,
+        quotes: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]],
+        used_facts: Callable[[str, str], list[str]],
+        clock: Callable[[], datetime],
+    ) -> None:
+        self._memory, self._quotes, self._used_facts, self._clock = memory, quotes, used_facts, clock
+        self._waiting: dict[str, _Waiting] = {}
+        self._lock = threading.Lock()
+
+    def _pointed_at(self, feedback: str, owner_active: Callable[[], bool]) -> str:
+        """The words of the feedback the local model points at, exactly as the owner wrote them; empty when there is no usable reply."""
+        try:
+            reply = self._quotes(feedback, hashlib.sha256(feedback.encode()).hexdigest(), QUESTION, owner_active)
+        except CoreError as refused:
+            if refused.code != "model_unavailable":
+                raise
+            return ""
+        return "; ".join(dict.fromkeys(" ".join(quote.split()) for quote in reply["quotes"] if quote in feedback))[:MAX_TEXT]
+
+    def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        feedback = body["feedback"].strip()
+        if not feedback:
+            raise CoreError("invalid_request")
+        used = self._used_facts(body["task_id"], client)  # also refuses a temporary chat and another client's question
+        pointed = self._pointed_at(feedback, owner_active)
+        facts = []
+        for memory_id in used:
+            try:
+                facts.append(self._memory.get(memory_id))
+            except CoreError:
+                continue  # deleted or expired since the answer
+        now = self._clock()
+        proposal_id = "fact-" + secrets.token_hex(16)
+        with self._lock:
+            kept = [(key, item) for key, item in self._waiting.items() if item.until > now][-(MAX_WAITING - 1) :]
+            self._waiting = dict(kept)
+            self._waiting[proposal_id] = _Waiting(client, now + WAIT, {fact["memory_id"]: fact["version"] for fact in facts})
+        return {
+            "proposal_id": proposal_id,
+            "text": pointed or feedback,
+            "chosen_by": "local_model" if pointed else "your_words",
+            "may_correct": [{"memory_id": fact["memory_id"], "version": fact["version"], "text": fact["text"]} for fact in facts],
+            "expires_at": (now + WAIT).isoformat(),
+        }
+
+    def settle(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Taken once. A refused save puts the proposal back, so the owner can fix the text and try again."""
+        proposal_id = body["proposal_id"]
+        with self._lock:
+            held = self._waiting.get(proposal_id)
+            if held is None or held.client != client or held.until <= self._clock():
+                raise CoreError("not_found")
+            del self._waiting[proposal_id]
+        if body["decision"] == "decline":
+            return {"status": "declined"}
+        try:
+            return {"status": "saved", "memory": self._save(held, body, owner_active)}
+        except CoreError:
+            with self._lock:
+                self._waiting[proposal_id] = held
+            raise
+
+    def _save(self, held: _Waiting, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        if "text" not in body:
+            raise CoreError("invalid_request")
+        corrects = body.get("corrects")
+        if corrects is None:
+            return self._memory.remember(
+                body["text"],
+                topic=body.get("topic"),
+                category=body.get("category"),
+                expires_at=body.get("expires_at"),
+                from_feedback=True,
+                owner_active=owner_active,
+            )
+        if corrects not in held.facts:
+            raise CoreError("not_found")
+        return self._memory.correct(corrects, held.facts[corrects], body["text"], owner_active=owner_active)
+
+
+class ProposalPort(Protocol):
+    """What the API needs for facts proposed from feedback (implemented by `FactProposals`)."""
+
+    def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def settle(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...

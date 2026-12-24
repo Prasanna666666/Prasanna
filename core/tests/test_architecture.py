@@ -93,6 +93,8 @@ LAYER = {
     "briefing_inputs": 5,  # app-specific input ports with exact encrypted priority marks
     "source_watch": 1,
     "memory": 1,
+    "goals": 2,  # UC-051: goals and milestones over the memory store; its reads of citations and grants are passed in
+    "fact_proposals": 2,  # PRD-P05: a fact proposed from feedback, held in memory until the owner accepts it
     "keyrestore": 1,
     "storage": 1,
     "state_file": 1,

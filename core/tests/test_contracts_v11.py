@@ -888,6 +888,11 @@ NEW_PATHS = {
     "/v1/memory/delete",
     "/v1/memory/privacy-preview",
     "/v1/memory/deletions",
+    "/v1/memory/propose",  # PRD-P05
+    "/v1/memory/propose/decide",
+    "/v1/goals",  # UC-051
+    "/v1/goals/save",
+    "/v1/goals/change",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 

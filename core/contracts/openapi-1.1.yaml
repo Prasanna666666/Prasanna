@@ -5204,6 +5204,155 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/goals:
+    get:
+      operationId: listGoals
+      summary: The owner's goals with milestones, counted progress and linked evidence as it stands now, and the one place to act next. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/GoalList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/goals/save:
+    post:
+      operationId: saveGoal
+      summary: Save a goal, with its priority, expiry and first milestones. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/GoalSaveRequest
+      responses:
+        '201':
+          description: The result
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/Goal
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/goals/change:
+    post:
+      operationId: changeGoal
+      summary: Make one change to a goal's plan at the version the owner saw. Correcting, expiring or deleting the goal uses the memory routes. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/GoalChangeRequest
+      responses:
+        '200':
+          description: The result
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/Goal
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/propose:
+    post:
+      operationId: proposeFact
+      summary: Propose one fact from the owner's feedback on an answer, in the owner's own words. Nothing is saved; a temporary chat is refused. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/FactProposalRequest
+      responses:
+        '201':
+          description: The result
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/FactProposal
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/memory/propose/decide:
+    post:
+      operationId: decideFact
+      summary: The owner accepts (and so saves) or declines one waiting proposal, once. Only an enrolled owner client may call it.
+      x-atlas-status: served by the Core when it has a memory store; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/FactProposalDecision
+      responses:
+        '200':
+          description: The result
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/FactProposalOutcome
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/search:
     post:
       operationId: searchMemory

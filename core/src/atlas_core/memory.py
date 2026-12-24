@@ -13,6 +13,8 @@ and location) or says that it is the owner's own statement; it never replaces th
 * **Deletion.** Removes the memory row and every prior version of it from the store. The file is opened with `secure_delete` (freed space is overwritten) and the
   write-ahead log is checkpointed and truncated after every deletion, so the deleted text does not linger in the file. A content-free receipt (id, time,
   number of versions removed, reason) is kept as the audit of the deletion. memory.db is not part of a backup (backup.DB_FILES), so no residual copy exists.
+* **Goals (UC-051).** A memory of category `goal` may have a plan (its milestones and priority, `goals.GoalBook`) beside it. The plan has its own version and is
+  erased with the memory in the same transaction.
 * **Source access.** A memory and its history are withheld while any cited source is unavailable or disallowed. Explicit deletion remains available by ID.
 * **Nothing is logged.** No method here logs anything; the API logs only codes and statuses. Errors carry a code, never content.
 """
@@ -57,7 +59,9 @@ CREATE TABLE IF NOT EXISTS memory_versions (memory_id TEXT NOT NULL, version INT
   replaced_at TEXT NOT NULL, PRIMARY KEY (memory_id, version));
 CREATE TABLE IF NOT EXISTS deletions (seq INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT NOT NULL, deleted_at TEXT NOT NULL, versions_removed INTEGER NOT NULL,
   reason TEXT NOT NULL);
-"""
+CREATE TABLE IF NOT EXISTS goal_plans (memory_id TEXT PRIMARY KEY, version INTEGER NOT NULL, plan TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS goal_plan_erase AFTER DELETE ON memories BEGIN DELETE FROM goal_plans WHERE memory_id=OLD.memory_id; END;
+"""  # UC-051: a goal's milestones go with the goal, however the goal is removed (approved deletion, expiry, or an older Atlas)
 
 
 def _now() -> datetime:
@@ -470,6 +474,12 @@ class MemoryStore:
         items = [dict(r) for r in rows]
         return {"items": items[:MAX_LISTED], "truncated": len(items) > MAX_LISTED}
 
+    def goal_plan(self, memory_id: str) -> tuple[int, dict[str, Any]]:
+        """UC-051: the plan kept beside one goal, with its version; version 0 and an empty plan when none was saved yet."""
+        with self._lock:
+            row = self._conn.execute("SELECT version, plan FROM goal_plans WHERE memory_id=?", (memory_id,)).fetchone()
+            return (0, {}) if row is None else (row["version"], json.loads(row["plan"]))
+
     # -- writing ----------------------------------------------------------------------------------------------------------------------------
     def _expiry(self, expires_at: str | None) -> str | None:
         if expires_at is None:
@@ -512,6 +522,7 @@ class MemoryStore:
         topic: str | None = None,
         category: str | None = None,
         cited: tuple[dict[str, Any], str] | None = None,
+        from_feedback: bool = False,
         owner_active: Callable[[], bool] = lambda: True,
     ) -> dict[str, Any]:
         """A new memory. Without a source it is the owner's own statement; with one it cites that source, which must exist in the Core's evidence store now.
@@ -524,6 +535,10 @@ class MemoryStore:
         if confidence not in CONFIDENCE or (category is not None and category not in MEMORY_CATEGORIES):
             raise CoreError("invalid_request")
         provenance = self._remember_provenance(source, cited)
+        if from_feedback:  # PRD-P05: proposed from the owner's feedback on an answer, and accepted by the owner
+            if source is not None:
+                raise CoreError("invalid_request")
+            provenance["from_feedback"] = True
         with self._lock:
             self._sweep()
             expiry, at = self._expiry(expires_at), self._clock().isoformat()
@@ -539,6 +554,31 @@ class MemoryStore:
                     raise CoreError("forbidden")
                 self._conn.execute("COMMIT")
                 return stored
+            finally:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+
+    def save_goal_plan(self, memory_id: str, expected_version: int, plan: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> int:
+        """UC-051: replace one goal's plan, only at the version the owner saw. The goal must be current and readable now.
+        `owner_active` is re-checked inside the transaction, immediately before COMMIT; a revoked owner changes nothing."""
+        with self._lock:
+            self._sweep()
+            row = self._current(memory_id)
+            self._visible_view(row)
+            if row["category"] != "goal":
+                raise CoreError("not_found")
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if self.goal_plan(memory_id)[0] != expected_version:
+                    raise CoreError("conflict")
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO goal_plans (memory_id, version, plan) VALUES (?,?,?)",
+                    (memory_id, expected_version + 1, json.dumps(plan, sort_keys=True)),
+                )
+                if not owner_active():
+                    raise CoreError("forbidden")
+                self._conn.execute("COMMIT")
+                return expected_version + 1
             finally:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")

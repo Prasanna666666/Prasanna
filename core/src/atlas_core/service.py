@@ -38,6 +38,7 @@ from .events import SafeLog
 from .evidence import CitationError, SourceStore, StoredSource, preview_context, resolve_stored
 from .exact import ExactError, compute
 from .explain import inspect, location, place_words
+from .fact_proposals import ProposalPort  # noqa: F401 - re-exported for the API edge
 from .finance_calc import (
     MONEY_DOMAIN,
     CalcError,
@@ -76,6 +77,7 @@ from .gate import (
     usage_numbers,
 )
 from .goal_workflow import prepare_goal, reviewed_line_refs
+from .goals import GoalPort  # noqa: F401 - re-exported for the API edge
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
 from .ingredient_check import check_label
 from .intelligence import RuntimeFailure

@@ -226,7 +226,8 @@ def _conversation_controls(follow: str, temporary: bool) -> str:
         return (
             f"{hidden}<input type='hidden' form='home-ask' name='temporary' value='1'><input type='hidden' form='home-ask' name='follow_temporary' value='1'>"
             "<p role='status'>Temporary chat: no saved facts are read or saved. Your sources are read only as you have allowed. The questions and answers are "
-            "still kept in Past questions until you delete them. <a href='/home'>End temporary chat</a></p>"
+            "still kept in Past questions until you delete them. The temporary chat ends when you end it or start a new chat. "
+            "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End temporary chat</a></p>"
         )
     new = "<p class='sr'>Your next question follows this one.</p>" if follow else ""
     return (
@@ -329,7 +330,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         f"<div class='hello'>{MARK}<div><p class='ask'>How can I help?</p><p>Ask in your own words. Atlas reads only the sources you allowed.</p></div></div>"
     )
     links = (
-        "<p class='pill-row'><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
+        "<p class='pill-row'><a href='/goals'>Goals</a><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
         "<a href='/letters'>Read a letter</a><a href='/changes'>What changed?</a>"
         "<a href='/capabilities'>Help: what can Atlas do?</a><a href='/connections'>Connected apps and devices</a></p>"
     )

@@ -140,3 +140,19 @@ body data; the network still needs HTTPS or an owner-controlled encrypted VPN.
 ### Saved-memory Settings pages
 
 Send `settings_page: true` to `POST /v1/memory/search` for one Settings page. The response includes `next_cursor` only when a further page is available. Repeat the same query and optional category with that cursor. A correction, deletion, expiry or Core restart invalidates old cursors; changing filters starts a new search. Atlas rechecks source authority before disclosing each page. The Settings cursor never applies to Ask previews or paired devices.
+
+### Goals and facts proposed from feedback
+
+| Route | Request → reply | Meaning |
+|---|---|---|
+| `GET /v1/goals` | `GoalList` | Goals with counted progress and the one step to take next, with reasons from a closed list |
+| `POST /v1/goals/save` | `GoalSaveRequest` → `Goal` | A new goal with a priority and optional milestones |
+| `POST /v1/goals/change` | `GoalChangeRequest` → `Goal` | One change against `expected_version`; a stale version is a conflict |
+| `POST /v1/memory/propose` | `FactProposalRequest` → `FactProposal` | Proposes a fact from feedback on one ordinary answer; saves nothing |
+| `POST /v1/memory/propose/decide` | `FactProposalDecision` → `FactProposalOutcome` | The owner accepts or declines it; a proposal is used once |
+
+A goal's `goal_id` is a memory ID: correct, expire and delete it through the
+`/v1/memory` routes. Evidence is named by task, citation index and exact source
+version, never by text. A temporary task is refused by every one of these
+writes. `provenance.from_feedback` marks a fact accepted from feedback. All are
+additive to 1.1; no free-text field was added to the allow-list.

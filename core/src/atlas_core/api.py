@@ -40,6 +40,7 @@ from .service import (
     ConsentPort,
     DevicesPort,
     DirectMailPort,
+    GoalPort,
     HeatingSchedulePort,
     HouseholdPort,
     LocationPort,
@@ -48,6 +49,7 @@ from .service import (
     NotificationsPort,
     OccasionPort,
     OpsPort,
+    ProposalPort,
     SelectedAttachmentPort,
     TaskService,
     UpdatesPort,
@@ -208,6 +210,8 @@ OCCASION_PATHS = frozenset(
 MEMORY_PATHS = frozenset(
     {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a memory store key
+GOALS, GOAL_SAVE, GOAL_CHANGE = "/v1/goals", "/v1/goals/save", "/v1/goals/change"  # UC-051: owner only, API 1.1, needs the memory store
+MEMORY_PROPOSE, MEMORY_PROPOSAL_DECIDE = "/v1/memory/propose", "/v1/memory/propose/decide"  # PRD-P05: owner only; nothing is saved until the owner accepts
 PURCHASE_PREVIEW = "/v1/shopping/purchase-preview"
 BOOKING_PREVIEW = "/v1/travel/booking-preview"
 STATEMENT_RECONCILE = "/v1/finance/statement-reconcile"
@@ -375,6 +379,8 @@ class _ApiPorts(TypedDict, total=False):
     places: LocationPort | None
     place_fix: Callable[[dict[str, Any]], None] | None
     memory: MemoryPort | None
+    goals: GoalPort | None
+    fact_proposals: ProposalPort | None
     diagnostics: Callable[[], dict[str, Any]] | None
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     restricted_grant: Callable[[str], str | None]
@@ -427,6 +433,7 @@ class CoreApi:
         self._memory_erase_fault = ports.get("memory_erase_fault")
         self._erase_versions: dict[str, dict[str, int]] = {}  # approval_id -> the memory versions held for that approval
         self._occasions = ports.get("occasions")
+        self._goals, self._fact_proposals = ports.get("goals"), ports.get("fact_proposals")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._obligations = ports.get("obligations")
         self._places, self._place_fix = ports.get("places"), ports.get("place_fix")
@@ -610,6 +617,11 @@ class CoreApi:
             HOME_ENERGY: lambda: self._home_energy(request, client),
             "/v1/actions/policy": lambda: self._reversible_policy(request, client),
             GOAL_PREVIEW: lambda: self._goal_preview(request, client),
+            GOALS: lambda: self._goal_list(request, client),
+            GOAL_SAVE: lambda: self._goal_write(request, client, change=False),
+            GOAL_CHANGE: lambda: self._goal_write(request, client, change=True),
+            MEMORY_PROPOSE: lambda: self._fact_proposal(request, client, decide=False),
+            MEMORY_PROPOSAL_DECIDE: lambda: self._fact_proposal(request, client, decide=True),
             CALENDAR_PLAN: lambda: self._calendar_windows(request, client),
             REVEAL_FILE: lambda: self._reveal_file(request, client),
             TRAVEL_WORKFLOW_PREVIEW: lambda: self._travel_workflow(request, client, apply=False),
@@ -1773,6 +1785,51 @@ class CoreApi:
         body = self._json_body(request)
         validate("CalendarWindowsRequest", body, "1.1")
         return self._deliver_active_read(self._reply(200, self._calendar_plan(body), "CalendarWindowsPreview", "1.1"), client)
+
+    def _goal_list(self, request: Request, client: str) -> Response:
+        """UC-051: the owner's goals with their progress and evidence, read now under the current grants."""
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if self._goals is None:
+            raise CoreError("not_found")
+        if request.method != "GET" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        return self._owner_reply(client, self._goals.listing(), "GoalList")
+
+    def _goal_write(self, request: Request, client: str, *, change: bool) -> Response:
+        """UC-051: save one goal, or make one change to its plan at the version the owner saw. Correcting, expiring and deleting the goal are the memory routes."""
+
+        def current() -> bool:
+            return self._active_local_owner(client)
+
+        self._check_current_read(current)
+        if self._goals is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("GoalChangeRequest" if change else "GoalSaveRequest", body, "1.1")
+        if change:
+            return self._owner_reply(client, self._goals.change(body, client, current), "Goal")
+        return self._owner_reply(client, self._goals.create(body, current), "Goal", status=201)
+
+    def _fact_proposal(self, request: Request, client: str, *, decide: bool) -> Response:
+        """PRD-P05: propose one fact from the owner's feedback, or carry out the owner's decision on it. A proposal by itself saves nothing."""
+
+        def current() -> bool:
+            return self._active_local_owner(client)
+
+        self._check_current_read(current)
+        port = self._fact_proposals
+        if port is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("FactProposalDecision" if decide else "FactProposalRequest", body, "1.1")
+        if decide:
+            return self._owner_reply(client, port.settle(client, body, current), "FactProposalOutcome")
+        return self._owner_reply(client, port.propose(client, body, current), "FactProposal", status=201)
 
     def _goal_preview(self, request: Request, client: str) -> Response:
         if request.method != "POST":

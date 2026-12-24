@@ -61,6 +61,7 @@ FETCH_PATHS = frozenset(
         "/v1/actions/receipts",  # UC-015: what was done and what can be undone
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
         "/v1/actions/pending",  # PRD-4-01: the approval queue (names and expiry only; each draft is read by review)
+        "/v1/goals",  # UC-051: goals, milestones, progress and the next step
         "/v1/memory/deletions",  # UC-028: the content-free audit of deleted facts
         "/v1/records/admin",  # UC-025: the owner's admin records, first page
         "/v1/work/projects",  # WRK-01: the signed, read-only project snapshot of the connected work service
@@ -75,6 +76,7 @@ FETCH_PATHS = frozenset(
 FILE_ASK = "/v1/picked-text/ask"  # PRD-Q05: one question over the text of one file the owner chose; no index
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
 RESTRICTED_ASK = "/v1/domain/ask"  # PRD-O02: one Finance or Health question over lines the owner reviewed, under that grant
+PROPOSE_FACT = "/v1/memory/propose"
 MODEL_WAIT_SECONDS = 120.0  # the Core's local model writes during this one call
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
@@ -100,6 +102,10 @@ POST_PATHS = frozenset(
         "/v1/memory/remember",
         "/v1/memory/correct",
         "/v1/memory/source",
+        "/v1/memory/propose",  # PRD-P05: a fact proposed from the owner's feedback; saves nothing
+        "/v1/memory/propose/decide",  # PRD-P05: the owner accepts or declines it
+        "/v1/goals/save",  # UC-051
+        "/v1/goals/change",
         "/v1/memory/expiry",  # UC-028 / UC-051: set or clear when a fact expires
         "/v1/memory/delete",  # UC-028: held for the owner's approval; deletes only with that approval
         "/v1/actions/pending/review",  # UC-028: what one pending approval would do, checked before the owner's approval is sent
@@ -533,7 +539,7 @@ class CoreLink:
             return None
         client = (
             self._client.with_timeout(MODEL_WAIT_SECONDS)
-            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK) and hasattr(self._client, "with_timeout")
+            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT) and hasattr(self._client, "with_timeout")
             else self._client
         )
         try:
