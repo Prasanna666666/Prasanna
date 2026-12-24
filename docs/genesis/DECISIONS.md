@@ -1139,3 +1139,8 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 4 track C: missing evidence and every cut stated (24 Dec 2026, PRD-Q02, PRD-Q09)
 - Website pages now say what was cut or left out; over-long owner entries are refused, not shortened. API 1.1 `ConversationList` gains an optional `omitted` count.
 - Open: the Core still reports an Ask's coverage as complete when it hits the 8-passage limit (the retriever has no `result_limit`). Wiring it changes an existing first-use test expectation, so it was not changed; the website states the limit under every cited answer.
+
+## R43: UC-L25 review links and PRD-Q09 stated limits (24 Dec 2026)
+- An Ask that hits the passage limit now reports that source as partial with no total, and the answer is marked partial work. The first-use test expects this stricter value.
+- An over-long voice transcript is refused and shown in full; none of it is used.
+- Storage notices open a read-only storage card and duplicate notices open a read-only page with both records. Neither page changes anything.

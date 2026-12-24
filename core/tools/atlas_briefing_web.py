@@ -281,6 +281,7 @@ def _mark_mail(form: dict[str, str], link: Any) -> str:
 # ---- notifications -----------------------------------------------------------------------------------------------------------------------------------
 def _notification_row(item: dict[str, Any]) -> str:
     kind, key = str(item.get("kind")), item.get("id")
+    page: str | None
     if kind == "possible_duplicate":
         page = f"/notifications/duplicate?id={_e(key)}"
     else:
