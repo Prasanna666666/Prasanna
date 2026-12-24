@@ -49,6 +49,14 @@ PORTFOLIO_PATHS = frozenset({"/finance/portfolio/preview", "/finance/portfolio/s
 PORTFOLIO_PREVIEW_PATH = "/v1/finance/portfolio/preview"
 PORTFOLIO_SAVED_PATH = "/v1/finance/portfolio/saved"
 NOTIFICATIONS_PATH = "/v1/notifications"
+# PRD-O02: website Ask path -> the one restricted domain it names; the Core's route re-checks that domain's grant
+ASK_PATHS = {"/finance/ask": "finance", "/health/ask": "health"}
+CORE_ASK_PATH = "/v1/domain/ask"
+MAX_ASK_QUESTION = 500  # RestrictedDomainQuestion in the 1.1 contract
+MAX_ASK_LINES = 200
+MAX_ASK_LINE = 400
+MAX_ASK_FORM = 3 * 80_000  # a URL-encoded character is at most three bytes; the Core limits the request itself
+_DOMAIN_LABELS = {"finance": "Finance", "health": "Health"}
 MAX_SNAPSHOT_BYTES = 64 * 1024  # the Core's request body limit
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _REVISION = re.compile(r"^(?:0|[1-9][0-9]{0,8})$")
@@ -237,6 +245,69 @@ def _bucket(title: str, items: list[str]) -> str:
     return f"<li>{_text(title)}: {len(items)}{(' (' + shown + ')') if items else ''}</li>"
 
 
+def _statement_checks(statements: object) -> str:
+    """UC-017: each saved statement's opening balance, the recorded income and expenses and the closing balance, as the Core computed them."""
+    rows = [s for s in statements if isinstance(s, dict)] if isinstance(statements, list) else []
+    if not rows:
+        return ""
+    items = []
+    for s in rows:
+        head = f"{_text(s.get('period_start'))} to {_text(s.get('period_end'))}, {_text(s.get('currency'))}"
+        if s.get("computed_closing") is None:
+            sums = f"Opening {_text(s.get('opening'))}, stated closing {_text(s.get('closing'))}. Not reconciled: the recorded entries do not cover it."
+        else:
+            used = ", ".join(_text(i) for i in s.get("transaction_ids") or []) or "none"
+            sums = (
+                f"Opening {_text(s.get('opening'))} + income {_text(s.get('income'))} - expenses {_text(s.get('expenses'))} "
+                f"= {_text(s.get('computed_closing'))}. Stated closing {_text(s.get('closing'))}, difference {_text(s.get('difference'))}. "
+                f"Records used: {used}."
+            )
+        source = f" Statement record: {_text(s['statement_id'])}." if s.get("statement_id") else ""
+        items.append(f"<li>{head}: {sums}{source}</li>")
+    return f"<h2>Statement balances</h2><p>One currency at a time; nothing is converted.</p><ul>{''.join(items)}</ul>"
+
+
+def ask_form(domain: str) -> str:
+    """PRD-O02: a separately labelled question for one domain. Only the lines pasted here are given to the local model."""
+    label = _DOMAIN_LABELS[domain]
+    return (
+        f"<section><h2>Ask about {label} lines</h2>"
+        f"<p>The local model reads only the lines you put here, under your {label} grant. Nothing is saved.</p>"
+        f"<form method='post' action='/{domain}/ask'>"
+        f"<label>{label} question <input name='question' required maxlength='{MAX_ASK_QUESTION}'></label>"
+        f"<label>{label} lines, one record per line <textarea name='lines' rows='6' required></textarea></label>"
+        f"<button type='submit'>Ask about {label}</button></form></section>"
+    )
+
+
+def ask_result(domain: str, form: dict[str, str], post: Post) -> str:
+    """One signed Core Ask; the answer, its checked quotes and its limits as the Core returned them. A long or empty input is refused, never cut."""
+    label = _DOMAIN_LABELS[domain]
+    question = form.get("question", "").strip()
+    lines = [line.strip() for line in form.get("lines", "").splitlines() if line.strip()]
+    if (
+        not 1 <= len(question) <= MAX_ASK_QUESTION
+        or not question.isprintable()
+        or not 1 <= len(lines) <= MAX_ASK_LINES
+        or any(len(line) > MAX_ASK_LINE for line in lines)
+    ):
+        return _notice(f"Give one question and 1 to {MAX_ASK_LINES} lines of at most {MAX_ASK_LINE} characters. Nothing was asked.")
+    reply = post(CORE_ASK_PATH, {"domain": domain, "question": question, "lines": lines})
+    if not isinstance(reply, dict) or not isinstance(reply.get("answer"), str) or not isinstance(reply.get("citations"), list):
+        return _notice(f"The Core did not answer: the {label} grant may be off or no local model is available.")
+    quotes = "".join(
+        f"<li>{label} source, exact quote: <span class='quote'>{_text(c.get('quote'))}</span></li>" for c in reply["citations"] if isinstance(c, dict)
+    )
+    checked = (reply.get("verification") or {}).get("status", "unverified")
+    limits = ", ".join(_text(str(item).replace("_", " ")) for item in reply.get("limitations") or [])
+    return (
+        f"<h2>{label} answer</h2><p>Question: {_text(question)}</p><p>{_text(reply['answer'])}</p>"
+        f"<p>Check: {_text(str(checked).replace('_', ' '))}.</p>"
+        + (f"<ul class='citations'>{quotes}</ul>" if quotes else f"<p>No {label} quote supports an answer.</p>")
+        + (f"<p>Limits: {limits}.</p>" if limits else "")
+    )
+
+
 def _reconciliation(answer: dict[str, Any] | None) -> str:
     if answer is None:
         return ""
@@ -286,6 +357,14 @@ def _allocation(preview: dict[str, Any]) -> str:
         )
     if not preview.get("accounts"):
         parts.append("<p>This snapshot has no holdings.</p>")
+    exposures = [
+        (e["instrument_id"], e["currency"], e["value_minor"], "; ".join(" / ".join(source) for source in e["sources"])) for e in preview.get("exposures", [])
+    ]
+    if exposures:
+        parts.append(
+            "<h3>Exposure by instrument and currency</h3>"
+            + _table(("Instrument", "Currency", "Value", "Source positions (account / pie / position)"), exposures)
+        )
     totals = [(currency, total) for currency, total in preview.get("totals_by_currency", {}).items()]
     if totals:
         parts.append("<h3>Totals by currency</h3>" + _table(("Currency", "Total"), totals))
@@ -392,6 +471,7 @@ def finance_page(
             items = summary.get(key)
             if isinstance(items, list) and items:
                 parts.append(f"<h2>{_text(title)}</h2><table><tbody>{_rows(items)}</tbody></table>")
+        parts.append(_statement_checks(summary.get("statements")))
         records = [r for r in summary.get("duplicate_records") or [] if isinstance(r, dict)]
         parts.append(_duplicates(summary.get("possible_duplicates")))
         if can_write:
@@ -402,6 +482,8 @@ def finance_page(
         parts.append(_reconciliation(reconciliation))
         parts.append(_statement_receipt(statement))
         parts.append(portfolio)
+        if can_write and summary.get("state") in ("ready", "empty"):
+            parts.append(ask_form("finance"))
     body = "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -498,6 +580,12 @@ def finance_screen(
         alerts=watch_notice(panels),
         portfolio=portfolio_panel(panels, can_write=can_write, review=review) if panels is not None else "",
     )
+
+
+def ask_screen(path: str, form: dict[str, str], post: Post, fetch: Fetch) -> bytes:
+    """PRD-O02: the Finance page with the Core's answer to one Finance Ask above its current figures."""
+    asked = ask_result(ASK_PATHS[path], form, post)
+    return finance_page(finance_summary(fetch), can_write=True, alerts=asked + watch_notice(fetch), portfolio=portfolio_panel(fetch, can_write=True))
 
 
 def _statement_body(form: dict[str, str]) -> dict[str, Any] | None:

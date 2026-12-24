@@ -61,6 +61,7 @@ FETCH_PATHS = frozenset(
     }
 )
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
+RESTRICTED_ASK = "/v1/domain/ask"  # PRD-O02: one Finance or Health question over lines the owner reviewed, under that grant
 MODEL_WAIT_SECONDS = 120.0  # the Core's local model writes during this one call
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
@@ -93,6 +94,7 @@ POST_PATHS = frozenset(
         "/v1/settings/public-research",
         "/v1/fetch",
         DOMAIN_ASK,  # SRC-07: one reviewed document compared with Finance, under the owner's existing Finance grant
+        RESTRICTED_ASK,
         "/v1/tasks",
         "/v1/changes/page",  # UC-005: one page of what changed since the owner last looked
         "/v1/changes/seen",  # UC-005: the owner marks exactly that summary as seen
@@ -313,6 +315,15 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def inventory_create(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """UC-023: `inventory.create` (local, reversible), sent only when the owner saves the reviewed purchase dates."""
+        body = {"action": "inventory.create", "payload": dict(payload), "idempotency_key": idempotency_key}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
     def plan(self, steps: list[dict[str, Any]], plan_id: str | None = None) -> dict[str, Any] | None:
         """UC-030: preview the steps (no plan_id) or run exactly the previewed steps. Only PLAN_ACTIONS steps are ever sent; the Core checks the rest."""
         if not steps or any(step.get("action") not in PLAN_ACTIONS for step in steps):
@@ -375,7 +386,9 @@ class CoreLink:
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
         if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path) and not PORTFOLIO_SAVE.fullmatch(path):
             return None
-        client = self._client.with_timeout(MODEL_WAIT_SECONDS) if path == DOMAIN_ASK and hasattr(self._client, "with_timeout") else self._client
+        client = (
+            self._client.with_timeout(MODEL_WAIT_SECONDS) if path in (DOMAIN_ASK, RESTRICTED_ASK) and hasattr(self._client, "with_timeout") else self._client
+        )
         try:
             value = client.post_json(path, body)
         except ClientError:

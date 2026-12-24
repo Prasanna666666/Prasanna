@@ -19,6 +19,8 @@ from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core.documents import source_id_for
+from atlas_core.errors import CoreError
+from atlas_core.purchase_compare import Option, compare, windows
 
 
 def _e(value: object) -> str:
@@ -174,7 +176,7 @@ def home_page(
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
         f"{tools}{START_NOTE}"
-        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/letters'>Read a letter</a>"
+        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/purchases'>Purchases</a><a class='btn' href='/letters'>Read a letter</a>"
         "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
         "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a></div>"
         "</section></div>"
@@ -185,6 +187,174 @@ def home_page(
         "<body>" + open_shell("home") + page + close_shell() + "</body></html>"
     )
     return html.encode()
+
+
+# ---- UC-023: compare purchase options and keep one purchase's return and warranty dates -------------------------------------------------------
+PURCHASE_PATHS = frozenset({"/purchases/compare", "/purchases/dates", "/purchases/save"})
+MAX_PURCHASE_FORM = 16 * 1024
+PURCHASE_OPTIONS = 3
+MAX_ITEM_NAME = 120
+_MONEY = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,2})?")
+_COUNT = re.compile(r"[0-9]{1,4}")
+_NONCE = re.compile(r"[0-9a-f]{24}")
+_MONEY_FIELDS = {"price": "price_minor", "running": "running_minor_per_year", "resale": "resale_minor"}
+_SCORE_FIELDS = {"warranty": "warranty_months", "repairability": "repairability", "quality": "quality"}
+_OPTION_LABELS = (
+    ("name", "Name"),
+    ("price", "Price"),
+    ("running", "Running cost a year"),
+    ("resale", "Resale value later"),
+    ("warranty", "Warranty months"),
+    ("warranty_source", "Warranty source"),
+    ("repairability", "Repair score 0-10"),
+    ("repairability_source", "Repair score source"),
+    ("quality", "Quality score 0-10"),
+    ("quality_source", "Quality source"),
+)
+
+
+def _money(minor: int | None) -> str:
+    return "unknown" if minor is None else f"{'-' if minor < 0 else ''}{abs(minor) // 100}.{abs(minor) % 100:02d}"
+
+
+def _figure_of(raw: str, pattern: re.Pattern[str], scale: int) -> int | None:
+    """None for a blank (unknown) figure; a ValueError for anything that is not a plain number."""
+    value = raw.strip()
+    if not value:
+        return None
+    if not pattern.fullmatch(value):
+        raise ValueError(value)
+    return int(Decimal(value) * scale)
+
+
+def comparison_result(form: dict[str, str]) -> str:
+    """The deterministic comparison of the figures the owner supplied. A blank figure stays unknown and is never guessed."""
+    currency = form.get("currency", "").strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency):
+        return "<p role='alert'>Give a three-letter currency. Nothing was compared.</p>"
+    options = []
+    try:
+        for n in range(1, PURCHASE_OPTIONS + 1):
+            name = form.get(f"name{n}", "").strip()
+            if not name:
+                continue
+            figures: dict[str, int | None] = {field: _figure_of(form.get(f"{key}{n}", ""), _MONEY, 100) for key, field in _MONEY_FIELDS.items()}
+            figures |= {field: _figure_of(form.get(f"{key}{n}", ""), _COUNT, 1) for key, field in _SCORE_FIELDS.items()}
+            sources = {field: form.get(f"{key}_source{n}", "").strip()[:120] for key, field in _SCORE_FIELDS.items()}
+            options.append(Option(name, currency, sources={k: v for k, v in sources.items() if v}, **figures))
+        result = compare(options, int(form.get("years", "")))
+    except (ValueError, CoreError):
+        return "<p role='alert'>Nothing was compared: give 2 or more named options, whole years of use and plain numbers (repair and quality 0 to 10).</p>"
+
+    def scored(row: dict[str, Any], field: str) -> str:
+        value = "unknown" if row[field] is None else str(row[field])
+        return f"{_e(value)}<br><small>Source: {_e(row['sources'].get(field, 'not given'))}</small>"
+
+    rows = "".join(
+        f"<tr><td>{_e(row['rank'] or 'unranked')}</td><td>{_e(row['name'])}</td><td>{_e(_money(row['total_minor']))}</td>"
+        f"<td>{_e(_money(row['price_minor']))}</td><td>{_e(_money(row['running_minor']))}</td><td>{_e(_money(row['resale_minor']))}</td>"
+        + "".join(f"<td>{scored(row, field)}</td>" for field in _SCORE_FIELDS.values())
+        + f"<td>{_e(', '.join(row['unknown']).replace('_', ' ') or 'nothing')}</td></tr>"
+        for row in result["options"]
+    )
+    best = "".join(
+        f"<li>{_e(label.replace('_', ' '))}: {_e(', '.join(v) if isinstance(v, list) else v or 'not known')}</li>" for label, v in result["best"].items() if v
+    )
+    return (
+        f"<h2>Comparison over {_e(result['years'])} years, {_e(currency)}</h2><p>Total is price plus running cost less resale, computed by code.</p>"
+        "<table><thead><tr><th>Rank</th><th>Option</th><th>Total cost</th><th>Price</th><th>Running</th><th>Resale</th><th>Warranty months</th>"
+        f"<th>Repair score</th><th>Quality score</th><th>Unknown</th></tr></thead><tbody>{rows}</tbody></table><ul>{best}</ul>"
+    )
+
+
+def _purchase(form: dict[str, str]) -> tuple[str, dict[str, Any], dict[str, str]] | None:
+    """(name, the computed windows, the checked inputs) of one purchase, or None when the form is not valid."""
+    name = " ".join(form.get("item", "").split())
+    values = {key: form.get(key, "").strip() for key in ("bought_on", "return_days", "warranty_months")}
+    if not 1 <= len(name) <= MAX_ITEM_NAME or not name.isprintable():
+        return None
+    try:
+        dates = windows(
+            values["bought_on"],
+            return_days=_figure_of(values["return_days"], _COUNT, 1),
+            warranty_months=_figure_of(values["warranty_months"], _COUNT, 1),
+        )
+    except (ValueError, CoreError):
+        return None
+    return name, dates, {"item": name, **values}
+
+
+def _dates_review(form: dict[str, str]) -> str:
+    found = _purchase(form)
+    if found is None:
+        return "<p role='alert'>Nothing was worked out: give a name, a purchase date as YYYY-MM-DD and whole numbers.</p>"
+    name, dates, values = found
+    clamped = "<p>The warranty's month has no such day, so it ends on the month's last day.</p>" if dates["warranty_clamped"] else ""
+    return (
+        f"<h2>Check the dates for {_e(name)}</h2><ul><li>Bought on {_e(dates['bought_on'])}</li>"
+        f"<li>Return by: {_e(dates['return_by'] or 'not given')}</li><li>Warranty until: {_e(dates['warranty_until'] or 'not given')}</li></ul>{clamped}"
+        "<p>Nothing is saved yet. Check these against the seller's and the warranty's own wording.</p>"
+        f"<form method='post' action='/purchases/save'>{_hidden(**values, nonce=secrets.token_hex(12))}"
+        "<button type='submit'>Save to my inventory</button></form>"
+    )
+
+
+def _dates_save(form: dict[str, str], link: Any) -> str:
+    """The reviewed purchase as one `inventory.create` (local, reversible). The dates are worked out again here from the checked inputs."""
+    found, nonce = _purchase(form), form.get("nonce", "")
+    if link is None or found is None or not _NONCE.fullmatch(nonce):
+        return "<p role='alert'>Not saved: the Core is not connected or the form is not valid.</p>"
+    name, dates, _ = found
+    fields = {key: dates[key] for key in ("return_by", "warranty_until") if dates[key]} | {"ownership_status": "owned"}
+    payload = {"id": f"purchase-{nonce}", "date": dates["bought_on"], "title": name, "fields": fields}
+    outcome = link.inventory_create(payload, f"purchase-save-{nonce}")
+    if not isinstance(outcome, dict) or outcome.get("status") != "done":
+        return "<p role='alert'>Not saved: the Core did not confirm it.</p>"
+    return (
+        f"<p role='status'>Saved {_e(name)} to your inventory. Your briefing lists its dates when they are close. "
+        "You can undo this on the <a href='/actions'>Actions page</a>.</p>"
+    )
+
+
+def purchases_page(block: str = "", form: dict[str, str] | None = None) -> bytes:
+    values = form or {}
+
+    def box(name: str, label: str, size: int = 120) -> str:
+        return f"<label>{_e(label)} <input name='{name}' maxlength='{size}' value='{_e(values.get(name, ''))}'></label> "
+
+    options = "".join(
+        f"<fieldset><legend>Option {n}</legend>" + "".join(box(f"{key}{n}", label) for key, label in _OPTION_LABELS) + "</fieldset>"
+        for n in range(1, PURCHASE_OPTIONS + 1)
+    )
+    body = (
+        block
+        + "<h2>Compare options</h2><p>Enter the figures you have; leave a figure you do not know empty.</p>"
+        + "<form method='post' action='/purchases/compare'>"
+        + box("currency", "Currency", 3)
+        + box("years", "Years of use", 2)
+        + options
+        + "<button type='submit'>Compare</button></form>"
+        + "<h2>Return and warranty dates</h2><form method='post' action='/purchases/dates'>"
+        + box("item", "Item")
+        + box("bought_on", "Bought on (YYYY-MM-DD)", 10)
+        + box("return_days", "Days to return", 3)
+        + box("warranty_months", "Warranty months", 3)
+        + "<button type='submit'>Work out dates</button></form>"
+    )
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Purchases</title><style>" + _CSS + "</style></head>"
+        f"<body>{open_shell('home')}<h1>Purchases</h1>{body}{close_shell()}</body></html>"
+    )
+    return html.encode()
+
+
+def handle_purchase(path: str, form: dict[str, str], link: Any) -> bytes:
+    if path == "/purchases/compare":
+        return purchases_page(comparison_result(form), form)
+    if path == "/purchases/dates":
+        return purchases_page(_dates_review(form), form)
+    return purchases_page(_dates_save(form, link))
 
 
 BULK_DOMAINS = ("calendar", "contacts", "notes", "travel", "inventory", "admin", "projects", "commitments")

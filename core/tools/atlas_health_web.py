@@ -11,6 +11,7 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
+from atlas_finance_web import ask_form
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -132,6 +133,7 @@ def health_page(
     medications: dict[str, Any] | None = None,
     receipt: dict[str, Any] | None = None,
     writable: bool = False,
+    asked: str = "",
 ) -> bytes:
     if summary is None:
         body = NOT_CONNECTED
@@ -152,7 +154,9 @@ def health_page(
             if receipt is not None:
                 parts.append(_receipt(receipt))
             parts.append(_forms() if writable else _NOT_WRITABLE)
-        body = "".join(parts)
+            if writable:
+                parts.append(ask_form("health"))
+        body = asked + "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Health</title><style>" + _CSS + "</style></head>"

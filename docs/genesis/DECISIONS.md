@@ -1155,3 +1155,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 5 track C: availability, memory pause, storage caches (24 Dec 2026, UC-L07, UC-L24, UC-044, PRD-Q05)
 - Home offers the existing owner-only public lookup when the Internet switch is on; `IndexStatus.paused` (API 1.1) also reports `memory_pressure`.
 - PRD-Q05 moves from Built to Partly built: the Core indexes allowed sources in the background and Ask depends on that index, which the requirement excludes. The earlier row note said no index is created; that was wrong for the current Core.
+
+## Batch 5 track B: purchases, balances and separate Finance and Health Ask (24 Dec 2026, UC-023, UC-017, PRD-O02)
+- The website's Core link also sends the existing `/v1/domain/ask` and `inventory.create`; the Core's grant and action checks are unchanged.
+- The Purchases page calls the Core's `purchase_compare` function directly; no new route.

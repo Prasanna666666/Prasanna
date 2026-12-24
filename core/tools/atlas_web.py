@@ -453,7 +453,7 @@ class Handler(BaseHTTPRequestHandler):
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
         return self.site.core_fetch or (lambda _path: None)
 
-    def _health_page(self, receipt: dict | None = None) -> bytes:
+    def _health_page(self, receipt: dict | None = None, asked: str = "") -> bytes:
         """HLT-02 / UC-018: the Health page. Forms are shown only when the website is signed in to the Core (writes need it)."""
         fetch = self._fetch()
         return health_web.health_page(
@@ -461,6 +461,7 @@ class Handler(BaseHTTPRequestHandler):
             medications=fetch("/v1/health/medication-log"),
             receipt=receipt,
             writable=self.site.core_link is not None,
+            asked=asked,
         )
 
     def _chat_post(self) -> None:
@@ -673,6 +674,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self._apple_docs()))
         if parts.path == "/photos/timeline":
             return self._send(200, timeline_web.timeline_page(timeline_web.timeline_report(self.site.core_fetch, query.get("cursor", [""])[0][:80])))
+        if parts.path == "/purchases":  # UC-023
+            return self._send(200, home_web.purchases_page())
         if parts.path in ("/health", "/finance", "/travel"):
             return self._send(200, self._domain_page(parts.path))
         if parts.path == "/home":
@@ -913,7 +916,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _wired_post(self, path: str) -> bool:
         """The POST routes of the Health, Finance, Calendar, mail and Actions pages. Returns False for any other path."""
-        if path in HEALTH_CORE_PATHS:
+        if path in finance_web.ASK_PATHS:
+            self._domain_ask_post(path)
+        elif path in home_web.PURCHASE_PATHS:
+            self._purchase_post(path)
+        elif path in HEALTH_CORE_PATHS:
             self._health_post(path)
         elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS:
             self._finance_post(path)
@@ -928,6 +935,27 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return False
         return True
+
+    def _domain_ask_post(self, path: str) -> None:
+        """PRD-O02: one Finance or Health question over the owner's reviewed lines; the page shows the Core's answer."""
+        try:
+            form = {key: str(value) for key, value in read_form(self, finance_web.MAX_ASK_FORM).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        post, fetch = self.site.core_post, self.site.core_fetch
+        if post is None or fetch is None:
+            return self._send(200, self._domain_page("/health" if path == "/health/ask" else "/finance"))
+        if path == "/health/ask":
+            return self._send(200, self._health_page(asked=finance_web.ask_result("health", form, post)))
+        self._send(200, finance_web.ask_screen(path, form, post, fetch))
+
+    def _purchase_post(self, path: str) -> None:
+        """UC-023: compare options, work out one purchase's dates, or save the reviewed dates to the inventory."""
+        try:
+            form = {key: str(value) for key, value in read_form(self, home_web.MAX_PURCHASE_FORM).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._send(200, home_web.handle_purchase(path, form, self.site.core_link))
 
     def _health_post(self, path: str) -> None:
         """HLT-02 / UC-018: one Health form, sent to the Core. The page shows the Core's answer as the receipt."""
