@@ -50,8 +50,8 @@ def test_finance_summary_preserves_currency_and_never_compares_unlike_months(tmp
         assert mixed["latest"]["delta"] == "20.00" and mixed["latest"]["previous_total"] == "30.00"
         assert mixed["other_currencies"] == [{"currency": "INR", "month": "2026-11", "total": "600.00"}]
         assert mixed["cash_flow"] == [
-            {"currency": "EUR", "month": "2026-12", "income": "0.00", "expense": "50.00", "net": "-50.00"},
-            {"currency": "INR", "month": "2026-11", "income": "0.00", "expense": "600.00", "net": "-600.00"},
+            {"currency": "EUR", "month": "2026-12", "income": "0.00", "expense": "50.00", "net": "-50.00", "record_ids": ["eu-dec"]},
+            {"currency": "INR", "month": "2026-11", "income": "0.00", "expense": "600.00", "net": "-600.00", "record_ids": ["india-nov"]},
         ]
         assert mixed["more_cash_flow"] is False
 
@@ -163,7 +163,17 @@ def test_migrated_refunds_appear_separately_and_no_statement_calculation_is_clai
         world.enable(core, "finance")
         status, out = summary(world, core, "/v1/finance/summary")
         assert status == 200 and out["latest"]["total"] == "20.00"
-        assert out["cash_flow"] == [{"currency": "EUR", "month": "2026-10", "income": "0.00", "expense": "20.00", "refunds": "7.00", "net": "-13.00"}]
+        assert out["cash_flow"] == [
+            {
+                "currency": "EUR",
+                "month": "2026-10",
+                "income": "0.00",
+                "expense": "20.00",
+                "refunds": "7.00",
+                "net": "-13.00",
+                "record_ids": ["legacy-tx-1", "legacy-tx-2"],
+            }
+        ]
         [statement] = out["statements"]
         assert statement["closing"] == "87.00" and statement["state"] == "archive_scope_incomplete"
         assert statement["computed_closing"] is None and not statement["transaction_ids"]

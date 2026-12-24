@@ -94,11 +94,13 @@ def test_income_only_is_visible_as_local_cash_flow_not_an_account_balance(financ
     assert send(world, core, PATH, local)[0] == 200
     status, summary = send(world, core, "/v1/finance/summary")
     assert status == 200 and summary["state"] == "empty" and summary["latest"] is None
-    assert summary["cash_flow"] == [{"currency": "INR", "month": "2026-10", "income": "500.25", "expense": "0.00", "net": "500.25"}]
+    assert summary["cash_flow"] == [
+        {"currency": "INR", "month": "2026-10", "income": "500.25", "expense": "0.00", "net": "500.25", "record_ids": [ENTRY["id"]]}
+    ]
     euro = {**ENTRY, "id": "manual-fin-23456789-ABCD-EF01-2345-678901234569", "amount": "30.00", "currency": "EUR"}
     assert send(world, core, PATH, euro)[0] == 200
     assert send(world, core, "/v1/finance/summary")[1]["cash_flow"] == [
-        {"currency": "EUR", "month": "2026-10", "income": "0.00", "expense": "30.00", "net": "-30.00"},
+        {"currency": "EUR", "month": "2026-10", "income": "0.00", "expense": "30.00", "net": "-30.00", "record_ids": [euro["id"]]},
         *summary["cash_flow"],
     ]
 
@@ -451,8 +453,12 @@ def test_signed_finance_keeps_six_decimal_positions_in_storage_totals_and_exact_
     status, summary = send(world, core, "/v1/finance/summary")
     assert status == 200 and summary["state"] == "ready"
     contracts.validate("FinanceSummary", summary, "1.1")
-    assert {"currency": "BHD", "month": "2026-10", "income": "2.345678", "expense": "1.234567", "net": "1.111111"} in summary["cash_flow"]
-    assert {"currency": "JPY", "month": "2026-10", "income": "0.00", "expense": "500.00", "net": "-500.00"} in summary["cash_flow"]
+    assert {"currency": "BHD", "month": "2026-10", "income": "2.345678", "expense": "1.234567", "net": "1.111111"} in [
+        {k: v for k, v in row.items() if k != "record_ids"} for row in summary["cash_flow"]
+    ]
+    assert {"currency": "JPY", "month": "2026-10", "income": "0.00", "expense": "500.00", "net": "-500.00"} in [
+        {k: v for k, v in row.items() if k != "record_ids"} for row in summary["cash_flow"]
+    ]
     reopened = RecordStore(path, key, frozenset({"finance"}))
     try:
         reloaded = StoredRecords(reopened, "finance")

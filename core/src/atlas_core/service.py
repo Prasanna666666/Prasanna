@@ -487,6 +487,10 @@ def _budget_view(records: list[Any], txs: list[Any], month: str) -> tuple[list[d
     ], max(0, len(lines) - FINANCE_BUDGET_LIMIT)
 
 
+CASH_FLOW_REFERENCES = 100
+_REFERENCE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+
 def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
     groups: dict[str, list[Any]] = {}
     for tx in txs:
@@ -511,6 +515,10 @@ def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
         month = max({t.month for t in items} | by_month_refunds.keys())
         income, expense, net = cash_flow(items, month)
         returned = by_month_refunds.get(month)
+        used = {t.record_id for t in items if t.month == month} | {
+            record_id for record_id, (unit, when, _) in unique.items() if (unit, when) == (currency, month)
+        }
+        named = sorted(record_id for record_id in used if _REFERENCE.fullmatch(record_id))
         rows.append(
             {
                 "currency": currency,
@@ -519,6 +527,8 @@ def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
                 "expense": str(expense),
                 "net": str(net + returned) if returned is not None else str(net),
                 **({"refunds": str(returned)} if returned is not None else {}),
+                "record_ids": named[:CASH_FLOW_REFERENCES],
+                **({"more_record_ids": True} if len(used) > len(named[:CASH_FLOW_REFERENCES]) else {}),
             }
         )
     return {"cash_flow": rows, "more_cash_flow": len(currencies) > len(rows)} if rows else {}
