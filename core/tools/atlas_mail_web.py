@@ -296,5 +296,7 @@ def approve(mail: MailSite | None, approval_id: str) -> str:
     try:
         mc.approve_send(mail.gateway, proposal)
     except mc.ComposeError as error:
+        if error.code == "outcome_unknown":
+            return "The outcome is unknown: the message may have been sent. Check your sent mail before trying again."
         return f"Not sent: {error.code.replace('_', ' ')}."
     return "Sent."

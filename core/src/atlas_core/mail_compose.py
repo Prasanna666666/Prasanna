@@ -206,7 +206,7 @@ def propose_send(gateway: ActionGateway, store: DraftStore, draft_id: str) -> di
     message = check_message(draft["to"], draft["subject"], draft["body"])
     outcome = gateway.propose(ACTION, message, origin="owner_request", idempotency_key=f"send-{draft_id}")
     if outcome.status != "needs_approval":
-        raise ComposeError(outcome.status)
+        raise ComposeError(outcome.code if outcome.code == "outcome_unknown" else outcome.status)
     return {
         "approval_id": outcome.approval_id,
         "draft_id": draft_id,
@@ -227,5 +227,5 @@ def approve_send(gateway: ActionGateway, proposal: dict[str, Any]) -> dict[str, 
         approval_id=proposal["approval_id"],
     )
     if outcome.status != "done":
-        raise ComposeError(outcome.status)
+        raise ComposeError(outcome.code if outcome.code == "outcome_unknown" else outcome.status)  # never "not sent" when it may have been
     return {"sent": True}
