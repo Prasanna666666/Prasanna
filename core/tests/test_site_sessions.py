@@ -14,13 +14,32 @@ import pytest
 from atlas_core import site_sessions
 from atlas_core.browser_engine import PlaywrightBrowser
 
-CHROMIUM = os.environ.get("ATLAS_TEST_CHROMIUM") or next((str(p) for p in (Path("/opt/pw-browsers/chromium"),) if p.exists()), None)
 try:
     import playwright  # noqa: F401
 
     HAVE_PLAYWRIGHT = True
 except ImportError:
     HAVE_PLAYWRIGHT = False
+
+
+def _chromium() -> str | None:
+    """The browser the tests drive: ATLAS_TEST_CHROMIUM, else the pre-installed /opt/pw-browsers/chromium, else the Chromium
+    that `playwright install chromium` put in Playwright's own default location (hosted CI). None skips the browser tests."""
+    if os.environ.get("ATLAS_TEST_CHROMIUM"):
+        return os.environ["ATLAS_TEST_CHROMIUM"]
+    preinstalled = Path("/opt/pw-browsers/chromium")
+    if preinstalled.exists():
+        return str(preinstalled)
+    if not HAVE_PLAYWRIGHT:
+        return None
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        default = Path(pw.chromium.executable_path)
+    return str(default) if default.exists() else None
+
+
+CHROMIUM = _chromium()
 pytestmark = pytest.mark.skipif(not (HAVE_PLAYWRIGHT and CHROMIUM), reason="playwright or chromium is not installed")
 
 PASSWORD = "fake-password-for-tests"
