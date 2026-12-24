@@ -510,7 +510,7 @@ def decide(link: Any, form: dict[str, str], *, approve: bool) -> str:
     outcome = result.get("outcome") or {}
     if outcome.get("status") == "done":
         return f"Approved and run once. Receipt {outcome.get('action_id')} is listed below."
-    if not outcome or outcome.get("status") == "outcome_unknown":
+    if not outcome or "outcome_unknown" in (outcome.get("status"), outcome.get("code")):  # an external failure is `failed` with this code
         return "Approved, but the outcome is unknown. Check the receipts before trying again."
     return f"Approved, but it did not run: {str(outcome.get('code') or outcome.get('status')).replace('_', ' ')}."
 
