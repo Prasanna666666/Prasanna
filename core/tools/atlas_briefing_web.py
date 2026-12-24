@@ -74,6 +74,7 @@ CATEGORY_NAMES = {
     "storage_pressure": "Storage space",
 }
 # A page to look at, never a run: by the suggested action's area, else by the notification's kind (the watcher round keeps no action name).
+# Storage and possible duplicates fall back to the local Settings and Finance review pages.
 _REVIEW_PAGES = {"calendar": "/calendar", "finance": "/finance"}
 _REVIEW_KINDS = {
     "briefing_ready": "/home",
@@ -81,6 +82,8 @@ _REVIEW_KINDS = {
     "calendar_conflict": "/calendar",
     "unusual_transaction": "/finance",
     "bill_due": "/finance",
+    "possible_duplicate": "/finance",
+    "storage_pressure": "/settings",
 }
 _STOPPED = {"source_revoked": "disconnected", "not_permitted": "not allowed", "schedule_finished": "its watch period ended"}
 _OPAQUE = re.compile(r"[A-Za-z0-9_-]{1,64}")

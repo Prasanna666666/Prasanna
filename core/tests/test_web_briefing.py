@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
+import http.server
 import re
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_briefing_web as web
 import atlas_core_link
+import atlas_web
 from conftest import KEY
 from test_operations_api import OpsWorld
 
@@ -189,6 +193,62 @@ def test_a_conflict_is_held_in_quiet_hours_released_once_and_the_owners_choices_
         core.watch()
         assert "No notifications." in web.notifications_page(link).decode()
         assert "Not saved" in send(link, "/notifications/read", notification_id="../x")
+    finally:
+        world.close()
+
+
+def follow(link, docs, href):
+    """Open one local link on the real website, signed in as the owner, the way a click does."""
+    site = atlas_web.Site(docs, save_topics=False)
+    site.core_link, site.core_fetch, site.core_post = link, link.fetch, link.post
+    atlas_web.Handler.site = site
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas_web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1])
+        connection.request("GET", href, headers={"Cookie": f"atlas_token={site.token}"})
+        response = connection.getresponse()
+        status, page = response.status, response.read().decode()
+        connection.close()
+        return status, page
+    finally:
+        server.shutdown()
+        server.server_close()
+        site.close()
+
+
+def review_link(page, category):
+    (row,) = [row for row in re.findall(r"<li>(.*?)</li>", page) if row.startswith(f"<strong>{category}</strong>")]
+    return re.search(r"<a href='([^']+)'>Open review</a>", row).group(1)
+
+
+def test_storage_and_duplicate_notices_each_link_to_a_review_page_that_changes_nothing(tmp_path):
+    low_disk = lambda path: (1000 << 30, 950 << 30, 50 << 30)  # noqa: E731  (synthetic: low on space, not critical)
+    world = world_at(tmp_path, disk_usage=low_disk)
+    try:
+        core, link = start(world)
+        for record_id in ("ev-one", "ev-two"):
+            create(world, "calendar", record_id, "Dentist", {"starts": f"{TOMORROW}T10:00:00+00:00"})
+        core.watch()
+
+        def state():
+            return (
+                link.fetch(web.NOTIFICATIONS)["notifications"],
+                link.receipts_page()["receipts"],
+                [(s.record.record_id, s.version) for s in core.edits.in_domain("calendar")],
+            )
+
+        page = web.notifications_page(link).decode()
+        assert page.count("Open review</a>") == 2
+        kept = {n["kind"]: n for n in link.fetch(web.NOTIFICATIONS)["notifications"]}
+        assert kept["storage_pressure"]["priority"] == "normal"  # an ordinary (low, not critical) storage notice
+        assert kept["possible_duplicate"]["suggested_action"] is None  # the watcher round names no action: the link is the fallback
+        before = state()
+        for category, href, heading in (("Storage space", "/settings", "<h1>Settings</h1>"), ("Possible duplicate", "/finance", "<h1>Finance</h1>")):
+            assert review_link(page, category) == href
+            status, opened = follow(link, world.docs, href)
+            assert status == 200 and heading in opened
+        assert state() == before  # opening a review runs no action and leaves both events
     finally:
         world.close()
 
