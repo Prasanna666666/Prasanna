@@ -254,3 +254,58 @@ def test_the_served_routes_need_the_sign_in_cookie(house, tmp_path):
         server.shutdown()
         server.server_close()
         site.close()
+
+
+def test_the_armed_schedule_card_reads_back_the_saved_slot_after_a_core_reopen(house):
+    world, core, _, link = house
+    form = hidden(atlas_home_web.house_page(link).decode(), "/house/arm") | {"weekday": "4", "time": "19:31", "zone": "Europe/Amsterdam", "target": "21.5"}
+    post(link, "/house/arm", form)
+    core.close()
+    reopened = world.build()
+    reopened.start()
+    again = atlas_core_link.CoreLink(world.client())
+    status = again.fetch("/v1/home/heating-schedule")
+    assert status["zone"] == "Europe/Amsterdam" and status["slots"] == [{"weekday": 4, "minute": 19 * 60 + 31, "target": 215}]
+    page = atlas_home_web.house_page(again).decode()
+    assert "<li>Thursday 19:31 (Europe/Amsterdam), target 21.5 C</li>" in page
+    assert "Device living. Expires 2026-12-24T18:30:00+00:00." in page
+
+
+def test_each_device_and_the_indoor_readings_are_shown_over_two_days_with_gaps_stated(house):
+    _, _, bridge, link = house
+    first, second, end = "2026-12-15T00:00:00+00:00", "2026-12-16T00:00:00+00:00", "2026-12-17T00:00:00+00:00"
+    bridge.energy = {
+        "starts_at": first,
+        "ends_at": end,
+        "intervals": [_interval(first, second, 900), _interval(second, end, 800)],
+        "devices": [
+            {"id": "heater", "intervals": [_interval(first, second, 310), _interval(second, end, 420)]},
+            {"id": "fan", "intervals": [_interval(first, second, 55), _interval(second, end, 66, "estimated")]},
+        ],
+        "comfort": [
+            {"observed_at": "2026-12-15T08:00:00+00:00", "temperature_tenths_c": 182, "humidity_tenths_percent": 601, "quality": "estimated"},
+            {"observed_at": "2026-12-16T09:00:00+00:00", "temperature_tenths_c": 197, "humidity_tenths_percent": 540, "quality": "measured"},
+        ],
+    }
+    page = atlas_home_web.house_page(link).decode()
+    heater, fan = page.split("<h4>heater</h4>")[1].split("<h4>fan</h4>")
+    assert "2026-12-15 (UTC): 310 Wh, measured, complete day" in heater and "2026-12-16 (UTC): 420 Wh, measured, complete day" in heater
+    assert "2026-12-15 (UTC): 55 Wh, measured, complete day" in fan and "2026-12-16 (UTC): no complete measured day" in fan
+    assert "2026-12-15T08:00:00+00:00: 18.2 C, humidity 60.1 % <small>(estimated)</small>" in page
+    assert "2026-12-16T09:00:00+00:00: 19.7 C, humidity 54.0 % <small>(measured)</small>" in page
+    assert "not shown" not in page and "No indoor reading on" not in page
+
+
+def test_bounded_device_days_and_readings_say_how_many_were_left_out(house):
+    _, _, bridge, link = house
+    days = [f"2026-12-{number:02d}T00:00:00+00:00" for number in range(7, 17)]
+    bridge.energy = {
+        "starts_at": days[0],
+        "ends_at": days[-1],
+        "intervals": [],
+        "devices": [{"id": "heater", "intervals": []}],
+        "comfort": [{"observed_at": day, "temperature_tenths_c": 190, "humidity_tenths_percent": 500, "quality": "measured"} for day in days[:-1]],
+    }
+    page = atlas_home_web.house_page(link).decode()
+    assert "2 earlier day(s) of this window not shown." in page and "2 earlier reading(s) not shown." in page
+    assert page.count("no complete measured day") == 7 and "2026-12-08 (UTC)" not in page

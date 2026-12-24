@@ -7359,7 +7359,9 @@
             "device",
             "program_id",
             "expires",
-            "last_result"
+            "last_result",
+            "zone",
+            "slots"
           ],
           "properties": {
             "state": {
@@ -7390,6 +7392,41 @@
                 "unconfirmed",
                 "not_performed"
               ]
+            },
+            "zone": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_+./-]{1,80}$"
+            },
+            "slots": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 24,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "weekday",
+                  "minute",
+                  "target"
+                ],
+                "properties": {
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  },
+                  "minute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
+                  },
+                  "target": {
+                    "type": "integer",
+                    "minimum": 120,
+                    "maximum": 260
+                  }
+                }
+              }
             }
           }
         }

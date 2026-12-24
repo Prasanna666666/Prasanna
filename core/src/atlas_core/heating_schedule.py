@@ -62,6 +62,8 @@ class HeatingSchedule:
             return {
                 "state": state,
                 "device": program["device"],
+                "zone": program["zone"],
+                "slots": program["slots"],
                 "program_id": program["id"],
                 "expires": program["expires"],
                 "last_result": program.get("last_result", "none"),

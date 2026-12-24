@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from html import escape
 from pathlib import Path
@@ -926,6 +927,7 @@ SCHEDULE_PATH, SCHEDULE_STOP_PATH = "/v1/home/heating-schedule", "/v1/home/heati
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 HEATING_ZONE = "Europe/Amsterdam"
 DAYS_SHOWN = 7
+READINGS_SHOWN = 7
 _DEGREES = re.compile(r"[0-9]{1,2}(?:\.[0-9])?")
 _TARIFF = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,6})?")
 _CLOCK = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
@@ -970,6 +972,54 @@ def _cost(wh: int, tariff: str) -> str:
     return f"{kwh.normalize():f} kWh x EUR {tariff} = EUR {cost} estimate"
 
 
+def _window_days(starts_at: str, ends_at: str) -> list[str]:
+    """Every UTC calendar day the report window touches, oldest first."""
+    first = datetime.fromisoformat(starts_at).date()
+    last = (datetime.fromisoformat(ends_at) - timedelta(seconds=1)).date()
+    return [date.fromordinal(number).isoformat() for number in range(first.toordinal(), last.toordinal() + 1)]
+
+
+def _not_shown(count: int, what: str) -> str:
+    return f"<p><small>{count} earlier {what} not shown.</small></p>" if count else ""
+
+
+def _device_days(devices: list[dict[str, Any]], window: list[str]) -> str:
+    """Each device's own completed measured days; a day without one is said to be so, never filled with zero."""
+    blocks = []
+    for d in devices:
+        measured = {row["day"]: row["energy_wh"] for row in d["measured_days"]}
+        items = "".join(
+            f"<li>{_e(day)} (UTC): "
+            + (f"{_e(measured[day])} Wh, measured, complete day" if day in measured else "no complete measured day (data missing, partial or estimated)")
+            + "</li>"
+            for day in window[-DAYS_SHOWN:]
+        )
+        blocks.append(f"<h4>{_e(d['id'])}</h4><ul>{items}</ul>")
+    return f"<h3>Device days (latest {DAYS_SHOWN} at most)</h3>" + "".join(blocks) + _not_shown(len(window[:-DAYS_SHOWN]), "day(s) of this window")
+
+
+def _comfort_section(readings: list[dict[str, Any]], window: list[str]) -> str:
+    """The indoor readings carry no device id, so they are shown for the home, not per device."""
+    head = "<h3>Indoor readings</h3>"
+    if not readings:
+        return head + "<p>No indoor reading in this report, so comfort over time is unknown.</p>"
+    items = "".join(
+        f"<li>{_e(c['observed_at'])}: {_e(_tenths(c['temperature_tenths_c']))} C, humidity {_e(_tenths(c['humidity_tenths_percent']))} % "
+        f"<small>({_e(c['quality'])})</small></li>"
+        for c in readings[-READINGS_SHOWN:]
+    )
+    seen = {str(c["observed_at"])[:10] for c in readings}
+    missing = [day for day in window[-DAYS_SHOWN:] if day not in seen]
+    gaps = f"<p>No indoor reading on: {_e(', '.join(missing))} (UTC).</p>" if missing else ""
+    return (
+        head
+        + "<p><small>For the home as a whole; the report does not tie them to a device. Times between readings have no data.</small></p>"
+        + f"<ul>{items}</ul>"
+        + _not_shown(len(readings[:-READINGS_SHOWN]), "reading(s)")
+        + gaps
+    )
+
+
 def _energy_section(report: dict[str, Any] | None, tariff: str) -> str:
     head = "<h2>Energy</h2>"
     summary = (report or {}).get("summary")
@@ -991,13 +1041,10 @@ def _energy_section(report: dict[str, Any] | None, tariff: str) -> str:
             "<h3>Device readings</h3><p><small>Shown on their own. They are not added to the whole-home figure.</small></p>"
             f"<table><thead><tr><th>Device</th><th>Measured</th><th>Estimated</th><th>Quality</th></tr></thead><tbody>{rows}</tbody></table>"
         )
-    comfort = "".join(
-        f"<li>{_e(_tenths(c['temperature_tenths_c']))} C, humidity {_e(_tenths(c['humidity_tenths_percent']))} % "
-        f"<small>({_e(c['quality'])}, {_e(c['observed_at'])})</small></li>"
-        for c in (summary.get("comfort") or [])[-1:]  # the latest reading only
-    )
-    if comfort:
-        body += f"<h3>Latest indoor reading</h3><ul>{comfort}</ul>"
+    window = _window_days(summary["starts_at"], summary["ends_at"])
+    if summary.get("devices"):
+        body += _device_days(summary["devices"], window)
+    body += _comfort_section(summary.get("comfort") or [], window)
     days = "".join(
         f"<li>{_e(d['day'])}: {_e(d['energy_wh'])} Wh measured. Cost: {_e(_cost(d['energy_wh'], tariff))}.</li>"
         for d in (summary.get("measured_days") or [])[-DAYS_SHOWN:]
@@ -1042,10 +1089,19 @@ def _schedule_section(status: dict[str, Any] | None, devices: dict[str, Any] | N
     state = str(status.get("state"))
     body = head + f"<p role='status'>{_e(_SCHEDULE_STATES.get(state, state))}</p>"
     if status.get("program_id"):
-        return body + (
-            f"<p>Device {_e(status.get('device'))}. Expires {_e(status.get('expires'))}. Last scheduled change: "
-            f"{_e(str(status.get('last_result')).replace('_', ' '))}.</p>"
-            "<form method='post' action='/house/stop'>" + _hidden(program_id=status["program_id"]) + "<button type='submit'>Stop schedule</button></form>"
+        saved = "".join(
+            f"<li>{WEEKDAYS[slot['weekday'] - 1]} {slot['minute'] // 60:02d}:{slot['minute'] % 60:02d} "
+            f"({_e(status.get('zone'))}), target {_e(_tenths(slot['target']))} C</li>"
+            for slot in status.get("slots") or []
+        )
+        return (
+            body
+            + f"<ul>{saved}</ul>"
+            + (
+                f"<p>Device {_e(status.get('device'))}. Expires {_e(status.get('expires'))}. Last scheduled change: "
+                f"{_e(str(status.get('last_result')).replace('_', ' '))}.</p>"
+                "<form method='post' action='/house/stop'>" + _hidden(program_id=status["program_id"]) + "<button type='submit'>Stop schedule</button></form>"
+            )
         )
     days = "".join(f"<option value='{number}'>{name}</option>" for number, name in enumerate(WEEKDAYS, 1))
     for d in (devices or {}).get("devices") or []:
