@@ -16322,6 +16322,10 @@
           "minimum": 1,
           "description": "Quotes, or searched passages beyond the read limit, not shown; present only when some were left out."
         },
+        "search_limit_reached": {
+          "const": true,
+          "description": "The private-record search returned its full limit, so more matching records may exist that were not read; present only then."
+        },
         "coverage": {
           "type": "array",
           "maxItems": 2,
@@ -16478,6 +16482,15 @@
             "finance",
             "health"
           ]
+        },
+        "search_limit_reached": {
+          "const": true,
+          "description": "The private-record search returned its full limit, so more matching records may exist that were not read; present only then."
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Quotes, or searched passages beyond the read limit, not shown; present only when some were left out."
         },
         "mail_quotes": {
           "type": "array",

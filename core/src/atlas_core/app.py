@@ -532,9 +532,10 @@ class Core:
         if index is None:
             return report, current
         seen = index.coverage()  # UC-001: what was searched, as counts only; the owner's reviewed text is one item, always read whole
+        complete = bool(seen["complete"]) and not report.get("search_limit_reached")  # PRD-Q09: a search at its limit is never complete
         return report | {
             "coverage": [
-                {"source_type": request.domain, "total": seen["total"], "searched": seen["searched"], "complete": bool(seen["complete"])},
+                {"source_type": request.domain, "total": seen["total"], "searched": seen["searched"], "complete": complete},
                 {"source_type": load_rules().document_index_source, "total": 1, "searched": 1, "complete": True},
             ]
         }, current
