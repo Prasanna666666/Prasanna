@@ -1111,3 +1111,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 3 track C: letters and project status on the website (24 Dec 2026, UC-025, WRK-01)
 - UC-025: a Read a letter page reuses the Core's official-letter parser; the only write is the signed `admin.create`, after the owner confirms. Nothing is sent. Pasted text only.
 - WRK-01: Home shows the signed project snapshot; no new Core route.
+
+## Batch 3 track A: search, what changed, history, capabilities (24 Dec 2026, DOC-03, SRC-02, UC-005, UC-031, UC-032)
+- Deleting a past question has no undo, so it is PRD section 4.4 category 3. It now runs only as the `conversation.erase` action with a single-use approval bound to the task id; before this the Core deleted immediately. Pin and archive stay prompt-free.
+- DOC-03: only the direct Search only path reads files at search time; index-based paths keep the encrypted index. This is a stated scope difference, not a waiver.

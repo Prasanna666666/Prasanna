@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import time
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlencode
@@ -196,7 +197,15 @@ def test_home_search_filters_apply_exactly_or_say_why_a_source_was_skipped(tmp_p
         def search(**filters: str) -> str:
             return web.call("POST", "/chat", {"q": "harbour", **filters})
 
-        page = search(since="2023-11-14", until="2023-11-14")
+        def settled(expected: str, **filters: str) -> str:
+            """The page once it shows `expected`. Allowing a source also starts the Core's own scan, and a page read during it rightly says "index not complete"."""
+            deadline = time.monotonic() + 20
+            while expected not in (shown := search(**filters)) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert expected in shown
+            return shown
+
+        page = settled("Photos: searched, 1 matched; index complete, 2 items.", since="2023-11-14", until="2023-11-14")
         assert "paris.jpg" in page and "beach.jpg" not in page and "harbour fee" not in page
         assert "<span class='pill'>Photos</span>" in page
         assert "Photos: searched, 1 matched; index complete, 2 items." in page
@@ -212,7 +221,7 @@ def test_home_search_filters_apply_exactly_or_say_why_a_source_was_skipped(tmp_p
         small = search(max_kb="1000")
         assert "paris.jpg" in small and "beach.jpg" in small
 
-        plain = search(search_only="1")  # no filter: every source with its counts
+        plain = settled("Photos: searched, 2 matched; index complete, 2 items.", search_only="1")  # no filter: every source with its counts
         assert "Search results" in plain and "Filters: none" in plain and "harbour fee" in plain
         assert "Photos: searched, 2 matched; index complete, 2 items." in plain  # both photos record a camera named with the word
         assert "Documents: searched, 1 matched; index complete, 16 items." in plain
@@ -220,7 +229,7 @@ def test_home_search_filters_apply_exactly_or_say_why_a_source_was_skipped(tmp_p
 
         world.enable(core, "mail")
         _indexed(core, "mail")
-        assert "Mail: skipped, it cannot apply the time filter; index complete, 1 items." in search(since="2023-11-01")
+        settled("Mail: skipped, it cannot apply the time filter; index complete, 1 items.", since="2023-11-01")
 
         for bad in ({"since": "yesterday"}, {"lat": "48"}, {"min_kb": "2", "max_kb": "1"}):
             refused = search(**bad)
