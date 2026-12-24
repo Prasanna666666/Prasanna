@@ -145,7 +145,17 @@ class PlaywrightBrowser:
             accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True, storage_state=state_arg
         )
         self._context.route("**/*", self._gate)
+        self._context.route_web_socket("**/*", self._refuse_web_socket)
         self._fresh_page()
+
+    def _refuse_web_socket(self, socket: Any) -> None:
+        """The request gate never sees a WebSocket, so none is opened."""
+        self.blocked += 1
+        socket.close()
+
+    def state(self) -> dict[str, Any]:
+        """The context's cookies and local storage as they are now, for the owner's pass."""
+        return dict(self._context.storage_state())
 
     def _fresh_page(self) -> None:
         with contextlib.suppress(Exception):
@@ -405,6 +415,9 @@ class WorkerBrowser:
     def open(self, url: str) -> tuple[str, str]:
         final, text = self._call("open", url)
         return str(final), str(text)
+
+    def state(self) -> dict[str, Any]:
+        return dict(self._call("state"))
 
     def close(self) -> None:
         with contextlib.suppress(BrowserBlocked):
