@@ -4465,6 +4465,11 @@
           "enum": [
             "kept_until_deleted"
           ]
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many matching questions are not in items. Absent when none were left out or they were not counted."
         }
       },
       "description": "The owner's past questions, pinned first and then newest first. The answers are not included: each is fetched from the answer route, which withholds an answer built from a withdrawn source."

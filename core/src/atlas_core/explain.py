@@ -158,6 +158,8 @@ def summary(source_type: str, where: dict[str, Any], when: dict[str, Any], reaso
         parts.append("Atlas could not check this passage against the source again, so do not rely on it.")
     stated = [*mine["figures"], *mine["dates"]]
     parts.append(f"It states {_listing(stated)} from the answer." if stated else "It states none of the answer's figures or dates.")
+    if MAX_LISTED in (len(mine["figures"]), len(mine["dates"])):
+        parts.append(f"At most {MAX_LISTED} figures and {MAX_LISTED} dates are listed here; read the passage for any others.")
     others = len(reasons["supports"]) - 1
     if others:
         parts.append(f"The answer cites {others + 1} passages from {reasons['cited_sources']} source{'s' if reasons['cited_sources'] != 1 else ''}.")

@@ -172,8 +172,13 @@ class ReviewedDomainAsk:
             return _report(request, (), rules.document_index_source), joined.permitted
         draft = generate_authorized_context(self.model, labels, policy, combined, context, self.clock)
         report = _report(request, _checked(draft.citations, context.passages, joined), rules.document_index_source)
-        if joined.candidates_left_out and report["status"] == "verified_quotes":
-            report["left_out"] = report.get("left_out", 0) + 1
+        if report["status"] == "verified_quotes":
+            # PRD-Q09: sections and records the model was never given are counted with the quotes not shown, never dropped silently.
+            found = [len(item.source.blocks) for item in joined.originals] + [len(domain.passages)]
+            unread = sum(max(0, count - _MAX_PER_SOURCE) for count in found) + len(passages) - len(context.passages)
+            unread += int(joined.candidates_left_out)
+            if unread:
+                report["left_out"] = report.get("left_out", 0) + unread
 
         def current() -> bool:
             moment = self.clock()

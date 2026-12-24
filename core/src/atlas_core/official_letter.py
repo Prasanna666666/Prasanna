@@ -130,6 +130,8 @@ def admin_proposal(reading: Reading, issuer: str) -> dict[str, Any]:
         fields["due_on"] = reading.deadline["date"]
     notes = [*reading.asks[:5]]
     fields["letter_notes"] = _line(" / ".join(notes)) if notes else ""
+    if len(reading.asks) > len(notes):
+        fields["letter_notes"] += f" ({len(reading.asks) - len(notes)} more requests are not copied here; keep the letter.)"
     return {"fields": fields, "confirm": True, "ambiguous_dates": [d["text"] for d in reading.dates if d["ambiguous"]]}
 
 

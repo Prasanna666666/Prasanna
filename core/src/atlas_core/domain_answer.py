@@ -111,7 +111,7 @@ def answer_domain_question(
                 [domain],
                 [],
                 retrieved=[passage["evidence"] for passage in context.passages],
-                truncated=context.truncated or cut,
+                truncated=context.truncated or cut or len(source.blocks) > len(context.passages),  # lines the model was not given
                 partial=False,
                 language=draft.language,
             ),

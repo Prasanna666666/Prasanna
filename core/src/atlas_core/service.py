@@ -2166,6 +2166,7 @@ class TaskService:
         no longer permitted is reported (and served) as withheld, by the same check that route makes."""
         needle = query.casefold().strip()
         items: list[dict[str, Any]] = []
+        omitted = 0
         limit = CONVERSATION_LIMIT + 1 if view == "pending" and not needle else None
         for entry in self._d.store.conversations(exclude=frozenset({HIGHLIGHTS_QUESTION}), pending_limit=limit):
             if view == "pending" and entry["state"] in TERMINAL:
@@ -2175,13 +2176,16 @@ class TaskService:
             if needle and needle not in entry["objective"].casefold():
                 continue
             if len(items) == CONVERSATION_LIMIT:
-                return {"items": items, "more": True, "retention": CONVERSATION_RETENTION}
+                omitted += 1  # PRD-Q09: matching questions beyond the listing are counted
+                continue
             items.append({
-                "task_id": entry["task_id"], "question": _tidy(entry["objective"], 200), "state": entry["state"], "created_at": entry["created_at"],
+                "task_id": entry["task_id"], "question": _shortened(entry["objective"]), "state": entry["state"], "created_at": entry["created_at"],
                 "pinned": entry["pinned"], "archived": entry["archived"], "answer": self._answer_state(entry["task_id"], entry["state"]),
                 "source_scope": entry["source_scope"],
             })  # fmt: skip
-        return {"items": items, "more": False, "retention": CONVERSATION_RETENTION}
+        # The unsearched pending view reads only one entry past the listing, so it cannot count the rest.
+        counted = {"omitted": omitted} if omitted and limit is None else {}
+        return {"items": items, "more": omitted > 0, "retention": CONVERSATION_RETENTION, **counted}
 
     def create_handoff(self, task_id: str, device_id: str, *, authorized: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         record = self.get(task_id)
@@ -2229,7 +2233,7 @@ class TaskService:
             except CoreError:
                 continue
             if self._handoff_still_available(device_id, row):
-                result.append({"task_id": row["task_id"], "expires_at": row["expires_at"], "question": _tidy(objective, 200), "state": record["state"]})
+                result.append({"task_id": row["task_id"], "expires_at": row["expires_at"], "question": _shortened(objective), "state": record["state"]})
                 admitted.append(row)
 
         def current() -> bool:
@@ -2381,6 +2385,12 @@ def _literal(text: str, limit: int) -> str:
 def _tidy(text: str, limit: int) -> str:
     """One line, no control characters, shortened: what a result row may show of a passage."""
     return _CONTROL.sub(" ", text).strip()[:limit]
+
+
+def _shortened(question: str) -> str:
+    """PRD-Q09: a past question longer than a listing row (200 characters) ends with a mark that says it was cut."""
+    line = _tidy(question, len(question))
+    return line if len(line) <= 200 else line[:199] + "…"  # noqa: PLR2004 - the contract's limit for one question
 
 
 def _title_of(text: str) -> str:

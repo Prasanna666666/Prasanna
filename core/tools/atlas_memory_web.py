@@ -44,6 +44,8 @@ def _e(value: object) -> str:
 
 
 MAX_PAGES = 1000
+TEXT_LIMIT, TOPIC_LIMIT, QUERY_LIMIT = 2000, 120, 200  # the form fields' own limits
+FACTS_SHOWN = 5  # saved facts shown beside one answer; the rest are counted and linked
 
 
 def _why(provenance: dict[str, Any]) -> str:
@@ -130,9 +132,10 @@ def _audit(fetch: Any) -> str:
     rows = "".join(
         f"<li>{_e(row.get('memory_id'))}: deleted {_e(row.get('deleted_at'))}, {_e(row.get('versions_removed'))} earlier value(s) removed, "
         f"reason {_e(str(row.get('reason')).replace('_', ' '))}.</li>"
-        for row in items[:50]
+        for row in items
     )
-    return f"<details class='card'><summary>Deletion audit</summary><ul>{rows}</ul></details>"
+    older = f"<p>Only the newest {len(items)} deletions are listed; older entries are not shown here.</p>" if (found or {}).get("truncated") else ""
+    return f"<details class='card'><summary>Deletion audit</summary><ul>{rows}</ul>{older}</details>"
 
 
 def _preview(preview: dict[str, Any]) -> str:
@@ -214,12 +217,22 @@ def _find(post: Any, memory_id: str) -> dict[str, Any] | None:
     return None
 
 
+def _too_long(*fields: tuple[str, str, int]) -> str:
+    """PRD-Q09: an entry over its limit is refused and named; it is never cut and saved."""
+    for name, value, limit in fields:
+        if len(value) > limit:
+            return f"the {name} is {len(value)} characters and the limit is {limit}. Shorten it and try again."
+    return ""
+
+
 def _remember(form: dict[str, str], post: Any, fetch: Any) -> bytes:
     text = " ".join(form.get("text", "").split())
-    body = {"text": text[:2000]}
+    body = {"text": text}
     topic = " ".join(form.get("topic", "").split())
+    if long := _too_long(("fact", text, TEXT_LIMIT), ("topic", topic, TOPIC_LIMIT)):
+        return page(post, fetch, notice=f"Nothing was saved: {long}")
     if topic:
-        body["topic"] = topic[:120]
+        body["topic"] = topic
     if form.get("category") in CATEGORIES:
         body["category"] = form["category"]
     if form.get("confidence") in CONFIDENCE:
@@ -281,7 +294,9 @@ def _decide_delete(memory_id: str, version: int, approval: str, post: Any, fetch
 
 def _correct(form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes:
     text = " ".join(form.get("text", "").split())
-    changed = post(CORRECT, {"memory_id": form.get("memory_id", ""), "expected_version": version, "text": text[:2000]}) if text else None
+    if long := _too_long(("fact", text, TEXT_LIMIT)):
+        return page(post, fetch, notice=f"Nothing changed: {long}")
+    changed = post(CORRECT, {"memory_id": form.get("memory_id", ""), "expected_version": version, "text": text}) if text else None
     return page(post, fetch, notice="Correction saved." if changed else "Nothing changed: the value was the same or the fact has changed since you opened it.")
 
 
@@ -305,7 +320,10 @@ def handle(path: str, form: dict[str, str], post: Any, fetch: Any = None) -> byt
     if post is None:
         return page(post)
     if path == "/memory/search":
-        return page(post, fetch, query=form.get("query", "")[:200], category=form.get("category", ""), cursor=form.get("cursor", "")[:100])
+        query = form.get("query", "")
+        if long := _too_long(("search", query, QUERY_LIMIT)):
+            return page(post, fetch, notice=f"Nothing was searched: {long}")
+        return page(post, fetch, query=query, category=form.get("category", ""), cursor=form.get("cursor", "")[:100])
     if path == "/memory/remember":
         return _remember(form, post, fetch)
     version = form.get("version", "")
@@ -346,5 +364,10 @@ def saved_facts(link: Any, task_id: str, answer: str = "") -> str:
     items = (found or {}).get("items") or []
     if not items:
         return ""
-    rows = "".join(_fact(_with_history(post, item), answer) for item in items[:5])
-    return f"<aside class='card'><p><strong>Your saved facts about this</strong></p><ul>{rows}</ul><p><a href='/memory'>Review or correct</a></p></aside>"
+    rows = "".join(_fact(_with_history(post, item), answer) for item in items[:FACTS_SHOWN])
+    hidden = len(items) - FACTS_SHOWN
+    more = ""
+    if hidden > 0:
+        least = "At least " if (found or {}).get("truncated") else ""
+        more = f"<p>{least}{hidden} more saved facts match and are not shown beside this answer. Search them on the Memory page.</p>"
+    return f"<aside class='card'><p><strong>Your saved facts about this</strong></p><ul>{rows}</ul>{more}<p><a href='/memory'>Review or correct</a></p></aside>"

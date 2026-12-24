@@ -135,6 +135,12 @@ def _answer_coverage(answer: dict[str, Any]) -> str:
             continue
         searched, total = entry.get("searched") or 0, entry.get("total")
         # UC-L26: a completed source is shown with the incomplete ones, so the answer says what was read in full
+        if entry.get("state") == "partial" and searched and total is None:  # a search or listing limit was reached
+            items.append(
+                f"{_e(entry.get('source_type'))}: only part of it was used, because a search or listing limit was reached; "
+                "other matches may exist. Ask with more specific words."
+            )
+            continue
         text = "fully checked" if entry.get("state") == "complete" else ("not searched" if not searched else "not finished")
         items.append(f"{_e(entry.get('source_type'))}: {text} ({_e(searched)} of {_e(total)} checked)")
     return _limits(items)
@@ -142,6 +148,16 @@ def _answer_coverage(answer: dict[str, Any]) -> str:
 
 def _limits(items: list[str]) -> str:
     return f"<h2>Limits</h2><ul class='limits'>{''.join(f'<li>{item}</li>' for item in items)}</ul>" if items else ""
+
+
+def _passage_limit(answer: dict[str, Any]) -> str:
+    """PRD-Q09: an answer that cites sources was written from a bounded set of passages, and says so."""
+    if not answer.get("citations"):
+        return ""
+    return (
+        f"<p><small>This answer was written from the best matching passages only, at most {PASSAGE_CAP} from each source in one search; "
+        "other matches may exist. Ask with more specific words to reach them.</small></p>"
+    )
 
 
 def _missing(answer: dict[str, Any]) -> str:
@@ -180,7 +196,10 @@ def _found(found: dict[str, Any]) -> str:
     cut = any(
         hit.get("excerpt_cut") is True or ("excerpt_cut" not in hit and len(str(hit.get("excerpt") or "")) >= EXCERPT_LIMIT) for hit in results
     )  # the Core's flag decides when it sends one; the length is used only for a Core that does not
-    shortlist = f"The ranked shortlist shows up to {SHORTLIST_CAP} matching passages; other matches are not listed."
+    shortlist = (
+        f"The ranked shortlist shows up to {SHORTLIST_CAP} matching passages; other matches are not listed. "
+        "Each item shows its best passage only. Use more specific words to reach others."
+    )
     rows = "".join(
         f"<li><span class='pill'>{_e(hit.get('source_type'))}</span> <strong>{_e(hit.get('title'))}</strong>"
         f"<small>{_file(hit)}{_where(hit.get('locator'))}</small><p style='white-space: pre-wrap'>{_e(hit.get('excerpt'))}</p></li>"  # SRC-03: the excerpt keeps its original spacing
@@ -243,6 +262,7 @@ def _conflicts(answer: dict[str, Any]) -> str:
     """Where the sources state different figures for one field, each figure with its source, date and excerpt, and the authority the Core gave."""
     items = answer.get("conflicts") or []
     blocks = []
+    groups_left_out = answer.get("more_groups")
     for conflict in items:
         if not isinstance(conflict, dict) or not isinstance(conflict.get("figures"), list):
             continue
@@ -254,7 +274,13 @@ def _conflicts(answer: dict[str, Any]) -> str:
             for fig in conflict["figures"]
             if isinstance(fig, dict)
         )
-        blocks.append(f"<div class='conflict'><h3>Sources disagree on {title}</h3>{authority}<ul>{rows}</ul></div>")
+        more = conflict.get("more_figures")
+        cut = f"<p><small>{_e(more)} more differing figures are not listed here. Open the sources above to read them.</small></p>" if more else ""
+        blocks.append(f"<div class='conflict'><h3>Sources disagree on {title}</h3>{authority}<ul>{rows}</ul>{cut}</div>")
+    if groups_left_out:
+        blocks.append(
+            f"<p role='status'>{_e(groups_left_out)} more disagreements are not listed, to keep this answer readable. Ask about one item to see its figures.</p>"
+        )
     return "".join(blocks)
 
 
@@ -271,12 +297,14 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer, task_id)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer, task_id)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id)
     if found and found.get("state") in ("no_results", "partial_no_results"):
-        return f"<p role='status'>No matches in your sources.</p>{_coverage(found)}{_unconfirmed_link(record)}"
+        partly = " The search was not complete, so more may exist." if found.get("state") == "partial_no_results" else ""
+        unavailable = f"No matches in your sources.</p><p>No answer is available or verified, so none is given.{partly}"
+        return f"<p role='status'>{unavailable}</p>{_coverage(found)}{_unconfirmed_link(record)}"
     return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
 
 
@@ -429,6 +457,7 @@ FILTER_FIELDS = ("since", "until", "min_kb", "max_kb", "lat", "lon", "radius_km"
 SEARCH_SOURCES = ("documents", "mail", "photos")  # what /v1/fetch can search; Finance and Health are never among them
 SOURCE_NAMES = {"documents": "Documents", "mail": "Mail", "photos": "Photos", "finance": "Finance records", "health": "Health records"}
 PHOTO_CAP = 500  # mirrors atlas_core.photo_index.FIND_LIMIT: a photo count at this cap means "at least"
+PASSAGE_CAP = 8  # mirrors atlas_core.documents.RESULT_LIMIT (a test keeps them equal): the passages one text source returns
 BYTES_PER_KB = 1024
 _KB = re.compile(r"[0-9]{1,12}")
 _NUMBER = re.compile(r"-?[0-9]{1,6}(?:\.[0-9]{1,8})?")
@@ -486,8 +515,11 @@ def _search_status(source: str, entry: Mapping[str, Any] | None, filters: Mappin
     index = f"index {'complete' if entry.get('complete') else 'not complete'}, {_e(entry.get('total'))} items"
     if entry.get("searched"):
         matched = entry.get("matched", 0)
-        count = f"at least {matched}" if source == "photos" and isinstance(matched, int) and matched >= PHOTO_CAP else str(matched)
-        return f"{_e(name)}: searched, {_e(count)} matched; {index}."
+        cap = PHOTO_CAP if source == "photos" else PASSAGE_CAP
+        capped = isinstance(matched, int) and matched >= cap
+        count = f"at least {matched}" if capped else str(matched)
+        rest = f" Only the best {cap} are returned; use more specific words to find others." if capped else ""
+        return f"{_e(name)}: searched, {_e(count)} matched; {index}.{rest}"
     if entry.get("reason") == "filter_not_supported":
         unsupported = " and ".join(kind for kind, _ in _filter_words(filters))
         return f"{_e(name)}: skipped, it cannot apply the {_e(unsupported)} filter; {index}."
@@ -526,7 +558,7 @@ def filtered_search(link: Any, query: str, filters: Mapping[str, Any]) -> str:
     coverage = {str(entry.get("source_type")): entry for entry in reply.get("coverage") or [] if isinstance(entry, dict)}
     applied = "; ".join(words for _, words in _filter_words(filters))
     matched = sum(entry.get("matched") or 0 for entry in coverage.values())
-    more = f"<p>Only the first {len(results)} of {matched} matches are shown.</p>" if matched > len(results) else ""
+    more = f"<p>Only the first {len(results)} of {matched} matches are shown. {NARROW}</p>" if matched > len(results) else ""
     listing = f"<ul class='results'>{''.join(_hit(hit) for hit in results)}</ul>" if results else "<p role='status'>No matches in the searched sources.</p>"
     return (
         f"<h2>{'Filtered search' if applied else 'Search results'}</h2><p>Filters: {_e(applied or 'none')}. No answer was written by a model.</p>{listing}{more}"
@@ -537,6 +569,7 @@ def filtered_search(link: Any, query: str, filters: Mapping[str, Any]) -> str:
 # ---- SRC-02 / DOC-03: the Home "Search only" path: the query language over documents read from disk at this moment -------------------------------
 _OPERATORS = re.compile(r'["()*]|(?:^|\s)-|(?:^|\s)OR(?=\s|$)')
 DIRECT_SHOWN = 50
+NARROW = "Add words or use a quoted phrase to narrow the search and see the others."
 QUERY_HELP = 'Words side by side must all appear; OR (capitals), ( ), -word, "exact phrase" and word* also work.'
 
 
@@ -588,7 +621,7 @@ def _direct_documents(link: Any, site: Any, query: str) -> tuple[str, set[str]]:
         f"{'<small>' + _e(EXCERPT_CUT) + '</small>' if len(hit.excerpt) > EXCERPT_LIMIT else ''}</li>"
         for hit in result.hits[:DIRECT_SHOWN]
     )
-    more = f"<p>Only the first {DIRECT_SHOWN} of {len(result.hits)} matching lines are shown.</p>" if len(result.hits) > DIRECT_SHOWN else ""
+    more = f"<p>Only the first {DIRECT_SHOWN} of {len(result.hits)} matching lines are shown. {NARROW}</p>" if len(result.hits) > DIRECT_SHOWN else ""
     listing = f"<ul class='results'>{rows}</ul>{more}" if rows else "<p role='status'>No matching line in the files read.</p>"
     notice = f"<p role='alert'>{_e(result.notice)}</p>" if result.notice else ""
     note = (
@@ -629,7 +662,7 @@ def _indexed_results(link: Any, query: str, shown: set[str]) -> str:
     results = [hit for hit in found if hit.get("source_id") not in shown and ("text" not in hit or test(str(hit["text"])))]
     coverage = {str(entry.get("source_type")): entry for entry in reply.get("coverage") or [] if isinstance(entry, dict)}
     matched = sum(entry.get("matched") or 0 for entry in coverage.values())
-    more = f"<p>Only the first {len(found)} of {matched} saved-index matches were looked at.</p>" if matched > len(found) else ""
+    more = f"<p>Only the first {len(found)} of {matched} saved-index matches were looked at. {NARROW}</p>" if matched > len(found) else ""
     listing = f"<h3>From the saved index</h3><ul class='results'>{''.join(_hit(hit) for hit in results)}</ul>" if results else ""
     return listing + more + _sources_searched(coverage, {})
 
@@ -845,6 +878,11 @@ def comparison(key: str, kept: Mapping[str, Any], text: str) -> str:
         + _side(f"Document {kept['file']}", agreed_text, agreed_currency, file_quotes, links("file", len(file_quotes)))
         + AUTHORITY
         + _searched(report)
-        + (f"<p><small>{_e(left)} further quotes or passages were not shown or read.</small></p>" if left else "")
+        + (
+            f"<p><small>At least {_e(left)} further quotes or passages were not shown or read: a comparison reads and shows only a few from each "
+            "side. Name the payment or date in the question to compare others.</small></p>"
+            if left
+            else ""
+        )
         + "<p><small>Only your Finance records and this document were read. This comparison is not saved.</small></p>"
     )

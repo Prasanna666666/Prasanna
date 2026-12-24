@@ -133,7 +133,10 @@ def _tasks(result: dict[str, Any], goal: str) -> str:
 
 
 def _steps_form(goal: str, steps: list[str]) -> str:
-    note = "\n".join(f"- {step}" for step in steps)[:NOTE_LIMIT]
+    lines = "\n".join(f"- {step}" for step in steps)
+    note = lines[:NOTE_LIMIT]
+    cut = f"<p role='status'>The note text is limited to {NOTE_LIMIT} characters, so the steps above are cut in it. Edit it before reviewing.</p>"
+    cut = cut if len(lines) > NOTE_LIMIT else ""
 
     def field(name: str, label: str, value: str = "", kind: str = "text", extra: str = "required") -> str:
         return f"<p><label>{_e(label)}<br><input name='{name}' type='{kind}' value='{_e(value)}' {extra}></label></p>"
@@ -147,7 +150,7 @@ def _steps_form(goal: str, steps: list[str]) -> str:
         + field("end", "End (HH:MM)")
         + field("zone", "Time zone", DEFAULT_ZONE)
         + field("note_title", "Note title", goal[:TITLE_LIMIT], extra=f"maxlength='{TITLE_LIMIT}' required")
-        + f"<p><label>Note text<br><textarea name='note_text' rows='6' cols='60' maxlength='{NOTE_LIMIT}' required>{_e(note)}</textarea></label></p>"
+        + f"<p><label>Note text<br><textarea name='note_text' rows='6' cols='60' maxlength='{NOTE_LIMIT}' required>{_e(note)}</textarea></label></p>{cut}"
         + "<p><button class='btn' type='submit'>Review these steps</button></p></form>"
     )
 
@@ -157,7 +160,8 @@ def _preview_page(link: Any, form: dict[str, str]) -> bytes:
     outcome = " ".join(form.get("outcome", "").split())
     if outcome:
         goal = f"{goal}: {outcome}"
-    goal = goal[:GOAL_LIMIT]
+    if len(goal) > GOAL_LIMIT:
+        return _document(_goal_form(), f"The goal and outcome are {len(goal)} characters; the limit is {GOAL_LIMIT}. Nothing was read: shorten them.")
     result = link.post(PREVIEW, {"goal": goal, "source_scope": _connected(link)}) if goal else None
     if result is None:
         return _document(_goal_form(goal), "The Core did not plan that. Nothing was read or changed.")
@@ -198,8 +202,10 @@ def _step_content(step: dict[str, Any]) -> str:
 
 def _review_page(link: Any, form: dict[str, str]) -> bytes:
     zone = _zone_name(form.get("zone"))
-    title, note_title = (" ".join(form.get(k, "").split())[:TITLE_LIMIT] for k in ("title", "note_title"))
-    note_text = form.get("note_text", "").replace("\r\n", "\n").strip()[:NOTE_LIMIT]
+    title, note_title = (" ".join(form.get(k, "").split()) for k in ("title", "note_title"))
+    note_text = form.get("note_text", "").replace("\r\n", "\n").strip()
+    if max(len(title), len(note_title)) > TITLE_LIMIT or len(note_text) > NOTE_LIMIT:
+        return _document(_goal_form(), f"Titles are limited to {TITLE_LIMIT} characters and the note to {NOTE_LIMIT}. Nothing was saved.")
     refused = "Those steps are not complete or the time is not one exact time. Nothing was saved."
     if zone is None or not (title and note_title and note_text):
         return _document(_goal_form(), refused)

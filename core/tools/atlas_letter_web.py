@@ -26,6 +26,7 @@ POST_PATHS = frozenset({"/letters/read", "/letters/confirm", "/letters/renewal",
 RECORDS_PATH = "/v1/records/admin"  # the owner's admin records, first page (newest first)
 MAX_FORM_BYTES = 400_000  # a letter of MAX_LETTER_CHARS, percent-encoded
 ISSUER_LIMIT, REFERENCE_LIMIT, EVIDENCE_LIMIT = 120, 60, 1500
+EVIDENCE_NOTE_ROOM = 100  # room kept for the line saying how many quoted lines did not fit
 NONCE = re.compile(r"[0-9a-f]{32}\Z")
 RECORD_ID = re.compile(r"letter-[0-9a-f]{24}\Z")
 DRAFT_FIELDS = ["issuer", "reference", "due_on"]
@@ -92,7 +93,12 @@ def _saved_list(link: Any) -> str:
             f"Reference: {_e(fields.get('reference') or 'not set')}. Deadline: {_e(fields.get('due_on') or 'not set')}.{renewal}</li>"
         )
     listed = f"<ul>{''.join(items)}</ul>" if items else "<p>No letter has been saved.</p>"
-    partial = "" if complete else "<p role='status'><strong>Partial list:</strong> not every record was read.</p>"
+    partial = (
+        ""
+        if complete
+        else f"<p role='status'><strong>Partial list:</strong> not every record was read. Only the {MAX_PAGES} newest record pages were read; "
+        "older saved letters stay saved but are not listed here.</p>"
+    )
     return f"<section class='card'><h2>Saved letters</h2>{partial}{listed}</section>"
 
 
@@ -148,11 +154,19 @@ def _explanation(reading: Reading) -> str:
 
 def _evidence(reading: Reading) -> str:
     """The evidence draft stored with the record: only quoted values and the lines they came from."""
-    lines = [f'Reference {r["reference"]}: "{r["line"]}"' for r in reading.references[:1]]
+    lines = [f'Reference {r["reference"]}: "{r["line"]}"' for r in reading.references]
     lines += [f'Amount {_money(a)}: "{a["line"]}"' for a in reading.amounts]
     if reading.deadline:
         lines.append(f'Deadline {reading.deadline["date"]}: "{reading.deadline["line"]}"')
-    return "\n".join(lines)[:EVIDENCE_LIMIT]
+    if len("\n".join(lines)) <= EVIDENCE_LIMIT:
+        return "\n".join(lines)
+    kept: list[str] = []
+    for line in lines:  # PRD-Q09: whole quoted lines only, and the ones that do not fit are counted
+        if len("\n".join([*kept, line])) > EVIDENCE_LIMIT - EVIDENCE_NOTE_ROOM:
+            break
+        kept.append(line)
+    left = len(lines) - len(kept)
+    return "\n".join([*kept, f"{left} more quoted lines did not fit in this record; keep the original letter."])
 
 
 def _proposal(reading: Reading, issuer: str, letter: str, nonce: str) -> str:
@@ -224,9 +238,11 @@ def _problem(connected: bool, notice: str) -> bytes:
 
 
 def _read(form: dict[str, str], connected: bool) -> bytes:
-    issuer, letter = form.get("issuer", "").strip()[:ISSUER_LIMIT], form.get("letter", "")
+    issuer, letter = form.get("issuer", "").strip(), form.get("letter", "")
     if not issuer:
         return _problem(connected, "Say who sent the letter.")
+    if len(issuer) > ISSUER_LIMIT:
+        return _problem(connected, f"The sender's name is longer than {ISSUER_LIMIT} characters. Shorten it and read the letter again.")
     try:
         reading = read_letter(letter)
     except CoreError:
@@ -236,7 +252,9 @@ def _read(form: dict[str, str], connected: bool) -> bytes:
 
 
 def _confirm(form: dict[str, str], link: Any, today: date) -> bytes:
-    issuer, nonce = form.get("issuer", "").strip()[:ISSUER_LIMIT], form.get("nonce", "")
+    issuer, nonce = form.get("issuer", "").strip(), form.get("nonce", "")
+    if len(issuer) > ISSUER_LIMIT or len(form.get("reference", "").strip()) > REFERENCE_LIMIT:
+        return _problem(True, f"Nothing was saved: the sender is limited to {ISSUER_LIMIT} characters and the reference to {REFERENCE_LIMIT}.")
     try:
         reading = read_letter(form.get("letter", ""))
     except CoreError:
@@ -245,7 +263,7 @@ def _confirm(form: dict[str, str], link: Any, today: date) -> bytes:
         return _problem(True, "Nothing was saved. Read the letter again.")
     fields = admin_proposal(reading, issuer)["fields"]
     # The owner's own entries replace the proposed reference and deadline; an emptied field is left out.
-    for name, value in (("reference", form.get("reference", "").strip()[:REFERENCE_LIMIT]), ("due_on", form.get("due_on", "").strip())):
+    for name, value in (("reference", form.get("reference", "").strip()), ("due_on", form.get("due_on", "").strip())):
         if value:
             fields[name] = value
         else:

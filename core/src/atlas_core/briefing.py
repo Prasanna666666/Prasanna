@@ -88,7 +88,8 @@ def _moment(text: object) -> datetime | None:
 
 
 def _line(text: object) -> str:
-    return " ".join(str(text).split())[:200]
+    line = " ".join(str(text).split())
+    return line if len(line) <= 200 else line[:199] + "…"  # noqa: PLR2004 - PRD-Q09: a cut line is marked as cut
 
 
 def _item(key: str, kind: str, record_id: str, **fields: Any) -> dict[str, Any]:

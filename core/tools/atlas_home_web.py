@@ -429,6 +429,7 @@ CAPABILITIES_PATH = "/v1/capabilities"
 POST_PATHS = frozenset({"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"})
 REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval routes, used for a deletion only
 VIEWS = ("active", "archived", "all")
+HISTORY_QUERY_LIMIT = 200  # the search box's own limit
 MARKS = {"pin": "Pinned.", "unpin": "Unpinned.", "archive": "Archived.", "unarchive": "Restored from the archive."}
 RETENTION = {"kept_until_deleted": "Past questions are kept until you delete them."}
 ANSWER_WORDS = {"ready": "answer saved", "withheld": "answer withheld: a source is no longer allowed", "none": "no answer", "pending": "still running"}
@@ -560,6 +561,9 @@ def _conversation(item: dict[str, Any], view: str, query: str) -> str:
 
 def history_page(link: Any, query: str = "", view: str = "active", notice: str = "") -> bytes:
     """UC-031: the Core's own history of past questions; nothing is kept or made up by the website."""
+    if len(query) > HISTORY_QUERY_LIMIT:
+        notice = f"The search is {len(query)} characters and the limit is {HISTORY_QUERY_LIMIT}. It was not used: shorten it and search again."
+        query = ""
     if link is None:
         return _not_connected("Past questions")
     view = view if view in VIEWS else "active"
@@ -571,13 +575,19 @@ def history_page(link: Any, query: str = "", view: str = "active", notice: str =
         f"<label>Words in the question <input name='query' maxlength='200' value='{_e(query)}'></label> "
         f"<label>Show <select name='view'>{options}</select></label> <button type='submit'>Search</button></form>"
     )
-    reply = _listing(link, query[:200], view)
+    reply = _listing(link, query, view)
     if reply is None:
         return _page("Past questions", _status(notice) + search_form + "<p role='alert'>The Core did not return the history.</p>")
     retention = RETENTION.get(str(reply.get("retention")), "The Core did not say how long questions are kept.")
     rows = "".join(_conversation(item, view, query) for item in reply.get("items") or [] if isinstance(item, dict))
     listing = f"<ul>{rows}</ul>" if rows else "<p role='status'>No past questions here.</p>"
-    more = "<p>There are more; search to narrow the list.</p>" if reply.get("more") else ""
+    omitted = reply.get("omitted")
+    count = f"{_e(omitted)} more are" if omitted else "There are more, which are"
+    more = (
+        f"<p>{count} not listed: the list shows {len(reply.get('items') or [])} at a time, pinned and newest first. Search for a word to narrow it.</p>"
+        if reply.get("more")
+        else ""
+    )
     other = "<p><a href='/actions'>Approvals, action receipts and their history</a></p>"
     return _page("Past questions", f"{_status(notice)}{other}<p>{_e(retention)}</p>{search_form}{listing}{more}")
 
