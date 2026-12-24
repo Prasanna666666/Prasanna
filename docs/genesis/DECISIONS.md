@@ -1259,3 +1259,7 @@ Uses the Core's existing provider-mail path with its own read-only sign-in; no n
 ## 24 Dec 2026 — Model-made step plans and conversation memory
 
 Per the reviewer's direction the owner confirmed: the local model may propose a plan of closed step types; reversible steps run without a prompt (PRD 4.4), sends wait for exact approval. Saved preference facts always apply; other facts need their topic in the question. New 1.1 fields are ids, a flag, versions and closed step values only.
+
+## 24 Dec 2026 — Per-reply Details block
+
+Per the reviewer's direction (PR #8 comment 8034270837): numbers only, unavailable when not reported. llama_cpp is added to the contract's runtime list because a GGUF answer would otherwise fail validation. No model switch or header yet.
