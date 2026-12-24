@@ -20,6 +20,7 @@ from atlas_mail_gmail_web import home_controls as mail_controls
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
+from atlas_core.connectors import catalogue
 from atlas_core.documents import source_id_for
 from atlas_core.errors import CoreError
 from atlas_core.purchase_compare import Option, compare, windows
@@ -442,6 +443,9 @@ DECISION_WORDS = {
     "approved_not_used": "Approved, not used",
     "awaiting_review": "Waiting for you",
 }
+# CON-02 / UC-L19: the actions that depend on a connected service, and what a waiting one says when its draft is no longer offered.
+CONNECTOR_ACTIONS = frozenset(f"{entry.id}.{write['name']}" for entry in catalogue().values() for write in entry.writes)
+NOT_APPROVABLE = "Cannot be approved here: its connection was disconnected or changed, or it has no saved draft. Nothing was run"
 
 
 def _draft_value(value: Any) -> str:
@@ -489,8 +493,18 @@ def decisions_panel(link: Any, query: str = "") -> str:
     )
     if found is None:
         return form + "<p role='alert'>The Core did not return the decision history.</p>"
+    fetch = getattr(link, "fetch", None)
+    queue = fetch(PENDING_PATH) if fetch is not None else None
+    # Only a complete queue can show that a draft is gone.
+    offered = None if queue is None or queue.get("truncated") else {entry.get("approval_id") for entry in queue.get("items") or []}
+
+    def state_words(row: dict[str, Any]) -> str:
+        state = str(row.get("state"))
+        gone = offered is not None and state == "awaiting_review" and row.get("action") in CONNECTOR_ACTIONS and row.get("approval_id") not in offered
+        return NOT_APPROVABLE if gone else DECISION_WORDS.get(state, state)
+
     rows = "".join(
-        f"<li>{_e(row.get('action'))}: <strong>{_e(DECISION_WORDS.get(str(row.get('state')), row.get('state')))}</strong> "
+        f"<li>{_e(row.get('action'))}: <strong>{_e(state_words(row))}</strong> "
         f"<small>asked {_e(row.get('requested_at'))}, approval {_e(row.get('approval_id'))}</small></li>"
         for row in found.get("items") or []
     )
