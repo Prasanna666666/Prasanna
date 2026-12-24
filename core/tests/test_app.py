@@ -62,13 +62,14 @@ class World:
         self.docs = docs
         self.sock = Path(tempfile.mkdtemp(prefix="atl")) / "run" / "core.sock"
         self.cores: list[Core] = []
+        self.extra: dict = {}  # further CoreConfig fields a test needs
 
     def build(self) -> Core:
         core = Core(
             CoreConfig(
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,
                 os_permissions=self.os, clients=None if self.durable else self.clients, manifest=self.manifest, model_record_key=b"k" * 32, runtime=self.runtime, documents=("documents", self.docs),
-                mailbox=None if self.mailbox is None else ("mail", self.mailbox), bootstrap_code=self.bootstrap_code, open_bootstrap=self.bootstrap_code is None, clock=self.clock,
+                mailbox=None if self.mailbox is None else ("mail", self.mailbox), bootstrap_code=self.bootstrap_code, open_bootstrap=self.bootstrap_code is None, clock=self.clock, **self.extra,
             )
         )  # fmt: skip
         self.cores.append(core)

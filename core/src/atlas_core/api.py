@@ -2079,7 +2079,25 @@ class CoreApi:
             validate("ConversationSearch", body, "1.1")
             return self._reply(200, self._service.conversations(body["query"], body["view"]), "ConversationList", "1.1")
         validate("ConversationChange", body, "1.1")
+        if body["change"] == "delete":
+            return self._delete_conversation(client, body["task_id"], body.get("approval_id"))
+        if "approval_id" in body:  # pin and archive never prompt, so they take no approval
+            raise CoreError("invalid_request")
         return self._reply(200, self._service.change_conversation(body["task_id"], body["change"]), "ConversationChanged", "1.1")
+
+    def _delete_conversation(self, client: str, task_id: str, approval: str | None) -> Response:
+        """PRD 4.4 category 3: a deleted conversation cannot be restored. Without an approval_id the answer is needs_approval and nothing is deleted;
+        with the owner's approval of exactly this task id it is deleted once, through the Action Gateway."""
+        self._service.require_deletable(task_id)
+        if self._ops is None:
+            raise CoreError("not_found")  # no Action Gateway: nothing can be approved, so nothing is deleted
+        key = f"convdel-{approval}" if approval is not None else f"convdel-{secrets.token_hex(16)}"
+        outcome = self._ops.act("conversation.erase", {"task_id": task_id}, key, approval, owner_active=lambda: self._active_local_owner(client))
+        if outcome["status"] == "done":
+            return self._owner_reply(client, outcome["result"], "ConversationChanged")
+        if outcome["status"] == "needs_approval":
+            return self._owner_reply(client, outcome, "ActionOutcome")
+        raise CoreError("conflict" if self._active_local_owner(client) else "forbidden")
 
     def _attention(self, request: Request, client: str) -> Response:
         if self._ops is None:

@@ -9,13 +9,31 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from .actions import ActionGateway, ActionSpec
+from .actions import ActionGateway, ActionNotPerformed, ActionSpec
+from .errors import CoreError
 from .legacy_projects import register_legacy_project_action
 from .records import LOCAL_EDIT_DOMAINS, Record
 from .recordstore import RecordStore, StoreError
 
 Sender = Callable[[dict[str, Any]], dict[str, Any]]
 PURGE_EFFECTS = frozenset({"local_irreversible"})
+CONVERSATION_ERASE = "conversation.erase"
+
+
+def register_conversation_erase(gateway: ActionGateway, erase: Callable[[str, Callable[[], bool]], dict[str, Any]]) -> None:
+    """Deleting one past question and its answer has no undo, so it is category 3: the approval is single-use and bound to the exact task id.
+    The payload holds the id only, so the approval journal and the action audit never carry the question's text."""
+
+    def run(payload: dict[str, Any]) -> dict[str, Any]:
+        task_id = payload.get("task_id")
+        if set(payload) != {"task_id"} or not isinstance(task_id, str):
+            raise ActionNotPerformed("invalid")
+        try:
+            return erase(task_id, gateway.current_dispatch_authorized)
+        except CoreError as refused:
+            raise ActionNotPerformed(refused.code) from None  # refused before the transaction was kept: nothing was deleted
+
+    gateway.register(ActionSpec(CONVERSATION_ERASE, PURGE_EFFECTS, run))
 
 
 def _erase_record(purge: Callable[[str], None]) -> Callable[[dict[str, Any]], dict[str, Any]]:

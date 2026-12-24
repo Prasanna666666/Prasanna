@@ -278,7 +278,8 @@ def actions_page(connected: bool, receipts: dict[str, Any] | None, notice: str =
 CHANGES_PAGE_PATH, SEEN_PATH = "/v1/changes/page", "/v1/changes/seen"
 CONVERSATIONS_SEARCH, CONVERSATIONS_CHANGE = "/v1/conversations/search", "/v1/conversations/change"
 CAPABILITIES_PATH = "/v1/capabilities"
-POST_PATHS = frozenset({"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/confirm"})
+POST_PATHS = frozenset({"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"})
+REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval routes, used for a deletion only
 VIEWS = ("active", "archived", "all")
 MARKS = {"pin": "Pinned.", "unpin": "Unpinned.", "archive": "Archived.", "unarchive": "Restored from the archive."}
 RETENTION = {"kept_until_deleted": "Past questions are kept until you delete them."}
@@ -432,18 +433,44 @@ def history_page(link: Any, query: str = "", view: str = "active", notice: str =
     return _page("Past questions", f"{_status(notice)}<p>{_e(retention)}</p>{search_form}{listing}{more}")
 
 
-def _confirm_delete(link: Any, task_id: str, query: str, view: str) -> bytes:
-    """A deletion cannot be undone, so the page first shows exactly which question would go; only the second button deletes it."""
+def _find(link: Any, task_id: str, query: str, view: str) -> dict[str, Any] | None:
     reply = _listing(link, query[:200], view if view in VIEWS else "all")  # the list the owner chose it from
-    item = next((i for i in (reply or {}).get("items") or [] if i.get("task_id") == task_id), None)
+    return next((i for i in (reply or {}).get("items") or [] if i.get("task_id") == task_id), None)
+
+
+def _ask_delete(link: Any, task_id: str, query: str, view: str) -> bytes:
+    """Step one: the Core holds the deletion for approval. Nothing is deleted and the page shows the exact question that would be."""
+    item = _find(link, task_id, query, view)
     if item is None:
         return history_page(link, notice="That question was not found. Nothing was deleted.")
+    held = link.post(CONVERSATIONS_CHANGE, {"task_id": task_id, "change": "delete"}) or {}
+    if held.get("status") != "needs_approval" or not held.get("approval_id"):
+        return history_page(link, notice="Not deleted: the Core refused. A question still running must be stopped first.")
+    record = link.task(task_id, "") or {}
+    question = record.get("objective") or item.get("question")
+    hidden = _hidden(task_id=task_id, approval_id=held["approval_id"], query=query, view=view)
     body = (
-        f"<p>Delete this question and its answer for good? It cannot be undone.</p><blockquote>{_e(item.get('question'))}</blockquote>"
-        f"<form method='post' action='/history/delete/confirm'>{_hidden(task_id=task_id)}<button type='submit'>Delete it</button></form>"
-        "<p><a href='/history'>Keep it</a></p>"
+        "<p>Delete this question and its answer for good? It cannot be undone.</p>"
+        f"<blockquote style='white-space: pre-wrap'>{_e(question)}</blockquote>"
+        f"<form method='post' action='/history/delete/approve'>{hidden}<button type='submit'>Approve and delete</button></form>"
+        f"<form method='post' action='/history/delete/keep'>{hidden}<button type='submit'>Keep it</button></form>"
     )
     return _page("Delete a past question", body)
+
+
+def _decide_delete(link: Any, form: dict[str, str], *, approve: bool) -> bytes:
+    """Step two, the owner's button. Only a pending conversation deletion for exactly this id is decided here, never another action's approval."""
+    task_id, approval = form.get("task_id", ""), form.get("approval_id", "")
+    review = link.post(REVIEW, {"approval_id": approval}) or {}
+    if review.get("action") != "conversation.erase" or (review.get("outcome") or {}).get("exact_payload") != {"task_id": task_id}:
+        return history_page(link, notice="Nothing was deleted: that approval is not waiting for this question.")
+    if not approve:
+        link.post(APPROVE, {"approval_id": approval, "decision": "decline"})
+        return history_page(link, notice="Kept. Nothing was deleted.")
+    if not (link.post(APPROVE, {"approval_id": approval}) or {}).get("granted"):
+        return history_page(link, notice="Nothing was deleted: the approval was not granted.")
+    result = link.post(CONVERSATIONS_CHANGE, {"task_id": task_id, "change": "delete", "approval_id": approval}) or {}
+    return history_page(link, notice="Deleted." if result.get("deleted") is True else "The deletion was not confirmed. Check the list.")
 
 
 def handle(path: str, form: dict[str, str], link: Any, folder: Path | None) -> bytes:
@@ -462,17 +489,12 @@ def _history_post(path: str, form: dict[str, str], link: Any) -> bytes:
     if not _TASK.fullmatch(task_id):
         return history_page(link, notice="That question was not found. Nothing was changed.")
     if path == "/history/delete":
-        return _confirm_delete(link, task_id, form.get("query", ""), view)
-    change = "delete" if path == "/history/delete/confirm" else form.get("change", "")
-    allowed = change in MARKS or path == "/history/delete/confirm"
-    reply = link.post(CONVERSATIONS_CHANGE, {"task_id": task_id, "change": change}) if allowed else None
-    if reply is not None:
-        notice = MARKS.get(change, "Deleted.")
-    elif path == "/history/delete/confirm":
-        notice = "Not deleted: the Core refused. A question still running must be stopped first."
-    else:
-        notice = "The Core did not make that change."
-    return history_page(link, view=view, notice=notice)
+        return _ask_delete(link, task_id, form.get("query", ""), view)
+    if path in ("/history/delete/approve", "/history/delete/keep"):
+        return _decide_delete(link, form, approve=path.endswith("approve"))
+    change = form.get("change", "")
+    reply = link.post(CONVERSATIONS_CHANGE, {"task_id": task_id, "change": change}) if change in MARKS else None
+    return history_page(link, view=view, notice=MARKS[change] if reply is not None else "The Core did not make that change.")
 
 
 STATE_WORDS = {

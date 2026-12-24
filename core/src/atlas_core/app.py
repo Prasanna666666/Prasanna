@@ -91,7 +91,7 @@ from .policy import PermissionRevoked, PolicyEngine
 from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
 from .provider_mail_session import ProviderMailSession
-from .record_actions import register_record_actions
+from .record_actions import register_conversation_erase, register_record_actions
 from .records import LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
 from .recordstore import RecordStore, StoredRecords, StoreError
@@ -1186,6 +1186,7 @@ class Core:
         gateway.register(
             ActionSpec(MEMORY_ERASE, frozenset({"local_irreversible"}), self._memory_erase_action)
         )  # PRD 4.4 category 3: no delete without an approval
+        register_conversation_erase(gateway, lambda task_id, authorized: self.service.change_conversation(task_id, "delete", authorized=authorized))
         if c.apple_driver is not None:
             register_apple_actions(gateway, c.apple_driver)  # create and edit reminders and notes: reversible, no approval prompt (PRD 4.4)
         if c.native_calendar is not None:
