@@ -48,3 +48,49 @@ def test_every_failed_check_rejects_the_whole_plan_and_uses_the_question(text, r
     plan = chat_plan.validate(text, PERMITTED, QUESTION)
     assert not plan.proposed and plan.reason == reason
     assert plan.queries == dict.fromkeys(PERMITTED, QUESTION)
+
+
+BOTH = ("mail_search", "document_lookup")
+
+
+def test_a_valid_tool_request_is_accepted_with_its_narrowing_arguments():
+    mail = {"tool": "mail_search", "words": ["Boiler", "invoice"], "sender": "Amy", "since": "2026-03-01", "until": "2026-03-31"}
+    text = json.dumps({"requests": [mail, {"tool": "document_lookup", "words": ["boiler"]}]})
+    first, second = chat_plan.validate_requests(text, BOTH)
+    assert first == chat_plan.ToolRequest("mail_search", ("boiler", "invoice"), "amy", "2026-03-01", "2026-03-31")
+    assert second == chat_plan.ToolRequest("document_lookup", ("boiler",))
+
+
+def _one(**change):
+    return json.dumps({"requests": [{"tool": "mail_search", "words": ["boiler"]} | change]})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Sure! " + _one(),
+        _one(tool="mail_send"),
+        _one(words=[]),
+        _one(words=["a"] * 7),
+        _one(words=["from:amy"]),
+        _one(words=["two words"]),
+        _one(words=["-boiler"]),
+        _one(words=["OR"]),
+        _one(words="boiler"),
+        _one(to="x@example.invalid"),
+        _one(since="2026-13-40"),
+        _one(sender="amy OR zed"),
+        json.dumps({"requests": [{"tool": "document_lookup", "words": ["a"], "sender": "amy"}]}),
+        json.dumps({"requests": [{"tool": "mail_search", "words": ["a"]}] * 2}),
+        json.dumps({"requests": [], "note": "x"}),
+        "{}",
+        "",
+    ],
+)
+def test_a_request_that_fails_any_check_is_rejected_whole(text):
+    assert chat_plan.validate_requests(text, BOTH) == ()
+
+
+def test_a_tool_that_was_not_offered_is_refused_and_not_listed():
+    assert chat_plan.validate_requests(_one(), ("document_lookup",)) == ()
+    assert "mail_search" not in chat_plan.catalogue(("document_lookup",)) and "document_lookup" in chat_plan.catalogue(("document_lookup",))

@@ -691,7 +691,7 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
     return heading + answer + _listing(result) + bounds
 
 
-def _model_answer(link: Any, question: str, words: list[str], hits: list[Any]) -> str:
+def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], of: str = "files") -> str:
     """The matching lines, most of the question's words first, go to the Core's picked-text route. A quote is shown only as an exact part of one
     of those lines, with that line's file and place."""
     if link is None or not hits:
@@ -735,7 +735,7 @@ def _model_answer(link: Any, question: str, words: list[str], hits: list[Any]) -
     left = f" {len(hits) - len(chosen)} further matching line(s) were not sent to it." if len(hits) > len(chosen) else ""
     return (
         f"<h4>Cited by your local model</h4><ul class='citations'>{''.join(items)}</ul>"
-        f"<p><small>Exact quotes only, chosen from {len(chosen)} matching line(s); the model saw nothing else of your files.{left}</small></p>"
+        f"<p><small>Exact quotes only, chosen from {len(chosen)} matching line(s); the model saw nothing else of your {of}.{left}</small></p>"
     )
 
 

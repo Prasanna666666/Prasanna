@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from html import escape
 from typing import Any
 from urllib.parse import quote
 
+import atlas_chat_web as chat_web
 from atlas_mail_connect_web import OWNER
 from atlas_mail_web import _page
 
 from atlas_core import mail_search as ms
+from atlas_core.chat_plan import ToolRequest
 from atlas_core.egress import STOP_WORDS
 from atlas_core.mail import body_runs
 
@@ -149,7 +152,8 @@ def home_controls(connect: object) -> str:
         "<p><label><input form='home-ask' type='checkbox' name='also_gmail' value='1'> Also look in my Gmail</label><br>"
         "<small>When ticked, the main words of your question are sent to Gmail if no file or mail is indexed. "
         "For a mail request, the words it requires (or else the sender name) are sent to Gmail. "
-        "When not ticked, Ask sends nothing to Gmail.<br>"
+        "When not ticked, Ask sends nothing to Gmail. "
+        "When the local model chooses the lookup, it picks the search words, and the page shows what was sent.<br>"
         "A mail request looks like: emails from Amy about the boiler, not deposit, with attachments, newest first. "
         'Every word must be in the message; you can also use "a phrase", -word, since, before or between with full dates, sort by sender or subject.'
         "</small></p>"
@@ -316,3 +320,59 @@ def on_demand(connect: object, words: list[str]) -> str:
     if not current():
         return heading + _alert(FAILED["mail_connection_unavailable"])
     return f"{heading}<p>Sent to Gmail: {_e(sent)}</p>{listing}{_coverage(len(messages), partial, unread)}"
+
+
+@dataclass(frozen=True)
+class _Line:
+    """One exact line of a returned message, in the shape the cited-answer step reads."""
+
+    excerpt: str
+    file: str
+    where: str
+    line: int
+
+
+def _lines(message: dict[str, Any], patterns: list[re.Pattern[str]]) -> list[_Line]:
+    """Lines the model may quote: the message's own text, never quoted or forwarded earlier mail. Lines holding a word, else the first few."""
+    body = message["body"]
+    name = f"Gmail message ID {message['id']} ({message['subject']})"
+    own = [
+        _Line(text.strip(), name, "line", body.count("\n", 0, start) + number)
+        for start, end, quoted in body_runs(body)
+        if not quoted
+        for number, text in enumerate(body[start:end].split("\n"), 1)
+        if text.strip()
+    ]
+    return [row for row in own if any(p.search(row.excerpt) for p in patterns)] or own[:3]
+
+
+def tool_lookup(connect: object, request: ToolRequest, link: object, question: str) -> str:
+    """CHAT-01 / PRD-Q05: run one checked mail_search request. The model's words go to Gmail; the sender and dates filter here by exact rules.
+    The local model then answers only with exact quotes from the returned messages, each cited by its message ID."""
+    heading = "<h3>Gmail, looked up for your question</h3>"
+    words = _fitting(request.words, " OR ")[1]
+    if not words:
+        return heading + _alert("There is no word that can be sent to Gmail. Nothing was searched.")
+    sent = " OR ".join(words)
+    filters = ms.Filters(since=request.since, until=request.until, sender=request.sender)
+    try:
+        messages, ticket, partial, unread, current = _lookup(connect, sent)
+        found = {hit["id"] for word in words for hit in ms.run(messages, f'"{word}"', filters=filters)["hits"]}
+    except ms.MailSearchError as error:
+        return heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}.")
+    except (OSError, ValueError) as error:
+        return heading + _alert(_notice_for(error))
+    patterns = ms.Query((), ()).patterns(words)
+    ordered = sorted((m for m in messages if m["id"] in found), key=lambda m: m["date"], reverse=True)
+    rows = "".join(_cited(message, patterns, ticket) for message in ordered)
+    listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
+    lines = [line for message in ordered for line in _lines(message, patterns)]
+    if not current():  # withdrawn before anything goes to the model
+        return heading + _alert(FAILED["mail_connection_unavailable"])
+    answer = chat_web._model_answer(link, question.strip(), words, lines, of="mail")
+    if not current():  # withdrawn while the model worked: nothing from the mail is shown
+        return heading + _alert(FAILED["mail_connection_unavailable"])
+    narrowed = "".join(
+        f" {label}: {_e(value)}." for label, value in (("Sender contains", request.sender), ("From", request.since), ("Up to", request.until)) if value
+    )
+    return f"{heading}<p>Sent to Gmail: {_e(sent)}{'.' if narrowed else ''}{narrowed}</p>{answer}{listing}{_coverage(len(messages), partial, unread)}"
