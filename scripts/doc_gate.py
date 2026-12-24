@@ -11,12 +11,16 @@ Checks, each a hard failure with --check:
    statement (for example "22 Dec 2026") is a dated record and is not checked; the register's own counts block is checked by
    requirements_status.py.
 
+7. Generated independent acceptance register is current and receipt IDs are valid.
+8. Requirement evidence and code paths, scenario IDs, reverse module coverage and the generated code map are current.
+
 Run `python3 scripts/doc_gate.py` for a report; `--check` exits 1 on any failure.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import re
 import subprocess
@@ -296,6 +300,62 @@ def check_closure() -> list[str]:
     return problems
 
 
+
+def check_traceability() -> list[str]:
+    """Keep the canonical requirement, scenario and reverse code-map links aligned."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import code_map as cm
+    import requirements_status as rs
+
+    text = rs.DOC.read_text(encoding="utf-8").split("## Appendix A")[0]
+    rows = rs.rows(text)
+    problems = rs.problems(rows) + rs.unparsed(text)
+    case_text = (ROOT / "docs/genesis/USE_CASE_REGISTER.md").read_text(encoding="utf-8")
+    cases = re.findall(r"^\|\s*(UC-[A-Z0-9]+)\s*\|", case_text, re.M)
+    required = {r["id"] for r in rows if r["id"].startswith("UC-")}
+    for ident in sorted(required ^ set(cases)):
+        problems.append(f"{ident}: requirement/scenario link missing on one side")
+    for ident in sorted({i for i in cases if cases.count(i) > 1}):
+        problems.append(f"{ident}: duplicate scenario")
+    for row in rows:
+        if row["status"] in ("Built", "Partly built") and not row["code"]:
+            problems.append(f"{row['id']}: implementation row lacks a code link")
+    # Explicitly retired implementations may remain for historical compatibility.
+    # They are not active feature coverage; any new retired-only module needs review.
+    retired = {
+        "core/src/atlas_core/apple_actions.py": "APL-01",
+        "core/src/atlas_core/apple_sources.py": "APL-01",
+    }
+    by_path = cm.requirements_by_path()
+    active = {r["id"] for r in rows if r["status"] != "Dropped"}
+    for module in cm.modules():
+        rel = module.relative_to(ROOT).as_posix()
+        linked = set(by_path.get(rel, []))
+        if not linked:
+            problems.append(f"{rel}: no requirement traces to module")
+        elif not (linked & active) and retired.get(rel) not in linked:
+            problems.append(f"{rel}: linked only to retired requirements; review scope")
+    for row in rows:
+        names = set(re.findall(r"`(test_\w+)`", row["notes"]))
+        if not names:
+            continue
+        paths = set(row["evidence"]) | set(rs.EVIDENCE.findall(row["notes"]))
+        # A quoted test module stem is also a valid reference, not a function.
+        found = {Path(path).stem for path in paths if (ROOT / path).is_file()}
+        for path in paths:
+            source = ROOT / path
+            if source.is_file():
+                found.update(
+                    node.name for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                )
+        for name in sorted(names - found):
+            problems.append(f"{row['id']}: named test reference not found: {name}")
+    if not cm.OUT.exists() or cm.OUT.read_text(encoding="utf-8") != cm.build():
+        problems.append("docs/CODE_MAP.md is stale: run scripts/code_map.py after correcting requirement links")
+    return problems
+
+
 def historical_files() -> list[str]:
     files = [
         p
@@ -320,6 +380,7 @@ def main() -> int:
             expected_counts()
         ),
         "7. closure register stale or sign-offs not matched to a row": check_closure(),
+        "8. requirement/scenario/code/test traceability": check_traceability(),
     }
     print(
         f"exempt historical records (banner, listed for review): {len(historical_files())}"

@@ -110,9 +110,29 @@ SHARED: set[str] = (
 DROPPED_PLATFORM: set[str] = (
     set()
 )  # Mac-only modules were removed (MAC-DROP-01, MAC-DROP-02; 21 Dec 2026)
+# Direct implementation links for entrypoint-driven tests which use a shared fixture
+# or an HTTP route rather than importing the implementation directly.
 EXPLICIT = {
-    "TRV-01": ["core/src/atlas_core/trip_compare.py"]
-}  # reached through the API route, not imported
+    "TRV-01": ["core/src/atlas_core/trip_compare.py"],
+    "PRD-P02": ["core/src/atlas_core/api.py", "core/src/atlas_core/app.py", "core/src/atlas_core/service.py"],
+    "SCR-07": ["core/tools/atlas_core_setup.py"],
+    "PRD-Q11": ["core/src/atlas_core/updater.py"],
+    "UC-L30": ["core/src/atlas_core/updater.py", "core/src/atlas_core/api.py", "core/src/atlas_core/app.py"],
+    "SCR-05": ["core/src/atlas_core/packing.py", "core/src/atlas_core/records.py", "core/src/atlas_core/migration.py"],
+    "SKL-01": ["core/src/atlas_core/skill_calls.py", "core/src/atlas_core/skill_registry.py", "core/src/atlas_core/service.py"],
+    "UC-L21": ["core/src/atlas_core/wall_time.py", "core/src/atlas_core/service.py", "core/tools/atlas_calendar_web.py"],
+}
+for _ident in ("UC-017", "SCR-04", "FIN-01", "FIN-04", "UC-L23", "PRD-Q10", "PRD-O02"):
+    EXPLICIT[_ident] = ["core/src/atlas_core/finance_review.py"]
+for _ident in ("UC-017", "SCR-04", "FIN-04", "UC-L23", "PRD-Q10", "PRD-O02"):
+    EXPLICIT[_ident].append("core/tools/atlas_finance_review_web.py")
+for _ident in ("UC-017", "SCR-04"):
+    EXPLICIT[_ident] += [
+        "core/src/atlas_core/api.py", "core/src/atlas_core/app.py", "core/src/atlas_core/documents.py",
+        "core/src/atlas_core/recordstore.py", "core/tools/atlas_finance_web.py", "core/tools/atlas_core_link.py",
+        "core/tools/atlas_web.py",
+    ]
+EXPLICIT["SCR-04"].append("core/src/atlas_core/finance_calc.py")
 
 
 def code_for(test: str, include_shared: bool = False) -> set[str]:
