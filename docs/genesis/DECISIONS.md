@@ -1176,3 +1176,15 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Without opting in, Home chat finds no document evidence; the website offers one-file Ask (one file up to 12,000 bytes) and Search only. Existing installs stop refreshing their index until Index now is pressed once.
 - Record sources (calendar, finance and others) are not files or mail and are still indexed automatically.
 - Existing tests gained only an explicit opt-in step.
+
+## Owner: reuse the existing external photo index first (24 Dec 2026; PHO-01 to PHO-04, UC-026, PRD-Q05, PRD-P10, UC-L18)
+The reviewer relayed this in PR #8 comment 8026022492; the owner confirmed it in the working session the same day.
+- The owner has a photo index on an external drive from an older Atlas installation. Reuse it first; do not re-index by default.
+- Inspect only an index the owner explicitly selects: version, schema, location and compatibility. If compatible, reuse it without copying originals.
+- If migration is needed, keep the old index and its read key, migrate non-destructively and verify counts and comparable synthetic query results.
+- If incompatible, say why and offer an opt-in resumable rebuild. No automatic full rescan.
+- Keep a small encrypted catalogue apart from the originals; handle new, changed and deleted items when connected; pause while the drive is absent, resume on reconnect and show it as unavailable. Foreground Ask stays responsive; media is not duplicated.
+- Tests use a small synthetic legacy index with simulated disconnect and reconnect. This approves the direction only: no real migration or scan of the owner's drive yet. Nothing of this is built.
+
+## Owner: import the reviewer's sign-offs (24 Dec 2026)
+- The owner approved copying the reviewer's entries whose fingerprints still match into `CLOSURE_SIGNOFFS.json`. Only entries the reviewer published are copied; none is written here.
