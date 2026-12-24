@@ -1,7 +1,25 @@
-"""The signed owner thermostat path uses exact bridge state; no real device involved."""
+"""The signed owner thermostat path uses exact bridge state; no real device involved.
 
-from datetime import timedelta
+HOM-01, UC-019, UC-052: the website's home energy panel is also driven here over a real Core and its signed routes."""
 
+from __future__ import annotations
+
+import http.client
+import http.server
+import re
+import sys
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlencode
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_core_link
+import atlas_home_web
+import atlas_web
 from test_first_use_workflow import _api
 from test_operations_api import OpsWorld
 
@@ -74,3 +92,165 @@ def test_signed_owner_can_set_and_undo_exact_fresh_thermostat_state(tmp_path):
         assert stale_undo["status"] != "done" and bridge.target == 220 and bridge.applied == 3
     finally:
         world.close()
+
+
+# ---- the website panel ---------------------------------------------------------------------------
+REFERENCE = datetime(2026, 12, 17, 18, 30, 0, tzinfo=UTC)  # 19:30 Thursday CET
+START, END = "2026-12-17T06:00:00+00:00", "2026-12-17T07:00:00+00:00"
+
+
+def _interval(start, end, wh, quality="measured"):
+    return {"starts_at": start, "ends_at": end, "energy_wh": wh, "quality": quality}
+
+
+class HouseBridge(Bridge):
+    """The thermostat bridge above with a synthetic meter report added."""
+
+    def __init__(self):
+        super().__init__()
+        self.energy = {
+            "starts_at": START,
+            "ends_at": "2026-12-17T08:00:00+00:00",
+            "intervals": [_interval(START, END, 710)],
+            "devices": [
+                {"id": "heater", "intervals": [_interval(START, END, 220)]},
+                {"id": "fan", "intervals": [_interval(START, END, 61, "estimated")]},
+            ],
+            "comfort": [{"observed_at": START, "temperature_tenths_c": 195, "humidity_tenths_percent": 574, "quality": "measured"}],
+        }
+
+    def read(self, scope, credentials):
+        return self.energy if scope == "energy" else super().read(scope, credentials)
+
+
+@pytest.fixture
+def house(tmp_path):
+    bridge = HouseBridge()
+    world = OpsWorld(tmp_path, secrets=MemorySecrets(), connector_adapters={"home": bridge})
+    world.clock.now = REFERENCE
+    bridge.clock = world.clock
+    core = world.build()
+    core.start()
+    core.connectors.link("home", {"address": "https://example.invalid", "token": "fake"})
+    yield world, core, bridge, atlas_core_link.CoreLink(world.client())
+    world.close()
+
+
+def post(link, path, form):
+    return atlas_home_web.handle(path, form, link, None).decode()
+
+
+def hidden(page, action):
+    form = page.split(f"action='{action}'>", 1)[1].split("</form>", 1)[0]
+    return dict(re.findall(r"<input type='hidden' name='([a-z_]+)' value='([^']*)'>", form))
+
+
+def test_the_panel_keeps_device_readings_out_of_the_whole_home_and_labels_quality(house):
+    _, _, bridge, link = house
+    page = atlas_home_web.house_page(link).decode()
+    for text in (
+        "Source: connected home bridge",
+        "Whole home: 710 Wh measured</strong>, 0 Wh estimated. Quality: incomplete (no reading for 1 h 0 min)",
+        "<td>heater</td><td>220 Wh measured</td>",
+        "<td>fan</td><td>0 Wh measured</td><td>61 Wh estimated</td><td>estimated/incomplete",
+        "not added to the whole-home figure",
+        "19.5 C, humidity 57.4 %",
+        "No completed measured day",
+        "heating, target 19.0 C",
+        "No heating schedule is running.",
+    ):
+        assert text in page, text
+    assert "991 Wh" not in page and "EUR" not in page.split("<h3>Completed days")[1].split("<form")[0]
+    assert bridge.applied == 0
+
+
+def test_a_completed_day_costs_unknown_without_a_tariff_and_an_exact_estimate_with_one(house):
+    _, _, bridge, link = house
+    day, next_day = "2026-12-16T00:00:00+00:00", "2026-12-17T00:00:00+00:00"
+    bridge.energy = {"starts_at": day, "ends_at": next_day, "intervals": [_interval(day, next_day, 2500)]}
+    page = atlas_home_web.house_page(link).decode()
+    assert "2026-12-16: 2500 Wh measured. Cost: unknown (no tariff entered)." in page
+    assert "Cost: 2.5 kWh x EUR 0.30 = EUR 0.75 estimate." in atlas_home_web.house_page(link, "0.30").decode()
+    refused = atlas_home_web.house_page(link, "0,30<b>").decode()
+    assert "tariff was not understood" in refused and "Cost: unknown" in refused and "<b>" not in refused
+
+
+def test_preview_changes_nothing_then_set_gives_a_receipt_and_undo_restores(house):
+    _, _, bridge, link = house
+    preview = post(link, "/house/preview", {"device": "living", "target": "21.5"})
+    assert "target 19.0 C to <strong>21.5 C</strong>. Nothing has changed yet." in preview and bridge.applied == 0
+    form = hidden(preview, "/house/set")
+    done = post(link, "/house/set", form)
+    action_id = hidden(done, "/house/undo")["action_id"]
+    assert f"Receipt {action_id}" in done and bridge.target == 215 and bridge.applied == 1
+    post(link, "/house/set", form)  # the same confirmed form again changes nothing more
+    assert bridge.applied == 1
+    assert any(item["action_id"] == action_id for item in link.receipts_page()["receipts"])
+    assert "Undone." in post(link, "/house/undo", {"action_id": action_id})
+    assert bridge.target == 190 and bridge.applied == 2
+
+
+def test_a_preview_of_an_older_device_state_is_refused(house):
+    _, _, bridge, link = house
+    form = hidden(post(link, "/house/preview", {"device": "living", "target": "21.5"}), "/house/set")
+    bridge.target, bridge.version = 200, bridge.version + 1
+    assert "Not changed" in post(link, "/house/set", form)
+    assert bridge.target == 200 and bridge.applied == 0
+
+
+def test_the_link_sends_only_the_four_previewed_thermostat_fields(house):
+    _, _, bridge, link = house
+    payload = {"id": "living", "version": "1", "expected_tenths_c": 190, "target_tenths_c": 215}
+    assert link.heating_set(payload | {"scheduled_owner": "client-mac-0001"}, "web-heat-" + "a" * 24) is None
+    assert link.heating_set(payload, "other-key") is None
+    assert bridge.applied == 0
+
+
+def test_a_scheduled_target_applies_at_19_31_and_stop_ends_the_program(house):
+    world, core, bridge, link = house
+    shown = atlas_home_web.house_page(link).decode()
+    form = hidden(shown, "/house/arm") | {"weekday": "4", "time": "19:31", "zone": "Europe/Amsterdam", "target": "21.5"}
+    armed = post(link, "/house/arm", form)
+    assert "Schedule started." in armed and "Heating schedule running." in armed and bridge.applied == 0
+    world.clock.advance(60)
+    core.heating_schedule.tick()
+    assert bridge.applied == 1 and bridge.target == 215
+    running = atlas_home_web.house_page(link).decode()
+    assert "Last scheduled change: confirmed." in running
+    stopped = post(link, "/house/stop", hidden(running, "/house/stop"))
+    assert "Schedule stopped." in stopped and "No heating schedule is running." in stopped
+    core.heating_schedule.tick()
+    assert bridge.applied == 1
+
+
+def test_the_served_routes_need_the_sign_in_cookie(house, tmp_path):
+    _, _, bridge, link = house
+    docs = tmp_path / "site-docs"
+    docs.mkdir()
+    site = atlas_web.Site(docs, save_topics=False)
+    site.core_link, site.core_fetch, site.core_post = link, link.fetch, link.post
+    atlas_web.Handler.site = site
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas_web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+
+        def request(method, path, body=None, cookie=True):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=30)
+            headers = {"Host": "127.0.0.1", "Content-Type": "application/x-www-form-urlencoded"}
+            if cookie:
+                headers["Cookie"] = f"{atlas_web.COOKIE}={site.token}"
+            conn.request(method, path, body, headers)
+            response = conn.getresponse()
+            return response.status, response.read().decode()
+
+        assert request("GET", "/house", cookie=False)[0] == 403
+        status, page = request("GET", "/house?tariff=0.30")
+        assert status == 200 and "Whole home: 710 Wh measured" in page
+        body = urlencode({"device": "living", "target": "21.5"})
+        assert request("POST", "/house/preview", body, cookie=False)[0] == 403
+        status, page = request("POST", "/house/preview", body)
+        assert status == 200 and "Nothing has changed yet." in page and bridge.applied == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+        site.close()

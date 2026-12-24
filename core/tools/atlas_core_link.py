@@ -55,6 +55,9 @@ FETCH_PATHS = frozenset(
         "/v1/records/admin",  # UC-025: the owner's admin records, first page
         "/v1/work/projects",  # WRK-01: the signed, read-only project snapshot of the connected work service
         "/v1/capabilities",  # UC-032: what Atlas can do now
+        "/v1/home/devices",  # UC-019 / HOM-01: thermostat state from the connected home bridge
+        "/v1/home/energy",  # UC-052 / HOM-01: the meter report, read on each visit
+        "/v1/home/heating-schedule",  # UC-019: the armed heating program, if any
     }
 )
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
@@ -65,6 +68,8 @@ NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
         "/v1/travel/compare",
+        "/v1/home/heating-schedule",  # UC-019: arm the program the owner filled in
+        "/v1/home/heating-schedule/stop",  # UC-019: stop it
         "/v1/briefing/schedule",  # UC-014: the owner's cadence, time and areas
         "/v1/briefing/priority-mail",  # UC-029: mark or unmark one message for the briefing
         "/v1/library/search",  # UC-029: find the message to mark; read only, under current grants
@@ -135,6 +140,8 @@ APPLE_ACTIONS = frozenset(
     {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}
 )  # APL-01: the only gateway actions the website may run
 ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
+HEATING_FIELDS = frozenset({"id", "version", "expected_tenths_c", "target_tenths_c"})
+HEATING_KEY = re.compile(r"web-heat-[A-Za-z0-9_-]{16,64}")
 SEED_BYTES = 32
 GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 APPROVAL_ID = re.compile(r"[0-9a-f]{16}")
@@ -241,6 +248,18 @@ class CoreLink:
         if name not in APPLE_ACTIONS:
             return None
         body = {"action": name, "payload": dict(payload), "idempotency_key": secrets.token_urlsafe(24)}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def heating_set(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """UC-019: the one home change the website may run, `home.set_heating_target` (reversible), with exactly the four previewed
+        fields. The Core's gateway rechecks the device version and current target; the scheduler's own fields are never sent from here."""
+        if set(payload) != HEATING_FIELDS or not HEATING_KEY.fullmatch(idempotency_key):
+            return None
+        body = {"action": "home.set_heating_target", "payload": dict(payload), "idempotency_key": idempotency_key}
         try:
             value = self._client.post_json("/v1/actions", body)
         except ClientError:

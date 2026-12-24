@@ -14,6 +14,7 @@ SECTIONS = (
     ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
     ("health", "Health", "/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
     ("finance", "Finance", "/finance", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
+    ("house", "Energy", "/house", "M13 3 5 14h6l-1 7 8-11h-6z"),
     ("occasions", "Dates", "/occasions", "M7 3v3m10-3v3M4 8h16v12H4zM8 12h3m2 0h3M8 16h3"),
     ("calendar", "Calendar", "/calendar", "M4 5h16v15H4zM4 10h16M8 3v4m8-4v4M8 14h3m2 0h3M8 17h3"),
     ("actions", "Actions", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),

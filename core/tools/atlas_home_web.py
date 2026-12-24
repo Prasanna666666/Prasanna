@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
+from decimal import ROUND_HALF_UP, Decimal
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -426,7 +428,9 @@ def actions_page(
 CHANGES_PAGE_PATH, SEEN_PATH = "/v1/changes/page", "/v1/changes/seen"
 CONVERSATIONS_SEARCH, CONVERSATIONS_CHANGE = "/v1/conversations/search", "/v1/conversations/change"
 CAPABILITIES_PATH = "/v1/capabilities"
-POST_PATHS = frozenset({"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"})
+POST_PATHS = frozenset(
+    {"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"}
+) | frozenset({"/house/preview", "/house/set", "/house/undo", "/house/arm", "/house/stop"})
 REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval routes, used for a deletion only
 VIEWS = ("active", "archived", "all")
 HISTORY_QUERY_LIMIT = 200  # the search box's own limit
@@ -636,6 +640,8 @@ def handle(path: str, form: dict[str, str], link: Any, folder: Path | None) -> b
     """One of the POST forms of the "what changed" and past-question pages."""
     if link is None:
         return _not_connected("Atlas")
+    if path.startswith("/house/"):
+        return _house_post(path, form, link)
     if path == "/changes/seen":
         return _mark_seen(link, form, folder)
     return _history_post(path, form, link)
@@ -699,3 +705,234 @@ def capabilities_page(link: Any) -> bytes:
     body = "".join(f"<h2>{_e(KIND_TITLES.get(kind, kind))}</h2><ul>{''.join(groups[kind])}</ul>" for kind in order if kind in groups)
     lead = "<p>This is what the Core reports now. Only entries marked Available, On or Connected work.</p>"
     return _page(title, lead + body)
+
+
+# ---- HOM-01, UC-019, UC-052: energy, thermostat and heating schedule from the connected home bridge ------------------------------------------
+ENERGY_PATH, DEVICES_PATH = "/v1/home/energy", "/v1/home/devices"
+SCHEDULE_PATH, SCHEDULE_STOP_PATH = "/v1/home/heating-schedule", "/v1/home/heating-schedule/stop"
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+HEATING_ZONE = "Europe/Amsterdam"
+DAYS_SHOWN = 7
+_DEGREES = re.compile(r"[0-9]{1,2}(?:\.[0-9])?")
+_TARIFF = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,6})?")
+_CLOCK = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
+_DEVICE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+_PROGRAM = re.compile(r"[0-9a-f]{32}")
+_RECEIPT_ID = re.compile(r"[0-9a-f]{16}")
+_BRIDGE_STATES = {"not_connected": "No home bridge is connected.", "unavailable": "The home bridge could not give a usable answer."}
+_SCHEDULE_STATES = {
+    "not_armed": "No heating schedule is running.",
+    "armed": "Heating schedule running.",
+    "expired": "The heating schedule has expired and changes nothing.",
+    "owner_changed": "The heating schedule is held: the owner who armed it is no longer active.",
+    "link_changed": "The heating schedule is held: the home connection changed since it was armed.",
+}
+
+
+def _tenths(value: int) -> str:
+    return f"{Decimal(value) / 10:.1f}"
+
+
+def _to_tenths(raw: str) -> int | None:
+    return int(Decimal(raw) * 10) if _DEGREES.fullmatch(raw.strip()) else None
+
+
+def _gap(seconds: int) -> str:
+    hours, minutes = divmod(seconds // 60, 60)
+    return f"{hours} h {minutes} min"
+
+
+def _quality(missing: int, estimated: int) -> str:
+    words = [*(["estimated"] if estimated else []), *(["incomplete"] if missing else [])]
+    text = "/".join(words) if words else "measured, complete"
+    return text + (f" (no reading for {_gap(missing)})" if missing else "")
+
+
+def _cost(wh: int, tariff: str) -> str:
+    """Exact decimal arithmetic on the owner's own tariff; never a bill, and never a figure without a tariff."""
+    if not tariff:
+        return "unknown (no tariff entered)"
+    kwh = Decimal(wh) / 1000
+    cost = (kwh * Decimal(tariff)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return f"{kwh.normalize():f} kWh x EUR {tariff} = EUR {cost} estimate"
+
+
+def _energy_section(report: dict[str, Any] | None, tariff: str) -> str:
+    head = "<h2>Energy</h2>"
+    summary = (report or {}).get("summary")
+    if report is None or report.get("status") != "available" or not isinstance(summary, dict):
+        state = str((report or {}).get("status"))
+        return head + f"<p role='status'>{_BRIDGE_STATES.get(state, 'The Core did not return the energy report.')}</p>"
+    body = (
+        head + f"<p>Source: connected home bridge, read now. Window {_e(summary['starts_at'])} to {_e(summary['ends_at'])}.</p>"
+        f"<p><strong>Whole home: {_e(summary['measured_wh'])} Wh measured</strong>, {_e(summary['estimated_wh'])} Wh estimated. "
+        f"Quality: {_e(_quality(summary['missing_seconds'], summary['estimated_wh'] or summary['estimated_seconds']))}.</p>"
+    )
+    rows = "".join(
+        f"<tr><td>{_e(d['id'])}</td><td>{_e(d['measured_wh'])} Wh measured</td><td>{_e(d['estimated_wh'])} Wh estimated</td>"
+        f"<td>{_e(_quality(d['missing_seconds'], d['estimated_wh'] or d['estimated_seconds']))}</td></tr>"
+        for d in summary.get("devices") or []
+    )
+    if rows:
+        body += (
+            "<h3>Device readings</h3><p><small>Shown on their own. They are not added to the whole-home figure.</small></p>"
+            f"<table><thead><tr><th>Device</th><th>Measured</th><th>Estimated</th><th>Quality</th></tr></thead><tbody>{rows}</tbody></table>"
+        )
+    comfort = "".join(
+        f"<li>{_e(_tenths(c['temperature_tenths_c']))} C, humidity {_e(_tenths(c['humidity_tenths_percent']))} % "
+        f"<small>({_e(c['quality'])}, {_e(c['observed_at'])})</small></li>"
+        for c in (summary.get("comfort") or [])[-1:]  # the latest reading only
+    )
+    if comfort:
+        body += f"<h3>Latest indoor reading</h3><ul>{comfort}</ul>"
+    days = "".join(
+        f"<li>{_e(d['day'])}: {_e(d['energy_wh'])} Wh measured. Cost: {_e(_cost(d['energy_wh'], tariff))}.</li>"
+        for d in (summary.get("measured_days") or [])[-DAYS_SHOWN:]
+    )
+    body += f"<h3>Completed days (latest {DAYS_SHOWN} at most)</h3>" + (
+        f"<ul>{days}</ul>" if days else "<p>No completed measured day in this window, so no cost.</p>"
+    )
+    return body + (
+        "<form method='get' action='/house'><label>Your tariff, EUR per kWh (not saved) "
+        f"<input name='tariff' inputmode='decimal' maxlength='10' value='{_e(tariff)}'></label> <button type='submit'>Estimate cost</button></form>"
+    )
+
+
+def _device_section(report: dict[str, Any] | None) -> str:
+    head = "<h2>Thermostat</h2>"
+    state = str((report or {}).get("state"))
+    if state != "available":
+        return head + f"<p role='status'>{_BRIDGE_STATES.get(state, 'The Core did not return the device state.')}</p>"
+    items = []
+    for d in (report or {}).get("devices") or []:
+        item = (
+            f"<li><strong>{_e(d['id'])}</strong>: {_e(d['mode'])}, target {_e(_tenths(d['target_tenths_c']))} C "
+            f"<small>(connected home bridge, observed {_e(d['observed_at'])})</small>"
+        )
+        if d["can_change"]:
+            item += (
+                "<form method='post' action='/house/preview'>"
+                + _hidden(device=d["id"])
+                + "<label>New target, C <input name='target' inputmode='decimal' maxlength='4' required></label> "
+                "<button type='submit'>Preview change</button></form>"
+            )
+        else:
+            item += "<p>This reading is old or not a heating mode, so it cannot be changed.</p>"
+        items.append(item + "</li>")
+    return head + (f"<ul>{''.join(items)}</ul>" if items else "<p>The bridge reports no thermostat.</p>")
+
+
+def _schedule_section(status: dict[str, Any] | None, devices: dict[str, Any] | None) -> str:
+    head = "<h2>Heating schedule</h2>"
+    if status is None:
+        return head + "<p role='alert'>The Core did not return the heating schedule, so it is not shown as stopped.</p>"
+    state = str(status.get("state"))
+    body = head + f"<p role='status'>{_e(_SCHEDULE_STATES.get(state, state))}</p>"
+    if status.get("program_id"):
+        return body + (
+            f"<p>Device {_e(status.get('device'))}. Expires {_e(status.get('expires'))}. Last scheduled change: "
+            f"{_e(str(status.get('last_result')).replace('_', ' '))}.</p>"
+            "<form method='post' action='/house/stop'>" + _hidden(program_id=status["program_id"]) + "<button type='submit'>Stop schedule</button></form>"
+        )
+    days = "".join(f"<option value='{number}'>{name}</option>" for number, name in enumerate(WEEKDAYS, 1))
+    for d in (devices or {}).get("devices") or []:
+        if not d["can_change"]:
+            continue
+        body += (
+            f"<form method='post' action='/house/arm'><fieldset><legend>Schedule {_e(d['id'])} for 7 days</legend>"
+            + _hidden(device=d["id"], version=d["version"])
+            + f"<label>Day <select name='weekday'>{days}</select></label> <label>Time <input name='time' type='time' required></label> "
+            f"<label>Time zone <input name='zone' maxlength='64' value='{HEATING_ZONE}' required></label> "
+            "<label>Target, C (12.0 to 26.0) <input name='target' inputmode='decimal' maxlength='4' required></label> "
+            "<button type='submit'>Start schedule</button></fieldset></form>"
+        )
+    return body
+
+
+def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "") -> bytes:
+    """The compact panel: energy, thermostat state and schedule, each from its own signed Core read."""
+    title = "Home energy"
+    if link is None:
+        return _house_html(title, empty_state("The Core is not connected", "Start Atlas with the Core connection to use this.", "/home", "Back to home"))
+    tariff = tariff.strip()
+    if tariff and not _TARIFF.fullmatch(tariff):
+        notice, tariff = "That tariff was not understood, so no cost is shown. Use a number such as 0.30.", ""
+    devices = link.fetch(DEVICES_PATH)
+    body = _status(notice) + extra + _energy_section(link.fetch(ENERGY_PATH), tariff)
+    return _house_html(title, body + _device_section(devices) + _schedule_section(link.fetch(SCHEDULE_PATH), devices))
+
+
+def _house_html(title: str, body: str) -> bytes:
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{title}</title><style>" + _CSS + "</style></head>"
+        f"<body>{open_shell('house')}<h1>{title}</h1>{body}{close_shell()}</body></html>"
+    )
+    return html.encode("utf-8")
+
+
+def _house_preview(form: dict[str, str], link: Any) -> bytes:
+    """Read the device again and show the exact change. Nothing is sent to the bridge as a change here."""
+    target = _to_tenths(form.get("target", ""))
+    report = link.fetch(DEVICES_PATH) or {}
+    live = next((d for d in report.get("devices") or [] if d["id"] == form.get("device") and d["can_change"]), None)
+    if live is None or target is None or target == live["target_tenths_c"]:
+        return house_page(link, notice="No preview: the device cannot be changed now, or the target is not a different temperature such as 21.5.")
+    fields = _hidden(
+        id=live["id"],
+        version=live["version"],
+        expected_tenths_c=live["target_tenths_c"],
+        target_tenths_c=target,
+        key="web-heat-" + secrets.token_urlsafe(24),
+    )
+    extra = (
+        f"<section><h2>Preview</h2><p>{_e(live['id'])}: target {_tenths(live['target_tenths_c'])} C to <strong>{_tenths(target)} C</strong>. "
+        f"Nothing has changed yet.</p><form method='post' action='/house/set'>{fields}<button type='submit'>Set this target</button></form></section>"
+    )
+    return house_page(link, extra=extra)
+
+
+def _house_set(form: dict[str, str], link: Any) -> bytes:
+    expected, target = form.get("expected_tenths_c", ""), form.get("target_tenths_c", "")
+    if not (expected.isascii() and expected.isdigit() and target.isascii() and target.isdigit() and _DEVICE.fullmatch(form.get("id", ""))):
+        return house_page(link, notice="Nothing was sent: the form was not complete.")
+    payload = {"id": form["id"], "version": form.get("version", ""), "expected_tenths_c": int(expected), "target_tenths_c": int(target)}
+    reply = link.heating_set(payload, form.get("key", ""))
+    if reply is None or reply.get("status") == "outcome_unknown":
+        return house_page(link, notice="The outcome is unknown. Check the device and the receipts on the Actions page before trying again.")
+    action_id = str(reply.get("action_id") or "")
+    if reply.get("status") != "done" or not _RECEIPT_ID.fullmatch(action_id):
+        return house_page(link, notice=f"Not changed: {str(reply.get('code') or reply.get('status')).replace('_', ' ')}.")
+    extra = (
+        f"<section><p role='status'>Target set to {_tenths(int(target))} C. <a href='/actions?receipt={action_id}'>Receipt {action_id}</a></p>"
+        f"<form method='post' action='/house/undo'>{_hidden(action_id=action_id)}<button type='submit'>Undo</button></form></section>"
+    )
+    return house_page(link, extra=extra)
+
+
+def _house_arm(form: dict[str, str], link: Any) -> bytes:
+    clock, target, weekday = _CLOCK.fullmatch(form.get("time", "")), _to_tenths(form.get("target", "")), form.get("weekday", "")
+    reply = None
+    if clock and target is not None and weekday in {str(number) for number in range(1, 8)}:
+        slot = {"weekday": int(weekday), "minute": int(clock[1]) * 60 + int(clock[2]), "target": target}
+        request = {"device": form.get("device", ""), "version": form.get("version", ""), "zone": form.get("zone", ""), "slots": [slot]}
+        reply = link.post(SCHEDULE_PATH, request)
+    if reply is None:
+        return house_page(link, notice="The schedule was not started. Check the time, the target (12.0 to 26.0 C) and that the device reading is fresh.")
+    return house_page(link, notice="Schedule started.")
+
+
+def _house_post(path: str, form: dict[str, str], link: Any) -> bytes:
+    if path == "/house/preview":
+        return _house_preview(form, link)
+    if path == "/house/set":
+        return _house_set(form, link)
+    if path == "/house/undo":
+        reply = link.undo(form.get("action_id", ""))
+        done = reply is not None and reply.get("status") == "done"
+        return house_page(link, notice="Undone." if done else "Not undone. Check the device and the receipts on the Actions page.")
+    if path == "/house/arm":
+        return _house_arm(form, link)
+    program = form.get("program_id", "")
+    reply = link.post(SCHEDULE_STOP_PATH, {"program_id": program}) if _PROGRAM.fullmatch(program) else None
+    return house_page(link, notice="Schedule stopped." if reply is not None else "The schedule was not stopped. Read this page again.")

@@ -693,6 +693,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.changes_page(self.site.core_link, self.site.docs, query.get("cursor", [""])[0][:80]))
         if parts.path == "/history":  # UC-031
             return self._send(200, home_web.history_page(self.site.core_link))
+        if parts.path == "/house":  # HOM-01, UC-019, UC-052
+            return self._send(200, home_web.house_page(self.site.core_link, query.get("tariff", [""])[0][:12]))
         if parts.path == "/capabilities":  # UC-032
             return self._send(200, home_web.capabilities_page(self.site.core_link))
         if parts.path in atlas_briefing_web.GET_PAGES:
