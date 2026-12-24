@@ -541,10 +541,10 @@ class RecordStore:
 
     def medication_entries(self, ids: list[str]) -> list[dict[str, Any]]:
         """The stored entries with exactly these ids; an id that is not stored is simply absent."""
-        marks = ",".join("?" * len(ids))
+        query = "SELECT id, recorded_at, name, note FROM medication_log WHERE id=?"
         with self._lock:
-            rows = self._conn.execute(f"SELECT id, recorded_at, name, note FROM medication_log WHERE id IN ({marks})", ids).fetchall()
-            return [dict(row) for row in rows]
+            rows = [self._conn.execute(query, (entry_id,)).fetchone() for entry_id in dict.fromkeys(ids)]
+            return [dict(row) for row in rows if row is not None]
 
     def change_medication_log(self, payload: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         with self._lock:
