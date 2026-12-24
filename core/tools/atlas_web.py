@@ -36,6 +36,7 @@ import atlas_briefing_web  # noqa: E402
 import atlas_cache_box  # noqa: E402
 import atlas_calendar_web as calendar_web  # noqa: E402
 import atlas_chat_web as chat_web  # noqa: E402
+import atlas_compare_web as compare_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
@@ -131,6 +132,7 @@ class Site:
         self.photos = photos or docs  # the photo folder (may hold sub-folders); the documents folder when none is given
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
+        self.browsing = compare_web.Comparisons()  # BRW-03: the sample product comparison, in memory only
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
         self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
@@ -184,6 +186,7 @@ class Site:
         return sorted(p.name for p in self.docs.iterdir() if p.is_file() and safe_name(p.name))
 
     def close(self) -> None:
+        self.browsing.close()
         if self._pinned is not None:
             os.close(self._pinned[0])
             self._pinned = None
@@ -434,6 +437,9 @@ class Handler(BaseHTTPRequestHandler):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
             core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
             core_html = self._kept_lookup(task_id) + core_html
+        compare = query.get("compare", [""])[0]
+        if compare:  # BRW-03: the sample comparison's progress and result
+            core_html = self.site.browsing.block(compare[:40])
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
@@ -519,6 +525,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 block = chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
+        if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
+            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
         ticked = bool(form.get("also_gmail"))
         if self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked):
             return None
@@ -966,6 +974,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._recommendation_post()
         if parts.path == "/chat/stop":
             return self._chat_stop()
+        if parts.path in (compare_web.STOP_PATH, compare_web.DRAFT_PATH):
+            return self._browsing_post(parts.path)
         if parts.path == "/travel/compare":
             return self._travel_post()
         if parts.path == travel_web.BOOKING_PATH:
@@ -1055,6 +1065,18 @@ class Handler(BaseHTTPRequestHandler):
         if chat_web.stop(self.site.core_link, task_id):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not stop the task."})})
+
+    def _browsing_post(self, path: str) -> None:
+        """BRW-03: stop the sample comparison, or show a review-only draft of one option. Neither sends anything anywhere."""
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        job = str(form.get("job", ""))[:40]
+        if path == compare_web.DRAFT_PATH:
+            return self._home({}, self.site.browsing.draft(job, str(form.get("option", ""))))
+        self.site.browsing.stop(job)
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": job})})
 
     def _voice_listen(self) -> None:
         length = int(self.headers.get("Content-Length", "0") or 0)

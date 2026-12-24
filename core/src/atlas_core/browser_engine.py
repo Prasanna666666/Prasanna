@@ -100,7 +100,10 @@ from .url_policy import allowed  # noqa: E402  (re-exported: the one URL check)
 class PlaywrightBrowser:
     """The engine itself. Run inside the worker process, not in the Core."""
 
-    def __init__(
+    port: int | None = None  # None: https on 443 only (`url_policy.allowed`)
+    paths: tuple[str, ...] | None = None  # None: any path on an allowed host
+
+    def __init__(  # noqa: PLR0913  (each is a separate limit or launch choice the caller sets)
         self,
         hosts: Iterable[str],
         schemes: Iterable[str] = ("https",),
@@ -108,10 +111,13 @@ class PlaywrightBrowser:
         no_sandbox: bool = False,
         pins: dict[str, str] | None = None,
         session_state: dict[str, Any] | None = None,
+        port: int | None = None,
+        paths: Iterable[str] | None = None,
     ) -> None:
         from playwright.sync_api import sync_playwright
 
         self.hosts, self.schemes = frozenset(hosts), frozenset(schemes)
+        self.port, self.paths = port, None if paths is None else tuple(paths)
         self.blocked = 0
         self.final: str | None = None
         self._sending = False  # true only while an approved press is running
@@ -151,7 +157,7 @@ class PlaywrightBrowser:
         url, method, body = request.url, request.method, request.post_data_buffer
         try:
             for _hop in range(MAX_REDIRECTS + 1):
-                if not allowed(url, self.hosts, self.schemes):
+                if not self._allowed(url):
                     raise BrowserBlocked("destination_not_allowed")
                 if self._carries_data(url, navigation):
                     # R8-P1-3 / UC-L28: a query string that carries data is an outbound send, not a read. Every hop is checked, including
@@ -174,6 +180,9 @@ class PlaywrightBrowser:
         except Exception:  # noqa: BLE001  (a refusal or a failure: the request is dropped, nothing is returned)
             self.blocked += 1
             route.abort()
+
+    def _allowed(self, url: str) -> bool:
+        return allowed(url, self.hosts, self.schemes, self.port, self.paths)
 
     def _carries_data(self, url: str, navigation: bool) -> bool:
         """A GET or HEAD with a query string may carry data out, so only the owner's own main-frame navigation may carry one:
@@ -254,12 +263,12 @@ class PlaywrightBrowser:
             self._sending = False
             self._expect = None
         final = self.final or self._page.url
-        if not allowed(final, self.hosts, self.schemes):
+        if not self._allowed(final):
             raise BrowserBlocked("redirected_off_allow_list")
         return final, self._page.inner_text("body")[:MAX_TEXT]
 
     def open(self, url: str) -> tuple[str, str]:
-        if not allowed(url, self.hosts, self.schemes):
+        if not self._allowed(url):
             raise BrowserBlocked("destination_not_allowed")
         self.final = None
         self._opening = True
@@ -271,7 +280,7 @@ class PlaywrightBrowser:
         finally:
             self._opening = False
         final = self.final or self._page.url
-        if not allowed(final, self.hosts, self.schemes):
+        if not self._allowed(final):
             raise BrowserBlocked("redirected_off_allow_list")
         return final, self._page.inner_text("body")[:MAX_TEXT]
 
@@ -284,7 +293,7 @@ class PlaywrightBrowser:
 class WorkerBrowser:
     """The `Browser` seam over a worker process. Calls are serialised; one that does not answer in time kills the worker and raises."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  (each is a separate limit or launch choice the caller sets)
         self,
         hosts: Iterable[str],
         schemes: Iterable[str] = ("https",),
@@ -293,6 +302,8 @@ class WorkerBrowser:
         executable: str | None = None,
         pins: dict[str, str] | None = None,
         session_state: dict[str, Any] | None = None,
+        port: int | None = None,
+        paths: Iterable[str] | None = None,
     ) -> None:
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
         # Playwright finds its installed browsers through the caller's home when no path is set. The worker's home is replaced below,
@@ -311,6 +322,8 @@ class WorkerBrowser:
                 "executable": executable,
                 "pins": pins or {},
                 "session_state": session_state,
+                "port": port,
+                "paths": None if paths is None else list(paths),
             }
         )
         try:
