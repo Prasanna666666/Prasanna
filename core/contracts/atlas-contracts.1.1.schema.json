@@ -8836,6 +8836,10 @@
                 "type": "boolean",
                 "description": "True when the provider finished a bounded snapshot rather than reading the whole source. The row counts cover only that snapshot."
               },
+              "indexing_off": {
+                "type": "boolean",
+                "description": "PRD-Q05: true when the owner has not asked for this source to be indexed. Nothing is listed or built for it until then; counts cover only what was indexed before."
+              },
               "newest_indexed": {
                 "oneOf": [
                   {

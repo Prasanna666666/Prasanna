@@ -60,6 +60,7 @@ FETCH_PATHS = frozenset(
         "/v1/home/heating-schedule",  # UC-019: the armed heating program, if any
     }
 )
+FILE_ASK = "/v1/picked-text/ask"  # PRD-Q05: one question over the text of one file the owner chose; no index
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
 RESTRICTED_ASK = "/v1/domain/ask"  # PRD-O02: one Finance or Health question over lines the owner reviewed, under that grant
 MODEL_WAIT_SECONDS = 120.0  # the Core's local model writes during this one call
@@ -94,6 +95,7 @@ POST_PATHS = frozenset(
         "/v1/index/documents-folder",
         "/v1/settings/public-research",
         "/v1/fetch",
+        FILE_ASK,
         DOMAIN_ASK,  # SRC-07: one reviewed document compared with Finance, under the owner's existing Finance grant
         RESTRICTED_ASK,
         "/v1/tasks",
@@ -389,7 +391,9 @@ class CoreLink:
         if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path) and not PORTFOLIO_SAVE.fullmatch(path):
             return None
         client = (
-            self._client.with_timeout(MODEL_WAIT_SECONDS) if path in (DOMAIN_ASK, RESTRICTED_ASK) and hasattr(self._client, "with_timeout") else self._client
+            self._client.with_timeout(MODEL_WAIT_SECONDS)
+            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK) and hasattr(self._client, "with_timeout")
+            else self._client
         )
         try:
             value = client.post_json(path, body)

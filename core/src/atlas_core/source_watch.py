@@ -102,11 +102,13 @@ class SourceWatchers:
         current_binding: Callable[[str], str | None] | None = None,
         prepare_sources: frozenset[str] = frozenset(),
         prepare_review: Callable[[str, str, str, dict[str, str]], None] | None = None,
+        resumed: Callable[[str], None] | None = None,
     ) -> None:
         self._file, self._permitted, self._clock, self._notify, self._tz = data_dir / FILE, permitted, clock, notify, tz
         self._lock = threading.RLock()
         self._dispatching: set[str] = set()
         self._binding = current_binding
+        self._resumed = resumed  # told when the owner saves a local watcher that is not paused: an explicit request to look at that source
         self._prepare_sources, self._prepare_review = prepare_sources, prepare_review
         self._types = sorted(source_types)
         self._state: dict[str, dict[str, Any]] = {
@@ -550,4 +552,6 @@ class SourceWatchers:
             if not owner_active():
                 raise CoreError("forbidden")
             self._commit_entry(source, entry)
-            return self.listing()
+        if self._resumed is not None and not source.startswith(EXTERNAL_PREFIX) and not entry["paused"]:
+            self._resumed(source)
+        return self.listing()

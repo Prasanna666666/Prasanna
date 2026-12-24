@@ -368,6 +368,7 @@ def test_a_whole_core_built_by_the_host_indexes_documents_and_apple_mail_after_c
     try:
         core.start()
         core.designation.apply(OnboardingDecision(enable=frozenset({"documents", "mail"})), "request-host-001")
+        core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
         for _ in range(300):
             if all(core.indexes[t].coverage()["complete"] for t in ("documents", "mail")):
                 break
@@ -401,6 +402,7 @@ def test_host_round_keeps_attachment_review_unavailable_with_only_a_mail_body_gr
     try:
         assert core.api._selected_attachments is None  # the shipped host still cannot expose draft review routes
         core.designation.apply(OnboardingDecision(enable=frozenset({"mail"})), "request-host-mail-only")
+        core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
         for _ in range(10):
             core.tick()
             if core.indexes["mail"].coverage()["complete"]:

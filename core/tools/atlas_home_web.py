@@ -14,7 +14,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from atlas_chat_web import compare_controls, filter_controls
+from atlas_chat_web import compare_controls, file_ask_controls, filter_controls
 from atlas_core_link import draft_digest
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
@@ -153,7 +153,11 @@ def home_page(
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box."""
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     index_button = (
-        "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>" if getattr(site, "core_link", None) is not None else ""
+        "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>"
+        "<p><small>Atlas indexes no file or mail until you press Index now; after that it keeps the allowed sources up to date. "
+        "Without it, ask about one file below, or use Search only.</small></p>"
+        if getattr(site, "core_link", None) is not None
+        else ""
     )  # one indexing action for the whole app: only when the Core is connected
     if internet is None:
         switch = "<p class='lede'>Internet: the Core is not connected.</p>"
@@ -165,7 +169,8 @@ def home_page(
     tools = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
     if getattr(site, "core_link", None) is not None:
         files = getattr(site, "files", None)
-        tools = filter_controls(filters or {}) + compare_controls(files() if files is not None and site.docs is not None else []) + compute_controls()
+        names = files() if files is not None and site.docs is not None else []
+        tools = filter_controls(filters or {}) + file_ask_controls(names) + compare_controls(names) + compute_controls()
     elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
         tools = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
     page = (

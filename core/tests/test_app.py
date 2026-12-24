@@ -75,10 +75,12 @@ class World:
         self.cores.append(core)
         return core
 
-    def enable(self, core: Core, *types: str) -> None:
+    def enable(self, core: Core, *types: str, index: bool = True) -> None:
         for t in types:
             self.os.set(t, "granted")
         core.designation.apply(OnboardingDecision(enable=frozenset(types)), f"request-{time.monotonic_ns()}")
+        for t in types if index else ():
+            core.indexing.choose(t)  # PRD-Q05: the owner's explicit opt-in to indexing this source
 
     def client(self):
         return atlas_client.AtlasClient(str(self.sock), self.key, "client-mac-0001", clock=self.clock)

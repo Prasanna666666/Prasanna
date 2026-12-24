@@ -54,7 +54,7 @@ from .capabilities import CoreState, asks_first, registry
 from .changes import ChangeLog
 from .connected_portfolio import summarize as connected_portfolio_summary
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
-from .consent import ConsentService
+from .consent import ConsentService, IndexingChoice
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
 from .device_backup import PUBLIC_CORE
@@ -373,6 +373,9 @@ class Core:
         self.mail_attachment_authority = self._mail_attachment_authority(c)
         self.indexes = self._build_indexes(c)
         self.designation.allow_configured_sources(self.indexes)
+        # PRD-Q05: the owner's files and mail are not indexed until the owner asks; other record sources are unchanged.
+        files_and_mail = [source[0] for source in (c.documents, c.photos, c.mailbox) if source is not None]
+        self.indexing = IndexingChoice(c.data_dir / "indexing.json", files_and_mail, self.access.grant_id)
         self._refresh_adapter_types()
         self.tasks = TaskStore(c.data_dir / "tasks.db", c.task_key)
         self._host_pressure = "normal"
@@ -395,6 +398,7 @@ class Core:
             current_binding=self._watcher_binding,
             prepare_sources=frozenset({load_rules().document_index_source, load_rules().mail_index_source} & self.indexes.keys()),
             prepare_review=self._prepare_watch_review,
+            resumed=self.indexing.choose,
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.gateway = Gateway(
             models,
@@ -439,7 +443,7 @@ class Core:
     def _build_host_services(self, c: CoreConfig) -> None:
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it
             self.designation.register_purge(source_type, self._purger(source_type, index))
-        self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester, look_now=self.source_watch.look_now)
+        self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester, look_now=self.source_watch.look_now, indexing=self.indexing)
         self.clients = c.clients or ClientRegistry(path=c.data_dir / "clients.json")
         self.operations = self._build_operations(c)
         text_egress = c.web_public_pages
@@ -1436,6 +1440,8 @@ class Core:
                 self._scanned.pop(source_type, None)
                 self.source_watch.stop(source_type, "not_permitted")
                 continue
+            if not self.indexing.chosen(source_type):
+                continue  # PRD-Q05: the owner has not asked for this source to be indexed, so it is neither listed nor read
             if (
                 pressure == "critical"
             ):  # the disk is nearly full: no new items are taken in (the pause is shown in coverage); nothing already stored is touched, and questions are still answered

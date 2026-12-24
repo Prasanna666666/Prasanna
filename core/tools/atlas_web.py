@@ -312,6 +312,12 @@ def _queue(status: dict) -> str:
         if not isinstance(row, dict):
             continue
         newest = row.get("newest_indexed") or "none"
+        if row.get("indexing_off"):
+            rows.append(
+                f"<li>{html.escape(str(row.get('source_type')))}: not indexed automatically (you have not pressed Index now), "
+                f"{html.escape(str(row.get('indexed')))} item(s) kept from before.</li>"
+            )
+            continue
         rows.append(
             f"<li>{html.escape(str(row.get('source_type')))}: {html.escape(str(row.get('state')))}, "
             f"{html.escape(str(row.get('indexed')))} of {html.escape(str(row.get('total')))} indexed, "
@@ -540,6 +546,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/compare/review":
             return self._home({}, chat_web.compare_review(link, self.site.docs, name, question))
         self._home({}, chat_web.compare_run(link, self.site.docs, name, form.get("digest", ""), question, self.site.comparisons))
+
+    def _file_ask_post(self) -> None:
+        """PRD-Q05: one question over one chosen document, with no index."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if not self.site.folder_unchanged():
+            return self._send(409, b"The documents folder is no longer the folder you chose. Nothing was read.", "text/plain")
+        self._home({}, chat_web.file_ask(self.site.core_link, self.site.docs, form.get("file", ""), form.get("question", "")))
 
     def _compared_source(self, query: dict) -> None:
         key, side, number = (query.get(name, [""])[0] for name in ("compare", "side", "n"))
@@ -820,6 +836,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._chat_post()
         if parts.path == "/lookup":
             return self._lookup_post()
+        if parts.path == "/file/ask" and self.site.docs is not None:
+            return self._file_ask_post()
         if parts.path in ("/compare/review", "/compare/run"):
             return self._compare_post(parts.path)
         if self._wired_post(parts.path):

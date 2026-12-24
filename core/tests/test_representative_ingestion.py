@@ -52,6 +52,7 @@ def test_foreground_signed_ask_completes_during_a_representative_mail_and_docume
         for source in ("mail", "documents"):
             world.os.set(source, "granted")
         signed("POST", "/v1/consent", {"sources": ["mail", "documents"]}, status=201)
+        signed("POST", "/v1/index/run", {})  # PRD-Q05: the owner's explicit "Index now" opt-in
         docs, mail = core.indexes["documents"], core.indexes["mail"]
         begun = monotonic()
         docs.scan()

@@ -316,6 +316,7 @@ def test_the_signed_index_status_carries_the_real_newest_indexed_time_of_each_so
         w.os.set("documents", "granted")
         w.os.set("mail", "granted")
         state = owner(w).enable(["documents", "mail"])
+        core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
         w.wait_indexed(core, "documents")
         w.wait_indexed(core, "mail")
         status = owner(w).index_status()

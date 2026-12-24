@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import re
 import secrets
+import threading
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,10 +24,46 @@ from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
 from .errors import CoreError
 from .policy import PermissionRevoked
 from .rules import load_rules
+from .state_file import save_json_state
 
 _Report = TypeVar("_Report")
 UNREADABLE_PAGE_SIZE = 50
 _UNREADABLE_CURSOR = re.compile(r"(0|[1-9][0-9]{0,8}):([a-f0-9]{20})\Z")
+
+
+class IndexingChoice:
+    """PRD-Q05: the owner's opt-in to indexing files and mail. Nothing in `gated` is listed or read into an index until the owner asked for it
+    ("Index now", or saving a watcher that is not paused). The choice is bound to the grant it was made under, so a withdrawn source that is
+    allowed again waits for a new choice. A missing or damaged file means not chosen. Sources outside `gated` are not affected."""
+
+    def __init__(self, path: Path, gated: Iterable[str], grant_id: Callable[[str], str | None]) -> None:
+        self._path, self._gated, self._grant_id = path, frozenset(gated), grant_id
+        self._lock = threading.Lock()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            saved = {}
+        self._saved = {str(k): v for k, v in saved.items() if isinstance(v, str)} if isinstance(saved, dict) else {}
+
+    def chosen(self, source_type: str) -> bool:
+        return source_type not in self._gated or self.chosen_under(source_type, self._grant_id(source_type))
+
+    def chosen_under(self, source_type: str, grant: str | None) -> bool:
+        """The same question for a grant the caller already observed: no further permission check is made."""
+        if source_type not in self._gated:
+            return True
+        with self._lock:
+            return grant is not None and self._saved.get(source_type) == grant
+
+    def choose(self, source_type: str) -> None:
+        grant = self._grant_id(source_type) if source_type in self._gated else None
+        if grant is None:
+            return
+        with self._lock:
+            if self._saved.get(source_type) != grant:
+                replacement = self._saved | {source_type: grant}
+                save_json_state(self._path, replacement, durable=True)
+                self._saved = replacement
 
 
 def _source_index_summary(source_type: str, report: Mapping[str, Any], failed: dict[str, int]) -> dict[str, Any]:
@@ -62,7 +100,9 @@ class ConsentService:
         indexes: Mapping[str, Any],
         requester: Callable[[str], None] | None = None,
         look_now: Callable[[str], None] | None = None,
+        indexing: IndexingChoice | None = None,
     ) -> None:
+        self._indexing = indexing  # None: no opt-in gate (a caller that drives its own indexes)
         self._triage_session = secrets.token_hex(16)
         self._look_now = look_now  # makes a source's folder watcher due at once (the owner's "index now")
         self._requester = requester  # asks the operating system for a source's permission, once, when the owner turns that source on
@@ -112,9 +152,9 @@ class ConsentService:
             raise CoreError("not_found")
         return self.state()
 
-    def _read_permitted(self, indexes: Iterable[tuple[str, Any]], read: Callable[[Any], _Report]) -> dict[str, _Report]:
+    def _read_permitted(self, indexes: Iterable[tuple[str, Any]], read: Callable[[Any], _Report], grants: dict[str, str] | None = None) -> dict[str, _Report]:
         """Keep an index report only if the grant that allowed the read is still current."""
-        grants: dict[str, str] = {}
+        grants = {} if grants is None else grants
         reports: dict[str, _Report] = {}
         for source_type, index in indexes:
             grant = self._access.grant_id(source_type)
@@ -142,10 +182,13 @@ class ConsentService:
         return unified_search(query, indexes=self._fetchable(), access=self._access, filters=filters)
 
     def request_index_run(self) -> dict[str, Any]:
-        """Ask every index the owner can still access to scan at the next round, then report the status. Nothing is read here."""
+        """The owner's "Index now": opt each permitted source in (PRD-Q05) and ask for a scan at the next round, then report the status.
+        Nothing is read here."""
         for source_type, index in self._indexes.items():
             if not self._access.permitted(source_type):
                 continue
+            if self._indexing is not None:
+                self._indexing.choose(source_type)
             if hasattr(index, "request_scan"):
                 index.request_scan()
             if self._look_now is not None:
@@ -154,7 +197,8 @@ class ConsentService:
 
     def index_status(self) -> dict[str, Any]:
         """Summarize coverage from the sources the owner can still access."""
-        reports = self._read_permitted(self._indexes.items(), lambda index: index.coverage())
+        grants: dict[str, str] = {}
+        reports = self._read_permitted(self._indexes.items(), lambda index: index.coverage(), grants)
         indexed = total = 0
         failed: dict[str, int] = {}
         building = limited = False
@@ -167,6 +211,8 @@ class ConsentService:
             seen = report.get("newest_ts")
             newest = seen if seen is not None and (newest is None or seen > newest) else newest
             row = _source_index_summary(source_type, report, failed)
+            if self._indexing is not None and not self._indexing.chosen_under(source_type, grants[source_type]):
+                row |= {"state": "idle", "indexing_off": True}  # not asked for: nothing is being built, and nothing will be
             limited = limited or row.get("coverage_limited") is True
             building = building or row["state"] == "building"
             space = space or report["paused"] == "disk_pressure"

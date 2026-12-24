@@ -16,10 +16,12 @@ import atlas_chat_web
 import atlas_core_link
 import atlas_mail_web
 import atlas_web
+from test_app import World, atlas_client
 from test_internet_unavailable import PUBLIC, Network
 from test_memory import MemoryWorld
 from test_web_compare_and_filters import Website, _indexed
 
+from atlas_core import contracts
 from atlas_core.egress import EgressGateway
 from atlas_core.storage import GIB
 
@@ -311,3 +313,115 @@ def test_a_slow_mail_provider_does_not_hold_up_an_ordinary_local_question(tmp_pa
         web.close()
         world.close()
     assert slow and "No messages match." in slow[0]
+
+
+def test_allowing_a_source_indexes_nothing_until_the_owner_asks(tmp_path):
+    world = World(tmp_path, mail=True)
+    core = _start(world, manual=True)
+    looked: list[str] = []
+    try:
+        docs, mail = core.indexes["documents"], core.indexes["mail"]
+        docs.detect_arrivals = _recorded(looked, "documents", docs.detect_arrivals)
+        mail.scan = _recorded(looked, "mail", mail.scan)
+        world.enable(core, "documents", "mail", index=False)
+        for _ in range(3):
+            core.tick()
+        assert looked == [] and world.mailbox.reads == 0
+        assert docs.coverage()["total"] == mail.coverage()["total"] == 0 and not docs.coverage()["complete"]
+        status = core.consent.index_status()
+        contracts.validate("IndexStatus", status, "1.1")
+        assert status["state"] == "idle" and [(row["state"], row["indexing_off"]) for row in status["sources"]] == [("idle", True)] * 2
+        assert "documents: not indexed automatically" in atlas_web.index_panel(status, None)
+
+        core.consent.request_index_run()  # the owner's "Index now"
+        for _ in range(3):
+            core.tick()
+        assert docs.coverage()["complete"] and mail.coverage()["complete"] and set(looked) == {"documents", "mail"}
+        assert all("indexing_off" not in row for row in core.consent.index_status()["sources"])
+
+        for name in ("documents", "mail"):  # a withdrawn source that is allowed again waits for a new choice
+            core.designation.withdraw(name, f"withdraw-{name}-opt-in")
+        world.enable(core, "documents", "mail", index=False)
+        looked.clear()
+        core.tick()
+        assert looked == [] and docs.coverage()["total"] == mail.coverage()["total"] == 0
+
+        core.source_watch.configure({"watcher_id": "documents", "paused": True})
+        core.tick()
+        assert looked == []  # pausing asks for nothing
+        core.source_watch.configure({"watcher_id": "mail", "cadence_minutes": 30})  # saving a running watcher is an explicit request
+        core.tick()
+        assert looked == ["mail"] and mail.coverage()["total"] > 0 and docs.coverage()["total"] == 0
+
+        core.close()  # the choice is kept across a restart, and only for what was chosen
+        again = _start(world, manual=True)
+        assert again.indexing.chosen("mail") and not again.indexing.chosen("documents")
+        (world.tmp / "core" / "indexing.json").write_text("damaged", encoding="utf-8")
+        again.close()
+        assert not _start(world, manual=True).indexing.chosen("mail")  # damaged state is not a choice
+    finally:
+        world.close()
+
+
+def _recorded(calls: list[str], name: str, real):
+    def wrapped(*args, **kwargs):
+        calls.append(name)
+        return real(*args, **kwargs)
+
+    return wrapped
+
+
+class _SlowProvider:
+    """A synthetic provider mail port whose search does not return until the test releases it."""
+
+    def __init__(self) -> None:
+        self.waiting, self.release = threading.Event(), threading.Event()
+
+    def request(self, client, provider, operation, body, current):
+        self.waiting.set()
+        assert self.release.wait(60)
+        raise OSError("mail_provider_unavailable")
+
+
+def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_search_waits(tmp_path):
+    world = MemoryWorld(tmp_path)
+    (world.docs / "boiler.txt").write_text("Synthetic service sheet.\n" + CITED + ".\n", encoding="utf-8")
+    world.runtime.current = "boiler"
+    world.runtime.scripts["boiler"] = {"mode": "honest", "answer": CITED + ".", "quote": CITED, "lang": "en"}
+    core = world.build()
+    provider = _SlowProvider()
+    core.api._direct_mail = provider
+    core.start()
+    web, searching, failed = None, None, []
+    try:
+        link = atlas_core_link.CoreLink(world.client())
+        web = Website(world.docs, link)
+        form = {"file": "boiler.txt", "question": QUESTION}
+        home = web.call("GET", "/home")
+        assert "Ask about one file (no indexing)" in home and "Atlas indexes no file or mail until you press Index now" in home
+        assert "Documents are not allowed, so no file was read." in web.call("POST", "/file/ask", form)
+        world.enable(core, "documents", index=False)
+
+        def search() -> None:
+            try:
+                world.client().post_json("/v1/provider-mail/outlook/search", {"query": "boiler service"})
+            except atlas_client.ClientError as error:
+                failed.append(error.code)
+
+        searching = threading.Thread(target=search, daemon=True)
+        searching.start()
+        assert provider.waiting.wait(10)
+        page = web.call("POST", "/file/ask", form)
+        assert searching.is_alive() and failed == []  # the local answer did not wait for the provider
+        assert f">{CITED}</span> <small>line 2</small>" in page and "From boiler.txt" in page
+        assert core.indexes["documents"].coverage()["total"] == 0 and not core.tasks.ids_in(("queued", "running", "completed", "failed"))
+        world.runtime.scripts["boiler"] = {"mode": "honest", "answer": "It costs EUR 99.", "quote": "EUR 99", "lang": "en"}
+        assert "could not verify an exact quote" in web.call("POST", "/file/ask", form)
+    finally:
+        provider.release.set()
+        if searching is not None:
+            searching.join(10)
+        if web is not None:
+            web.close()
+        world.close()
+    assert failed == ["network_unavailable"]

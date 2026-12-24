@@ -65,6 +65,7 @@ def test_get_started_enables_a_source_the_core_indexes_it_and_status_reports_cou
     core.start()
     world.os.set("documents", "granted")
     state = owner(world).enable(["documents"])
+    core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
     contracts.validate("ConsentState", state, "1.1")
     assert [g["source_type"] for g in state["grants"]] == ["documents"] and state["grants"][0]["revoked"] is False
     world.wait_indexed(core)
@@ -101,6 +102,7 @@ def test_withdrawing_a_grant_purges_the_index_and_what_tasks_derived_and_a_secon
     world.os.set("documents", "granted")
     admin = owner(world)
     grant = admin.enable(["documents"])["grants"][0]["grant_id"]
+    core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
     world.wait_indexed(core)
     answer_client = world.client()
     task = answer_client.ask(*world.question("en-total"))
@@ -249,6 +251,7 @@ def test_a_source_withdrawn_while_a_later_source_is_read_is_left_out_of_the_sign
         w.os.set("documents", "granted")
         w.os.set("mail", "granted")
         owner(w).enable(["documents", "mail"])
+        core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
         w.wait_indexed(core, "documents")
         w.wait_indexed(core, "mail")
         alone = core.indexes["mail"].coverage()
@@ -299,7 +302,7 @@ def test_signed_index_status_discards_a_grant_changed_during_the_final_permissio
                 if source_type == "mail" and checks.count("mail") == 2:
                     assert core.designation.withdraw("documents", "withdraw-final-pass")
                     if regrant:
-                        w.enable(core, "documents")
+                        w.enable(core, "documents", index=False)  # a regrant only; no permission check added by an opt-in
             return original_permission(source_type)
 
         monkeypatch.setattr(core.consent, "index_status", signed_status)
@@ -324,6 +327,7 @@ def test_the_signed_index_status_says_when_new_items_are_paused_because_the_disk
     core.start()
     world.os.set("documents", "granted")
     owner(world).enable(["documents"])
+    core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
     world.wait_indexed(core)
     index = core.indexes["documents"]
     assert owner(world).index_status()["paused"] is None
@@ -360,6 +364,7 @@ def test_the_owner_sees_each_file_that_could_not_be_read_with_its_reason_code_an
     core.start()
     world.os.set("documents", "granted")
     owner(world).enable(["documents"])
+    core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
     _wait_judged(core)
     listing = owner(world).unreadable_files()
     contracts.validate("UnreadableFiles", listing, "1.1")
@@ -390,6 +395,7 @@ def test_identifying_one_unreadable_file_requires_the_owner_and_current_document
     world.os.set("documents", "granted")
     client = owner(world)
     client.enable(["documents"])
+    core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
     _wait_judged(core)
     files = client.unreadable_files()["files"]
     assert len(files) == 2 and {f["reason_code"] for f in files} == {"corrupt"}
@@ -474,6 +480,7 @@ def test_unsupported_format_never_appears_up_to_date_and_owner_can_identify_the_
         return response.status, json.loads(response.body)
 
     assert call(core, world, world.owner_key, OWNER, "POST", "/v1/consent", b'{"sources":["documents"]}').status == 201
+    core.consent.request_index_run()  # PRD-Q05: the owner's explicit "Index now" opt-in
     index = core.indexes["documents"]
     index.scan()
     while index.run(20)["pending"]:

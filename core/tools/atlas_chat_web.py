@@ -19,7 +19,7 @@ from urllib.parse import quote, quote_plus, urlencode
 
 import atlas_memory_web
 from atlas_consent_web import active_sources
-from atlas_core_link import CONSENT_PATH, DOMAIN_ASK
+from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
@@ -715,6 +715,54 @@ def compare_controls(files: list[str]) -> str:
     )
 
 
+def file_ask_controls(files: list[str]) -> str:
+    """PRD-Q05: the owner picks one document and asks about it. No index is needed; nothing is read until the question is sent."""
+    options = "".join(f"<option>{_e(name)}</option>" for name in files)
+    if not options:
+        return ""
+    return (
+        "<details class='compare'><summary>Ask about one file (no indexing)</summary>"
+        "<form method='post' action='/file/ask'>"
+        f"<label>Document <select name='file'>{options}</select></label> "
+        f"<label>Question <input name='question' maxlength='{COMPARE_QUESTION}' required placeholder='What is the invoice total?'></label> "
+        "<button type='submit'>Ask about this file</button></form></details>"
+    )
+
+
+def _file_answer(name: str, question: str, text: str, digest: str, reply: Mapping[str, Any] | None) -> str:
+    """Only quotes that are exactly in the text that was sent are shown, each with its line."""
+    if reply is None:
+        return _alert("The Core did not answer: it was refused or no local model is available.")
+    quotes = [str(q) for q in reply.get("quotes") or [] if str(q) and str(q) in text]
+    if reply.get("status") != "verified_quotes" or reply.get("original_sha256") != digest or not quotes:
+        return _alert("No answer is shown: Atlas could not verify an exact quote from this file.")
+    items = "".join(
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(q)}</span> <small>line {text.count(chr(10), 0, text.index(q)) + 1}</small></li>"
+        for q in quotes
+    )
+    return (
+        f"<h2>From {_e(name)}</h2><p>Question: {_e(question)}</p><ul class='citations'>{items}</ul>"
+        f"<p><small>Exact quotes from this file only (SHA-256 {digest}). Nothing was indexed or saved.</small></p>"
+    )
+
+
+def file_ask(link: Any, folder: Path, name: str, question: str) -> str:
+    """PRD-Q05: the chosen file's text goes to the Core's local model; only quotes the Core checked against that exact text are shown."""
+    question = question.strip()
+    if link is None or not 1 <= len(question) <= COMPARE_QUESTION or not question.isprintable():
+        return _alert(f"Connect the Core and give a question of at most {COMPARE_QUESTION} characters on one line.")
+    off = _alert("Documents are not allowed, so no file was read.") + "<p><a href='/consent'>What Atlas may read</a></p>"
+    if not _documents_allowed(link):
+        return off
+    try:
+        text, digest = document_text(folder, name)
+    except (ValueError, OSError) as error:
+        return _alert(str(error) if isinstance(error, ValueError) else "That document cannot be read.")
+    reply = link.post(FILE_ASK, {"text": text, "original_sha256": digest, "question": question})
+    # withdrawn while the model worked: nothing from the file is shown
+    return _file_answer(name, question, text, digest, reply) if _documents_allowed(link) else off
+
+
 def _grant_of(state: Any, source: str) -> str:
     grants = state.get("grants", []) if isinstance(state, dict) else []
     return next((str(g.get("grant_id")) for g in grants if isinstance(g, dict) and g.get("source_type") == source and not g.get("revoked")), "")
@@ -735,11 +783,11 @@ def document_text(folder: Path, name: str) -> tuple[str, str]:
         raise ValueError("That document is too large.")
     read = _text_units(path)
     if read is None or not read[1]:
-        raise ValueError("That document cannot be read in full, so it was not compared.")
+        raise ValueError("That document cannot be read in full, so nothing was sent.")
     text = "\n".join(line for _, line, _ in read[0]).replace("\r", "")
     data = text.encode("utf-8")
     if not text.strip() or "\x00" in text or len(data) > COMPARE_BYTES:
-        raise ValueError(f"A comparison takes at most {COMPARE_BYTES} bytes of readable text. This document was not sent.")
+        raise ValueError(f"At most {COMPARE_BYTES} bytes of readable text can be sent. This document was not sent.")
     return text, hashlib.sha256(data).hexdigest()
 
 
