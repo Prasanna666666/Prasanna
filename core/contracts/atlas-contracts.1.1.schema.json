@@ -1653,6 +1653,30 @@
                     },
                     "clipped": {
                       "type": "boolean"
+                    },
+                    "row": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100000
+                    },
+                    "paragraph": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8000000
+                    },
+                    "slide": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2000
+                    },
+                    "sheet": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2000
+                    },
+                    "cell": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
                     }
                   }
                 }
@@ -9844,6 +9868,30 @@
                           },
                           "clipped": {
                             "type": "boolean"
+                          },
+                          "row": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100000
+                          },
+                          "paragraph": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 8000000
+                          },
+                          "slide": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2000
+                          },
+                          "sheet": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2000
+                          },
+                          "cell": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
                           }
                         }
                       }
@@ -9925,6 +9973,30 @@
                           },
                           "clipped": {
                             "type": "boolean"
+                          },
+                          "row": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100000
+                          },
+                          "paragraph": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 8000000
+                          },
+                          "slide": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2000
+                          },
+                          "sheet": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2000
+                          },
+                          "cell": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
                           }
                         }
                       }

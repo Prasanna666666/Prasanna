@@ -23,6 +23,7 @@ MAX_BLOCK_CHARS = 1_200  # a longer paragraph is split into several blocks, each
 MAX_BLOCKS = 5_000  # a document that would need more blocks is 'oversized' (a parser bomb is refused, not cut)
 MAX_TEXT_CHARS = 4 * MAX_BYTES  # more extracted text than this from a (compressed) file is 'oversized': a decompression bomb is refused, not cut
 MAX_PAGES = 2_000  # a PDF with more pages is 'oversized'
+CELL_ADDRESS = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}\Z")
 _PAGE_MARKS = frozenset({b"Do", b"INLINE IMAGE", b"sh", b"Tj", b"TJ", b"'", b'"', b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"})
 _PDF_VECTOR_MARKS = frozenset({b"sh", b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"})
 MAX_ZIP_MEMBERS = 2_000  # an Office file listing more parts is 'corrupt' (a zip bomb or not an Office file)
@@ -49,6 +50,8 @@ class Extracted:
     pages: tuple[int, ...] = ()  # PDF: the offset in `text` where each page starts (page 1 at 0); a passage is then cited by its page
     review_text_pages: tuple[int, ...] = ()  # PDF: affected pages that also have exact readable text
     unread_document_parts: bool = False  # DOCX: supported body is searchable but the package contains unparsed content
+    # Where each located unit starts in `text`, as (offset, kind, number, cell): a DOCX "paragraph", a presentation "slide", or a workbook "sheet" and its cell.
+    places: tuple[tuple[int, str, int, str], ...] = ()
 
 
 class Extractor(Protocol):
@@ -72,6 +75,48 @@ def paragraph_blocks(text: str) -> tuple[tuple[int, int], ...]:
         if len(out) > MAX_BLOCKS:
             raise ExtractionError("oversized")
     return tuple(b for b in out if b[1] > b[0])
+
+
+def _places(passages: list[str], kind: str, numbers: list[int]) -> tuple[tuple[int, str, int, str], ...]:
+    """The offset of each passage in the blank-line-joined text, with the paragraph or slide it came from."""
+    out: list[tuple[int, str, int, str]] = []
+    at = 0
+    for passage, number in zip(passages, numbers, strict=True):
+        out.append((at, kind, number, ""))
+        at += len(passage) + 2
+    return tuple(out)
+
+
+def _cell_places(text: str, cells: list[tuple[str, int, str]]) -> tuple[tuple[int, str, int, str], ...]:
+    """Each quoted cell's offset, found in the order the cells were written; only separators lie between two of them."""
+    out: list[tuple[int, str, int, str]] = []
+    at = 0
+    for quoted, sheet, address in cells:
+        start = text.index(quoted, at)
+        out.append((start, "sheet", sheet, address))
+        at = start + len(quoted)
+    return tuple(out)
+
+
+def _column_letters(column: int) -> str:
+    letters = []
+    while column > 0:
+        column, digit = divmod(column - 1, 26)
+        letters.append(chr(ord("A") + digit))
+    return "".join(reversed(letters))
+
+
+def delimited_location(text: str, delimiter: str, position: int) -> tuple[int, str]:
+    """The record number (blank records count) and the cell, such as "B2", that hold the character at `position` of delimited text."""
+    stream = io.StringIO(text, newline="")
+    start = 0
+    for row, _ in enumerate(csv.reader(stream, delimiter=delimiter), 1):
+        following = stream.tell()
+        if position < following:
+            before = next(csv.reader(io.StringIO(text[start:position], newline=""), delimiter=delimiter), [])
+            return row, f"{_column_letters(max(1, len(before)))}{row}"
+        start = following
+    raise ValueError("position outside the text")
 
 
 def _created(text: str) -> str | None:
@@ -491,6 +536,7 @@ class OdpExtractor:
             raise ExtractionError("oversized")
         partial |= len(slides) != len(body)
         passages: list[str] = []
+        numbers: list[int] = []
         size = 0
         for number, slide in enumerate(slides, 1):
             if not _odp_shown(slide):
@@ -503,10 +549,11 @@ class OdpExtractor:
                 partial |= unread
                 if value:
                     size = _append_slide_passages(value, number, passages, size)
+            numbers += [number] * (len(passages) - len(numbers))
         if not passages:
             raise ExtractionError("unread_document_parts" if partial else "unreadable")
         text = "\n\n".join(passages)
-        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial, places=_places(passages, "slide", numbers))
 
 
 def _odp_paragraph(line: Element) -> tuple[str, bool]:
@@ -643,8 +690,8 @@ def _xlsx_passages(cells: list[str]) -> list[str]:
     return out
 
 
-def _xlsx_row(row, name: str, shared: list[str], seen: set[str], general_numbers: bool) -> tuple[list[str], bool]:
-    groups: dict[str, list[str]] = {}
+def _xlsx_row(row, name: str, shared: list[str], seen: set[str], general_numbers: bool) -> tuple[list[str], bool, list[tuple[str, str]]]:
+    groups: dict[str, list[tuple[str, str]]] = {}
     partial = False
     for cell in row.findall(f"{_XL_NS}c"):
         address = cell.get("r") or ""
@@ -668,36 +715,39 @@ def _xlsx_row(row, name: str, shared: list[str], seen: set[str], general_numbers
             continue
         if len(value) > _XL_MAX_CELL_TEXT:
             raise ExtractionError("oversized")
-        groups.setdefault(location[1], []).append(f"[{name}!{address}] {value}")
-    return [chunk for cells in groups.values() for chunk in _xlsx_passages(cells)], partial or len(groups) > 1
+        groups.setdefault(location[1], []).append((f"[{name}!{address}] {value}", address))
+    chunks = [chunk for cells in groups.values() for chunk in _xlsx_passages([quoted for quoted, _ in cells])]
+    return chunks, partial or len(groups) > 1, [cell for cells in groups.values() for cell in cells]
 
 
-def _xlsx_sheet(root, name: str, shared: list[str], *, general_numbers: bool) -> tuple[list[str], bool]:
+def _xlsx_sheet(root, name: str, shared: list[str], *, general_numbers: bool) -> tuple[list[str], bool, list[tuple[str, str]]]:
     data = root.find(f"{_XL_NS}sheetData")
     if data is None:
-        return [], True
+        return [], True, []
     formatting = root.find(f"{_XL_NS}sheetFormatPr")
     if formatting is not None and formatting.get("zeroHeight", "0") not in ("0", "false"):
-        return [], True
+        return [], True, []
     other_tags = {child.tag for child in root} - {f"{_XL_NS}{tag}" for tag in ("dimension", "sheetData", "sheetViews", "sheetFormatPr", "pageMargins", "cols")}
     partial = bool(other_tags)  # worksheet-level controls, drawings and overrides are not interpreted
     if any(col.get("hidden", "0") not in ("0", "false") or col.get("style", "0") != "0" for col in root.findall(f"{_XL_NS}cols/{_XL_NS}col")):
         # Column formatting can hide or reinterpret values. Refuse the worksheet
         # for this literal reader instead of ignoring column visibility.
-        return [], True
+        return [], True, []
     lines: list[str] = []
+    cells: list[tuple[str, str]] = []
     seen: set[str] = set()
     for row in data.findall(f"{_XL_NS}row"):
         if row.get("hidden") not in (None, "0", "false"):
             partial = True
             continue
-        found, omitted = _xlsx_row(row, name, shared, seen, general_numbers)
+        found, omitted, quoted = _xlsx_row(row, name, shared, seen, general_numbers)
         lines.extend(found)
+        cells.extend(quoted)
         partial |= omitted
-    return lines, partial
+    return lines, partial, cells
 
 
-def _xlsx_cells(archive: zipfile.ZipFile) -> tuple[list[str], bool]:
+def _xlsx_cells(archive: zipfile.ZipFile) -> tuple[list[str], bool, list[tuple[str, int, str]]]:
     root = _zip_xml_part(archive, "xl/workbook.xml", f"{_XL_NS}workbook")
     sheets = root.find(f"{_XL_NS}sheets")
     if sheets is None:
@@ -708,8 +758,9 @@ def _xlsx_cells(archive: zipfile.ZipFile) -> tuple[list[str], bool]:
     seen: set[str] = set()
     names: set[str] = set()
     lines: list[str] = []
+    cells: list[tuple[str, int, str]] = []
     partial = any(name.startswith(("xl/drawings/", "xl/externalLinks/", "xl/pivot", "xl/comments")) for name in archive.namelist())
-    for sheet in sheets.findall(f"{_XL_NS}sheet"):
+    for number, sheet in enumerate(sheets.findall(f"{_XL_NS}sheet"), 1):
         name, path = sheet.get("name") or "", relations.get(sheet.get(_XL_RID) or "")
         if sheet.get("state", "visible") != "visible" or not path or path in seen or not name or not name.isprintable() or len(name) > _XL_MAX_SHEET_NAME:
             partial = True
@@ -718,12 +769,13 @@ def _xlsx_cells(archive: zipfile.ZipFile) -> tuple[list[str], bool]:
             raise ExtractionError("corrupt")
         seen.add(path)
         names.add(name.casefold())
-        parsed, omitted = _xlsx_sheet(_zip_xml_part(archive, path, f"{_XL_NS}worksheet"), name, shared, general_numbers=general_numbers)
+        parsed, omitted, quoted = _xlsx_sheet(_zip_xml_part(archive, path, f"{_XL_NS}worksheet"), name, shared, general_numbers=general_numbers)
         partial |= omitted
         if len(parsed) + len(lines) > MAX_BLOCKS:
             raise ExtractionError("oversized")
         lines.extend(parsed)
-    return lines, partial
+        cells.extend((text, number, address) for text, address in quoted)
+    return lines, partial, cells
 
 
 class XlsxExtractor:
@@ -741,13 +793,13 @@ class XlsxExtractor:
                     raise ExtractionError("oversized")
                 if any(member.flag_bits & 1 for member in members):
                     raise ExtractionError("encrypted")
-                lines, partial = _xlsx_cells(archive)
+                lines, partial, cells = _xlsx_cells(archive)
         except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, ParseError, DefusedXmlException):
             raise ExtractionError("corrupt") from None
         text = "\n\n".join(lines)
         if not text:
             raise ExtractionError("unread_document_parts" if partial else "unreadable")
-        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial, places=_cell_places(text, cells))
 
 
 _ODS_MAX_ROWS = 1_048_576
@@ -759,14 +811,6 @@ def _ods_repeat(node: Element, axis: str, limit: int) -> int:
     if not raw.isascii() or not raw.isdecimal() or len(raw) > len(str(limit)) or not 1 <= int(raw) <= limit:
         raise ExtractionError("oversized")
     return int(raw)
-
-
-def _ods_position(col: int) -> str:
-    pieces = []
-    while col > 0:
-        col, digit = divmod(col - 1, 26)
-        pieces.append(chr(ord("A") + digit))
-    return "".join(reversed(pieces))
 
 
 def _ods_value(cell: Element) -> tuple[str | None, bool]:
@@ -793,14 +837,14 @@ def _ods_value(cell: Element) -> tuple[str | None, bool]:
     return None, True  # don't interpret dates, currencies, cached values or formatted numeric cells
 
 
-def _ods_row(row: Element, sheet: str, number: int, repeat: int, styles: _OdsStyles) -> tuple[list[str], bool]:
+def _ods_row(row: Element, sheet: str, number: int, repeat: int, styles: _OdsStyles) -> tuple[list[str], bool, list[tuple[str, str]]]:
     if not _ods_shown(row, "table-row", styles):
-        return [], True
+        return [], True, []
     col, partial = 1, False
-    cells: list[str] = []
+    cells: list[tuple[str, str]] = []
     for cell in row:
         if cell.tag not in (f"{_ODF_TABLE}table-cell", f"{_ODF_TABLE}covered-table-cell"):
-            return [], True  # column coordinates are not trustworthy around an unknown node
+            return [], True, []  # column coordinates are not trustworthy around an unknown node
         count = _ods_repeat(cell, "columns", _ODS_MAX_COLUMNS)
         if col + count - 1 > _ODS_MAX_COLUMNS:
             raise ExtractionError("oversized")
@@ -809,9 +853,10 @@ def _ods_row(row: Element, sheet: str, number: int, repeat: int, styles: _OdsSty
         if value is not None and count == repeat == 1:
             if len(cells) >= MAX_BLOCKS:
                 raise ExtractionError("oversized")
-            cells.append(f"[{sheet}!{_ods_position(col)}{number}] {value}")
+            address = f"{_column_letters(col)}{number}"
+            cells.append((f"[{sheet}!{address}] {value}", address))
         col += count
-    return _xlsx_passages(cells), partial
+    return _xlsx_passages([quoted for quoted, _ in cells]), partial, cells
 
 
 _OdsStyles = dict[tuple[str, str | None], bool]
@@ -878,8 +923,10 @@ class OdsExtractor:
         body, partial, style_roots = _odf_body(data, _ODS_MIME, "spreadsheet")
         styles = _ods_styles(style_roots)
         lines: list[str] = []
-        sizes, names = 0, set()
+        cells: list[tuple[str, int, str]] = []
+        sizes, names, position = 0, set(), 0
         for sheet in body:
+            position += sheet.tag == f"{_ODF_TABLE}table"
             name = sheet.get(f"{_ODF_TABLE}name") or ""
             if (
                 sheet.tag != f"{_ODF_TABLE}table"
@@ -900,17 +947,18 @@ class OdsExtractor:
                 repeat = _ods_repeat(row, "rows", _ODS_MAX_ROWS)
                 if number + repeat - 1 > _ODS_MAX_ROWS:
                     raise ExtractionError("oversized")
-                found, omitted = _ods_row(row, name, number, repeat, styles)
+                found, omitted, quoted = _ods_row(row, name, number, repeat, styles)
                 partial |= omitted
                 sizes += sum(len(line) + 2 for line in found)
                 if sizes > MAX_TEXT_CHARS or len(lines) + len(found) > MAX_BLOCKS:
                     raise ExtractionError("oversized")
                 lines.extend(found)
+                cells.extend((value, position, address) for value, address in quoted)
                 number += repeat
         if not lines:
             raise ExtractionError("unread_document_parts" if partial else "unreadable")
         text = "\n\n".join(lines)
-        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=partial, places=_cell_places(text, cells))
 
 
 _PPT = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -1003,6 +1051,7 @@ class PptxExtractor:
         if data.startswith(_CFB):
             raise ExtractionError("encrypted")
         passages: list[str] = []
+        numbers: list[int] = []
         size = 0
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -1020,12 +1069,13 @@ class PptxExtractor:
                     if len(passages) + len(found) > MAX_BLOCKS or size > MAX_TEXT_CHARS:
                         raise ExtractionError("oversized")
                     passages.extend(found)
+                    numbers += [number] * len(found)
         except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, ParseError, DefusedXmlException):
             raise ExtractionError("corrupt") from None
         if not passages:
             raise ExtractionError("unread_document_parts" if omitted else "unreadable")
         text = "\n\n".join(passages)
-        return Extracted(text, paragraph_blocks(text), unread_document_parts=omitted)
+        return Extracted(text, paragraph_blocks(text), unread_document_parts=omitted, places=_places(passages, "slide", numbers))
 
 
 class _WordVisibleBody:
@@ -1033,6 +1083,9 @@ class _WordVisibleBody:
 
     def __init__(self) -> None:
         self.paragraphs: list[str] = []
+        self.numbers: list[int] = []  # each kept paragraph's place among the body's paragraphs, empty and unread ones included
+        self._count = 0
+        self._open: list[int] = []
         self._stack: list[tuple[list[str], bool]] = []
         self._ignored = 0
         self.omitted = False
@@ -1050,6 +1103,8 @@ class _WordVisibleBody:
             self._ignored = 1
             self._omit()
         elif tag == f"{_W}p":
+            self._count += 1
+            self._open.append(self._count)
             self._stack.append(([], False))
         elif tag in _WORD_HIDDEN and element.attrib.get(f"{_W}val", "true").casefold() not in {"0", "false", "off"}:
             self._omit()
@@ -1066,8 +1121,10 @@ class _WordVisibleBody:
         chunks, withheld = self._stack[-1]
         if tag == f"{_W}p":
             self._stack.pop()
+            number = self._open.pop()
             if not withheld and (piece := "".join(chunks).strip()):
                 self.paragraphs.append(piece)
+                self.numbers.append(number)
         elif not withheld:
             if tag == f"{_W}t":
                 chunks.append(element.text or "")
@@ -1107,15 +1164,15 @@ class DocxExtractor:
             raise ExtractionError("corrupt") from None
         if len(xml) > MAX_TEXT_CHARS:
             raise ExtractionError("oversized")
-        paragraphs, omitted = self._paragraphs(xml)
+        paragraphs, omitted, numbers = self._paragraphs(xml)
         text = "\n\n".join(paragraphs)
         blocks = paragraph_blocks(text)
         if not blocks:
             raise ExtractionError("unread_document_parts" if extras or omitted else "unreadable")
-        return Extracted(text, blocks, unread_document_parts=extras or omitted)
+        return Extracted(text, blocks, unread_document_parts=extras or omitted, places=_places(paragraphs, "paragraph", numbers))
 
     @staticmethod
-    def _paragraphs(xml: bytes) -> tuple[list[str], bool]:
+    def _paragraphs(xml: bytes) -> tuple[list[str], bool, list[int]]:
         body = _WordVisibleBody()
         try:
             for event, element in DocxExtractor._document_events(xml):
@@ -1125,7 +1182,7 @@ class DocxExtractor:
                     body.end(element)
         except (ParseError, DefusedXmlException):
             raise ExtractionError("corrupt") from None
-        return [re.sub(r"\n[ \t\r]*\n", "\n", p) for p in body.paragraphs], body.omitted
+        return [re.sub(r"\n[ \t\r]*\n", "\n", p) for p in body.paragraphs], body.omitted, body.numbers
 
     @staticmethod
     def _document_events(xml: bytes):

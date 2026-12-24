@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from . import sandbox
-from .document_formats import EXTRACT_SECONDS, EXTRACTORS, MAX_BLOCKS, MAX_BYTES, MAX_PAGES, MAX_TEXT_CHARS, Extracted, ExtractionError
+from .document_formats import CELL_ADDRESS, EXTRACT_SECONDS, EXTRACTORS, MAX_BLOCKS, MAX_BYTES, MAX_PAGES, MAX_TEXT_CHARS, Extracted, ExtractionError
 
 _CHUNK = 65536
 _MAX_REPLY = 6 * MAX_TEXT_CHARS + 256_000  # JSON may use six bytes per control character, plus block and page offsets
@@ -38,6 +38,7 @@ BINARY_FORMATS = frozenset(
     {".docx", ".odp", ".ods", ".odt", ".pdf", ".pptx", ".xlsx", ".xml", ".zip"}
 )  # .xml and .zip: Apple Health exports, decoded in the sandbox
 _OFFSET_PAIR = 2
+_PLACE_FIELDS = 4
 
 
 _YIELD_POLL_SECONDS = 0.05
@@ -190,6 +191,25 @@ def _check_pdf_passages(
             raise ValueError
 
 
+def _places(raw: Any, length: int) -> tuple[tuple[int, str, int, str], ...]:
+    """The worker's locators: offsets in rising order inside the text, a known kind, a bounded number and a cell only for a sheet."""
+    if not isinstance(raw, list) or len(raw) > length:
+        raise ValueError
+    checked: list[tuple[int, str, int, str]] = []
+    last = -1
+    for item in raw:
+        if not isinstance(item, list) or len(item) != _PLACE_FIELDS:
+            raise ValueError
+        start, kind, number, cell = item
+        if type(start) is not int or type(number) is not int or not isinstance(cell, str) or not (last < start < length and 1 <= number <= MAX_TEXT_CHARS):
+            raise ValueError
+        if not ((kind in ("paragraph", "slide") and not cell) or (kind == "sheet" and CELL_ADDRESS.fullmatch(cell))):
+            raise ValueError
+        checked.append((start, kind, number, cell))
+        last = start
+    return tuple(checked)
+
+
 def _decode(reply: bytes) -> Extracted:
     try:
         result = json.loads(reply)
@@ -228,7 +248,16 @@ def _decode(reply: bytes) -> Extracted:
         stops = [*pages[1:], len(text)]
         mixed = _review_pages(result.get("review_text_pages", []), len(pages))
         _check_pdf_passages(text, pages, stops, checked, review, mixed)
-        return Extracted(text, tuple(checked), pages=tuple(pages), review_pages=review, review_text_pages=mixed, unread_document_parts=unread_parts)
+        places = _places(result.get("places", []), len(text))
+        return Extracted(
+            text,
+            tuple(checked),
+            pages=tuple(pages),
+            review_pages=review,
+            review_text_pages=mixed,
+            unread_document_parts=unread_parts,
+            places=places,
+        )
     except (KeyError, ValueError, RecursionError):
         raise ExtractionError("unreadable") from None
 
@@ -328,6 +357,7 @@ def _encoded_extraction(suffix: str, data: bytes) -> bytes:
             "review_pages": result.review_pages,
             "review_text_pages": result.review_text_pages,
             "unread_document_parts": result.unread_document_parts,
+            "places": result.places,
         }
     except ExtractionError as failure:
         payload = {"error": failure.reason}

@@ -146,6 +146,10 @@ REFUSALS = {
     "invalid_request": "Unsupported: Atlas cannot read this file type, or this part of the message is not a valid attachment. Nothing was read.",
     "connection": "The Core is not available. Nothing was read.",
 }
+NOT_SET_UP = (
+    "Attachment review is not set up in this copy of Atlas, so no attachment is listed or read. It stays off until the Mail review package "
+    "has been independently qualified."
+)
 UNREADABLE = "Atlas could not read this file: it is encrypted, damaged, too large or too slow to read, or its reader is not installed."
 STATUS = {
     "extracted": "Read in full.",
@@ -191,7 +195,7 @@ def _start(call: Call, message: dict[str, str]) -> str:
     access = call(ACCESS_PATH, None)
     state = access.get("result")
     if state is None:
-        return f"<p class='empty'>{_e(_refusal(access))}</p>"
+        return f"<p class='empty'>{_e(NOT_SET_UP if access.get('code') == 'not_found' else _refusal(access))}</p>"
     if not state.get("mail_access"):
         return "<p class='empty'>Mail is not allowed yet. Turn Mail on first, then come back to this message.</p>"
     if not state.get("enabled"):
@@ -240,14 +244,18 @@ def _preview(shown: dict[str, Any], fields: dict[str, str]) -> str:
     return head + _question(fields) + cut + f"<h3>Text read, by line number</h3><ol>{rows}</ol>"
 
 
+def _where(match: dict[str, Any]) -> str:
+    """The locator the Core gave for one match: page, row, paragraph, sheet, cell or slide as the format has them, then the line of the text read."""
+    named = [f"{key} {_e(match[key])}" for key in ("page", "slide", "paragraph", "sheet", "row", "cell") if key in match]
+    return ", ".join([*named, f"line {_e(match['line'])}"])
+
+
 def _found(result: dict[str, Any], fields: dict[str, str], words: str) -> str:
     part = result["parts"][0]
     status = STATUS.get(part["status"], STATUS["unavailable"])
     head = f"<h2>{_e(part['name'])}</h2><p>You asked for: <q>{_e(words)}</q></p><p role='status'><strong>Source status:</strong> {_e(status)}</p>"
     rows = "".join(
-        "<li><small>"
-        + (f"page {_e(match['page'])}, " if "page" in match else "")
-        + f"line {_e(match['line'])}</small><br><span class='quote' style='white-space: pre-wrap'>{_e(match['text'])}</span>"
+        f"<li><small>{_where(match)}</small><br><span class='quote' style='white-space: pre-wrap'>{_e(match['text'])}</span>"
         + (" <small>(the line is longer than shown)</small>" if match["clipped"] else "")
         + "</li>"
         for match in part["matches"]

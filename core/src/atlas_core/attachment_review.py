@@ -25,7 +25,7 @@ from itertools import islice
 from pathlib import PurePosixPath
 from typing import Any, Protocol, cast
 
-from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError
+from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError, delimited_location
 from .document_worker import BINARY_FORMATS, extract_binary
 from .errors import CoreError
 
@@ -36,6 +36,7 @@ _MAX_PARTS = 96
 _MAX_DEPTH = 8
 _MAX_NAME = 160
 _MAX_LINES = 90_000
+_DELIMITERS = {".csv": ",", ".tsv": "\t"}
 _SEARCH_PARTS = 3
 _SEARCH_HITS = 8
 _SEARCH_CONTEXT = 80
@@ -661,6 +662,19 @@ def _review_display(selected: ReviewedAttachment) -> dict[str, Any]:
     return reply
 
 
+def _location(selected: ReviewedAttachment, text: str, position: int) -> dict[str, Any]:
+    """The format's own locator for one character of the text read: a row and cell, a paragraph, a sheet and cell, or a slide."""
+    if (delimiter := _DELIMITERS.get(selected.format)) is not None:
+        row, cell = delimited_location(text, delimiter, position)
+        return {"row": row, "cell": cell}
+    places = selected.extracted.places if selected.extracted is not None else ()
+    found = bisect_right(places, position, key=lambda place: place[0])
+    if not found:
+        return {}
+    _, kind, number, cell = places[found - 1]
+    return {kind: number, "cell": cell} if cell else {kind: number}
+
+
 def _search_reviewed(selected: ReviewedAttachment, pattern: re.Pattern[str]) -> dict[str, Any]:
     preview = _review_display(selected)
     snippets: list[dict[str, Any]] = []
@@ -677,6 +691,7 @@ def _search_reviewed(selected: ReviewedAttachment, pattern: re.Pattern[str]) -> 
             snippet = {"line": row, "text": line[lo:hi], "clipped": lo != 0 or hi != len(line)}
             if page_starts:
                 snippet["page"] = bisect_right(page_starts, offset + match.start())
+            snippet.update(_location(selected, preview["text"], offset + match.start()))
             snippets.append(snippet)
         offset += len(raw)
     return {"path": list(selected.selection.part), "name": selected.name, "status": preview["status"], "matches": snippets, "limited": limited}
