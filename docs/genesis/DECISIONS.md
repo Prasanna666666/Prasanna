@@ -1263,3 +1263,7 @@ Per the reviewer's direction the owner confirmed: the local model may propose a 
 ## 24 Dec 2026 — Per-reply Details block
 
 Per the reviewer's direction (PR #8 comment 8034270837): numbers only, unavailable when not reported. llama_cpp is added to the contract's runtime list because a GGUF answer would otherwise fail validation. No model switch or header yet.
+
+## 24 Dec 2026 — Site sign-in wired; on-demand lookups go further
+
+BRW-01 to BRW-04 return to Built: the reason they were Partly built (no running caller) no longer holds. Sign-in stays off by default. Known limits: closing the window early can show Signed in, and second-host sites do not work. Lookups take up to 5 Gmail searches in 12 s and up to 2,000 files or 200 MB in 5 more seconds, and say when they stopped.
