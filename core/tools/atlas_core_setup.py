@@ -6,7 +6,8 @@
 * enrols the website as owner once, and records that in a marker file;
 * starts the website with the Core link, and stops the Core when the website stops.
 
-The code is never printed or saved. If the Core cannot start, the website runs on the exported files.
+The code is never printed or saved. If the Core cannot start, the website still runs: Health and Finance are not shown from exported files (no permission
+check is possible there); Travel still works.
 """
 
 from __future__ import annotations
@@ -147,7 +148,7 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
         core = setup(core_command(python, core_data, socket_path, documents, photos), socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
     except (LinkError, OSError, ClientError):
-        print("The Core is not running; Health and Finance show from your exported files.", flush=True)
+        print("The Core is not running; Health and Finance are not shown from exported files. Travel still works.", flush=True)
     try:
         return subprocess.call([python, "core/tools/atlas_web.py", *website, *link])  # noqa: S603 - fixed command
     finally:

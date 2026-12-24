@@ -664,7 +664,10 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
-        values, result = travel_web.compare(self.site.core_post, {key: str(value) for key, value in form.items()})
+        entered = {key: str(value) for key, value in form.items()}
+        values, result = travel_web.compare(self.site.core_post, entered)
+        if result is None and self.site.core_link is not None:  # SCR-05 / SCR-06: the Core was lost; the same arithmetic runs here, keeping nothing
+            values, result = travel_web.compare(atlas_local_records.ExportedRecords(None, None).post, entered)
         self._send(200, travel_web.travel_page(values, result, connected=self.site.core_post is not None))
 
     def _booking_post(self) -> None:

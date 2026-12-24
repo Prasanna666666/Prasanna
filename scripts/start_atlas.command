@@ -1,8 +1,8 @@
 #!/bin/bash
 # Double-click this file in Finder to start the Atlas website.
 # First time: it sets itself up in .atlas-venv (takes a few minutes; needs internet once).
-# The first time it also asks for your documents folder: drag the folder into the window and press Return.
-# The folder is remembered in ~/.atlas_docs_folder; delete that file to choose another one.
+# The first time it opens the website's Settings page, where you choose your documents folder (no typing in this window).
+# The folder is remembered in ~/.atlas_docs_folder.
 cd "$(dirname "$0")/.." || exit 1
 echo "Atlas"
 echo "-----"
@@ -54,7 +54,7 @@ PHOTO_ARGS=()
 if [ -n "$PHOTOS" ]; then PHOTO_ARGS=(--photos "$PHOTOS"); echo "Using photo folder: $PHOTOS"; fi
 echo "Using folder: $DOCS"
 echo "Starting Atlas. Open the link it prints once. Close this window to stop."
-RECORDS_ARG=""
-if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARG="--records $ATLAS_RECORDS_DIR"; fi
+RECORDS_ARGS=()
+if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARGS=(--records "$ATLAS_RECORDS_DIR"); fi
 CORE_DATA="$HOME/Library/Application Support/Atlas/Core"
-"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" $RECORDS_ARG --open $FIRST_RUN
+"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" "${RECORDS_ARGS[@]}" --open $FIRST_RUN

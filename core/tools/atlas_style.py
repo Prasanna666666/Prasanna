@@ -146,6 +146,11 @@ form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-s);padding:11px 14px;min-height:46px;max-width:100%}
 input[type=search]{flex:1 1 300px;min-width:0;font-size:1.02rem}
 input[type=file]{min-height:auto;padding:9px}
+/* PRD-Q06: narrow screens. A form's rows may shrink, and a long unbroken value wraps instead of pushing the page sideways. */
+form>*,fieldset,label{min-width:0;max-width:100%}
+p,li,dd,dt,h1,h2,h3,q,label,code,pre{overflow-wrap:anywhere}
+pre{white-space:pre-wrap}
+input[type=date]:focus-within,input[type=datetime-local]:focus-within{outline:3px solid var(--focus);outline-offset:3px}
 textarea{width:100%;min-height:8rem}
 button,.btn{font:inherit;font-weight:650;color:var(--accent-ink);background:var(--accent);border:0;border-radius:var(--radius-s);padding:11px 20px;min-height:46px;cursor:pointer;box-shadow:0 10px 22px -12px var(--accent);transition:transform .15s ease,filter .15s ease}
 button:hover{filter:brightness(1.07)}
@@ -191,6 +196,7 @@ dialog#palette .pal-list>li>a{display:block;padding:11px 13px;border:0;border-ra
   .tabbar a[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
   input[type=search]{flex-basis:100%}
   button{flex:1 1 auto}
+  .tabbar a,.tabbar button{flex:1 1 0;min-width:0;padding:6px 2px}
   th,td{padding:9px 10px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

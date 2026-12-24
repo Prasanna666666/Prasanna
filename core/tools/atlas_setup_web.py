@@ -23,8 +23,11 @@ def _e(value: object) -> str:
 
 
 def clean_path(raw: str) -> str:
-    """The typed path with surrounding spaces and quotes removed, and ~ expanded. Empty when nothing was typed."""
-    text = raw.strip().strip('"').strip("'").strip()
+    """The typed path with surrounding spaces and one matching pair of quotes removed, and ~ expanded. Empty when nothing was typed.
+    A quote that is part of a folder's name (only at one end) is kept."""
+    text = raw.strip()
+    if len(text) > 1 and text[0] == text[-1] and text[0] in "'\"":
+        text = text[1:-1].strip()
     return str(Path(text).expanduser()) if text else ""
 
 

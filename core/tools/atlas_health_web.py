@@ -18,7 +18,10 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 
 NOT_CONNECTED = empty_state(
-    "Health is not connected", "Export your health records on your Mac, then start the site with the records folder (see the README).", "/home", "Back to home"
+    "Health is not connected",
+    "Health records are shown only through the running Core, which checks your permission. An exported copy cannot see a withdrawn permission, so it is not shown. Check Privacy and sources, or close Atlas and start it again.",
+    "/home",
+    "Back to home",
 )
 _STATES = {"ready": "Ready", "empty": "No readings yet", "denied": "Not allowed by your health grant"}
 

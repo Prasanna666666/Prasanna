@@ -29,7 +29,7 @@ Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
 NOT_CONNECTED = empty_state(
     "Finance is not connected",
-    "Export your finance records on your Mac, then start the site with the records folder (see the README).",
+    "Finance records are shown only through the running Core, which checks your permission. An exported copy cannot see a withdrawn permission, so it is not shown. Check Privacy and sources, or close Atlas and start it again.",
     "/home",
     "Back to home",
 )
