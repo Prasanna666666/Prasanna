@@ -339,10 +339,10 @@
     "UC-015": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "e8ca1b1e01daf1b74c0fcaf0a4aa1db1ff4edda7",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8038852237",
-      "fingerprint": "adf01b6c5f12da26d79d2966835f396f53b7f69aba6f80d2ddf1e1889eab8683",
-      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive."
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039678495",
+      "fingerprint": "46914da15eacfc37fba28208a740099200ac61704d0d100efbce0305f350f503",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R71: test-only planner assertion changed; prior narrow scope unaffected, 4 ordinary action/letter tests passed; bulk local setup unavailable; former receipt in Git history."
     },
     "UC-023": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -363,10 +363,10 @@
     "UC-025": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "e8ca1b1e01daf1b74c0fcaf0a4aa1db1ff4edda7",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8038852237",
-      "fingerprint": "e4386ca9533de74969370580c14a222da559644a472279cab5eb783ce9e2ec72",
-      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive."
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039678495",
+      "fingerprint": "e220eb406ab15a9729860b4054d878c7b212dc41f457d7d473737dd101e21072",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R71: test-only planner assertion changed; prior narrow scope unaffected, 4 ordinary action/letter tests passed; bulk local setup unavailable; former receipt in Git history."
     },
     "UC-028": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -427,10 +427,10 @@
     "UC-L14": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
       "date": "2026-12-24",
-      "reviewed_sha": "e8ca1b1e01daf1b74c0fcaf0a4aa1db1ff4edda7",
-      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8038852237",
-      "fingerprint": "a1553ee63381413850b102a4b80a6a20f98f8b0dd412dc31585baab5e044fa45",
-      "scope": "normal central Actions ordinary bulk undo restores values; irreversible receipt explains no undo; dropped Apple native excluded Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive."
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039678495",
+      "fingerprint": "ec3292c78dd9bf160dbb8c365a4a7de45a093cfa768758bc13043547c5881b84",
+      "scope": "normal central Actions ordinary bulk undo restores values; irreversible receipt explains no undo; dropped Apple native excluded Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive. R71: test-only planner assertion changed; prior narrow scope unaffected, 4 ordinary action/letter tests passed; bulk local setup unavailable; former receipt in Git history."
     },
     "UC-L15": {
       "reviewer": "Independent reviewer (R69/R70 incremental scoped, PR #8)",
@@ -503,6 +503,46 @@
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8038852237",
       "fingerprint": "2f0722d1484dbab75ea5c620776e7b82f7e56f7c7fc0b2d48498801605eaa641",
       "scope": "Ordinary indexed and direct Gmail synthetic provenance: stored From and separately labelled earlier quoted words in Home and source detail. No actual account/native model accuracy.; unchanged prior scoped evidence renewed, no broadened feature acceptance.; reviewed current delta: prior narrow behavior unchanged, excludes new ordinary retrieval and public parser functionality. Original R69 receipt preserved in historical archive."
+    },
+    "DOC-01": {
+      "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039697870",
+      "fingerprint": "2ccf7a218ad3ad2fd82ae8ffd5172d0313e5c4a2dac308b9d159c356e13bb890",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: selected-folder direct search; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history."
+    },
+    "DOC-03": {
+      "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039697870",
+      "fingerprint": "dc4ed1ebb2570f7c0caff50cc0224dab2c29bbd60823bcd5db7a12c801792d8c",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: direct-search changed-file/no-upfront-index; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history."
+    },
+    "DOC-04": {
+      "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039697870",
+      "fingerprint": "6dab39c18540a51404d646f89d3e40eb4540568f6a55caa9f19d11f59a4faeea",
+      "scope": "Ordinary local document citation detail shows original filename only, exact multiline excerpt and location; no full path.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: original filename/locator/exact citation detail; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history."
+    },
+    "SRC-07": {
+      "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039697870",
+      "fingerprint": "dd9a6f8dfd29e3407d50cefbb68a311b7d92c60960ba244964f5a1aee8e03e54",
+      "scope": "Ordinary reviewed bounded local rent-vs-lease comparison; two evidence links. Not release acceptance. Original receipt #8014748879; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: explicit reviewed rent-vs-lease comparison with both citations; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history."
+    },
+    "SRC-08": {
+      "reviewer": "Independent reviewer (R71 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "9062ff32c3890f820f6b4f6e9f0722a110357154",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8039697870",
+      "fingerprint": "e83ce9def6a1d36a1f327b60dbdbea42f53ae024646c628a389225fbbb8939a0",
+      "scope": "Ordinary unified unfiltered search plus time/place/size with explicit skip/counts. Not release acceptance. Original receipt #8016281720; unchanged prior scoped evidence renewed, no broadened feature acceptance. R71 prior narrow scope retained: non-model unified Search with explicit skips/filters; actual direct path unchanged, excludes new ordinary planning/retrieval, signed local restest blocked by environment. Original R69 #8038475294 in Git history."
     }
   },
   "historical_evidence": "https://github.com/Prasanna666666/Prasanna/blob/7a20fa430f535b4ecfb62caaddf4c24d0bb3dc15/docs/genesis/HISTORICAL_REOPENED_SIGNOFFS_2026-12-24.json",
