@@ -28,7 +28,9 @@ FETCH_PATHS = frozenset(
         "/v1/health/summary",
         "/v1/finance/summary",
         "/v1/finance/portfolio/saved",  # FIN-05: the saved portfolio snapshot
-        "/v1/notifications",  # FIN-02: the watchers' content-free notices
+        "/v1/notifications",  # FIN-02, UC-L25: the watchers' content-free notices
+        "/v1/briefing",  # UC-014 / UC-029: the schedule and the latest briefing
+        "/v1/watchers",  # UC-038: each watched source's state, cadence, budget and counts
         "/v1/consent",
         "/v1/backup",  # UC-L15: the backup status, read only
         "/v1/photos/timeline",
@@ -56,6 +58,13 @@ NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
         "/v1/travel/compare",
+        "/v1/briefing/schedule",  # UC-014: the owner's cadence, time and areas
+        "/v1/briefing/priority-mail",  # UC-029: mark or unmark one message for the briefing
+        "/v1/library/search",  # UC-029: find the message to mark; read only, under current grants
+        "/v1/notifications/read",  # UC-L25
+        "/v1/notifications/dismiss",
+        "/v1/notifications/preferences",
+        "/v1/watchers/settings",  # UC-038: pause, resume, cadence and daily budget
         "/v1/travel/booking-preview",  # TRV-02: read one quoted offer; no booking
         "/v1/finance/portfolio/preview",  # FIN-05: allocation of the owner's supplied snapshot, not retained
         "/v1/goals/preview",  # UC-004: the read-only goal plan over the permitted sources
@@ -118,6 +127,7 @@ APPLE_ACTIONS = frozenset(
 )  # APL-01: the only gateway actions the website may run
 ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
 SEED_BYTES = 32
+GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class LinkError(Exception):
@@ -190,6 +200,24 @@ class CoreLink:
         except ClientError:
             return None
         return value if isinstance(value, dict) else None
+
+    def withdraw(self, source: str) -> bool:
+        """UC-038: disconnect one source by withdrawing its current grant. It only ever reduces what the Core may read."""
+        state = self.fetch(CONSENT_PATH)
+        grants = state.get("grants") if state is not None else None
+        ids = [
+            str(grant.get("grant_id"))
+            for grant in (grants if isinstance(grants, list) else [])
+            if isinstance(grant, dict) and grant.get("source_type") == source and not grant.get("revoked")
+        ]
+        if not ids or not all(GRANT_ID.fullmatch(grant_id) for grant_id in ids):
+            return False
+        try:
+            for grant_id in ids:
+                self._client.withdraw(grant_id)
+        except ClientError:
+            return False
+        return True
 
     def apple_action(self, name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
         """Run one Apple Reminders or Notes change through the Core's Action Gateway (APL-01). Only the names in APPLE_ACTIONS are sent,

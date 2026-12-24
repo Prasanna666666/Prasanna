@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_apple_web as apple_web  # noqa: E402
 import atlas_attachment_web  # noqa: E402
+import atlas_briefing_web  # noqa: E402
 import atlas_cache_box  # noqa: E402
 import atlas_calendar_web as calendar_web  # noqa: E402
 import atlas_chat_web as chat_web  # noqa: E402
@@ -66,6 +67,7 @@ from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 
 from atlas_core.macos import KeychainError  # noqa: E402
+from atlas_core.policy import load_rules  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
 from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
 from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
@@ -411,6 +413,8 @@ class Handler(BaseHTTPRequestHandler):
         panel = finance_web.watch_notice(self.site.core_fetch) + self._index_panel()  # FIN-02: the watcher's notice, then index progress
         if link is not None:  # WRK-01: the connected work service's project status, read on each visit
             panel = home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)) + panel
+        if link is not None:  # UC-014 / UC-029: the daily briefing, read on each visit
+            panel = atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)) + panel
         draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
         self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters))
 
@@ -549,6 +553,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         self._send(200, home_web.handle(path, form, self.site.core_link, self.site.docs))
 
+    def _briefing_post(self, path: str) -> None:
+        """UC-014, UC-L25, UC-038: one briefing, notification or watched-source form, sent to the Core."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._send(200, atlas_briefing_web.handle(path, form, self.site.core_link, load_rules().mail_index_source))
+
     def _consent_post(self) -> None:
         try:
             form = read_form(self)
@@ -665,6 +677,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.history_page(self.site.core_link))
         if parts.path == "/capabilities":  # UC-032
             return self._send(200, home_web.capabilities_page(self.site.core_link))
+        if parts.path in atlas_briefing_web.GET_PAGES:
+            return self._send(200, atlas_briefing_web.get(parts.path, query, self.site.core_link))
         if self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
@@ -715,6 +729,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._goal_post(parts.path)
         if parts.path in atlas_letter_web.POST_PATHS:
             return self._letter_post(parts.path)
+        if parts.path in atlas_briefing_web.POST_PATHS:
+            return self._briefing_post(parts.path)
         if parts.path in home_web.POST_PATHS:
             return self._home_record_post(parts.path)
         if parts.path == "/voice/listen":
