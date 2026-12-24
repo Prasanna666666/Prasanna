@@ -281,7 +281,7 @@ def _restart(web):
     web.site.core_link, web.site.core_fetch, web.site.core_post = link, link.fetch, link.post
 
 
-def test_uc032_the_capability_screen_shows_connected_then_changed_then_connected_again_across_a_restart(web):
+def test_uc032_signed_capability_screen_across_restart(web):
     web.connector("home", "connect")
     shown = web.page("/capabilities")
     assert "<li>home: <strong>Connected</strong></li>" in shown and "State: <strong>Connected</strong>" in shown
