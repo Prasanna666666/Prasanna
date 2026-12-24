@@ -190,3 +190,76 @@ def test_a_foreground_request_is_answered_while_a_slow_reread_file_is_being_read
         assert answered and answered[-1] is True
     finally:
         index.close()
+
+
+def _changed_with_stable(tmp_path: Path, count: int) -> DocumentIndex:
+    """Like _changed_index, plus one unchanged document that a question can be answered from while the changed ones are still pending."""
+    files = {f"part{i}.txt": f"Ledger {i} original marigold{i} text." for i in range(count)} | {"stable.txt": "Harbour stable notice."}
+    index = _index(tmp_path, files)
+    _settle(index)
+    for i in range(count):
+        _touch_newer(index.scanner.root / f"part{i}.txt", f"Ledger {i} revised bramble{i} text.")
+    return index
+
+
+def test_a_real_question_during_a_slow_reread_is_answered_before_the_remaining_files_are_read(tmp_path, monkeypatch):
+    """DOC-03 (b), ordinary search path: a question asked from another thread while the search-time reread reads a file is answered
+    before the next file is read, and the unread rest of the changed files stays pending."""
+    import threading
+
+    from atlas_core.app import _Retriever
+
+    count = 5
+    index = _changed_with_stable(tmp_path, count)
+    try:
+        _withdraw_all(index, count)
+        real_read = index.scanner.read
+        reads: list[str] = []
+        answers: list[tuple[int, list[dict[str, Any]]]] = []
+
+        def read_while_a_question_arrives(rel_path: str) -> bytes:
+            reads.append(rel_path)
+            if len(reads) == 1:  # the real question arrives while the first changed file is being read
+                asker = threading.Thread(target=lambda: answers.append((len(reads), list(retriever.search("documents", "harbour")))), daemon=True)
+                asker.start()
+                asker.join(5)
+            return real_read(rel_path)
+
+        monkeypatch.setattr(index.scanner, "read", read_while_a_question_arrives)
+        retriever = _Retriever({"documents": index})
+        retriever.search("documents", "ledger")
+
+        assert len(answers) == 1, "the question was not answered while the reread was in progress"
+        reads_when_answered, answer = answers[0]
+        assert reads_when_answered == 1 and len(answer) == 1 and "Harbour" in str(answer)  # answered before the second file was read
+        assert {r for r in reads if r.startswith("part")} == {"part0.txt"}  # the reread yielded after the file in hand: no other changed file was read
+        assert index.coverage()["pending"] == count - 1
+    finally:
+        index.close()
+
+
+def test_a_queued_foreground_question_through_the_yield_hook_stops_the_reread_and_leaves_the_rest_pending(tmp_path, monkeypatch):
+    """DOC-03 (b): the yield_to hook of the ordinary search path (the app passes its queued foreground questions) stops the pass between files."""
+    from atlas_core.app import _Retriever
+
+    count = 5
+    index = _changed_with_stable(tmp_path, count)
+    try:
+        _withdraw_all(index, count)
+        real_read = index.scanner.read
+        reads: list[str] = []
+        queued = {"question": False}
+
+        def read_then_queue_question(rel_path: str) -> bytes:
+            reads.append(rel_path)
+            queued["question"] = True  # a foreground question is queued while this file is read
+            return real_read(rel_path)
+
+        monkeypatch.setattr(index.scanner, "read", read_then_queue_question)
+        retriever = _Retriever({"documents": index}, yield_to=lambda: queued["question"])
+        retriever.search("documents", "ledger")
+
+        assert set(reads) == {"part0.txt"}  # the answer's currency check re-reads only the file just indexed
+        assert index.coverage()["pending"] == count - 1
+    finally:
+        index.close()

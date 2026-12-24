@@ -220,16 +220,33 @@ def acquire_data_dir(data_dir: Path) -> int:
 
 
 class _Retriever:
-    def __init__(self, indexes: dict[str, Any]) -> None:
+    def __init__(self, indexes: dict[str, Any], yield_to: Callable[[], bool] | None = None) -> None:
         self._indexes = indexes
+        self._yield_to = yield_to  # a queued foreground question asks the changed-file reread to stop between files
+        self._arrivals_lock = threading.Lock()
+        self._arrivals = 0  # every search that has started, so a question that arrives and is answered during a reread still stops it
+        self._reread_gate = threading.Lock()  # one reread pass at a time; a question that finds it taken is answered from the index as it stands
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         index = self._indexes.get(source_type)
         if index is None:
             return []
+        with self._arrivals_lock:
+            self._arrivals += 1
+            arrival = self._arrivals
+
+        def preempted() -> bool:
+            with self._arrivals_lock:
+                newer_question = self._arrivals != arrival
+            return newer_question or (self._yield_to is not None and self._yield_to())
+
         found = index.search(source_type, query)
-        if isinstance(index, DocumentIndex) and index.reread_withdrawn():
-            found = index.search(source_type, query)  # DOC-03: a changed file is answered from its current text at once
+        if isinstance(index, DocumentIndex) and self._reread_gate.acquire(blocking=False):
+            try:
+                if index.reread_withdrawn(yield_to=preempted):
+                    found = index.search(source_type, query)  # DOC-03: a changed file is answered from its current text at once
+            finally:
+                self._reread_gate.release()
         return found
 
     def result_limit(self, source_type: str) -> int | None:
@@ -433,7 +450,7 @@ class Core:
             Deps(
                 self.tasks,
                 PolicyEngine(self.access),
-                _Retriever(self.indexes),
+                _Retriever(self.indexes, yield_to=self._queued_foreground_question),
                 self.gateway,
                 _Sources(self.indexes),
                 c.log,
@@ -625,7 +642,9 @@ class Core:
 
     def _reviewed_domain(self, domain: str) -> ReviewedDomainAsk:
         scoped = {kind: index for kind, index in self.indexes.items() if kind == domain and load_rules().is_restricted(kind)}
-        return ReviewedDomainAsk(_Sources(scoped), PolicyEngine(self.access), _Retriever(scoped), self.gateway, self.clock)
+        return ReviewedDomainAsk(
+            _Sources(scoped), PolicyEngine(self.access), _Retriever(scoped, yield_to=self._queued_foreground_question), self.gateway, self.clock
+        )
 
     def _active_owner_client(self, client: str) -> bool:
         return self.clients.is_owner(client)
@@ -1383,6 +1402,10 @@ class Core:
 
     def _foreground_requested(self) -> bool:
         return self._interactive_running.is_set() or self.tasks.next_work(foreground_only=True) is not None
+
+    def _queued_foreground_question(self) -> bool:
+        """A foreground question waiting to run. The question being answered is running, not queued, so it never yields to itself."""
+        return self.tasks.next_work(foreground_only=True) is not None
 
     def _task_round(self) -> None:
         if not self._task_lock.acquire(blocking=False):
