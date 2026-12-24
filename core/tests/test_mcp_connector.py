@@ -161,3 +161,23 @@ def test_a_tool_error_is_never_reported_as_done():
 
     with pytest.raises(OSError, match="tool_failed"):
         McpAdapter(CONFIG, failing).act("post_message", {"text": "x"}, {"address": ADDRESS, "token": "t"})
+
+
+def test_a_revoked_server_is_not_called_even_while_its_adapter_stays_installed() -> None:
+    fake = FakeMcp()
+    servers = McpServers()
+    servers.declare(CONFIG)
+    servers.approve(CONFIG.name, by_owner=True)
+
+    class InstalledOnly:
+        def install(self, connector_id: str, adapter: object) -> None:
+            return None
+
+    adapter = servers.install(InstalledOnly(), CONFIG.name, fake)  # type: ignore[arg-type]
+    credentials = {"address": ADDRESS, "token": "synthetic-token"}
+    assert adapter.check(credentials) == "ok"
+    servers.revoke(CONFIG.name)  # no hub given: the adapter is still installed
+    assert adapter.check(credentials) == "unreachable"
+    with pytest.raises(OSError, match="server_not_approved"):
+        adapter.read("tasks", credentials)
+    assert len(fake.calls) == 1
