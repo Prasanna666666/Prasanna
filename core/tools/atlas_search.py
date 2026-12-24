@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,18 +35,41 @@ class Result:
     read: int = 0  # files searched in full; unreadable, partly readable and over-limit files are never counted here
     notice: str = ""  # shown to the owner: which files were not read and why
     over_bound: int = 0  # files not read because a bounded look reached its file or byte limit
+    listing_limit: int = 0  # the entry limit, set only when the listing of the folder stopped there with more left
+    unsupported: int = 0  # visible files listed that are in a format the search cannot read
 
 
-def _files(folder: Path) -> list[Path]:
-    found = []
-    for root, dirs, names in os.walk(folder, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        for name in sorted(names):
-            path = Path(root) / name
-            if name.startswith(".") or path.suffix.lower() not in ALLOWED or path.is_symlink():
-                continue
-            found.append(path)
-    return sorted(found, key=lambda p: p.relative_to(folder).as_posix())
+def _list(folder: Path, max_entries: int | None) -> tuple[list[Path], int, bool]:
+    """One walk of the folder: (files to search, visible files in other formats, stopped early). Names only, nothing is opened.
+    Every entry listed, hidden ones and folders included, counts towards `max_entries`, and no directory is listed past it.
+    Folders nearest the top are listed first. Links are never followed or counted, and a folder that cannot be listed is passed over."""
+    found: list[Path] = []
+    other = listed = 0
+    pending = deque([folder])
+    while pending:
+        below: list[Path] = []
+        try:
+            with os.scandir(pending.popleft()) as entries:
+                for entry in entries:
+                    if max_entries is not None and listed >= max_entries:
+                        return _in_order(folder, found), other, True
+                    listed += 1
+                    if entry.name.startswith(".") or entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        below.append(Path(entry.path))
+                    elif Path(entry.name).suffix.lower() in ALLOWED:
+                        found.append(Path(entry.path))
+                    else:
+                        other += 1
+        except OSError:
+            pass
+        pending.extend(sorted(below))
+    return _in_order(folder, found), other, False
+
+
+def _in_order(folder: Path, files: list[Path]) -> list[Path]:
+    return sorted(files, key=lambda p: p.relative_to(folder).as_posix())
 
 
 def _pdf_pages(path: Path) -> list[str]:
@@ -108,15 +132,6 @@ def _text_units(path: Path) -> tuple[list[tuple[int, str, str]], bool] | None:
     return [(n, line, "line") for n, line in enumerate(text.splitlines(), start=1)], True
 
 
-def unsupported_files(folder: Path) -> int:
-    """How many visible files the search cannot read because of their format. Names only: nothing is opened."""
-    count = 0
-    for root, dirs, names in os.walk(folder, followlinks=False):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
-        count += sum(1 for n in names if not n.startswith(".") and Path(n).suffix.lower() not in ALLOWED and not (Path(root) / n).is_symlink())
-    return count
-
-
 def _ranked(files: list[Path], prefer: list[str]) -> list[Path]:
     """Files whose name holds a preferred word first, then the most recently changed."""
 
@@ -150,7 +165,15 @@ def _within_bounds(folder: Path, files: list[Path], result: Result, max_files: i
             yield path, rel
 
 
-def search(folder: Path, query: str, *, prefer: list[str] | None = None, max_files: int | None = None, max_bytes: int | None = None) -> Result:
+def search(
+    folder: Path,
+    query: str,
+    *,
+    prefer: list[str] | None = None,
+    max_files: int | None = None,
+    max_bytes: int | None = None,
+    max_entries: int | None = None,
+) -> Result:
     """Lines matching the query (atlas_query syntax: words, OR, groups, -exclude, "phrases", prefix*). Whole words."""
     if not query.strip():
         return Result("refused", reason="Type a word to search for.")
@@ -161,7 +184,9 @@ def search(folder: Path, query: str, *, prefer: list[str] | None = None, max_fil
     except QueryError as error:
         return Result("refused", reason=str(error))
     result = Result("no_results")
-    files = _files(folder)
+    files, result.unsupported, cut = _list(folder, max_entries)
+    if cut and max_entries is not None:
+        result.listing_limit = max_entries
     if prefer is not None:
         files = _ranked(files, prefer)
     for path, rel in _within_bounds(folder, files, result, max_files, max_bytes):
@@ -181,17 +206,19 @@ def search(folder: Path, query: str, *, prefer: list[str] | None = None, max_fil
 
 
 def _finish(result: Result) -> Result:
-    """Set the state: a search that left files unread is never reported as a complete search."""
-    if result.unreadable or result.skipped or result.over_bound:
+    """Set the state: a search that left files unread or unlisted is never reported as a complete search."""
+    if result.unreadable or result.skipped or result.over_bound or result.listing_limit:
         result.state = "partial" if result.hits else "partial_no_results"
-        result.notice = _notice(result.skipped, result.unreadable, result.over_bound)
+        result.notice = _notice(result.skipped, result.unreadable, result.over_bound, result.listing_limit)
     elif result.hits:
         result.state = "results"
     return result
 
 
-def _notice(skipped: list[str], unreadable: list[str], over_bound: int = 0) -> str:
+def _notice(skipped: list[str], unreadable: list[str], over_bound: int = 0, listing_limit: int = 0) -> str:
     parts = []
+    if listing_limit:
+        parts.append(f"The listing of the folder stopped after {listing_limit} files and folders. The rest were not looked at, so these results are partial.")
     if over_bound:
         parts.append(f"{over_bound} file(s) were not read: this look reached its limit of files or bytes.")
     if skipped:

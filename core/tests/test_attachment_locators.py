@@ -12,6 +12,7 @@ import pytest
 from synthetic_files import W_NS, docx
 from test_odp_search import _deck, _frame
 from test_ods_search import fixture as ods_fixture
+from test_odt_search import _package as _odt
 from test_presentation_documents import _deck as _pptx
 from test_selected_attachment_web import open_attachment, site  # noqa: F401 - the fixture
 from test_xlsx_search import _package
@@ -55,6 +56,45 @@ def test_workbook_and_presentation_locators_name_the_sheet_cell_or_slide():
     assert _at(odp, "Alpha") == {"slide": 1} and _at(odp, "Beta") == {"slide": 2}
     pptx = extract_binary(".pptx", _pptx())
     assert pptx.places and all(pptx.text[start:].startswith(f"Slide {number}: ") for start, _, number, _ in pptx.places)
+
+
+_TABLE = 'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+_DRAW = 'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'
+
+
+def test_odt_paragraph_numbers_count_headings_lists_tables_and_hidden_ones_but_not_frames_notes_or_deletions():
+    body = (
+        "<text:tracked-changes><text:changed-region><text:deletion><text:p>Deleted.</text:p></text:deletion></text:changed-region></text:tracked-changes>"
+        "<text:h>Heading</text:h><text:p/>"
+        "<text:list><text:list-item><text:p>Listed</text:p><text:list><text:list-item><text:p>Nested</text:p></text:list-item></text:list>"
+        "</text:list-item></text:list>"
+        f"<table:table {_TABLE}><table:table-column table:number-columns-repeated='2'/><table:table-row><table:table-cell><text:p>Cell one</text:p></table:table-cell>"
+        "<table:table-cell><text:p>Cell two</text:p></table:table-cell></table:table-row></table:table>"
+        f"<draw:frame {_DRAW}><draw:text-box><text:p>Boxed.</text:p></draw:text-box></draw:frame>"
+        "<text:table-of-content><text:index-body><text:p>Contents line</text:p></text:index-body></text:table-of-content>"
+        f"<text:p>Framed<draw:frame {_DRAW}><draw:text-box><text:p>Inner.</text:p></draw:text-box></draw:frame></text:p>"
+        "<text:p>Noted<text:note><text:note-body><text:p>Footnote.</text:p></text:note-body></text:note></text:p>"
+        '<text:section text:display="none"><text:p>Unshown</text:p></text:section>'
+        "<text:p>Last</text:p>"
+    )
+    extracted = extract_binary(".odt", _odt(body))
+    expected = {"Heading": 1, "Listed": 3, "Nested": 4, "Cell one": 5, "Cell two": 6, "Last": 11}
+    assert extracted.text == "\n\n".join(expected)
+    assert {words: _at(extracted, words) for words in expected} == {words: {"paragraph": number} for words, number in expected.items()}
+
+
+@pytest.mark.parametrize(
+    "uncountable",
+    [
+        f"<table:table {_TABLE}><table:table-row table:number-rows-repeated='3'><table:table-cell><text:p>Same</text:p></table:table-cell></table:table-row></table:table>",
+        f"<table:table {_TABLE}><table:table-row><table:table-cell table:number-columns-repeated='2'><text:p/></table:table-cell></table:table-row></table:table>",
+        f"<table:table {_TABLE}><table:table-row><table:covered-table-cell><text:p>Under</text:p></table:covered-table-cell></table:table-row></table:table>",
+        '<x:extra xmlns:x="urn:synthetic"><text:p>Unknown</text:p></x:extra>',
+    ],
+)
+def test_odt_gives_no_paragraph_number_at_all_when_paragraphs_cannot_be_counted(uncountable):
+    extracted = extract_binary(".odt", _odt(f"<text:p>Before</text:p>{uncountable}<text:p>After</text:p>"))
+    assert "Before" in extracted.text and "After" in extracted.text and extracted.places == ()
 
 
 @pytest.mark.parametrize(

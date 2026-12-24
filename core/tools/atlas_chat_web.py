@@ -22,7 +22,7 @@ import atlas_memory_web
 from atlas_consent_web import active_sources
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
-from atlas_search import MAX_QUERY_CHARS, _text_units, unsupported_files
+from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
 from atlas_source_web import message_provenance
 
@@ -658,6 +658,7 @@ def _listing(result: Any) -> str:
 
 SHORTLIST_FILES = 200  # PRD-Q05: the bounds of one Ask's look through the folder
 SHORTLIST_BYTES = 40 * 1024 * 1024
+SHORTLIST_ENTRIES = 10_000  # files and folders one look lists
 EVIDENCE_LINES = 40
 
 
@@ -677,15 +678,15 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
     if not site.folder_unchanged():
         return f"{heading}<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>"
     words = [word.casefold() for word in words]
-    result = direct_search(site.docs, " OR ".join(words), prefer=words, max_files=SHORTLIST_FILES, max_bytes=SHORTLIST_BYTES)
-    other = unsupported_files(site.docs)
+    result = direct_search(site.docs, " OR ".join(words), prefer=words, max_files=SHORTLIST_FILES, max_bytes=SHORTLIST_BYTES, max_entries=SHORTLIST_ENTRIES)
     answer = _model_answer(link, question.strip(), words, result.hits)
     if not _documents_allowed(link) or not site.folder_unchanged():  # withdrawn or replaced while reading or answering: show nothing
         return off
     bounds = (
-        f"<p><small>One look reads at most {SHORTLIST_FILES} files and {SHORTLIST_BYTES // (1024 * 1024)} MB, files named like your question first, "
-        f"then the newest. Not supported here and not read: {other} file(s) in other formats. To ask about a particular file, use "
-        "Ask about one file.</small></p>"
+        f"<p><small>One look lists at most {SHORTLIST_ENTRIES} files and folders and reads at most {SHORTLIST_FILES} files and "
+        f"{SHORTLIST_BYTES // (1024 * 1024)} MB, files named like your question first, then the newest. "
+        f"Not supported here and not read: {result.unsupported} file(s) in other formats{' among those listed' if result.listing_limit else ''}. "
+        "To ask about a particular file, use Ask about one file.</small></p>"
     )
     return heading + answer + _listing(result) + bounds
 

@@ -8,6 +8,7 @@ import sys
 import threading
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -521,3 +522,43 @@ def test_a_look_past_its_file_or_byte_limit_says_what_was_not_read(tmp_path):
     assert [hit.file for hit in result.hits] == ["boiler-note.txt"] and result.over_bound == 1 and result.state == "partial"
     assert "1 file(s) were not read" in result.notice
     assert atlas_chat_web.direct_search(tmp_path, "boiler", prefer=["boiler"], max_bytes=20).over_bound == 1
+
+
+def test_a_bounded_look_stops_listing_the_folder_at_its_entry_limit_and_says_so(tmp_path, monkeypatch):
+    """PRD-Q05: the listing itself is bounded, in one walk, and a cut listing is never reported as a complete search."""
+    import os
+
+    import atlas_search
+
+    (tmp_path / "sub").mkdir()
+    for n in range(6):
+        (tmp_path / "sub" / f"boiler{n}.txt").write_text("boiler service", encoding="utf-8")
+    (tmp_path / "picture.bin").write_bytes(b"x")
+    (tmp_path / ".hidden.txt").write_text("boiler", encoding="utf-8")
+    listed: list[str] = []
+    real = os.scandir
+
+    def scandir(path):
+        listed.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(atlas_search.os, "scandir", scandir)
+    whole = atlas_search.search(tmp_path, "boiler", max_entries=9)  # exactly the number of entries: nothing is left out
+    assert (whole.state, len(whole.hits), whole.listing_limit, whole.unsupported) == ("results", 6, 0, 1)
+    assert listed == [str(tmp_path), str(tmp_path / "sub")]  # one walk: each folder is listed once
+    cut = atlas_search.search(tmp_path, "boiler", max_entries=5)
+    assert (cut.state, cut.listing_limit) == ("partial", 5) and len(cut.hits) == 2  # three entries at the top, then two of the six below
+    assert "listing of the folder stopped after 5 files and folders" in cut.notice and "partial" in cut.notice
+    none = atlas_search.search(tmp_path, "absentword", max_entries=5)
+    assert none.state == "partial_no_results"
+
+
+def test_the_unticked_ask_page_says_when_the_listing_stopped_early(tmp_path, monkeypatch):
+    for n in range(3):
+        (tmp_path / f"boiler{n}.txt").write_text("boiler service", encoding="utf-8")
+    site = SimpleNamespace(docs=tmp_path, folder_unchanged=lambda: True)
+    whole = atlas_chat_web.on_demand_documents(None, site, ["boiler"], "boiler?")
+    assert "lists at most 10000 files and folders" in whole and "these results are partial" not in whole and "among those listed" not in whole
+    monkeypatch.setattr(atlas_chat_web, "SHORTLIST_ENTRIES", 2)
+    cut = atlas_chat_web.on_demand_documents(None, site, ["boiler"], "boiler?")
+    assert "stopped after 2 files and folders" in cut and "these results are partial" in cut and "among those listed" in cut

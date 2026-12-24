@@ -50,7 +50,7 @@ class Extracted:
     pages: tuple[int, ...] = ()  # PDF: the offset in `text` where each page starts (page 1 at 0); a passage is then cited by its page
     review_text_pages: tuple[int, ...] = ()  # PDF: affected pages that also have exact readable text
     unread_document_parts: bool = False  # DOCX: supported body is searchable but the package contains unparsed content
-    # Where each located unit starts in `text`, as (offset, kind, number, cell): a DOCX "paragraph", a presentation "slide", or a workbook "sheet" and its cell.
+    # Where each located unit starts in `text`, as (offset, kind, number, cell): a DOCX or ODT "paragraph", a presentation "slide", or a workbook "sheet" and its cell.
     places: tuple[tuple[int, str, int, str], ...] = ()
 
 
@@ -385,6 +385,41 @@ def _odf_body(data: bytes, mime: bytes, kind: str) -> tuple[Element, bool, tuple
         raise ExtractionError("corrupt") from None
 
 
+# Parts that are not the running text of the document: their paragraphs are not numbered (as for text boxes and deletions in a .docx).
+_ODT_ASIDE = frozenset({f"{_ODF_TEXT}tracked-changes", f"{_ODF_TEXT}note", f"{_ODF_OFFICE}annotation"})
+# Elements whose paragraphs are part of the running text, in the order written.
+_ODT_FLOW = (
+    _ODF_CONTAINERS
+    | {f"{_ODF_TABLE}table-row-group", f"{_ODF_TEXT}numbered-paragraph", f"{_ODF_TEXT}index-body", f"{_ODF_TEXT}index-title"}
+    | frozenset(
+        f"{_ODF_TEXT}{tag}"
+        for tag in ("table-of-content", "illustration-index", "table-index", "object-index", "user-index", "alphabetical-index", "bibliography")
+    )
+)
+_ODT_PARAGRAPHS = frozenset({f"{_ODF_TEXT}p", f"{_ODF_TEXT}h"})
+
+
+def _odt_numbers(body: Element) -> dict[Element, int]:
+    """Each paragraph or heading of the running text with its place among them, empty, hidden and unread ones included. Empty when they
+    cannot all be counted: a repeated row or cell that holds paragraphs, or paragraphs inside an element this reader does not know."""
+    numbers: dict[Element, int] = {}
+    stack = [iter(body)]
+    while stack:
+        node = next(stack[-1], None)
+        if node is None:
+            stack.pop()
+            continue
+        if node.tag in _ODT_PARAGRAPHS:
+            numbers[node] = len(numbers) + 1
+        elif node.tag not in _ODT_ASIDE and not node.tag.startswith(_ODF_DRAW):
+            repeated = node.get(f"{_ODF_TABLE}number-rows-repeated", "1") != "1" or node.get(f"{_ODF_TABLE}number-columns-repeated", "1") != "1"
+            if node.tag in _ODT_FLOW and not repeated:
+                stack.append(iter(node))
+            elif any(inner.tag in _ODT_PARAGRAPHS for inner in node.iter()):
+                return {}
+    return numbers
+
+
 def _odt_hidden(element) -> bool:
     return (
         element.attrib.get(f"{_ODF_TEXT}display", "true") != "true" or f"{_ODF_TEXT}condition" in element.attrib or f"{_ODF_TABLE}visibility" in element.attrib
@@ -434,6 +469,7 @@ class OdtExtractor:
             raise ExtractionError("oversized")
         body, partial, _ = _odf_body(data, _ODT_MIME, "text")
         paragraphs: list[str] = []
+        numbering, numbers = _odt_numbers(body), []
         stack, total = [iter(body)], 0
         while stack:
             node = next(stack[-1], None)
@@ -457,13 +493,15 @@ class OdtExtractor:
                     if total > MAX_TEXT_CHARS or len(paragraphs) >= MAX_BLOCKS:
                         raise ExtractionError("oversized")
                     paragraphs.append(literal)
+                    numbers.append(numbering.get(node, 0))
             else:
                 partial = True
         text = "\n\n".join(paragraphs)
         blocks = paragraph_blocks(text)
         if not blocks:
             raise ExtractionError("unread_document_parts" if partial else "unreadable")
-        return Extracted(text, blocks, unread_document_parts=partial)
+        places = _places(paragraphs, "paragraph", numbers) if all(numbers) else ()  # all or none: a gap would borrow a neighbour's number
+        return Extracted(text, blocks, unread_document_parts=partial, places=places)
 
 
 def _odp_shown(element: Element) -> bool:
