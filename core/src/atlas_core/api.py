@@ -29,6 +29,7 @@ from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry, VerifiedClient
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
 from .service import (
+    AGENT_PREFIX,
     HEALTH_DOMAIN,
     MONEY_DOMAIN,
     TERMINAL,
@@ -2936,6 +2937,10 @@ class CoreApi:
             raise CoreError("invalid_request")  # trusted optional jobs use a separate queue namespace
         if not self._registry.is_owner(client) and not self._service.device_may_ask(request["source_scope"]):
             raise CoreError("source_denied")  # before the policy, the index or any source is touched
+        if version == "1.1" and request["idempotency_key"].startswith(AGENT_PREFIX):  # UC-030: an agent run, for the owner only
+            if not self._registry.is_owner(client):
+                raise CoreError("forbidden")
+            specialists = True
         if specialists:
             request["_specialist"] = True  # injected only by the owner-only signed route, after strict validation
         record, created = self._service.submit(request, client)

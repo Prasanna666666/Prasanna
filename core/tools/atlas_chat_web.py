@@ -77,7 +77,11 @@ def _connected(link: Any) -> list[str]:
     return [source for source in SOURCES if source in allowed] or SOURCES
 
 
-def start(link: Any, question: str, *, follow: str = "", temporary: bool = False) -> str | None:
+AGENT_SECONDS = 600  # an agent run keeps its time across a restart of the Core
+AGENT_PREFIX = "agent-"  # mirrors atlas_core.goal_workflow.AGENT_PREFIX
+
+
+def start(link: Any, question: str, *, follow: str = "", temporary: bool = False, agent: bool = False) -> str | None:
     """Submit the question as a task, continuing the conversation of `follow` when given (PRD-P04). Returns the task id, or None when the question is empty or too long, or the Core refused or did not answer."""
     text = question.strip()
     if not text or length_notice(text):
@@ -92,6 +96,9 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
         body["follow_up_of"] = follow
     if temporary:  # PRD-P05 temporary chat: reads and saves no saved facts
         body["temporary"] = True
+    if agent:
+        body["budget"] = {"max_seconds": AGENT_SECONDS, "max_retries": 2}
+        body["idempotency_key"] = f"{AGENT_PREFIX}{body['idempotency_key']}"
     reply = link.post("/v1/tasks", body) if link is not None else None
     return str(reply["task_id"]) if reply and reply.get("task_id") else None
 
@@ -254,6 +261,43 @@ def _progress(record: dict[str, Any]) -> str:
     return f"<p class='progress'><small>Done so far: {done}. Still to do: {todo}.</small></p>"
 
 
+STEP_NAMES = {
+    "search": "Search your",
+    "calendar.create": "Add a calendar entry",
+    "notes.create": "Save a note",
+    "calendar.send_invitation": "Send a calendar invitation",
+}
+STEP_STATES = {
+    "planned": "waiting",
+    "running": "in progress",
+    "done": "done",
+    "held": "waiting for your approval",
+    "declined": "declined, not done",
+    "expired": "approval expired, not done",
+    "failed": "failed",
+    "not_run": "not run",
+}
+
+
+def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
+    """UC-030: the planned steps of an agent run and where each stands. Empty for an ordinary question."""
+    if not str(record.get("idempotency_key") or "").startswith(AGENT_PREFIX):
+        return ""
+    report = link.task(task_id, "specialists")
+    steps = (report or {}).get("steps")
+    if not steps:
+        return "<p><small>Steps: not planned yet or not available.</small></p>"
+    rows = []
+    for step in steps:
+        name = STEP_NAMES.get(step.get("tool"), str(step.get("tool")))
+        source = f" {step['source']}" if step.get("source") else ""
+        state = STEP_STATES.get(step.get("state"), str(step.get("state")))
+        review = " · <a href='/actions'>Review and approve</a>" if step.get("state") == "held" else ""
+        undo = " · <a href='/actions'>Receipt and undo</a>" if step.get("action_id") else ""
+        rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}</li>")
+    return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>"
+
+
 def block(link: Any, task_id: str, *, page: str) -> str:
     """The chat block for one task: a refresh and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
@@ -263,11 +307,12 @@ def block(link: Any, task_id: str, *, page: str) -> str:
         return (
             f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
             "<p role='status'>Thinking. This page refreshes until the answer is ready.</p>"
+            + steps_block(link, task_id, record)
             + _progress(record)
             + f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
             "<button type='submit'>Stop after the current step</button></form>"
         )
-    return _outcome(record) + _progress(record) + _finished(link, task_id, record)
+    return _outcome(record) + _progress(record) + steps_block(link, task_id, record) + _finished(link, task_id, record)
 
 
 def _outcome(record: dict[str, Any]) -> str:

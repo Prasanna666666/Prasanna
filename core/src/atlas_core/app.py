@@ -438,9 +438,25 @@ class Core:
                 watch_current=self.source_watch.preparation_current,
                 watch_fingerprints=self._watch_fingerprints,
                 commit_with_grants=self.designation.commit_if_grants_current,
+                agent_actions=self._agent_actions,
+                agent_act=self._agent_act,
+                agent_approval=self._agent_approval,
                 derived_read_versions={t: index.ocr_review_version for t, index in self.indexes.items() if isinstance(index, DocumentIndex)},
             )
         )
+
+    def _agent_actions(self) -> Mapping[str, Any]:
+        return {} if self.action_gateway is None else {spec.name: spec for spec in self.action_gateway.specs()}
+
+    def _agent_act(self, action: str, payload: dict[str, Any], key: str, owner_active: Callable[[], bool]) -> Mapping[str, Any]:
+        """UC-030: one planned step, proposed exactly as an owner action is: a consequential one is held in the approval queue."""
+        if self.operations is None:
+            return {"status": "refused"}
+        return self.operations.act(action, payload, key, None, owner_active=owner_active)
+
+    def _agent_approval(self, approval_id: str) -> str | None:
+        rows = [] if self.operations is None else self.operations.approval_history(approval_id)["items"]
+        return next((str(row["state"]) for row in rows if row["approval_id"] == approval_id), None)
 
     def _build_host_services(self, c: CoreConfig) -> None:
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it

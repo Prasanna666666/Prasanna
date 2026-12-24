@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from .action_plan import check_plan
 from .answer import find_conflicts, record_references
+from .errors import CoreError
 from .evidence import CitationError, StoredSource, resolve_stored
 from .orchestrator import AgentSpec, ExecutionTerms, Executor, Registry, RunOptions, RunReport, TaskContext, TaskContract, run, workflow_checks
 
@@ -375,3 +378,137 @@ def compare_findings(refs: list[dict[str, Any]], source: Callable[[dict[str, Any
             }
         )
     return result, len(conflicts) > _CONFLICT_DISPLAY_LIMIT
+
+
+# ---- UC-004 / UC-030: one natural request becomes a bounded plan over registered tools ------------------------------------------------
+AGENT_PREFIX = "agent-"  # the idempotency key namespace of an agent run (an existing field: the contract gains no request field)
+MAX_AGENT_STEPS = 6
+MAX_AGENT_QUERY = 300
+# the only actions a model-proposed plan may name; the gateway decides which need the owner's approval (PRD 4.4)
+AGENT_ACTIONS = ("calendar.create", "notes.create", "calendar.send_invitation")
+_STEP_REF = re.compile(r"step:([1-9])")
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_AGENT_KEPT = ("tool", "source", "state", "approval_id", "action_id")
+
+
+def _plan_text(value: Any, limit: int = 2_000) -> bool:
+    return isinstance(value, str) and 0 < len(value.strip()) <= limit and not _CONTROL_CHARS.search(value)
+
+
+def _action_payload(  # noqa: PLR0911 - one return per refusal
+    item: dict[str, Any], earlier: list[dict[str, Any]], record_id: str, today: str
+) -> dict[str, Any] | None:
+    """The exact payload of one proposed action. Record ids come from here, never from the model."""
+    payload = item.get("payload")
+    if set(item) != {"tool", "payload"} or not isinstance(payload, dict):
+        return None
+    if item["tool"] == "calendar.send_invitation":
+        if set(payload) != {"to", "event"} or not _plan_text(payload["to"], 200) or not _plan_text(payload["event"], 120):
+            return None
+        ref = _STEP_REF.fullmatch(payload["event"])
+        if ref is None:
+            return dict(payload)
+        number = int(ref[1]) - 1
+        if number >= len(earlier) or earlier[number]["tool"] != "calendar.create":
+            return None
+        return {"to": payload["to"], "event": earlier[number]["payload"]["id"]}
+    if not {"title"} <= set(payload) <= {"title", "date", "fields"} or not _plan_text(payload["title"], 200):
+        return None
+    fields, when = payload.get("fields", {}), payload.get("date", today)
+    if not isinstance(fields, dict) or not _plan_text(when, 40) or not all(_plan_text(value) for value in fields.values()):
+        return None
+    return {"id": record_id, "date": when, "title": payload["title"], "fields": fields}
+
+
+def _agent_step(  # noqa: PLR0911 - one return per refusal
+    item: Any, earlier: list[dict[str, Any]], permitted: frozenset[str], actions: Mapping[str, Any], record_id: str, today: str
+) -> dict[str, Any] | None:
+    if not isinstance(item, dict) or not isinstance(item.get("tool"), str):
+        return None
+    tool = item["tool"]
+    if tool == "search":
+        source, query = item.get("source"), item.get("query")
+        if set(item) != {"tool", "source", "query"} or not isinstance(source, str) or source not in permitted:
+            return None
+        if not isinstance(query, str) or not _plan_text(query, MAX_AGENT_QUERY):
+            return None
+        return {"tool": tool, "source": source, "query": query.strip(), "state": "planned"}
+    if tool not in AGENT_ACTIONS:
+        return None
+    payload = _action_payload(item, earlier, record_id, today)
+    if payload is None:
+        return None
+    try:
+        check_plan([{"action": tool, "payload": payload}], actions)  # registered, and within the gateway plan's size limit
+    except CoreError:
+        return None
+    return {"tool": tool, "payload": payload, "state": "planned"}
+
+
+def agent_plan(text: str, permitted: frozenset[str], actions: Mapping[str, Any], task_id: str, question: str, today: str) -> dict[str, Any]:
+    """Check the model's step plan. A plan that fails any check is rejected whole: the run then only reads each permitted source with the
+    owner's own words, changes nothing, and reports itself incomplete."""
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        raw = json.loads(text[start : end + 1]) if 0 <= start < end else None
+    except ValueError:
+        raw = None
+    items = raw.get("steps") if isinstance(raw, dict) else None
+    steps: list[dict[str, Any]] = []
+    if isinstance(items, list) and 0 < len(items) <= MAX_AGENT_STEPS:
+        for index, item in enumerate(items):
+            step = _agent_step(item, steps, permitted, actions, f"{AGENT_PREFIX}{task_id}-{index}", today)
+            if step is None:
+                break
+            steps.append(step)
+        if len(steps) == len(items):
+            return {"accepted": True, "steps": steps}
+    reads = [{"tool": "search", "source": source, "query": question, "state": "planned"} for source in sorted(permitted)]
+    return {"accepted": False, "steps": reads[:MAX_AGENT_STEPS]}
+
+
+def agent_incomplete(agent: Mapping[str, Any]) -> bool:
+    return not agent["accepted"] or any(step["state"] != "done" for step in agent["steps"])
+
+
+def agent_scrubbed(agent: Mapping[str, Any]) -> dict[str, Any]:
+    """What a finished task keeps of its plan: tools, states and ids, never a query or a payload."""
+    return {"accepted": agent["accepted"], "steps": [{key: step[key] for key in _AGENT_KEPT if key in step} for step in agent["steps"]]}
+
+
+def run_agent_steps(
+    agent: dict[str, Any],
+    *,
+    search: Callable[[str, str], None],
+    act: Callable[[int, str, dict[str, Any]], Mapping[str, Any]],
+    boundary: Callable[[], None],
+    save: Callable[[], None],
+) -> None:
+    """Run the steps not yet finished, saving after each, so a restart continues where it stopped. After an action is held for approval or
+    fails, no later action runs (it may depend on it); later searches still do."""
+    blocked = False
+    for index, step in enumerate(agent["steps"]):
+        searching = step["tool"] == "search"
+        if step["state"] not in ("planned", "running"):
+            blocked = blocked or (not searching and step["state"] != "done")
+            continue
+        boundary()
+        if blocked and not searching:
+            step["state"] = "not_run"
+        else:
+            step["state"] = "running"
+            save()
+            if searching:
+                search(step["source"], step["query"])
+                step["state"] = "done"
+            else:
+                outcome = act(index, step["tool"], step["payload"])
+                if outcome.get("status") == "done":
+                    step.update(state="done", action_id=outcome.get("action_id"))
+                elif outcome.get("status") == "needs_approval" and outcome.get("approval_id"):
+                    step.update(state="held", approval_id=outcome["approval_id"])
+                    blocked = True
+                else:
+                    step["state"] = "failed"
+                    blocked = True
+        save()

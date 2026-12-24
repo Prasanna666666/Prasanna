@@ -86,6 +86,9 @@ class ModelAnswer:
     route_reason: str | None = None  # closed gateway reason, not output from model text
 
 
+PLANNING = ("plan", "agent_plan")  # contexts that propose work and never see a passage
+
+
 class ModelGateway(Protocol):
     def generate(self, context: ModelContext) -> ModelAnswer: ...
 
@@ -142,6 +145,7 @@ class ModelContext:
     sources: tuple[str, ...] = ()  # plan only: the source names the owner allows, so the planner can name them
     facts: tuple[str, ...] = ()  # PRD-P05: the owner's current saved facts that bear on the question
     turns: tuple[tuple[str, str], ...] = ()  # PRD-P04: earlier (question, answer) pairs of this conversation, oldest first
+    today: str = ""  # agent_plan only: the date the plan is made on
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:
@@ -247,9 +251,19 @@ class ContextBuilder:
                 continue  # dropped, and said so: truncated is carried to the answer's limitations
             kept.append(passage)
             used += len(passage["text"])
-        names = tuple(sorted(token.permitted)) if purpose == "plan" else ()
+        names = tuple(sorted(token.permitted)) if purpose in PLANNING else ()
+        today = now.date().isoformat() if purpose == "agent_plan" else ""
         return ModelContext(
-            question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT, purpose=purpose, sources=names, facts=facts, turns=turns
+            question,
+            tuple(kept),
+            len(kept) < len(passages),
+            token.permit_id,
+            _CONTEXT_MINT,
+            purpose=purpose,
+            sources=names,
+            facts=facts,
+            turns=turns,
+            today=today,
         )
 
 
@@ -260,8 +274,8 @@ class GatedModel:
         self._model, self._labels, self._policy, self._clock = model, labels, policy, clock
 
     def plan(self, token: PermitToken, context: ModelContext, now: datetime) -> ModelAnswer:
-        """The planning call: a context with purpose "plan" and no passages, through the same door as every answer."""
-        if context.purpose != "plan":
+        """The planning call: a context with a planning purpose and no passages, through the same door as every answer."""
+        if context.purpose not in PLANNING:
             raise PolicyViolation("not_a_planning_context")
         return self.generate(token, context, now)
 

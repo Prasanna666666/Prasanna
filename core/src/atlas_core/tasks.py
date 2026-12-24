@@ -24,6 +24,7 @@ from kit.db import EncryptionError, connect
 from .contracts import validate
 from .errors import CoreError, user_error
 from .events import new_id
+from .goal_workflow import agent_scrubbed
 from .rules import Rules, load_rules
 
 SCHEMA_VERSION = 3  # 2: tasks.creator (the client that created the task); 3: tasks.pinned, tasks.archived (the owner's conversation-history marks)
@@ -157,6 +158,8 @@ def scrub(data: dict[str, Any], only: str | None = None) -> dict[str, Any]:
     """The checkpoint without derived source content: passage text, the draft and the quotes of citations are dropped; the content-free evidence (source id, version, locator, span)
     stays, because later checks need to know WHICH sources a task used. With `only`, just the passages and citations of that source type."""
     out = dict(data)
+    if only is None and "agent" in out:
+        out["agent"] = agent_scrubbed(out["agent"])  # no query or payload outlives the task
     if only is None:
         out.pop("draft", None)
     else:

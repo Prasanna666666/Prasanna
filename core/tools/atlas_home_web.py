@@ -201,7 +201,9 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         f"{alert}{answer}{panel}"
         "<form id='home-ask' class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
-        "<button type='submit'>Ask</button></form>"
+        "<button type='submit'>Ask</button>"
+        + ("<button type='submit' name='agent' value='1'>Work through it</button>" if getattr(site, "core_link", None) is not None else "")
+        + "</form>"
         f"{_conversation_controls(follow, temporary)}{tools}{mail_controls(getattr(site, 'mail_connect', None))}{START_NOTE}"
         f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/purchases'>Purchases</a><a class='btn' href='/letters'>Read a letter</a>"
         "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"

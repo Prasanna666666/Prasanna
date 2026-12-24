@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, occasions, skill_calls, skill_registry, task_outcome
+from . import ask_workforce, chat_plan, goal_workflow, occasions, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -563,6 +563,7 @@ class _StepCrashed(Exception):
     """An agent step (retrieval or drafting) raised something that is not one of the Core's own outcomes: a crashed worker, a broken adapter. Its text is never kept."""
 
 
+AGENT_PREFIX = goal_workflow.AGENT_PREFIX  # the API edge reads it from here
 STEP_POLL_SECONDS = 0.02  # how often a running agent step is checked against the task's deadline and the owner's Stop
 # exceptions an agent step raises that the task path already turns into an honest end of its own (or, for SimulatedCrash, that model a process death)
 _STEP_OUTCOMES: tuple[type[BaseException], ...] = (CoreError, PermissionRevoked, PolicyViolation, ModelUnavailable, SimulatedCrash)
@@ -628,6 +629,10 @@ class Deps:
     watch_fingerprints: Callable[[str], Mapping[str, tuple[str, str | None]] | None] | None = None
     derived_read_versions: Mapping[str, Callable[[], str]] = field(default_factory=dict)
     commit_with_grants: Callable[[dict[str, str], Callable[[], None]], frozenset[str]] | None = None
+    # UC-030: the registered actions, the gateway's own proposal of one, and the state of one approval (all None without an Action Gateway)
+    agent_actions: Callable[[], Mapping[str, Any]] | None = None
+    agent_act: Callable[[str, dict[str, Any], str, Callable[[], bool]], Mapping[str, Any]] | None = None
+    agent_approval: Callable[[str], str | None] | None = None
 
 
 def _latest_finance_spending(primary: list[Any], spending: Mapping[str, Any], month: str) -> dict[str, Any]:
@@ -1037,6 +1042,8 @@ class TaskService:
         _, prior = d.store.checkpoint(task_id)
         if "watched_review" in prior:
             result = self._step(task_id, lambda: self._watch_passages(prior["watched_review"], token))
+        elif "specialist_grants" in prior and d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
+            result = self._agent_retrieve(task_id, token, question)
         elif "specialist_grants" in prior:
             result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
@@ -1196,6 +1203,87 @@ class TaskService:
             raise _Stop(d.store.record(task_id))
         return gathered
 
+    def _agent_plan(self, task_id: str, token: PermitToken, question: str) -> dict[str, Any]:
+        """The step plan, proposed once from the owner's words alone (no passages) and stored, so a restart never plans again."""
+        d = self._d
+        _, prior = d.store.checkpoint(task_id)
+        if "agent" in prior:
+            return dict(prior["agent"])
+        text = ""
+        try:
+            context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan")
+            text = self._step(task_id, lambda: self._plan_call(token, context)).text
+        except (ModelUnavailable, RuntimeFailure):
+            text = ""  # no plan: only the permitted sources are read
+        actions = d.agent_actions() if d.agent_actions is not None else {}
+        agent = goal_workflow.agent_plan(text, token.permitted, actions, task_id, question, d.clock().date().isoformat())
+        d.store.note(task_id, {"agent": agent}, d.clock())
+        return agent
+
+    def _agent_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
+        """Run the planned steps: reads through the gate, actions through the Action Gateway as the owner's request. Progress is saved after
+        every step; an action's idempotency key is its task and step, so a resumed run cannot do it twice."""
+        d = self._d
+        agent = self._agent_plan(task_id, token, question)
+        owner = d.store.creator(task_id)
+        if owner is None:
+            raise PolicyViolation("missing_workflow_owner")
+
+        def active() -> bool:
+            return d.owner_client_active is None or d.owner_client_active(owner)
+
+        _, prior = d.store.checkpoint(task_id)
+        passages: list[dict[str, Any]] = list(prior.get("passages", []))
+        searched, capped = set(prior.get("agent_searched", [])), set(prior.get("agent_capped", []))
+        excluded = [int(prior.get("excluded_sensitive", 0))]
+        binding = {kind: list(grant) for kind, grant in token.grants.items()}
+
+        def search(source: str, query: str) -> None:
+            read = self._step(task_id, lambda: self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source))
+            known = {json.dumps(p["evidence"], sort_keys=True) for p in passages}
+            passages.extend(p for p in read.passages if json.dumps(p["evidence"], sort_keys=True) not in known)
+            searched.update(read.searched_types)
+            capped.update(read.capped_types)
+            excluded[0] += read.excluded_sensitive
+
+        def act(index: int, action: str, payload: dict[str, Any]) -> Mapping[str, Any]:
+            if not active() or d.agent_act is None:
+                raise PolicyViolation("workflow_owner_changed")
+            key = f"{goal_workflow.AGENT_PREFIX}{task_id}-{index}"
+            return d.agent_act(action, payload, key, lambda: active() and not d.store.stopping(task_id))
+
+        def save() -> None:
+            done = {step["source"] for step in agent["steps"] if step["tool"] == "search" and step["state"] == "done"}
+            rows = [
+                {**row, "state": "completed", "checked": True} if row["source_type"] in done else row
+                for row in d.store.checkpoint(task_id)[1].get("specialist_receipt", [])
+            ]
+            data = {
+                "agent": agent,
+                "passages": passages,
+                "grant_binding": binding,
+                "agent_searched": sorted(searched),
+                "agent_capped": sorted(capped),
+                "excluded_sensitive": excluded[0],
+                "specialist_receipt": rows,
+            }
+            self._commit_restricted(binding, searched, lambda: d.store.note(task_id, data, d.clock()))
+            d.faults.hit("agent:saved")
+
+        goal_workflow.run_agent_steps(agent, search=search, act=act, boundary=lambda: self._boundary(task_id), save=save)
+        return Retrieved(passages, excluded[0], tuple(sorted(searched)), tuple(sorted(capped)))
+
+    def _agent_progress(self, agent: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The steps as the owner sees them. A held step shows what has since become of its approval."""
+        rows = goal_workflow.agent_scrubbed(agent)["steps"]
+        settled = {"used": "done", "withdrawn": "declined", "expired": "expired"}
+        for row in rows:
+            if row.get("action_id") is None:
+                row.pop("action_id", None)
+            if row["state"] == "held" and self._d.agent_approval is not None:
+                row["state"] = settled.get(self._d.agent_approval(row["approval_id"]) or "", "held")
+        return rows
+
     def specialist_receipt(self, task_id: str, owner: str) -> dict[str, Any]:
         d = self._d
         if d.store.creator(task_id) != owner or (d.owner_client_active is not None and not d.owner_client_active(owner)):
@@ -1213,7 +1301,8 @@ class TaskService:
         current, denied = d.policy.revalidate(permit, d.clock())
         if current != permit.permitted or denied or (d.owner_client_active is not None and not d.owner_client_active(owner)):
             raise CoreError("not_found")
-        return {"task_id": task_id, "state": record["state"], "specialists": rows}
+        steps = {"steps": self._agent_progress(data["agent"])} if "agent" in data else {}
+        return {"task_id": task_id, "state": record["state"], "specialists": rows, **steps}
 
     def _retrieval_coverage(self, token: PermitToken, types: tuple[str, ...], capped: tuple[str, ...] = ()) -> dict[str, Any]:
         d = self._d
@@ -1318,6 +1407,9 @@ class TaskService:
             covered = set(saved.get("coverage_types", [])) | limits["capped"]
             capped = limits["capped"] | set(saved.get("capped_types", []))  # the first search's limits stay reported
             payload["coverage"] = self._retrieval_coverage(token, tuple(sorted(covered)), tuple(sorted(capped)))
+        agent = d.store.checkpoint(task_id)[1].get("agent")
+        if agent is not None and goal_workflow.agent_incomplete(agent):
+            payload["partial"] = True  # a step is held, failed or unplanned: never presented as the whole request done
         if answer.identity is not None:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
@@ -1425,6 +1517,8 @@ class TaskService:
         if status == "failed":
             self._to(task_id, "failed", reason=FAIL_REASON[status], events=[{"type": "error", "error": user_error("citation_failed", task_id)}])
         else:
+            if status == "verified" and "agent" in saved and goal_workflow.agent_incomplete(saved["agent"]):
+                status = "partially_verified"  # the citations are checked, but the request was not finished: the task says so
             self._commit_restricted(
                 saved.get("grant_binding", {}),
                 {p["evidence"]["source_type"] for p in saved.get("passages", [])} | set(_cited_types(envelope)) | set(saved.get("coverage_types", [])),

@@ -16249,6 +16249,51 @@
               }
             }
           }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "state"
+            ],
+            "properties": {
+              "tool": {
+                "enum": [
+                  "search",
+                  "calendar.create",
+                  "notes.create",
+                  "calendar.send_invitation"
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "state": {
+                "enum": [
+                  "planned",
+                  "running",
+                  "done",
+                  "held",
+                  "declined",
+                  "expired",
+                  "failed",
+                  "not_run"
+                ]
+              },
+              "approval_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "action_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              }
+            }
+          }
         }
       }
     },

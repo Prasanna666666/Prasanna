@@ -506,7 +506,13 @@ class Handler(BaseHTTPRequestHandler):
             asked=asked,
         )
 
-    def _chat_post(self) -> None:
+    def _agent_post(self, question: str, chat: dict[str, Any]) -> None:
+        """UC-030: the owner asks Atlas to work through the request in steps."""
+        task_id = chat_web.start(self.site.core_link, question, agent=True, **chat)
+        where = {"task": task_id} if task_id else {"notice": "The Core did not take the request."}
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode(where)})
+
+    def _chat_post(self) -> None:  # noqa: PLR0911, PLR0912  (one branch per way of asking)
         try:
             form = read_form(self)
         except ValueError:
@@ -533,6 +539,8 @@ class Handler(BaseHTTPRequestHandler):
         if temporary and not form.get("follow_temporary"):
             follow = ""  # PRD-P05 temporary chat: a temporary chat never continues an ordinary one
         chat: dict[str, Any] = {"follow": follow, "temporary": temporary}
+        if form.get("agent"):  # a temporary chat stays temporary when worked through in steps
+            return self._agent_post(question, chat)
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
         ticked = bool(form.get("also_gmail"))
