@@ -19,6 +19,8 @@ SECTIONS = (
     ("calendar", "Calendar", "/calendar", "M4 5h16v15H4zM4 10h16M8 3v4m8-4v4M8 14h3m2 0h3M8 17h3"),
     ("actions", "Actions", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
     ("travel", "Travel", "/travel", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"),
+    ("radar", "Radar", "/radar", "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l7-7"),
+    ("practice", "Practice", "/practice", "M4 5h16v11H9l-5 4zM8 9h8M8 12h5"),
     ("settings", "Settings", "/settings", "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3m0 14v3M2 12h3m14 0h3"),
 )
 PALETTE_ITEMS = tuple((label, path) for _key, label, path, _icon in SECTIONS)
