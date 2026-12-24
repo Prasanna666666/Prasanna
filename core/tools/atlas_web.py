@@ -407,6 +407,7 @@ class Handler(BaseHTTPRequestHandler):
         task_id = query.get("task", [""])[0]
         if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
+            core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
@@ -478,6 +479,22 @@ class Handler(BaseHTTPRequestHandler):
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _compute_post(self) -> None:
+        """PRD-Q10: one exact calculation through the Core's signed route, shown on Home."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._home({}, home_web.compute_block(self.site.core_link, form))
+
+    def _recommendation_post(self) -> None:
+        """PRD-P09: the owner's click on a recommendation's proposal. The recommendation is rebuilt and checked again first."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        self._home({}, chat_web.act_on_recommendation(self.site.core_link, self.site.docs, form))
 
     def _compare_post(self, path: str) -> None:
         """SRC-07: review one chosen document, then compare the reviewed text with the Finance records."""
@@ -737,6 +754,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._voice_listen()
         if parts.path == "/voice/review":
             return self._voice_review()
+        if parts.path == "/compute":  # PRD-Q10
+            return self._compute_post()
+        if parts.path == "/recommendation/act":  # PRD-P09
+            return self._recommendation_post()
         if parts.path == "/chat/stop":
             return self._chat_stop()
         if parts.path == "/travel/compare":
@@ -875,7 +896,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, mail_web.drafts_page(self.site.mail, mail_web.purge_attachment_text(self.site.mail)))
         elif path == "/mail/draft/delete":
             self._mail_delete_post()
-        elif path == "/actions/undo" or path.startswith("/actions/bulk/"):
+        elif path in ("/actions/undo", "/actions/approve", "/actions/decline", "/actions/decisions") or path.startswith("/actions/bulk/"):
             self._actions_post(path)
         else:
             return False
@@ -933,9 +954,16 @@ class Handler(BaseHTTPRequestHandler):
     def _actions_get(self, query: dict) -> None:
         """UC-015: the receipts page, one Core page at a time (cursor from the page's own links)."""
         link = self.site.core_link
-        cursor = query.get("cursor", [""])[0][:64]
-        receipts = link.receipts_page(cursor) if link is not None else None
-        self._send(200, home_web.actions_page(link is not None, receipts, query.get("notice", [""])[0][:200]))
+        cursor, receipt = query.get("cursor", [""])[0][:64], query.get("receipt", [""])[0][:16]  # one named receipt, when linked to
+        receipts = None if link is None else link.receipts_page("", receipt) if receipt else link.receipts_page(cursor)
+        self._actions_send(receipts, query.get("notice", [""])[0][:200])
+
+    def _actions_send(self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "") -> None:
+        """The Actions page: the approval queue (PRD-4-01), the receipts, the decision history and the bulk forms."""
+        link = self.site.core_link
+        approvals = home_web.approvals_panel(link) if link is not None else ""
+        decisions = home_web.decisions_panel(link, search) if link is not None else ""
+        self._send(200, home_web.actions_page(link is not None, receipts, notice, bulk, approvals, decisions))
 
     def _actions_post(self, path: str) -> None:
         """UC-015 undo, and the UC-035 bulk steps. Each is one signed Core call; the page then shows the Core's answer."""
@@ -944,6 +972,12 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         link = self.site.core_link
+        if path in ("/actions/approve", "/actions/decline"):
+            text = home_web.decide(link, form, approve=path == "/actions/approve")
+            return self._send(303, b"", "text/plain", {"Location": "/actions?" + urlencode({"notice": text})})
+        if path == "/actions/decisions":
+            receipts = link.receipts_page() if link is not None else None
+            return self._actions_send(receipts, search=form.get("query", "").strip()[:120])
         if path == "/actions/undo":
             reply = link.undo(form.get("action_id", "")) if link is not None else None
             done = reply is not None and reply.get("status") == "done"
@@ -953,7 +987,7 @@ class Handler(BaseHTTPRequestHandler):
         body = home_web.bulk_body(op, form) if op in home_web.BULK_OPS else None
         reply = link.bulk(home_web.BULK_OPS[op], body) if link is not None and body is not None else None
         receipts = link.receipts_page() if link is not None else None
-        self._send(200, home_web.actions_page(link is not None, receipts, "", reply))
+        self._actions_send(receipts, "", reply)
 
     def photos_post(self, path: str) -> None:
         def back(notice: str) -> None:

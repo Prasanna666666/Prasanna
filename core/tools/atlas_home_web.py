@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from html import escape
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from atlas_chat_web import compare_controls, filter_controls
+from atlas_core_link import draft_digest
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -115,7 +117,7 @@ def home_page(
     tools = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
     if getattr(site, "core_link", None) is not None:
         files = getattr(site, "files", None)
-        tools = filter_controls(filters or {}) + compare_controls(files() if files is not None and site.docs is not None else [])
+        tools = filter_controls(filters or {}) + compare_controls(files() if files is not None and site.docs is not None else []) + compute_controls()
     elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
         tools = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
     page = (
@@ -185,7 +187,7 @@ def _receipt_rows(page: dict[str, Any]) -> str:
         if undo_state == "available" and re.fullmatch(r"[0-9a-f]{16}", action_id):
             undo = f"<form method='post' action='/actions/undo'><input type='hidden' name='action_id' value='{_e(action_id)}'><button type='submit'>Undo</button></form>"
         rows.append(
-            f"<tr><td>{_e(item.get('action', ''))}</td><td>{_e(_RECEIPT_STATUS.get(str(item.get('status', '')), 'Unknown'))}</td>"
+            f"<tr id='receipt-{_e(action_id)}'><td>{_e(item.get('action', ''))}<br><small>Receipt {_e(action_id or 'none')}{_approved(item)}</small></td><td>{_e(_RECEIPT_STATUS.get(str(item.get('status', '')), 'Unknown'))}</td>"
             f"<td>{_e(_UNDO_STATUS.get(undo_state, 'Unknown'))}</td><td>{undo}</td></tr>"
         )
     table = (
@@ -199,6 +201,143 @@ def _receipt_rows(page: dict[str, Any]) -> str:
     if page.get("next"):
         links.append(f"<a href='/actions?cursor={_e(page['next'])}'>Older</a>")
     return table + (f"<p>{' · '.join(links)}</p>" if links else "")
+
+
+def _approved(item: dict[str, Any]) -> str:
+    approval = item.get("approval")
+    return f", approved by you (approval {_e(approval.get('reference'))})" if isinstance(approval, dict) else ""
+
+
+# ---- PRD-4-01: the approval queue and the decision history, on the Actions page -------------------------------------------------------------
+PENDING_PATH, DECISIONS_PATH = "/v1/actions/pending", "/v1/actions/decisions"
+_QUERY = re.compile(r"[A-Za-z0-9._ -]{0,120}")
+DECISION_WORDS = {
+    "used": "Approved and used once",
+    "withdrawn": "Declined",
+    "expired": "Expired, not used",
+    "approved_not_used": "Approved, not used",
+    "awaiting_review": "Waiting for you",
+}
+
+
+def _draft_value(value: Any) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)
+
+
+def _draft(approval_id: str, review: dict[str, Any]) -> str:
+    outcome = review.get("outcome") or {}
+    payload = outcome.get("exact_payload") or {}
+    shown = "".join(f"<dt>{_e(k)}</dt><dd style='white-space: pre-wrap'>{_e(_draft_value(v))}</dd>" for k, v in payload.items())
+    hidden = _hidden(approval_id=approval_id, digest=draft_digest(review))
+    return (
+        f"<li class='card'><h3>{_e(review.get('action'))}</h3><p><small>Approval category {_e(outcome.get('category'))}. "
+        f"Expires {_e(outcome.get('approval_expires_at'))}.</small></p><p>Exact draft:</p><dl>{shown}</dl>"
+        f"<form method='post' action='/actions/approve'>{hidden}<button type='submit'>Approve and run once</button></form>"
+        f"<form method='post' action='/actions/decline'>{hidden}<button type='submit'>Decline</button></form></li>"
+    )
+
+
+def approvals_panel(link: Any) -> str:
+    """What waits for the owner's approval, each with the Core's exact local draft. Nothing is approved until a button is pressed."""
+    fetch = getattr(link, "fetch", None)
+    found = fetch(PENDING_PATH) if fetch is not None else None
+    if found is None:
+        return "<p role='alert'>The Core did not return the approval queue, so it is not shown as empty.</p>"
+    items = []
+    for entry in found.get("items") or []:
+        approval_id = str(entry.get("approval_id"))
+        review = link.pending_draft(approval_id)
+        if review is not None:
+            items.append(_draft(approval_id, review))
+    listed = f"<ul>{''.join(items)}</ul>" if items else "<p role='status'>Nothing is waiting for your approval.</p>"
+    more = "<p>More are waiting than are shown; decide these first.</p>" if found.get("truncated") else ""
+    return listed + more
+
+
+def decisions_panel(link: Any, query: str = "") -> str:
+    """The Core's searchable record of approval decisions (action, state and time; never the content)."""
+    query = query if _QUERY.fullmatch(query) else ""
+    post = getattr(link, "post", None)
+    found = post(DECISIONS_PATH, {"query": query}) if post is not None else None
+    form = (
+        "<form method='post' action='/actions/decisions'>"
+        f"<label>Action or state <input name='query' maxlength='120' value='{_e(query)}'></label> <button type='submit'>Search</button></form>"
+    )
+    if found is None:
+        return form + "<p role='alert'>The Core did not return the decision history.</p>"
+    rows = "".join(
+        f"<li>{_e(row.get('action'))}: <strong>{_e(DECISION_WORDS.get(str(row.get('state')), row.get('state')))}</strong> "
+        f"<small>asked {_e(row.get('requested_at'))}, approval {_e(row.get('approval_id'))}</small></li>"
+        for row in found.get("items") or []
+    )
+    more = "<p>Only the newest are shown; search to narrow the list.</p>" if found.get("truncated") else ""
+    return form + (f"<ul>{rows}</ul>" if rows else "<p role='status'>No approval decisions match.</p>") + more
+
+
+def decide(link: Any, form: dict[str, str], *, approve: bool) -> str:
+    """The owner's button on one pending draft. Returns the notice to show; it never claims more than the Core answered."""
+    if link is None:
+        return "The Core is not connected. Nothing was approved or run."
+    result = link.decide_pending(form.get("approval_id", ""), form.get("digest", ""), approve=approve)
+    if result is None:
+        return "Nothing was decided or run: that draft is no longer waiting, or it changed, or the Core refused."
+    if not approve:
+        return "Declined. Nothing was run."
+    outcome = result.get("outcome") or {}
+    if outcome.get("status") == "done":
+        return f"Approved and run once. Receipt {outcome.get('action_id')} is listed below."
+    if not outcome or outcome.get("status") == "outcome_unknown":
+        return "Approved, but the outcome is unknown. Check the receipts before trying again."
+    return f"Approved, but it did not run: {str(outcome.get('code') or outcome.get('status')).replace('_', ' ')}."
+
+
+# ---- PRD-Q10: one exact calculation by the Core's code, never a model ---------------------------------------------------------------------------
+COMPUTE_PATH = "/v1/compute"
+# form kind -> (label, number of arguments)
+CALCULATIONS = {
+    "arithmetic": ("Sum or expression", 1),
+    "convert": ("Convert units (value, from, to)", 3),
+    "add_months": ("Date plus months (date, months)", 2),
+    "add_days": ("Date plus days (date, days)", 2),
+    "days_between": ("Days between two dates", 2),
+    "weekday": ("Day of the week (date)", 1),
+}
+
+
+def compute_controls() -> str:
+    options = "".join(f"<option value='{kind}'>{_e(label)}</option>" for kind, (label, _) in CALCULATIONS.items())
+    boxes = "".join(
+        f"<input name='{name}' maxlength='200' aria-label='{label}'> " for name, label in (("a", "First value"), ("b", "Second value"), ("c", "Third value"))
+    )
+    return (
+        "<details><summary>Exact calculation (no model)</summary><form method='post' action='/compute'>"
+        f"<label>Calculate <select name='kind'>{options}</select></label> {boxes}<button type='submit'>Calculate</button>"
+        "<p><small>Examples: .1+.2 &middot; 2.5, km, m &middot; 2027-01-31, 1</small></p></form></details>"
+    )
+
+
+def compute_block(link: Any, form: dict[str, str]) -> str:
+    """The Core's signed `/v1/compute` result with its method. A clamped date is said; an inexact decimal is shown as a fraction."""
+    kind = form.get("kind", "")
+    count = CALCULATIONS.get(kind, ("", 0))[1]
+    args = [form.get(name, "").strip() for name in ("a", "b", "c")][:count]
+    if kind == "convert":
+        args = [args[0], args[1].lower(), args[2].lower()]
+    reply = link.post(COMPUTE_PATH, {"kind": kind, "args": args, "explain": True}) if link is not None and count and all(args) else None
+    if reply is None:
+        return "<p role='alert'>Not calculated: check the values (an ambiguous number such as 1,250 is refused). Nothing was guessed.</p>"
+    basis = reply.get("basis") or {}
+    lines = [f"<p><strong>Result: {_e(reply.get('value'))}{' ' + _e(args[2]) if kind == 'convert' else ''}</strong></p>"]
+    if not reply.get("exact"):
+        lines.append(f"<p>This has no finite decimal form; the fraction above is exact. Approximately {_e(reply.get('approximate'))}.</p>")
+    if reply.get("clamped"):
+        lines.append(
+            f"<p>Clamped: {_e(args[0])} plus {_e(args[1])} month(s) has no such day in the target month, so its last day, {_e(reply.get('value'))}, is used.</p>"
+        )
+    lines.append(
+        f"<p><small>Calculated by code, not a model. Method: {_e(basis.get('method'))}, rule {_e(basis.get('rule'))}. Input: {_e(', '.join(args))}.</small></p>"
+    )
+    return "<section role='status'><h2>Exact calculation</h2>" + "".join(lines) + "</section>"
 
 
 def _bulk_forms(reply: dict[str, Any] | None) -> str:
@@ -258,14 +397,23 @@ def _bulk_reply(reply: dict[str, Any] | None) -> str:
     return summary
 
 
-def actions_page(connected: bool, receipts: dict[str, Any] | None, notice: str = "", bulk: dict[str, Any] | None = None) -> bytes:
+def actions_page(
+    connected: bool,
+    receipts: dict[str, Any] | None,
+    notice: str = "",
+    bulk: dict[str, Any] | None = None,
+    approvals: str = "",
+    decisions: str = "",
+) -> bytes:
     """UC-015 and UC-035: the owner's action receipts with undo, and the bulk change steps. Everything from the Core is escaped."""
     if not connected:
         body = empty_state("Actions are not connected", "Start Atlas with the Core connection to see and undo actions.", "/home", "Back to home")
     else:
         alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
         listing = _receipt_rows(receipts) if receipts is not None else "<p>The Core did not return the action receipts.</p>"
-        body = f"{alert}<section><h2>Action receipts</h2>{listing}</section><section><h2>Bulk changes</h2>{_bulk_forms(bulk)}</section>"
+        waiting = f"<section><h2>Waiting for your approval</h2>{approvals}</section>" if approvals else ""
+        history = f"<section><h2>Approval history</h2>{decisions}</section>" if decisions else ""
+        body = f"{alert}{waiting}<section><h2>Action receipts</h2>{listing}</section>{history}<section><h2>Bulk changes</h2>{_bulk_forms(bulk)}</section>"
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Actions</title><style>" + _CSS + "</style></head>"
@@ -430,7 +578,8 @@ def history_page(link: Any, query: str = "", view: str = "active", notice: str =
     rows = "".join(_conversation(item, view, query) for item in reply.get("items") or [] if isinstance(item, dict))
     listing = f"<ul>{rows}</ul>" if rows else "<p role='status'>No past questions here.</p>"
     more = "<p>There are more; search to narrow the list.</p>" if reply.get("more") else ""
-    return _page("Past questions", f"{_status(notice)}<p>{_e(retention)}</p>{search_form}{listing}{more}")
+    other = "<p><a href='/actions'>Approvals, action receipts and their history</a></p>"
+    return _page("Past questions", f"{_status(notice)}{other}<p>{_e(retention)}</p>{search_form}{listing}{more}")
 
 
 def _find(link: Any, task_id: str, query: str, view: str) -> dict[str, Any] | None:

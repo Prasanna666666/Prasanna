@@ -1131,3 +1131,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 4 track A: briefing, notifications and watched sources on the website (24 Dec 2026, UC-014, UC-029, EXP-01, UC-L25, UC-038)
 - The website's Core link gains the owner's existing briefing, notification, watcher and library-search routes, and a confirmed Disconnect that withdraws the source's grant. It only reduces what the Core may read; the Core's checks are unchanged.
 - The two network briefing areas are not offered on the website.
+
+## Batch 4 track B: approval queue, exact calculation, invoice recommendation (24 Dec 2026, PRD-4-01, PRD-Q10, PRD-P09)
+- The website's approval queue re-reads the draft, compares its digest, approves through the signed route and proposes exactly that payload once.
+- The invoice recommendation is built in the website from the Core's re-verified citation and the current file. A new Core route was rejected because it would need the frozen free-text guard lists changed.

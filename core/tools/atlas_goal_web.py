@@ -270,7 +270,8 @@ def _run_page(link: Any, form: dict[str, str]) -> bytes:
     for index, step in enumerate(steps):
         row = receipts.get(index)
         receipt = (
-            f"Receipt {_e(row.get('action_id'))}: {_e(row.get('status'))}, at {_e(row.get('at'))}, undo {_e(str(row.get('undo')).replace('_', ' '))}."
+            f"Receipt {_e(row.get('action_id'))}: {_e(row.get('status'))}, at {_e(row.get('at'))}, undo {_e(str(row.get('undo')).replace('_', ' '))}. "
+            f"<a href='/actions?receipt={_e(row.get('action_id'))}'>Execution record</a>"
             if row
             else "No receipt for this step."
         )

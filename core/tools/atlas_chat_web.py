@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import re
 import secrets
 import uuid
@@ -23,7 +24,11 @@ from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
 
+from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
+from atlas_core.evidence import StoredSource
+from atlas_core.exact import ExactError, parse_date
+from atlas_core.recommendation import build as build_recommendation
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
 
@@ -273,6 +278,149 @@ def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     if found and found.get("state") in ("no_results", "partial_no_results"):
         return f"<p role='status'>No matches in your sources.</p>{_coverage(found)}{_unconfirmed_link(record)}"
     return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
+
+
+# ---- PRD-P09: one supported recommendation from a finished answer: an invoice due date -------------------------------------------------------
+_DUE = re.compile(r"\b(?:due|payable|pay by)\b[^\n.]{0,40}?\b([0-9]{4}-[0-9]{2}-[0-9]{2})\b", re.IGNORECASE)
+RECHECKABLE = frozenset({".txt", ".md"})  # text the site can read exactly as the Core did, without a parser
+
+
+class _CitedSources:
+    """The builder's source store: the current text of cited documents, read from the owner's folder. A changed file no longer matches."""
+
+    def __init__(self) -> None:
+        self.sources: dict[str, StoredSource] = {}
+
+    def get(self, source_id: str) -> StoredSource | None:
+        return self.sources.get(source_id)
+
+
+def _document_source(folder: Path, evidence: Mapping[str, Any]) -> tuple[StoredSource, str] | None:
+    """The cited file as a stored source, with its name; None unless it is a text file in the folder, reached through no link."""
+    wanted, root = str(evidence.get("source_id")), Path(folder)
+    for path in root.rglob("*"):
+        relative = path.relative_to(root)
+        if source_id_for(relative.as_posix()) != wanted:
+            continue
+        if path.suffix.lower() not in RECHECKABLE or any(part.startswith(".") for part in relative.parts) or not path.is_file():
+            return None
+        if path.resolve() != root.resolve() / relative:
+            return None
+        try:
+            read = TextExtractor().extract(path.read_bytes())
+        except (ExtractionError, OSError):
+            return None
+        return StoredSource(wanted, str(evidence.get("source_type")), read.text, blocks=read.blocks), path.name
+    return None
+
+
+def _due_line(source: StoredSource, evidence: Mapping[str, Any]) -> tuple[dict[str, Any], str] | None:
+    """The whole line holding the cited span, as a citation, with the due date it states; None when it states none."""
+    start, end = evidence["span"]["start"], evidence["span"]["end"]
+    low = source.text.rfind("\n", 0, start) + 1
+    high = source.text.find("\n", end)
+    high = len(source.text) if high < 0 else high
+    found = _DUE.search(source.text[low:high])
+    if found is None:
+        return None
+    try:
+        parse_date(found.group(1))
+    except ExactError:
+        return None
+    line = {**evidence, "locator": {"kind": "span_only"}, "span": {"start": low, "end": high}}
+    return {"evidence": line, "quote": source.text[low:high]}, found.group(1)
+
+
+def recommendation_for(link: Any, folder: Path | None, task_id: str) -> dict[str, Any] | None:
+    """PRD-P09: what to do about an invoice due date in a finished answer, built by `recommendation.build`. A recommendation only when a
+    cited passage states the date and checks against the file now; an answer that states a due date without that is an unsupported
+    suggestion. None when the question and answer are not about an invoice due date. Nothing is performed."""
+    record = link.task(task_id, "") if link is not None else None
+    answer = link.task(task_id, "answer") if record is not None else None
+    if record is None or not answer or not answer.get("answer") or "invoice" not in f"{record.get('objective')} {answer['answer']}".casefold():
+        return None
+    store, supported = _CitedSources(), []
+    for index in range(len(answer.get("citations") or [])):
+        passage: dict[str, Any] | None = link.citation(task_id, index)
+        if passage is None or folder is None:
+            continue
+        read = _document_source(folder, passage["evidence"])
+        if read is None or read[0].version_sha256 != passage["evidence"]["version_sha256"]:
+            continue
+        line = _due_line(read[0], passage["evidence"])
+        if line is not None:
+            store.sources[read[0].source_id] = read[0]
+            supported.append((line[1], line[0], read[1], index, str((passage.get("why") or {}).get("summary") or "")))
+    dates = {item[0] for item in supported}
+    if len(dates) != 1:
+        stated = _DUE.search(str(answer["answer"]))
+        if dates:
+            text = "The sources state different due dates; check them before paying."
+        elif stated is not None:
+            text = f"Check the due date {stated.group(1)} before acting on it."
+        else:
+            return None
+        return {**build_recommendation(text, [], store), "passages": []}
+    due, _, name, _, _ = supported[0]
+    action = {
+        "action": "calendar.create",
+        "payload": {
+            "id": "due-" + hashlib.sha256(f"{task_id}:{due}".encode()).hexdigest()[:32],
+            "title": f"Invoice due: {name}"[:100],
+            "date": due + "T09:00:00+00:00",
+            "fields": {"starts": due + "T09:00:00+00:00", "ends": due + "T09:30:00+00:00", "starts_zone": "Etc/UTC", "ends_zone": "Etc/UTC"},
+        },
+    }
+    out = build_recommendation(f"Pay or check this invoice by {due}.", [item[1] for item in supported], store, suggested_action=action)
+    out["passages"] = [{"quote": item[1]["quote"], "file": item[2], "index": item[3], "why": item[4]} for item in supported]
+    return out
+
+
+def _proposal_digest(proposal: Mapping[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(proposal["action"], sort_keys=True).encode()).hexdigest()
+
+
+def recommendation_block(link: Any, folder: Path | None, task_id: str) -> str:
+    found = recommendation_for(link, folder, task_id)
+    if found is None:
+        return ""
+    if found["kind"] != "recommendation":
+        return (
+            f"<section role='status'><h2>Unsupported suggestion</h2><p>{_e(found['text'])}</p>"
+            "<p><strong>Not a recommendation:</strong> no single checked source passage supports it, so no action is offered.</p></section>"
+        )
+    passages = "".join(
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(p['quote'])}</span><small>{_e(p['file'])}. Why: {_e(p['why'])} "
+        f"Atlas checked this passage against the file as it is now. <a href='/source?task={_e(task_id)}&amp;n={p['index']}'>Why / show source</a></small></li>"
+        for p in found["passages"]
+    )
+    proposal = found["proposal"]
+    payload = proposal["action"]["payload"]
+    return (
+        f"<section><h2>Recommendation</h2><p>{_e(found['text'])}</p><ol class='citations'>{passages}</ol>"
+        f"<p><strong>Proposal only:</strong> add the calendar event &ldquo;{_e(payload['title'])}&rdquo;, {_e(payload['fields']['starts'])} to "
+        f"{_e(payload['fields']['ends'])}. Nothing is done unless you press the button.</p>"
+        f"<form method='post' action='/recommendation/act'><input type='hidden' name='task' value='{_e(task_id)}'>"
+        f"<input type='hidden' name='digest' value='{_proposal_digest(proposal)}'><button type='submit'>Add this calendar event</button></form></section>"
+    )
+
+
+def act_on_recommendation(link: Any, folder: Path | None, form: Mapping[str, str]) -> str:
+    """The owner's click: the recommendation is built again from checked sources and must still propose exactly what was shown. The Core's
+    Action Gateway decides whether it runs or needs approval; a run links to its execution record."""
+    task_id = str(form.get("task", ""))
+    found = recommendation_for(link, folder, task_id) if TASK_ID.fullmatch(task_id) else None
+    proposal = (found or {}).get("proposal")
+    if proposal is None or _proposal_digest(proposal) != form.get("digest"):
+        return _alert("Nothing was done: the source or the proposal changed since it was shown. Ask again.")
+    outcome = link.calendar_act(proposal["action"]["action"], proposal["action"]["payload"]) or {}
+    back = f"<p><a href='/home?task={_e(task_id)}'>Back to the answer</a></p>"
+    if outcome.get("status") == "needs_approval":
+        return "<p role='status'>Waiting for your approval. Nothing was done yet. <a href='/actions'>Open the approval queue</a></p>" + back
+    if outcome.get("status") != "done":
+        return _alert("The Core did not add the event (it may already exist). Check the calendar and the receipts.") + back
+    receipt = _e(outcome.get("action_id"))
+    return f"<p role='status'>Done: the event was added. <a href='/actions?receipt={receipt}'>Execution record {receipt}</a></p>" + back
 
 
 # ---- SRC-08: the optional filters of the Home search (POST /v1/fetch) ---------------------------------------------------------------------------

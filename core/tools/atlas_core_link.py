@@ -8,6 +8,8 @@ as "not connected". The live connection needs an owner device enrolled with the 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import secrets
@@ -44,6 +46,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/calendar",  # CAL-01: the owner's calendar records, first page
         "/v1/actions/receipts",  # UC-015: what was done and what can be undone
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
+        "/v1/actions/pending",  # PRD-4-01: the approval queue (names and expiry only; each draft is read by review)
         "/v1/memory/deletions",  # UC-028: the content-free audit of deleted facts
         "/v1/records/admin",  # UC-025: the owner's admin records, first page
         "/v1/work/projects",  # WRK-01: the signed, read-only project snapshot of the connected work service
@@ -97,6 +100,8 @@ POST_PATHS = frozenset(
         "/v1/occasions/held/repair",  # UC-024: owner repairs a held occasion record in place
         "/v1/library/scan-drafts",  # UC-L05: owner search of recognised document text (drafts only)
         "/v1/library/scan-drafts/review",  # UC-L05: owner confirms one draft bound to its text digest
+        "/v1/compute",  # PRD-Q10: one exact calculation by code, no model, no source read
+        "/v1/actions/decisions",  # PRD-4-01: the searchable approval decision history
         "/v1/actions/approve",  # UC-024: owner grants the approval a one-off close asked for, then the close is retried
         "/v1/occasions/draft/edit",
         "/v1/health/import-csv",  # HLT-02: owner CSV import
@@ -128,6 +133,13 @@ APPLE_ACTIONS = frozenset(
 ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
 SEED_BYTES = 32
 GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+APPROVAL_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def draft_digest(review: dict[str, Any]) -> str:
+    """PRD-4-01: the identity of the exact draft a page showed (action and payload), so a decision applies to that draft and no other."""
+    shown = [review.get("action"), (review.get("outcome") or {}).get("exact_payload")]
+    return hashlib.sha256(json.dumps(shown, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class LinkError(Exception):
@@ -281,11 +293,42 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
-    def receipts_page(self, cursor: str = "") -> dict[str, Any] | None:
-        """UC-015: one page of the owner's action receipts. The cursor must have the Core's shape, or the first page is read."""
-        if cursor and not RECEIPT_CURSOR.fullmatch(cursor):
+    def pending_draft(self, approval_id: str) -> dict[str, Any] | None:
+        """PRD-4-01: the exact local draft of one pending approval, as the Core holds it. Reading it grants nothing."""
+        if not APPROVAL_ID.fullmatch(approval_id):
             return None
-        target = "/v1/actions/receipts/page" + (f"?cursor={cursor}" if cursor else "")
+        return self.post("/v1/actions/pending/review", {"approval_id": approval_id})
+
+    def decide_pending(self, approval_id: str, digest: str, *, approve: bool) -> dict[str, Any] | None:
+        """PRD-4-01 / PRD 4.4: the owner's decision on exactly the draft that was shown. The draft is read again and must be unchanged; an
+        approval is granted through the signed approval route, then exactly that action and payload is proposed once with it (the Core binds
+        the approval to the payload and consumes it). Nothing else can be run through here: without a matching pending draft nothing is sent.
+        Returns None when nothing was decided, else {"approve": granted answer or None, "outcome": the action's outcome or None}."""
+        review = self.pending_draft(approval_id)
+        if review is None or draft_digest(review) != digest:
+            return None
+        if not approve:
+            declined = self.post("/v1/actions/approve", {"approval_id": approval_id, "decision": "decline"})
+            return None if not (declined or {}).get("declined") else {"declined": True}
+        if not (self.post("/v1/actions/approve", {"approval_id": approval_id}) or {}).get("granted"):
+            return None
+        body = {
+            "action": review["action"],
+            "payload": review["outcome"]["exact_payload"],
+            "idempotency_key": "web-approval-" + approval_id,
+            "approval_id": approval_id,
+        }
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            value = None
+        return {"outcome": value if isinstance(value, dict) else None}
+
+    def receipts_page(self, cursor: str = "", action_id: str = "") -> dict[str, Any] | None:
+        """UC-015: one page of the owner's action receipts. The cursor must have the Core's shape, or the first page is read."""
+        if (cursor and not RECEIPT_CURSOR.fullmatch(cursor)) or (action_id and not ACTION_ID.fullmatch(action_id)):
+            return None
+        target = "/v1/actions/receipts/page" + (f"?action_id={action_id}" if action_id else f"?cursor={cursor}" if cursor else "")
         try:
             value = self._client.get(target)
         except ClientError:
