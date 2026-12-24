@@ -1166,3 +1166,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## R47: owner rebuild control on the storage card (24 Dec 2026, UC-044)
 - The website may send the existing signed `/v1/storage/rebuild-index` for one source, from an explicit button; the Core's checks are unchanged and originals are not touched.
+
+## R47: cited cash flow and Ask over owner-picked stored records (24 Dec 2026, UC-017, PRD-O02)
+- `/v1/domain/ask` (API 1.1) takes pasted lines or 1 to 8 record ids, never both. Picked records are read only under that domain's grant and platform permission, rechecked at delivery, and cited by record id.
+- Limit: only the latest health reading per measure and shown medication entries can be picked.
