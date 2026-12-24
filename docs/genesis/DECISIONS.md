@@ -1239,3 +1239,7 @@ The website can now disconnect a connected app and revoke a device through the e
 ## 24 Dec 2026 — Photo catalogue import held
 
 The import from commit 533ba7ad is removed (recommended option: the guard on database opens is not widened without review). The benchmark stays.
+
+## 24 Dec 2026 — Model tool request built, not wired
+
+The planning route needs new free-text contract fields, which were not added (recommended option: the contract guard is unchanged until reviewed).
