@@ -1898,8 +1898,34 @@
               "key": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9._:-]{1,300}$"
+              },
+              "due_on": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "unpaid_invoice"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "due_on"
+                    ]
+                  }
+                }
+              }
+            ]
           }
         }
       },
