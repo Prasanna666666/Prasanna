@@ -1151,3 +1151,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 5 track A: home energy, thermostat and schedule on the website (24 Dec 2026, HOM-01, UC-019, UC-052)
 - The website may send one home change, `home.set_heating_target` with the previewed fields, through the Action Gateway, and arm or stop the heating schedule. The change is reversible ordinary device control (PRD section 4.4), so it does not prompt.
 - The tariff is typed on the page and not stored.
+
+## Batch 5 track C: availability, memory pause, storage caches (24 Dec 2026, UC-L07, UC-L24, UC-044, PRD-Q05)
+- Home offers the existing owner-only public lookup when the Internet switch is on; `IndexStatus.paused` (API 1.1) also reports `memory_pressure`.
+- PRD-Q05 moves from Built to Partly built: the Core indexes allowed sources in the background and Ask depends on that index, which the requirement excludes. The earlier row note said no index is created; that was wrong for the current Core.
