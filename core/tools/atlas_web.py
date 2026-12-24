@@ -41,6 +41,7 @@ import atlas_finance_web as finance_web  # noqa: E402
 import atlas_goal_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
+import atlas_letter_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
@@ -395,6 +396,8 @@ class Handler(BaseHTTPRequestHandler):
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
         panel = self._index_panel()
+        if link is not None:  # WRK-01: the connected work service's project status, read on each visit
+            panel = home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)) + panel
         draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
         self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters))
 
@@ -508,6 +511,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         return self._send(200, atlas_goal_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link))
 
+    def _letter_post(self, path: str) -> None:
+        try:
+            form = read_form(self, atlas_letter_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        today = datetime.now().astimezone().date()
+        return self._send(200, atlas_letter_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link, today))
+
     def _consent_post(self) -> None:
         try:
             form = read_form(self)
@@ -607,6 +618,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_memory_web.page(self._core_poster(), self._fetch()))
         if parts.path == "/goal":
             return self._send(200, atlas_goal_web.page(self.site.core_link))
+        if parts.path == atlas_letter_web.ROUTE:  # UC-025
+            return self._send(200, atlas_letter_web.page(self.site.core_link is not None))
         if self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
@@ -655,6 +668,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._memory_post(parts.path)
         if parts.path in atlas_goal_web.POST_PATHS:
             return self._goal_post(parts.path)
+        if parts.path in atlas_letter_web.POST_PATHS:
+            return self._letter_post(parts.path)
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":

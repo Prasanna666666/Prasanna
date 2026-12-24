@@ -46,6 +46,46 @@ HOME_CSS = """
 """
 
 
+PROJECTS_PATH = "/v1/work/projects"
+_DEPENDENCY = {
+    "none": "No dependencies.",
+    "pending": "Waiting on unfinished work.",
+    "reported_done": "Dependencies reported done.",
+    "not_reported": "Partial: a dependency was not reported, so this is not shown as ready.",
+    "conflict": "Not ready: the dependencies form a cycle.",
+}
+
+
+def projects_panel(report: dict[str, Any] | None) -> str:
+    """WRK-01: the Core's project snapshot as sentences: stage, date, blocker and dependencies, with anything partial said so.
+    Empty when no work service is connected or the Core did not answer."""
+    state = report.get("state") if isinstance(report, dict) else None
+    if state == "unavailable":
+        return "<h2>Work projects</h2><p role='status'>The connected work service could not be read, so no project status is shown.</p>"
+    if report is None or state != "available":
+        return ""
+    rows = [row for row in report.get("projects") or [] if isinstance(row, dict)]
+    seen = {str(row.get("id")): row for row in rows}
+
+    def depends(identity: str) -> str:
+        other = seen.get(identity)
+        return f"{other.get('title')} ({other.get('stage')})" if other else f"{identity} (not reported)"
+
+    items = []
+    for row in rows:
+        blocker = str(row.get("blocker") or "") or ("not reported" if row.get("stage") == "blocked" else "none reported")
+        links = ", ".join(depends(str(d)) for d in row.get("depends_on") or [])
+        items.append(
+            f"<li><strong>{_e(row.get('title'))}</strong><br>Stage: {_e(row.get('stage'))}. Date: {_e(row.get('due') or 'not reported')}. "
+            f"Blocker: {_e(blocker)}.<br>Depends on: {_e(links or 'nothing')}. {_e(_DEPENDENCY.get(str(row.get('dependency_state')), 'Not reported.'))}"
+            + (f"<br>Deliverable: {_e(row['deliverable'])}" if row.get("deliverable") else "")
+            + "</li>"
+        )
+    partial = "<p role='status'><strong>Partial list:</strong> the work service has more projects than are shown here.</p>" if report.get("more") else ""
+    listed = f"<ul>{''.join(items)}</ul>" if items else "<p>No project was reported.</p>"
+    return f"<h2>Work projects</h2><p><small>Read just now from your connected work service; nothing is changed there.</small></p>{partial}{listed}"
+
+
 def home_page(
     site: Any,
     notice: str = "",
@@ -81,7 +121,7 @@ def home_page(
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
         f"{tools}"
-        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a></div>"
+        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/letters'>Read a letter</a></div>"
         "</section></div>"
     )
     html = (

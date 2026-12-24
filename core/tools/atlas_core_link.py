@@ -40,6 +40,8 @@ FETCH_PATHS = frozenset(
         "/v1/actions/receipts",  # UC-015: what was done and what can be undone
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
         "/v1/memory/deletions",  # UC-028: the content-free audit of deleted facts
+        "/v1/records/admin",  # UC-025: the owner's admin records, first page
+        "/v1/work/projects",  # WRK-01: the signed, read-only project snapshot of the connected work service
     }
 )
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
@@ -202,6 +204,15 @@ class CoreLink:
         if name not in CALENDAR_ACTIONS:
             return None
         body = {"action": name, "payload": dict(payload), "idempotency_key": secrets.token_urlsafe(24)}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def admin_create(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """UC-025: the one admin change the website may run, `admin.create` (local, reversible), after the owner confirms the proposed record."""
+        body = {"action": "admin.create", "payload": dict(payload), "idempotency_key": idempotency_key}
         try:
             value = self._client.post_json("/v1/actions", body)
         except ClientError:
