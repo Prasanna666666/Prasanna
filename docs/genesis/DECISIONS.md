@@ -1170,3 +1170,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## R47: cited cash flow and Ask over owner-picked stored records (24 Dec 2026, UC-017, PRD-O02)
 - `/v1/domain/ask` (API 1.1) takes pasted lines or 1 to 8 record ids, never both. Picked records are read only under that domain's grant and platform permission, rechecked at delivery, and cited by record id.
 - Limit: only the latest health reading per measure and shown medication entries can be picked.
+
+## R47: no file or mail index until the owner asks (24 Dec 2026, PRD-Q05)
+- Fresh start, allowing a source and maintenance no longer list or index documents, photos or mail. Index now or a saved running watcher opts in, kept per current grant. PRD-Q05 returns to Built.
+- Without opting in, Home chat finds no document evidence; the website offers one-file Ask (one file up to 12,000 bytes) and Search only. Existing installs stop refreshing their index until Index now is pressed once.
+- Record sources (calendar, finance and others) are not files or mail and are still indexed automatically.
+- Existing tests gained only an explicit opt-in step.
