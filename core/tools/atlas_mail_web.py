@@ -1,7 +1,8 @@
 """The mail pages of the local website: search, sort and filter mail (with attachment text), keep drafts, and approve a send.
 
 Everything shown is escaped. A send needs the owner's approval on the page for that exact message, and it happens once.
-When no mail source is connected on this computer, the pages say so and nothing else happens.
+When no mail source is connected on this computer, the mail pages say so. The normally launched website connects encrypted drafts only:
+it reads no mail and has no way to send, and the drafts page says that.
 """
 
 from __future__ import annotations
@@ -25,21 +26,29 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_core import mail_compose as mc
 from atlas_core import mail_search as ms
 from atlas_core.actions import ActionGateway
+from atlas_core.macos import KeychainItems
 
 SORT_CHOICES = (("date", "Date"), ("sender", "Sender"), ("subject", "Subject"))
 ORDER_CHOICES = (("desc", "Descending (newest, Z first)"), ("asc", "Ascending (oldest, A first)"))
 MAX_MESSAGE_FIELD = 2000
 PREVIEW_LINES = 200
+DRAFTS_KEY_NAME = "website-drafts"  # the Keychain item for the drafts key, separate from every other store's
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
 @dataclass
 class MailSite:
-    messages: Callable[[], list[dict[str, Any]]]
-    index: ms.AttachmentIndex
+    messages: Callable[[], list[dict[str, Any]]] | None  # None: no mail source, so nothing is searched or previewed
+    index: ms.AttachmentIndex | None
     drafts: mc.DraftStore
-    gateway: ActionGateway
+    gateway: ActionGateway | None  # None: no way to send, so drafts are only kept
     proposals: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def drafts_only(root: Path, items: KeychainItems | None = None) -> MailSite:
+    """MAIL-05: encrypted drafts with their own Keychain key, and nothing else: no mail source, no attachment text, no sender."""
+    key = bytes.fromhex((items or KeychainItems()).secret(DRAFTS_KEY_NAME))
+    return MailSite(messages=None, index=None, drafts=mc.DraftStore(root, key), gateway=None)
 
 
 def _e(value: Any) -> str:
@@ -60,6 +69,9 @@ def _page(title: str, body: str) -> bytes:
         + "<nav class='pill-row' aria-label='Mail sections'><a href='/mail'>Mail</a><a href='/mail/drafts'>Drafts</a><a href='/'>Documents</a></nav>"
         f"<h1>{_e(title)}</h1>{body}" + close_shell() + "</body></html>"
     ).encode()
+
+
+NO_SENDER = "Atlas cannot send from this website. Drafts are kept here; the Gmail connection can only read."
 
 
 NOT_CONNECTED = empty_state(
@@ -109,7 +121,7 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]], *, gmail: b
         f"<label><input type='checkbox' name='attachments' value='1'{' checked' if first('attachments') == '1' else ''}> has attachments</label> "
         "<button type='submit'>Search</button></form>"
     )
-    if mail is None:
+    if mail is None or mail.messages is None:
         return _page("Mail", GMAIL_CONNECTED if gmail else MAIL_PAGE_NOT_CONNECTED)
     query = first("q").strip()
     if not query:
@@ -168,14 +180,14 @@ def _preview_href(message_id: str, name: str) -> str:
 def _entries(mail: MailSite, message: dict[str, Any]) -> list[dict[str, Any]]:
     """The attachment entries of one message, from the encrypted index (re-read only when the message changed)."""
     raw = message.get("raw")
-    if not raw:
+    if not raw or mail.index is None:
         return []
     return mail.index.ensure(str(message["id"]), hashlib.sha256(raw).hexdigest(), raw)
 
 
 def attachment_preview(mail: MailSite | None, message_id: str, name: str) -> bytes:
     """The text the index holds for one attachment, or the reason it was not searched. Nothing is read from Apple Mail here."""
-    if mail is None:
+    if mail is None or mail.messages is None:
         return _page("Attachment", NOT_CONNECTED)
     message = next((m for m in mail.messages() if str(m.get("id")) == message_id[:MAX_MESSAGE_FIELD]), None)
     if message is None:
@@ -199,7 +211,7 @@ def attachment_preview(mail: MailSite | None, message_id: str, name: str) -> byt
 
 def purge_attachment_text(mail: MailSite | None) -> str:
     """Remove every stored attachment text from the encrypted index. Messages are not touched."""
-    if mail is None:
+    if mail is None or mail.index is None:
         return "Mail is not connected on this computer."
     removed = mail.index.clear()
     return f"Attachment text removed: {removed} file(s)."
@@ -207,6 +219,8 @@ def purge_attachment_text(mail: MailSite | None) -> str:
 
 def _invalidate(mail: MailSite, draft_id: str) -> None:
     """A changed or deleted draft cannot be sent with an approval reviewed before the change."""
+    if mail.gateway is None:
+        return  # nothing can have been proposed
     for approval_id, proposal in list(mail.proposals.items()):
         if proposal.get("draft_id") == draft_id:
             mail.proposals.pop(approval_id, None)
@@ -238,7 +252,8 @@ def drafts_page(mail: MailSite | None, notice: str = "", draft_id: str = "") -> 
         f"<p><label>Message<br><textarea name='body'>{_e(current['body'])}</textarea></label></p>"
         "<p><button type='submit'>Save draft</button></p></form>"
     )
-    return _page("Drafts", _notice(notice) + form + f"<h2>Saved drafts</h2><ul>{saved or '<li>None yet.</li>'}</ul>")
+    cannot_send = f"<p>{_e(NO_SENDER)}</p>" if mail.gateway is None else ""
+    return _page("Drafts", _notice(notice) + cannot_send + form + f"<h2>Saved drafts</h2><ul>{saved or '<li>None yet.</li>'}</ul>")
 
 
 def _draft_row(mail: MailSite, draft_id: str) -> str:
@@ -247,11 +262,16 @@ def _draft_row(mail: MailSite, draft_id: str) -> str:
     if draft is None:
         return f"<li>Unreadable draft ({_e(draft_id)}).</li>"
     label = f"{draft['subject'] or '(no subject)'} to {', '.join(draft['to']) or '(no recipient)'}"
+    review = (
+        "<form method='post' action='/mail/propose' style='display:inline'>"
+        f"<input type='hidden' name='draft' value='{_e(draft_id)}'><button type='submit'>Review and send {_e(draft_id)}</button></form> "
+        if mail.gateway is not None
+        else ""
+    )
     return (
         f"<li><strong>{_e(label)}</strong> "
         f"<a href='/mail/drafts?{_e(urlencode({'id': draft_id}))}'>Open</a> "
-        "<form method='post' action='/mail/propose' style='display:inline'>"
-        f"<input type='hidden' name='draft' value='{_e(draft_id)}'><button type='submit'>Review and send {_e(draft_id)}</button></form> "
+        f"{review}"
         "<form method='post' action='/mail/draft/delete' style='display:inline'>"
         f"<input type='hidden' name='id' value='{_e(draft_id)}'><button type='submit'>Delete</button></form></li>"
     )
@@ -279,6 +299,8 @@ def _new_draft_id() -> str:
 def propose_page(mail: MailSite | None, draft_id: str) -> bytes:
     if mail is None:
         return _page("Review send", NOT_CONNECTED)
+    if mail.gateway is None:
+        return _page("Review send", _notice(f"Not sent. {NO_SENDER}"))
     try:
         proposal = mc.propose_send(mail.gateway, mail.drafts, draft_id)
     except mc.ComposeError as error:
@@ -298,8 +320,8 @@ def propose_page(mail: MailSite | None, draft_id: str) -> bytes:
 
 
 def approve(mail: MailSite | None, approval_id: str) -> str:
-    if mail is None:
-        return "Mail is not connected on this computer."
+    if mail is None or mail.gateway is None:
+        return "Mail is not connected on this computer." if mail is None else f"Not sent. {NO_SENDER}"
     proposal = mail.proposals.pop(approval_id, None)
     if proposal is None:
         return "That approval is not waiting. Review the message again."

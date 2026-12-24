@@ -132,7 +132,7 @@ class Site:
         self.token = secrets.token_urlsafe(16)
         self.scan = ScanJob()
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
-        self.mail: mail_web.MailSite | None = None  # None until a mail source is connected on this computer
+        self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
         self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
@@ -1083,6 +1083,8 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if self._drafts_folder_moved():
+            return
         if path == "/mail/propose":
             return self._send(200, mail_web.propose_page(self.site.mail, form.get("draft", "")[:80]))
         if path == "/mail/approve":
@@ -1090,6 +1092,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, mail_web.drafts_page(self.site.mail, notice))
         notice = mail_web.save_draft(self.site.mail, form)
         return self._send(200, mail_web.drafts_page(self.site.mail, notice, form.get("id", "")[:80]))
+
+    def _drafts_folder_moved(self) -> bool:
+        """DOC-02: the drafts kept inside the documents folder are not written or deleted once that path names another folder."""
+        mail = self.site.mail
+        if mail is None or mail.messages is not None or self.site.folder_unchanged():
+            return False
+        self._send(409, b"The documents folder is no longer the folder you chose. No draft was changed.", "text/plain")
+        return True
 
     def _wired_get(self, path: str, query: dict) -> bool:
         """The GET routes of the Calendar, Actions and mail attachment pages. Returns False for any other path."""
@@ -1194,6 +1204,8 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if self._drafts_folder_moved():
+            return
         notice = mail_web.delete_draft(self.site.mail, str(form.get("id", "")))
         self._send(200, mail_web.drafts_page(self.site.mail, notice))
 
@@ -1334,6 +1346,15 @@ def _mac_speech() -> SpeechInput | None:
     return SpeechInput(recogniser) if recogniser.on_device else None
 
 
+def _drafts(docs: Path) -> mail_web.MailSite | None:
+    """MAIL-05: encrypted drafts only; no mail is read and nothing can be sent from this website. Off without the Keychain key."""
+    try:
+        return mail_web.drafts_only(docs / ".atlas-drafts")
+    except (KeychainError, OSError, ValueError):
+        print("Mail drafts are off: the website's Keychain key is not available on this computer.")
+        return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
@@ -1359,6 +1380,7 @@ def main() -> int:
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
+    site.mail = _drafts(docs)
     local = atlas_local_records.open_exports(Path(options.records).resolve() if options.records else None)
     site.core_fetch, site.core_post = local.fetch, local.post  # Health and Finance: from the exported files; Travel: always
     if options.core_socket:
