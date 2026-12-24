@@ -90,3 +90,77 @@ def test_today_filters_are_named_buttons_with_pressed_state_and_no_touch_only_wo
     for match in re.finditer(r"<button\b([^>]*)>(.*?)</button>", page, re.S):
         attrs, inner = match.group(1), re.sub(r"<[^>]+>", "", match.group(2)).strip()
         assert "aria-label=" in attrs or inner, match.group(0)[:120]
+
+
+class FakeLink:
+    """A Core stand-in for the Today renderer: each path answers with the reply given for it, and an unlisted path has no reply."""
+
+    def __init__(self, replies):
+        self.replies = replies
+
+    def fetch(self, path):
+        return self.replies.get(path)
+
+    def post(self, path, body):
+        return self.replies.get(path)
+
+
+EMPTY_CHANGES = {"/v1/changes/page": {"summary": {"state": "no_baseline"}}, "/v1/actions/pending": {"items": []}}
+
+
+def test_today_says_on_its_own_line_when_the_core_cut_the_attention_list():
+    """The Core sets `more` when items past its bound were cut; ordinary Today says so in its visible 'Not complete' box."""
+    cut = {**EMPTY_CHANGES, atlas_briefing_web.ATTENTION: {"items": [], "more": True}}
+    page = atlas_briefing_web.today_page(FakeLink(cut), TODAY).decode()
+    gaps = page[page.index("class='gaps'") : page.index("</div>", page.index("class='gaps'"))]
+    assert "Conflicts and duplicates: the list is longer than shown, so more are not listed." in gaps
+    full = {**EMPTY_CHANGES, atlas_briefing_web.ATTENTION: {"items": [], "more": False}}
+    assert "more are not listed" not in atlas_briefing_web.today_page(FakeLink(full), TODAY).decode()
+
+
+def test_an_unpaid_invoice_is_counted_on_its_own_due_day_in_the_fourteen_day_strip():
+    """The invoice's due date (not an unknown day) places it in the strip, both when it is not the lead and when it is the lead."""
+    invoice = {
+        "kind": "unpaid_invoice",
+        "record_id": "doc-1",
+        "title": "Synthetic Energy: EUR 412.30 due 2026-12-20; no recorded payment found. Source: bill.txt",
+        "priority": "normal",
+        "due_on": "2026-12-20",
+        "area": "documents",
+    }
+    alone = {**EMPTY_CHANGES, atlas_briefing_web.ATTENTION: {"items": [invoice], "more": False}}
+    page = atlas_briefing_web.today_page(FakeLink(alone), TODAY).decode()
+    assert "aria-label='20 December: 1 listed'" in page and "class='lead-item'" in page
+    assert "data-day='2026-12-20'" in page and "Synthetic Energy: EUR 412.30 due 2026-12-20" in page
+    with_lead = {
+        "/v1/finance/summary": {
+            "state": "ready",
+            "planned_bills": [{"due_date": "2026-12-31", "amount": "9", "currency": "EUR", "description": "Synthetic gym", "payment_state": "planned"}],
+        }
+    }
+    later = {**EMPTY_CHANGES, **with_lead, atlas_briefing_web.ATTENTION: {"items": [invoice], "more": False}}
+    page = atlas_briefing_web.today_page(FakeLink(later), TODAY).decode()
+    assert "aria-label='20 December: 1 listed'" in page and "Synthetic gym" in page
+    assert "Invoice with no recorded payment" in page and "data-day='2026-12-20'" in page
+
+
+def test_a_conflict_held_in_quiet_hours_is_delivered_after_them_and_not_before(tmp_path):
+    """UC-L25 on the website: a conflict offered at 23:00 is held (not on the notifications page), and after quiet hours the next watch delivers it once."""
+    world = OpsWorld(tmp_path, timezone=UTC)
+    world.clock.now = datetime(2026, 12, 14, 23, 0, tzinfo=UTC)
+    core = world.build()
+    core.start()
+    try:
+        link = atlas_core_link.CoreLink(world.client())
+        for record_id, title in (("ev-a", "Synthetic standup"), ("ev-b", "Synthetic dentist")):
+            make(world, "calendar", record_id, title, starts="2026-12-15T10:00:00+00:00", ends="2026-12-15T11:00:00+00:00")
+        core.watch()
+        assert "No notifications." in atlas_briefing_web.notifications_page(link).decode()  # held during quiet hours
+        world.clock.advance(8 * 3600 + 60)  # 07:01 UTC, quiet hours are over
+        core.watch()
+        core.watch()
+        page = atlas_briefing_web.notifications_page(link).decode()
+        assert page.count("<strong>Calendar conflict</strong>") == 1 and "Synthetic standup" not in page  # delivered once, content-free
+    finally:
+        core.close()
+        world.close()

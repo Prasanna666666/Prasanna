@@ -605,12 +605,15 @@ def _from_core_notices(link: Any, today: date, notes: list[str]) -> list[Entry]:
     attention = link.fetch(ATTENTION)
     if attention is None:
         notes.append("Conflicts and duplicates: could not be checked.")
+    elif attention.get("more"):  # the Core cut its list at its bound: say so, so the owner knows more exist
+        notes.append("Conflicts and duplicates: the list is longer than shown, so more are not listed.")
     for row in _rows((attention or {}).get("items")):
         kind, ident = str(row.get("kind")), str(row.get("record_id"))
         href = "/settings" if kind == "storage_pressure" else _source_link(str(row.get("area") or "calendar"), ident)
-        if kind == "unpaid_invoice":  # the Core's line is the evidence: payee, amount, due date and source file
+        if kind == "unpaid_invoice":  # the Core's line is the evidence: payee, amount, due date and source file; the day is the invoice's own due date
             why = str(row.get("title"))
-            out.append((0 if row.get("priority") == "urgent" else 2, date.min, _FLAGS[kind], why, _source_link("documents", ident), "See evidence"))
+            due = _day(row.get("due_on")) or date.min
+            out.append((0 if row.get("priority") == "urgent" else 2, due, _FLAGS[kind], why, _source_link("documents", ident), "See evidence"))
             continue
         rank = 0 if row.get("priority") == "urgent" else 2
         out.append((rank, today, _FLAGS.get(kind, kind), str(row.get("title") or ident), href, "Open"))
@@ -702,6 +705,9 @@ def _today_body(link: Any, today: date) -> str:
     lead = now[0] if now else None
     coming = sorted(entry for entry in coming + bills_coming if entry != lead)
     waiting = [entry for entry in now[1:] if entry not in coming]
+    # The lead is shown above the list; when its day falls in the fourteen-day strip it is also listed, so the strip's day can narrow to it.
+    lead_in_strip = lead is not None and 0 <= (lead[1] - today).days < STRIP_DAYS
+    shown = sorted([lead, *coming]) if lead_in_strip else coming
     if lead is not None:
         rank, on, title, why, href, words = lead
         kind = {0: "Overdue", 1: "Your approval", 3: "High priority"}.get(rank, "Due today" if on == today else "Coming due")
@@ -715,8 +721,8 @@ def _today_body(link: Any, today: date) -> str:
     gaps = f"<div class='gaps' role='status'><strong>Not complete</strong><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes)}</ul></div>" if notes else ""
     also = f"<h2>Also waiting</h2>{_lines(waiting, today)}" if waiting else ""
     none = "Nothing else is coming up." if lead is not None else "No coming commitment was found."
-    listed = _lines(coming, today) if coming else f"<p class='muted'>{none}</p>"
-    glance = _summary(waiting + coming, today)
+    listed = _lines(shown, today) if shown else f"<p class='muted'>{none}</p>"
+    glance = _summary(waiting + shown, today)
     status = "<p class='showing' role='status' hidden><span></span> <button type='button' data-filter='all'>Show all</button></p>" if glance else ""
     return (
         f"<div class='today-grid{'' if glance else ' single'}'><div class='today-lead'>{first}</div>{glance}"

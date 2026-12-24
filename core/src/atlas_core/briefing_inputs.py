@@ -267,6 +267,7 @@ class Obligations:
                 "kind": "unpaid_invoice",
                 "record_id": ident,
                 "title": _title(item, names[ident]),
+                "due_on": item.due.isoformat(),  # the invoice's own due day, a calendar date (the Today strip counts it)
                 "priority": "urgent" if item.due < today else "normal",
                 "key": f"invoice:{ident}:{state[ident][0][:16]}",
                 "area": load_rules().document_index_source,
