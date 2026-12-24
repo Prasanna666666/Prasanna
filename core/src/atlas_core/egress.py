@@ -44,6 +44,7 @@ HTTP_TOO_MANY_REQUESTS = 429
 REDIRECTS = (301, 302, 303, 307, 308)
 MAX_QUERY_CHARS = 256
 MAX_SEARCH_TEMPLATE_CHARS = 1024
+REQUEST_HEADERS = {"User-Agent": "Atlas-Core/1", "Accept": "text/html, text/plain, application/json"}
 SEARCH_TEMPLATE_CONTROL = re.compile(r"[\x00-\x20\x7f]|\s")
 SHINGLE_WORDS = 4  # a query that repeats this many consecutive words of private text is private text
 TEXT_TYPES = ("text/html", "text/plain", "application/json", "application/xhtml+xml")
@@ -454,6 +455,38 @@ def public_search_template(value: str) -> str:
     return value
 
 
+# The only public-information requests a model that has read private data may PROPOSE. It picks two names; code writes every outbound word.
+# What this does not hide: WHICH topic and region were picked may depend on private data, and the provider sees that choice, the time and the network address.
+LOOKUP_TOPICS = {
+    "mortgage_rates": "current mortgage interest rates",
+    "savings_rates": "current savings account interest rates",
+    "energy_tariffs": "current household energy tariffs",
+    "inflation": "latest official consumer price inflation",
+    "income_tax_guidance": "official income tax guidance",
+}
+LOOKUP_REGIONS = {"netherlands": "Netherlands", "belgium": "Belgium", "germany": "Germany", "united_kingdom": "United Kingdom", "euro_area": "euro area"}
+
+
+def lookup_query(proposal: object, private_texts: Iterable[str] = ()) -> str:
+    """The query for a proposal of exactly {"topic", "region"}, both from the closed lists; anything else (an extra field, a value, a sentence) is refused.
+
+    A query that repeats 4 consecutive words of a private source is refused too. It does not detect a paraphrase or a shorter overlap: the closed lists,
+    not that comparison, are what keep private values out."""
+    if not isinstance(proposal, dict) or set(proposal) != {"topic", "region"} or not all(isinstance(value, str) for value in proposal.values()):
+        raise Denied("proposal_not_allowed")
+    topic, region = LOOKUP_TOPICS.get(proposal["topic"]), LOOKUP_REGIONS.get(proposal["region"])
+    if topic is None or region is None:
+        raise Denied("proposal_not_allowed")
+    query = f"{topic} {region}"
+    words = _words(query)
+    shingles = {tuple(words[i : i + SHINGLE_WORDS]) for i in range(len(words) - SHINGLE_WORDS + 1)}
+    for text in private_texts:
+        private = _words(text)
+        if any(tuple(private[i : i + SHINGLE_WORDS]) in shingles for i in range(len(private) - SHINGLE_WORDS + 1)):
+            raise Denied("private_content_in_request")
+    return query
+
+
 class EgressGateway:
     def __init__(  # noqa: PLR0913 - explicit independent network dependencies and policy
         self,
@@ -473,7 +506,15 @@ class EgressGateway:
         self.request_budget = budget if budget is not None else PublicRequestBudget()
 
     # -- the two typed operations ------------------------------------------------------------------------------------------------------------
-    def search(self, query: str, taint: TaintSet, *, purpose: str = "public_research", still_allowed: Callable[[], None] | None = None) -> WebDocument:
+    def search(
+        self,
+        query: str,
+        taint: TaintSet,
+        *,
+        purpose: str = "public_research",
+        still_allowed: Callable[[], None] | None = None,
+        on_send: Callable[[dict[str, object]], None] | None = None,
+    ) -> WebDocument:
         """A public web search. The query must carry no private content; the result is untrusted data."""
         if not self._search_url:
             raise Denied("unavailable")  # no search service is configured
@@ -484,6 +525,7 @@ class EgressGateway:
             query=query,
             still_allowed=still_allowed,
             allowed_host=self._search_host,
+            on_send=on_send,
         )
 
     def fetch(self, url: str, taint: TaintSet, *, purpose: str = "public_research") -> WebDocument:
@@ -584,6 +626,7 @@ class EgressGateway:
         allowed_host: str | None = None,
         feed: bool = False,
         outline: bool = False,
+        on_send: Callable[[dict[str, object]], None] | None = None,
     ) -> WebDocument:
         current, host, size = url, "", 0
         limit = 24_000 if feed else MAX_BYTES
@@ -602,6 +645,8 @@ class EgressGateway:
             else:
                 address = self._address(host, purpose, deadline)
             self._check_allowed(still_allowed)
+            if on_send is not None:  # the caller's own receipt of each attempted hop; never part of the content-free audit
+                on_send({"method": "GET", "url": current, "headers": dict(REQUEST_HEADERS), "recipient": host, "at": self._clock().isoformat()})
             response = self._send(current, limit, address, deadline, still_allowed, host, purpose)
             size += len(response.body)
             if response.status in REDIRECTS and response.location:
@@ -695,7 +740,7 @@ class UrllibTransport:
                     connection.request(
                         "GET",
                         (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
-                        headers={"User-Agent": "Atlas-Core/1", "Accept": "text/html, text/plain, application/json"},
+                        headers=REQUEST_HEADERS,
                     )
                     with closing(connection.getresponse()) as answer:
                         body = answer.read(max_bytes + 1)

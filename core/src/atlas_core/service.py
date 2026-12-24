@@ -10,7 +10,7 @@ import contextlib
 import hashlib
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -32,7 +32,7 @@ from .attachment_answer import _check_reviewed_text
 from .coverage import Provider as CoverageProvider
 from .coverage import build_coverage, required_limitations
 from .documents import RESULT_LIMIT as PER_SOURCE_RESULT_LIMIT
-from .egress import Denied, EgressGateway, TaintSet, public_result
+from .egress import Denied, EgressGateway, TaintSet, lookup_query, public_result
 from .errors import CoreError, user_error
 from .events import SafeLog
 from .evidence import CitationError, SourceStore, StoredSource, preview_context, resolve_stored
@@ -615,6 +615,7 @@ class ResearchGate:
 # the gateway's refusal codes, mapped to the closed vocabulary of the `egress.decision` event
 EGRESS_REASON = {
     "private_content_in_request": "leak_check",
+    "provider_disabled": "provider_disabled",
     "private_context_unavailable": "leak_check",
     "provider_changed": "provider_disabled",
     "request_authorization_ended": "grant_revoked",
@@ -1659,6 +1660,35 @@ class TaskService:
     def public_only_search(self, query: str, *, request_active: Callable[[], bool] | None = None) -> dict[str, Any]:
         """Explicit standalone search does not open, need or add to any personal task."""
         return self._public_search(query, None, request_active=request_active)
+
+    def public_lookup(self, proposal: object, *, private_texts: Iterable[str] = (), request_active: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """A model's typed public-information proposal. Nothing of the task goes out: code writes the query from the closed lists and `private_texts` are
+        only compared, locally. Returns the untrusted sources for local use and, for the reply Details, every request attempted; a refusal is a status."""
+        d = self._d
+        gate = self._current_research_gate()
+        outbound: list[dict[str, object]] = []
+        sources: list[dict[str, object]] = []
+
+        def current() -> None:
+            if request_active is not None and not request_active():
+                raise Denied("request_authorization_ended")
+            if self._current_research_gate() is not gate:
+                raise Denied("provider_changed")
+
+        try:
+            if gate.gateway is None or not gate.enabled:
+                raise Denied("provider_disabled")
+            query = lookup_query(proposal, private_texts)
+            current()
+            doc = gate.gateway.search(query, TaintSet(), purpose="typed_public_lookup", still_allowed=current, on_send=outbound.append)
+            current()
+            sources.append(public_result(doc))
+            status, reason = "ok", "allowed"
+        except Denied as refused:
+            status, reason = refused.code, EGRESS_REASON.get(refused.code, "leak_check")
+        decision = "allow" if status == "ok" else "deny"
+        d.log.emit("egress.decision", "egress", "public-lookup", decision=decision, reason_code=reason, destination_class="search_provider")
+        return {"status": status, "outbound": outbound, "sources": sources}
 
     def public_search_binding(self) -> Callable[[], bool]:
         """One provider generation, held through API response serialization."""
