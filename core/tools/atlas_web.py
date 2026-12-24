@@ -1143,6 +1143,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(
                 409, b"The documents folder is no longer the folder you chose. Nothing was changed; restart Atlas and choose it again.", "text/plain"
             )
+        if self.path.partition("?")[2] == "return=home":  # the Home composer's attach control: the file is opened for a question
+            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"file": name, "notice": f"Attached {name}."})})
         self._send(303, b"", "text/plain", {"Location": "/settings?" + urlencode({"notice": f"Added {name} to your documents folder."})})
 
     def _voice_review(self) -> None:

@@ -64,6 +64,12 @@ HOME_CSS = """
 .home .tools>summary{list-style:none;width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line);border-radius:999px;font-size:1.3rem;color:var(--muted);cursor:pointer}
 .home .tools>summary::-webkit-details-marker{display:none}
 .home .tools[open]{align-self:stretch;max-height:45vh;overflow-y:auto}
+.home .device-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 4px 6px;font-size:.82rem;color:var(--muted)}
+.home .device-row form,.home .device-row span{display:inline-flex;align-items:center;gap:6px;margin:0}
+.home .device-row input[type=file]{max-width:220px;font-size:.78rem}
+.home .device-row button{min-height:30px;padding:3px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:.82rem}
+.home .device-row button[disabled]{color:var(--muted);opacity:.6;cursor:not-allowed}
+.home .device-row small{font-size:.75rem}
 .home .composer-note{margin:0;font-size:.78rem;color:var(--muted);display:flex;flex-wrap:wrap;justify-content:center;gap:2px 16px}
 .home .composer-note p{margin:0}
 .home .composer-note label{display:flex;align-items:center;gap:6px}
@@ -172,6 +178,31 @@ def _conversation_controls(follow: str, temporary: bool) -> str:
     )
 
 
+DEVICE_REASON = "needs permission on this computer"  # the Core has no permission report yet, so camera and microphone stay disabled
+ATTACH_TYPES = ".txt,.md,.pdf,.docx"  # the same types the documents folder accepts (DOC-02)
+
+
+def attach_control(docs_ready: bool) -> str:
+    """The attach control: one file goes through the documents upload (the same reviewed route as Settings) and is opened for a question.
+    Nothing is read until the owner asks about it. Without a documents folder it is shown disabled with the reason."""
+    if not docs_ready:
+        return "<span><button type='button' disabled aria-describedby='attach-why'>Attach file</button> <small id='attach-why'>choose a documents folder in Settings first</small></span>"
+    return (
+        "<form method='post' action='/documents/upload?return=home' enctype='multipart/form-data' aria-label='Attach a file'>"
+        f"<input type='file' name='file' accept='{ATTACH_TYPES}' required aria-label='File to attach'>"
+        "<button type='submit'>Attach file</button></form>"
+    )
+
+
+def device_controls() -> str:
+    """Camera and microphone as explicit buttons. Both are disabled with the reason until the Core reports the permission; nothing
+    is captured by a page load or a click, and no capture is started from here."""
+    return "".join(
+        f"<span><button type='button' disabled aria-describedby='{key}-why'>{label}</button> <small id='{key}-why'>{DEVICE_REASON}</small></span>"
+        for key, label in (("camera", "Camera"), ("mic", "Microphone"))
+    )
+
+
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
     site: Any,
     notice: str = "",
@@ -215,6 +246,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     page = (
         f"<div class='home{'' if core_html else ' fresh'}'><header class='page-head'><h1>Atlas</h1>{switch}</header>"
         f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'>"
+        f"<div class='device-row'>{attach_control(getattr(site, 'docs', None) is not None)}{device_controls()}</div>"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'>"
         "<button type='submit' class='send' aria-label='Ask'>&#8593;</button>"
