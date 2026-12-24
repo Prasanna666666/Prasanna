@@ -66,6 +66,7 @@ from atlas_index import (  # noqa: E402
 from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 
+from atlas_core import mail_search  # noqa: E402
 from atlas_core.macos import KeychainError  # noqa: E402
 from atlas_core.policy import load_rules  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
@@ -496,9 +497,6 @@ class Handler(BaseHTTPRequestHandler):
         too_long = chat_web.length_notice(question)
         if too_long:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
-        if form.get("mail_search"):  # MAIL-01 / MAIL-02: the connected provider mail, searched on demand
-            block = mail_gmail_web.home_search(self.site.mail_connect, question, form)
-            return self._home({}, block, question, {name: str(form.get(name, "")) for name in mail_gmail_web.HOME_FIELDS})
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
         if refusal or filters or form.get("search_only"):
             if refusal:
@@ -512,6 +510,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 block = chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
+        # MAIL-01 / MAIL-02: a clear mail request is answered from the connected mail by fixed rules, never by a model
+        request = mail_search.parse_request(question)
+        if request is not None and mail_gmail_web.connected(self.site.mail_connect):
+            return self._mail_request(question, request, ticked=bool(form.get("also_gmail")))
         # the question's words go to the provider only with the owner's tick on this Ask
         if form.get("also_gmail") and question.strip() and mail_gmail_web.connected(self.site.mail_connect):
             indexed = self._indexed_counts()
@@ -522,6 +524,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._look_in_documents(task_id, question)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool) -> None:
+        """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""
+        block = mail_gmail_web.request_block(self.site.mail_connect, request, ticked)
+        indexed = None if ticked or request.problem or self.site.core_link is None else self._indexed_counts()
+        task_id = chat_web.start(self.site.core_link, question) if indexed and indexed[1] else None
+        if task_id is not None:
+            block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
+        self._home({}, block, question)
 
     def _look_in_documents(self, task_id: str, question: str) -> None:
         """PRD-Q05: an ordinary Ask with no file or mail indexed also reads the allowed documents folder now; kept for this task's page only."""

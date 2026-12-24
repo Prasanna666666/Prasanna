@@ -69,7 +69,7 @@ NOT_CONNECTED = empty_state(
 
 GMAIL_CONNECTED = empty_state(
     "Gmail is connected on this computer",
-    "Search it from Home: open Search your connected Gmail under the question box. Nothing is indexed here.",
+    "Search it from Home: tick Also look in my Gmail and type, for example, emails about the boiler. Nothing is indexed here.",
     "/home",
     "Open Home",
     PLUG,

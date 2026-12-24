@@ -2,8 +2,9 @@
 
 Every call goes through ProviderMailConnect.find / read / original, which use the same connection fences as the signed API. The ticket in the link is the session's own single-use selection key; nothing else about the account is shown or stored here.
 
-Home also uses this module (MAIL-01, MAIL-02, UC-047, PRD-Q05): the provider is asked on demand with plain words, the few messages it returns are matched,
-sorted and filtered here by exact rules, and each result is cited with its stored From header, its quoted earlier text kept apart. Nothing is indexed.
+Home also uses this module (MAIL-01, MAIL-02, UC-047, PRD-Q05): a mail request typed in the question box is read by fixed rules (never a model), the
+provider is asked on demand with plain words, the few messages it returns are matched, sorted and filtered here by exact rules, and each result is cited
+with its stored From header, its quoted earlier text kept apart. Nothing is indexed.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Any
 from urllib.parse import quote
 
 from atlas_mail_connect_web import OWNER
-from atlas_mail_web import ORDER_CHOICES, SORT_CHOICES, _page, _valid_day
+from atlas_mail_web import _page
 
 from atlas_core import mail_search as ms
 from atlas_core.egress import STOP_WORDS
@@ -98,7 +99,6 @@ def read_page(connect: object, params: dict[str, list[str]]) -> bytes:
 
 
 # ---- Home: provider mail search and the on-demand lookup of an Ask ------------------------------------------------------------------------------
-HOME_FIELDS = ("mail_sort", "mail_order", "mail_sender", "mail_since", "mail_until", "mail_attachments")
 MAX_PHRASE_BYTES = 160  # the provider search's own limit
 MAX_QUESTION_WORDS = 8
 EXCERPT = 300
@@ -141,31 +141,18 @@ def connected(connect: object) -> bool:
     return connect.status(OWNER, PROVIDER, owner_current=lambda: True) == "connected"  # type: ignore[attr-defined]
 
 
-def home_controls(connect: object, values: dict[str, str]) -> str:
-    """The Gmail search of the Home question box; empty when Gmail is not connected."""
+def home_controls(connect: object) -> str:
+    """The Gmail opt-in of the Home question box, with how to type a mail request; empty when Gmail is not connected."""
     if not connected(connect):
         return ""
-
-    def choice(name: str, label: str, choices: tuple[tuple[str, str], ...]) -> str:
-        options = "".join(f"<option value='{k}'{' selected' if values.get(name) == k else ''}>{_e(t)}</option>" for k, t in choices)
-        return f"<label>{label} <select form='home-ask' name='{name}'>{options}</select></label> "
-
-    def field(name: str, label: str, kind: str = "text") -> str:
-        return f"<label>{label} <input form='home-ask' type='{kind}' name='{name}' maxlength='200' value='{_e(values.get(name, ''))}'></label> "
-
-    is_open = " open" if any(values.get(name) for name in HOME_FIELDS) else ""
-    checked = " checked" if values.get("mail_attachments") == "1" else ""
     return (
-        f"<details class='filters'{is_open}><summary>Search your connected Gmail</summary>"
-        "<p>Type in the question box: every word must appear as a whole word in the sender, subject or message text; "
-        "use quotes for an exact phrase and - to leave a word out. Attachment text is not searched and nothing is indexed.</p>"
-        f"<p>{choice('mail_sort', 'Sort by', SORT_CHOICES)}{choice('mail_order', 'Order', ORDER_CHOICES)}{field('mail_sender', 'Sender contains')}</p>"
-        f"<p>{field('mail_since', 'Mail from', 'date')}{field('mail_until', 'Mail to', 'date')}"
-        f"<label><input form='home-ask' type='checkbox' name='mail_attachments' value='1'{checked}> has attachments</label></p>"
-        "<p><button type='submit' form='home-ask' name='mail_search' value='1'>Search Gmail</button></p></details>"
         "<p><label><input form='home-ask' type='checkbox' name='also_gmail' value='1'> Also look in my Gmail</label><br>"
         "<small>When ticked, the main words of your question are sent to Gmail if no file or mail is indexed. "
-        "When not ticked, Ask sends nothing to Gmail.</small></p>"
+        "For a mail request, the words it requires (or else the sender name) are sent to Gmail. "
+        "When not ticked, Ask sends nothing to Gmail.<br>"
+        "A mail request looks like: emails from Amy about the boiler, not deposit, with attachments, newest first. "
+        'Every word must be in the message; you can also use "a phrase", -word, since, before or between with full dates, sort by sender or subject.'
+        "</small></p>"
     )
 
 
@@ -241,43 +228,66 @@ def _alert(text: str) -> str:
     return f"<p role='alert'>{_e(text)}</p>"
 
 
-def home_search(connect: object, query: str, form: dict[str, str]) -> str:
-    """MAIL-01 / MAIL-02 on Home: ask the provider with the query's words, then apply the exact rules, filters and sort here."""
-    sort, order = form.get("mail_sort", "date"), form.get("mail_order", "desc")
-    since, until = form.get("mail_since", "").strip(), form.get("mail_until", "").strip()
-    refusal = None if _valid_day(since) and _valid_day(until) else "A mail date is not a valid day."
-    if refusal or not connected(connect):
-        return _alert(f"{refusal or FAILED['mail_connection_unavailable']} Nothing was searched.")
+def _understood(request: ms.MailRequest) -> str:
+    """The rules one sentence was read as, for the owner to check."""
+
+    def listed(terms: tuple[str, ...]) -> str:
+        return ", ".join(f'"{t}"' for t in terms) or "none"
+
+    since, until = request.since, request.until
+    dates = f"from {since} to {until}" if since and until else f"from {since}" if since else f"up to {until}" if until else "any"
+    order = (
+        ("newest first" if request.descending else "oldest first")
+        if request.sort == "date"
+        else f"by {request.sort}, {'Z to A' if request.descending else 'A to Z'}"
+    )
+    rows = (
+        ("Words required (all, whole words, in sender, subject or text)", listed(request.words)),
+        ("Words excluded", listed(request.excluded)),
+        ("Sender (From header) contains", f'"{request.sender}"' if request.sender else "any"),
+        ("Attachments", "only messages with an attachment" if request.with_attachments else "not filtered"),
+        ("Dates (inclusive)", dates),
+        ("Order", order),
+    )
+    return "<p>Atlas understood this as:</p><ul>" + "".join(f"<li>{_e(k)}: {_e(v)}</li>" for k, v in rows) + "</ul>"
+
+
+def request_block(connect: object, request: ms.MailRequest, ticked: bool) -> str:  # noqa: PLR0911 - one return per refusal
+    """MAIL-01 / MAIL-02 from the question box: say how the request was understood and, only with the owner's tick, search Gmail by those rules."""
+    heading = "<h2>Your mail request</h2>"
+    if request.problem:
+        return heading + _alert(f"{request.problem} Nothing was searched and nothing was sent to Gmail.")
+    heading += _understood(request)
+    if not ticked:
+        return heading + "<p role='status'>Nothing was sent to Gmail. To search it, tick \"Also look in my Gmail\" and Ask again.</p>"
+    phrase, _ = _fitting(request.words or (request.sender or "",), " ")
+    if not phrase:
+        return heading + _alert("There is no word that can be sent to Gmail. Nothing was searched.")
     try:
-        parsed = ms.parse_query(query)
-        phrase, _ = _fitting(parsed.words, " ")
-        if sort not in ms.SORTS or not phrase:
-            return _alert("Gmail needs at least one plain word to search for. Nothing was searched.")
         messages, ticket, partial, unread, current = _lookup(connect, phrase)
         result = ms.run(
             messages,
-            query,
-            sort=sort,
-            descending=order != "asc",
-            filters=ms.Filters(
-                since=since or None,
-                until=until or None,
-                sender=form.get("mail_sender", "").strip() or None,
-                with_attachments=form.get("mail_attachments") == "1",
-            ),
+            ms.Query(request.words, request.excluded),
+            sort=request.sort,
+            descending=request.descending,
+            filters=ms.Filters(since=request.since, until=request.until, sender=request.sender, with_attachments=request.with_attachments),
         )
     except ms.MailSearchError as error:
-        return _alert(f"Search not run: {error.code.replace('_', ' ')}.")
+        return heading + _alert(f"Search not run: {error.code.replace('_', ' ')}.")
     except (OSError, ValueError) as error:
-        return _alert(_notice_for(error))
+        return heading + _alert(_notice_for(error))
     by_id = {message["id"]: message for message in messages}
-    patterns = parsed.patterns(parsed.words)
+    patterns = ms.Query((), ()).patterns(request.words)
     rows = "".join(_cited(by_id[hit["id"]], patterns, ticket) for hit in result["hits"])
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
     if not current():  # the connection was withdrawn while the messages were read: show nothing of them
-        return _alert(FAILED["mail_connection_unavailable"])
-    heading = f"<h2>Gmail search results</h2><p>{result['total']} match(es) among {len(messages)} message(s) read. No answer was written by a model.</p>"
-    return heading + listing + _coverage(len(messages), partial, unread)
+        return heading + _alert(FAILED["mail_connection_unavailable"])
+    return (
+        f"{heading}<p>Sent to Gmail: {_e(phrase)}</p>"
+        f"<p>{result['total']} match(es) among {len(messages)} message(s) read. No answer was written by a model.</p>{listing}"
+        f"<p><small>Gmail returns at most 8 messages for one search; the rules were applied only to those.</small></p>"
+        f"{_coverage(len(messages), partial, unread)}"
+    )
 
 
 def question_words(question: str) -> list[str]:

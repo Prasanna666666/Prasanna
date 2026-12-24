@@ -7,6 +7,9 @@ message id), keyed by the owner's key from the platform key store. A changed mes
 index run. An attachment that cannot be read is reported as "not searched" with a reason, never silently skipped.
 
 Query: words are ANDed; "a phrase" must match exactly; -word excludes. Matching is whole-word and case-insensitive.
+
+A mail request typed as a sentence (`parse_request`) is read by fixed rules only, never by a model: a part the rules cannot read is named and nothing is
+guessed.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import tempfile
 import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC
+from datetime import UTC, date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +90,253 @@ def parse_query(text: str) -> Query:
 
 def _matches(query: Query, text: str) -> bool:
     return all(p.search(text) for p in query.patterns(query.words)) and not any(p.search(text) for p in query.patterns(query.excluded))
+
+
+# ---------- a mail request typed as a sentence ----------
+
+
+@dataclass(frozen=True)
+class MailRequest:
+    """How one sentence was understood. With a `problem` nothing may be searched; the other fields are then incomplete."""
+
+    words: tuple[str, ...] = ()
+    excluded: tuple[str, ...] = ()
+    sender: str | None = None
+    since: str | None = None  # ISO date, inclusive
+    until: str | None = None  # ISO date, inclusive
+    with_attachments: bool = False
+    sort: str = "date"
+    descending: bool = True
+    problem: str | None = None
+
+
+_ASK = r"(?:please\s+)?(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?"
+_DETERMINERS = r"(?:(?:all|any|the|my|of|me)\s+)*"
+_NOUN = r"(?:e-?mails?|mails?|messages?|gmail|inbox)"
+# "show me my emails ...": a command and then a mail word. After a singular mail word only a rule may follow ("find email address" is not one).
+_COMMAND = re.compile(
+    _ASK + r"(?:show|find|search|list|get|fetch)\s+" + _DETERMINERS + r"(?P<noun>(?:(?:g?mail|inbox)\s+)?" + _NOUN + r")(?![\w'-])", re.IGNORECASE
+)
+# "emails from Amy ...": a mail word directly followed by a rule.
+_BARE = re.compile(_DETERMINERS + r"(?P<noun>e-?mails?|g?mail)(?![\w'-])", re.IGNORECASE)
+_STARTER = re.compile(
+    r"""\s*(?:,\s*)?(?:$|["“]|-\w|(?:from|about|containing|mentioning|regarding|saying|with|without|since|before|after|between|not|newest|oldest|sort|sorted"""
+    r"""|for|that\s+(?:mention|contain|say|have)s?)(?![\w'-]))""",
+    re.IGNORECASE,
+)
+_TOKENS = re.compile(r"""(-?)(?:"([^"]*)"|“([^”]*)”)|(,)|([^\s,"“”]+)""")
+_MONTHS = {
+    name: number
+    for number, full in enumerate(("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"), 1)
+    for name in (full, full[:3])
+}
+_ARTICLES = frozenset({"a", "an", "the"})
+_INTRODUCERS = frozenset({"about", "containing", "mentioning", "regarding", "saying", "for"})
+_CLAUSES = _INTRODUCERS | frozenset({"from", "with", "without", "since", "before", "after", "between", "not", "newest", "oldest", "sort", "sorted", "that"})
+# Words that read as an instruction the rules do not know. In quotes they are ordinary words.
+_UNREAD = frozenset(
+    """or but except excluding without no unread read starred what why how when where which who whom should does did say says said to sent received by
+    older newer latest recent recently newest oldest first last this next today yesterday tomorrow after until till during attachment attachments
+    have has order""".split()  # noqa: SIM905
+)
+
+
+class _Unclear(Exception):
+    pass
+
+
+def _is_request(text: str) -> str | None:
+    """The part after the opening words of a clear mail request, or None when the text is not clearly one."""
+    found = _COMMAND.match(text)
+    if found:
+        rest = text[found.end() :]
+        return rest if found["noun"].lower().endswith(("s", "gmail", "inbox")) or _STARTER.match(rest) else None
+    found = _BARE.match(text)
+    if not found:
+        return None
+    rest = text[found.end() :]
+    # without a command, anything with a question mark ("mail from the council says I owe. Right?") stays a question
+    return rest if "?" not in rest and _STARTER.match(rest) and rest.strip(" ,.?!") else None
+
+
+def _bare(token: tuple[str, str, bool]) -> str:
+    """The lower-case word of an unquoted token; empty for a quoted phrase or a comma."""
+    return "" if token[2] else token[1].lower()
+
+
+def _date(tokens: list[tuple[str, str, bool]], at: int, clause: str) -> tuple[date, int]:
+    """One explicit date (2026-03-05, 5 March 2026 or March 5, 2026) starting at `at`: (day, next position)."""
+    words = [_bare(t) for t in tokens[at : at + 4]]
+    words += [""] * (4 - len(words))
+    unclear = _Unclear(f'Give a full date after "{clause}", for example 2026-03-05 or 5 March 2026.')
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", words[0]):
+            return date.fromisoformat(words[0]), at + 1
+        day = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", words[0])
+        if day and words[1] in _MONTHS and re.fullmatch(r"\d{4}", words[2]):
+            return date(int(words[2]), _MONTHS[words[1]], int(day[1])), at + 3
+        day = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", words[1])
+        year = 3 if words[2] == "," else 2
+        if words[0] in _MONTHS and day and re.fullmatch(r"\d{4}", words[year]):
+            return date(int(words[year]), _MONTHS[words[0]], int(day[1])), at + year + 1
+    except ValueError:
+        raise unclear from None
+    raise unclear
+
+
+def _name(tokens: list[tuple[str, str, bool]], at: int) -> tuple[str, int]:
+    """The sender after "from": a quoted name, one word, or several words when the further ones are capitalised."""
+    if at < len(tokens) and tokens[at][2]:
+        if tokens[at][0] == "-":
+            raise _Unclear('Leaving a sender out is not supported; say who the mail is "from".')
+        return tokens[at][1], at + 1
+    name: list[str] = []
+    while at < len(tokens) and _bare(tokens[at]) not in ("", ",", "and") and _bare(tokens[at]) not in _CLAUSES:
+        name.append(tokens[at][1])
+        at += 1
+    if name and name[0].lower() in ("last", "this", "next", "today", "yesterday", *_MONTHS.keys() - {"may"}):
+        raise _Unclear(f'"from {name[0]}" reads like a date. Use since, before or between with full dates, or put a sender\'s name in quotes.')
+    refused = _UNREAD | _ARTICLES | frozenset(_MONTHS) - {"may"}
+    if not name or any(w.lower() in refused for w in name) or name[0].startswith("-") or any(not w[0].isupper() for w in name[1:]):
+        raise _Unclear('Atlas could not tell where the sender\'s name ends. Put it in quotes, for example from "Amy Jones".')
+    return " ".join(name), at
+
+
+def _rules(rest: str) -> MailRequest:  # noqa: C901, PLR0912, PLR0915 - one branch per rule
+    if rest.count('"') % 2 or rest.count("“") != rest.count("”"):
+        raise _Unclear("A quotation mark is not closed.")
+    tokens: list[tuple[str, str, bool]] = []
+    for sign, plain, curly, comma, word in _TOKENS.findall(rest):
+        if comma:
+            tokens.append(("", ",", False))
+        elif word:
+            clean = word.rstrip(".?!:;")
+            if clean:
+                tokens.append(("", clean, False))
+        else:
+            phrase = (plain or curly).strip()
+            if phrase:
+                tokens.append((sign, phrase, True))
+    while tokens and _bare(tokens[-1]) in ("please", "thanks", ","):
+        tokens.pop()
+    words: list[str] = []
+    excluded: list[str] = []
+    found: dict[str, Any] = {}
+
+    def once(key: str, value: object, what: str) -> None:
+        if key in found:
+            raise _Unclear(f"The {what} is given twice.")
+        found[key] = value
+
+    at = 0
+    after_exclusion = False
+    while at < len(tokens):
+        sign, text, quoted = tokens[at]
+        low = _bare(tokens[at])
+        following = _bare(tokens[at + 1]) if at + 1 < len(tokens) else ""
+        at += 1
+        if quoted:
+            (excluded if sign else words).append(text)
+            after_exclusion = bool(sign)
+            continue
+        if low == "," or low in _ARTICLES:
+            continue
+        if low == "and":
+            if after_exclusion and following not in _CLAUSES and not following.startswith("-"):
+                raise _Unclear('It is unclear whether the word after "and" is also left out. Write "not" before each word to leave out.')
+            continue
+        after_exclusion = False
+        if low == "not" or (text.startswith("-") and len(text) > 1):
+            term = text[1:]
+            if low == "not":
+                while at < len(tokens) and _bare(tokens[at]) in _ARTICLES:
+                    at += 1
+                if at == len(tokens) or tokens[at][1] == "," or _bare(tokens[at]) in _CLAUSES | _UNREAD:
+                    raise _Unclear('Say which word to leave out after "not".')
+                term = tokens[at][1]
+                at += 1
+            excluded.append(term)
+            after_exclusion = True
+        elif low == "from":
+            name, at = _name(tokens, at)
+            once("sender", name, "sender")
+        elif low in _INTRODUCERS:
+            continue
+        elif low == "that" and following in ("mention", "mentions", "contain", "contains", "say", "says", "have", "has"):
+            at += 0 if following in ("have", "has") else 1
+        elif low in ("with", "have", "has"):
+            skip = at
+            while skip < len(tokens) and _bare(tokens[skip]) in _ARTICLES:
+                skip += 1
+            target = _bare(tokens[skip]) if skip < len(tokens) else ""
+            if target in ("attachment", "attachments"):
+                found["attachments"] = True
+                at = skip + 1
+            elif low == "with" and target in ("word", "words", "phrase"):
+                at = skip + 1
+            else:
+                raise _Unclear('After "with" Atlas understands "attachments" or "the words ...".')
+        elif low in ("since", "before"):
+            day, at = _date(tokens, at, low)
+            once("since" if low == "since" else "until", day if low == "since" else day - timedelta(days=1), "start date" if low == "since" else "end date")
+        elif low == "between":
+            first, at = _date(tokens, at, low)
+            if at == len(tokens) or _bare(tokens[at]) != "and":
+                raise _Unclear('Write two full dates as "between 2026-03-01 and 2026-03-31".')
+            last, at = _date(tokens, at + 1, low)
+            once("since", first, "start date")
+            once("until", last, "end date")
+        elif low in ("newest", "oldest") and following == "first":
+            once("order", ("date", low == "newest"), "order")
+            at += 1
+        elif low in ("sort", "sorted"):
+            key = at + 1 if following == "by" else at
+            by = _bare(tokens[key]) if key < len(tokens) else ""
+            if by not in SORTS:
+                raise _Unclear('Atlas can sort by date, sender or subject, or show "newest first" or "oldest first".')
+            once("order", (by, by == "date"), "order")
+            at = key + 1
+        elif (
+            not re.search(r"\w", text)
+            or re.match(r"[a-z_]+:\S", low)
+            or low in _UNREAD
+            or (low in ("in", "on") and (following in _MONTHS or re.match(r"\d", following)))
+        ):
+            raise _Unclear(f'Atlas could not tell what "{text}" means here. If it is a word the message must hold, put it in quotes.')
+        else:
+            words.append(text)
+    since, until = found.get("since"), found.get("until")
+    if since and until and since > until:
+        raise _Unclear("The dates leave no day to search: the start is after the end.")
+    if not words and not found.get("sender"):
+        raise _Unclear('Give at least one word the message must hold, or a sender, for example "emails from Amy about the boiler".')
+    sort, descending = found.get("order", ("date", True))
+    return MailRequest(
+        tuple(words),
+        tuple(excluded),
+        found.get("sender"),
+        since.isoformat() if since else None,
+        until.isoformat() if until else None,
+        bool(found.get("attachments")),
+        sort,
+        descending,
+    )
+
+
+def parse_request(text: str) -> MailRequest | None:
+    """A typed sentence as mail rules; None when it is not clearly a mail request."""
+    stripped = text.strip()
+    rest = _is_request(stripped)
+    if rest is None:
+        return None
+    if len(stripped) > MAX_QUERY_CHARS:
+        return MailRequest(problem=f"A mail request can be at most {MAX_QUERY_CHARS} characters.")
+    try:
+        return _rules(rest)
+    except _Unclear as unclear:
+        return MailRequest(problem=str(unclear))
+    except OverflowError:
+        return MailRequest(problem="That date is out of range.")
 
 
 # ---------- attachments ----------
@@ -311,7 +561,7 @@ def _passes(message: dict[str, Any], filters: Filters) -> bool:
 
 def run(
     messages: Iterable[dict[str, Any]],
-    query: str,
+    query: str | Query,
     index: AttachmentIndex | None = None,
     *,
     sort: str = "date",
@@ -321,7 +571,7 @@ def run(
     """Search the messages. Each message: id, sender, date (ISO), subject, body, and optionally raw (bytes) for attachment search."""
     if sort not in SORTS:
         raise MailSearchError("bad_sort")
-    parsed = parse_query(query)
+    parsed = query if isinstance(query, Query) else parse_query(query)  # an already parsed Query may hold no word (sender only)
     rows = [m for m in messages if _passes(m, filters)]
     if any(not str(m.get("id") or "").strip() for m in rows):
         raise MailSearchError("bad_message")  # every message needs an id: the attachment index is keyed by it

@@ -184,7 +184,7 @@ def home_page(
         "<form id='home-ask' class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
-        f"{tools}{mail_controls(getattr(site, 'mail_connect', None), filters or {})}{START_NOTE}"
+        f"{tools}{mail_controls(getattr(site, 'mail_connect', None))}{START_NOTE}"
         f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/purchases'>Purchases</a><a class='btn' href='/letters'>Read a letter</a>"
         "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
         "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a></div>"
