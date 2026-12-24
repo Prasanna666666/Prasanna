@@ -1206,3 +1206,9 @@ The owner confirmed it in the working session the same day. Health and Finance s
 
 ## SCR-06 reconnect proof (24 Dec 2026)
 - SCR-06 returns to Built: the same Core coming back restores live figures on reload. The consent page now separates files, mail and photos (indexed only when asked) from finance and health records (indexed once turned on).
+
+## Batch 6: locators, cited lookup without an index, stored sender (24 Dec 2026, MAIL-03, PRD-O04, PRD-Q05, UC-047)
+- The launcher does not turn on selected-attachment review: the gate asserts an independent qualification (G-O18) that has not been done. The gate is kept.
+- Selected-attachment matches say CSV row and cell, DOCX paragraph, sheet and cell, or slide.
+- An unticked Home Ask with no file or mail indexed reads the permitted documents folder within 200 files and 40 MB, sends only matching lines to the existing picked-text route and shows exact quotes; nothing is stored.
+- The stored From header is appended after a fixed marker to the code-built summary of a checked mail citation, so anyone allowed to read that passage sees it; no contract field was added.
