@@ -1251,3 +1251,7 @@ MAIL-05 is Built again: the normally launched website saves, lists, opens and de
 ## 24 Dec 2026 — Browser limits tightened; sample comparison in chat
 
 Plain https is held to port 443 unless a port is named (tighten only). The chat comparison reads two local sample pages; no real site.
+
+## 24 Dec 2026 — Answer about one picked email
+
+Uses the Core's existing provider-mail path with its own read-only sign-in; no new scope or contract field. Real use needs a Google desktop client ID and a working local model.

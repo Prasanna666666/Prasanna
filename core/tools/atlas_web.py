@@ -927,6 +927,20 @@ class Handler(BaseHTTPRequestHandler):
                 notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then save again."
         self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
 
+    def _gmail_post(self, path: str) -> None:
+        if path == "/mail/connect":
+            return self._mail_connect_post()
+        if path == "/mail/gmail/ask":
+            return self._mail_ask_post()
+        if path == "/mail/gmail/answers":
+            return self._mail_answers_post()
+        # MAIL-09: the owner drops the Gmail sign-in; this only removes access
+        notice = mail_connect_web.disconnect(self.site.mail_connect)
+        self.site.mail_picks.clear()
+        if not mail_gmail_web.core_sign_out(self.site.core_link):  # the Core's sign-in for answers goes too
+            notice = "The website dropped its Gmail sign-in, but the Core's sign-in for answers could not be dropped. Stop Atlas to drop it."
+        return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice)})
+
     def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
@@ -935,18 +949,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.photos_post(parts.path)
         if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
             return self.mail_post(parts.path)
-        if parts.path == "/mail/connect":
-            return self._mail_connect_post()
-        if parts.path == "/mail/disconnect":  # MAIL-09: the owner drops the Gmail sign-in; this only removes access
-            notice = mail_connect_web.disconnect(self.site.mail_connect)
-            self.site.mail_picks.clear()
-            if not mail_gmail_web.core_sign_out(self.site.core_link):  # the Core's sign-in for answers goes too
-                notice = "The website dropped its Gmail sign-in, but the Core's sign-in for answers could not be dropped. Stop Atlas to drop it."
-            return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice)})
-        if parts.path == "/mail/gmail/ask":
-            return self._mail_ask_post()
-        if parts.path == "/mail/gmail/answers":
-            return self._mail_answers_post()
+        if parts.path in ("/mail/connect", "/mail/disconnect", "/mail/gmail/ask", "/mail/gmail/answers"):
+            return self._gmail_post(parts.path)
         if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
             if self.site.core_post is None:
                 return self._send(200, atlas_attachment_web.render("", None, "Sign in to the Core to confirm text."))
