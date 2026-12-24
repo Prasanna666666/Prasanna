@@ -107,7 +107,7 @@ def test_purchase_dates_are_reviewed_saved_to_the_inventory_once_and_reach_the_b
         assert "Briefing saved." in send(link, "/briefing/schedule", **schedule_form(areas=("deadlines",)))
         world.clock.advance(1800)
         wait_for(lambda: link.fetch("/v1/briefing")["latest"])
-        assert "Return by 2026-04-09: Washer A, tomorrow" in web.call("GET", "/home")
+        assert "Return by 2026-04-09: Washer A, tomorrow" in web.call("GET", "/today")
     finally:
         if web is not None:
             web.close()

@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from atlas_shell import close_shell, open_shell
+from atlas_shell import FAVICON, FAVICON_LINK, FAVICON_PATH, close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -382,6 +382,11 @@ def thumb_response(site, query: dict) -> tuple[int, bytes, str]:
 FIXED_RULES = "<p><small>Fallback: fixed search rules read this question; the local model did not choose the lookups.</small></p>"
 
 
+def _fold(title: str, html_block: str) -> str:
+    """A collapsed section; nothing at all when there is nothing to show."""
+    return f"<details><summary>{html.escape(title)}</summary>{html_block}</details>" if html_block else ""
+
+
 class Handler(BaseHTTPRequestHandler):
     site: Site
 
@@ -406,6 +411,8 @@ class Handler(BaseHTTPRequestHandler):
         self._safely(self._post)
 
     def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
+        if kind.startswith("text/html"):
+            body = body.replace(b"</head>", FAVICON_LINK + b"</head>", 1)
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
@@ -445,17 +452,23 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
-        panel = finance_web.watch_notice(self.site.core_fetch) + self._index_panel()  # FIN-02: the watcher's notice, then index progress
-        if link is not None:  # WRK-01: the connected work service's project status, read on each visit
-            panel = home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)) + panel
-        if link is not None:  # UC-014 / UC-029: the daily briefing, read on each visit
-            panel = atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)) + panel
         # UC-L07: an optional public lookup, beside (never instead of) the local answer
-        panel = lookup + (home_web.lookup_controls(task_id) if internet else "") + panel
+        panel = lookup + (home_web.lookup_controls(task_id) if internet else "")
+        panel += _fold("Index and sources", self._index_panel())  # UC-039: index progress
         draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
         record = link.task(task_id, "") if link is not None and chat_web.TASK_ID.fullmatch(task_id) else None
         follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
         self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters, follow, temporary))
+
+    def _today(self) -> None:
+        """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
+        link = self.site.core_link
+        extra = finance_web.watch_notice(self.site.core_fetch)  # FIN-02: the watcher's notice stays in the open
+        if link is not None:  # UC-014 / UC-029: the daily briefing, read on each visit
+            extra += _fold("Daily briefing", atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)))
+        if link is not None:  # WRK-01: the connected work service's project status, read on each visit
+            extra += _fold("Work projects", home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)))
+        self._send(200, atlas_briefing_web.today_page(link, datetime.now().astimezone().date(), extra))
 
     def _settings(self, query: dict) -> None:
         link = self.site.core_link
@@ -851,6 +864,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path in FONT_FILES:
             return self._send(200, FONT_FILES[parts.path].read_bytes(), "font/woff2")
+        if parts.path == FAVICON_PATH:  # the logo only; like the fonts, it needs no sign-in
+            return self._send(200, FAVICON, "image/svg+xml")
         query = parse_qs(parts.query)
         if query.get("token", [""])[0] == self.site.token:
             home = "/settings" if parts.path == "/settings" else "/"  # the first-run link opens Settings (start_atlas.command --setup)
@@ -883,6 +898,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, self._domain_page(parts.path))
         if parts.path == "/home":
             return self._home(query)
+        if parts.path == atlas_briefing_web.TODAY_PATH:
+            return self._today()
+        if parts.path == atlas_briefing_web.TODAY_SOURCE:
+            return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query))
         if parts.path == "/mail":
             gmail = mail_gmail_web.connected(self.site.mail_connect)
             return self._send(200, mail_web.search_page(self.site.mail, query, gmail=gmail))  # MAIL-01: the search page with its operators

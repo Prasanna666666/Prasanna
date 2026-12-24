@@ -28,6 +28,8 @@ MAIL_OPERATIONS = frozenset({"status", "begin", "disconnect", "search", "preview
 ADMIN_PAGE = re.compile(r"/v1/records/admin\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-025: a later page of the admin records
 DUPLICATE_PAGE = re.compile(r"/v1/records/(?:calendar|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-L25: a later page of a pair's records
 TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
+# Today: later pages of the owner's own commitment records, as the Core issues the cursor
+RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
 FETCH_PATHS = frozenset(
     {
         "/v1/health/summary",
@@ -47,6 +49,9 @@ FETCH_PATHS = frozenset(
         "/v1/index/unreadable",  # UC-039 / UC-L04: each unreadable file and its reason code
         "/v1/health/medication-log",  # UC-018: the owner's own medication entries (owner grant applies in the Core)
         "/v1/records/calendar",  # CAL-01: the owner's calendar records, first page
+        "/v1/records/travel",  # Today: the owner's own trips, projects and commitments, first page (the owner's grants apply)
+        "/v1/records/projects",
+        "/v1/records/commitments",
         "/v1/records/contacts",  # UC-L25: the two contacts of a possible-duplicate notice
         "/v1/attention",  # UC-L25: which two records a possible-duplicate notice is about
         "/v1/storage",  # UC-L24, UC-L25: the storage view, read only
@@ -247,7 +252,7 @@ class CoreLink:
 
     def fetch(self, path: str) -> dict[str, Any] | None:
         if path not in FETCH_PATHS and not any(
-            page.fullmatch(path) for page in (TIMELINE_PAGE, ADMIN_PAGE, DUPLICATE_PAGE)
+            page.fullmatch(path) for page in (TIMELINE_PAGE, ADMIN_PAGE, DUPLICATE_PAGE, RECORD_PAGE)
         ):  # PHO-01: a timeline page is reachable only by a valid cursor
             return None
         try:

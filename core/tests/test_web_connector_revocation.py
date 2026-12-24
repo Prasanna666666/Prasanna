@@ -154,12 +154,12 @@ def test_uc011_a_revoked_source_leaves_the_briefing_the_energy_page_and_the_watc
     web.page("/briefing/schedule", {"cadence": "daily", "time": "19:31", "area_connected_weather": "1"})
     web.world.clock.now = REFERENCE + timedelta(hours=1, minutes=1)  # 19:31 in the briefing's zone, UTC here
     web.core.briefing.tick()
-    assert "Testville" in web.page("/home") and "Whole home: 710 Wh measured" in web.page("/house")
+    assert "Testville" in web.page("/today") and "Whole home: 710 Wh measured" in web.page("/house")
 
     web.connector("weather", "disconnect")
     web.connector("home", "disconnect")
 
-    home = web.page("/home")
+    home = web.page("/today")
     assert "Testville" not in home and "Weather (optional, connected service): unavailable" in home
     energy = web.page("/house")
     assert "No home bridge is connected." in energy and "710 Wh" not in energy

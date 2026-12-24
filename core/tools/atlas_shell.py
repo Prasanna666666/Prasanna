@@ -9,6 +9,7 @@ from html import escape
 # (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid.
 SECTIONS = (
     ("home", "Home", "/home", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
+    ("today", "Dashboard", "/today", "M12 4v2m0 12v2M4 12h2m12 0h2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"),
     ("search", "Search", "/", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm6.2 12.2L21 20"),
     ("photos", "Photos", "/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
     ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
@@ -28,6 +29,16 @@ def _icon(d: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="{d}"/></svg>'
 
 
+# Atlas Wayfinder: two folded paths forming an A. The geometry is the chosen mark, unchanged; it takes the colour of the text around it.
+WAYFINDER = '<path d="M12 82 43 16H56L27 82Z"/><path d="M59 24 88 82H73L64 64H39L46 52H58L51 37Z"/>'
+MARK = f"<span class='mark' aria-hidden='true'><svg viewBox='0 0 100 100' focusable='false'>{WAYFINDER}</svg></span>"
+FAVICON_PATH = "/favicon.svg"
+FAVICON = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><style>rect{fill:#F5F6F0}path{fill:#14675C}"
+    "@media (prefers-color-scheme:dark){rect{fill:#172725}path{fill:#A2D8C8}}</style>"
+    f"<rect width='100' height='100' rx='18'/>{WAYFINDER}</svg>"
+).encode()
+FAVICON_LINK = f"<link rel='icon' type='image/svg+xml' href='{FAVICON_PATH}'>".encode()
 INBOX = "M4 13l2.5-7h11L20 13v6H4zM4 13h4.5l1.2 2h4.6l1.2-2H20"
 PLUG = "M9 2v5M15 2v5M7 7h10v4a5 5 0 0 1-10 0zM12 16v6"
 
@@ -38,12 +49,20 @@ def empty_state(title: str, text: str, href: str = "", label: str = "", icon: st
     return f"<div class='empty'><span class='ic'>{_icon(icon)}</span><strong>{escape(title)}</strong><p>{escape(text)}</p>{action}</div>"
 
 
+TOP = ("home", "today")
+RAIL_LABELS = {"home": "New chat"}
+
+
 def _links(active: str) -> str:
-    out = []
+    """New chat, Dashboard and Past chats first, then every other section, all in view."""
+    top: list[str] = []
+    apps: list[str] = []
     for key, label, path, icon in SECTIONS:
         current = " aria-current='page'" if key == active else ""
-        out.append(f"<a class='navlink' href='{path}'{current}>{_icon(icon)}<span>{escape(label)}</span></a>")
-    return "".join(out)
+        link = f"<a class='navlink' href='{path}'{current}>{_icon(icon)}<span>{escape(RAIL_LABELS.get(key, label))}</span></a>"
+        (top if key in TOP else apps).append(link)
+    top.append(f"<a class='navlink' href='/history'>{_icon(INBOX)}<span>Past chats</span></a>")
+    return f"{''.join(top)}<p class='rail-head'>Apps</p>{''.join(apps)}"
 
 
 def open_shell(active: str) -> str:
@@ -51,12 +70,12 @@ def open_shell(active: str) -> str:
     return (
         f"<div class='app' data-section='{escape(active)}'>"
         "<aside class='side' aria-label='Sections'>"
-        "<a class='brand' href='/home' aria-label='Atlas home'><span class='mark' aria-hidden='true'>A</span><span>Atlas</span></a>"
+        f"<a class='brand' href='/home' aria-label='Atlas home'>{MARK}<span>Atlas</span></a>"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
         "<div class='side-foot'>"
         "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>"
         "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button>"
-        "<p class='local'>Local files stay on this computer. Provider searches, such as Gmail, are sent to that provider.</p>"
+        "<p class='local'>Your files stay on this computer.<span class='visually-hidden'> Provider searches, such as Gmail, are sent to that provider.</span></p>"
         "</div></aside>"
         f"<main class='content' id='main' data-eyebrow='{escape({k: name for k, name, _p, _i in SECTIONS}.get(active, 'Atlas'))}'>"
     )

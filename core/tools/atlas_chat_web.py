@@ -100,7 +100,13 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
         body["budget"] = {"max_seconds": AGENT_SECONDS, "max_retries": 2}
         body["idempotency_key"] = f"{AGENT_PREFIX}{body['idempotency_key']}"
     reply = link.post("/v1/tasks", body) if link is not None else None
-    return str(reply["task_id"]) if reply and reply.get("task_id") else None
+    if not (reply and reply.get("task_id")):
+        return None
+    task_id = str(reply["task_id"])
+    while len(_TURNS) >= TURNS_KEPT:
+        _TURNS.pop(next(iter(_TURNS)))
+    _TURNS[task_id] = (text, follow if "follow_up_of" in body else "")
+    return task_id
 
 
 def _where(locator: Any) -> str:
@@ -203,11 +209,27 @@ def _missing(answer: dict[str, Any]) -> str:
         for item in answer.get(key) or []:
             if isinstance(item, dict):
                 items.append(f"{_e(item.get('source_type'))}: {text} ({_e(item.get('reason_code'))})")
-    status = VERIFY_TEXT.get((answer.get("verification") or {}).get("status"))
-    if status:
+    status = VERIFY_TEXT.get(str((answer.get("verification") or {}).get("status")))
+    if status and status != VERIFY_TEXT.get("verified"):  # a passed check is not a limit
         items.insert(0, f"Checking: {_e(status)}")
-    items.extend(_e(LIMITATION_TEXT.get(code, str(code).replace("_", " "))) for code in answer.get("limitations") or [])
+    notes = _limitations(answer)
+    if not (items == [] and _passed(answer)):
+        items.extend(notes)
     return _limits(items)
+
+
+def _passed(answer: dict[str, Any]) -> bool:
+    return (answer.get("verification") or {}).get("status") == "verified"
+
+
+def _limitations(answer: dict[str, Any]) -> list[str]:
+    return [_e(LIMITATION_TEXT.get(code, str(code).replace("_", " "))) for code in answer.get("limitations") or []]
+
+
+def _quiet_notes(answer: dict[str, Any]) -> str:
+    """The limits of a passed answer with nothing missing: read on demand."""
+    missing = any(answer.get(key) for key in ("not_searched", "withheld_sources", "search_attempted_sources"))
+    return _limits(_limitations(answer)) if _passed(answer) and not missing else ""
 
 
 def _coverage(found: dict[str, Any]) -> str:
@@ -303,16 +325,51 @@ def block(link: Any, task_id: str, *, page: str) -> str:
     record = link.task(task_id, "") if link is not None else None
     if record is None:
         return "<p role='alert'>The Core did not answer.</p>"
+    asked, earlier = _asked(task_id, record), _earlier(link, task_id)
     if record.get("state") not in TERMINAL:
         return (
-            f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
+            f"{earlier}{asked}<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
             "<p role='status'>Thinking. This page refreshes until the answer is ready.</p>"
             + steps_block(link, task_id, record)
             + _progress(record)
             + f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
             "<button type='submit'>Stop after the current step</button></form>"
         )
-    return _outcome(record) + _progress(record) + steps_block(link, task_id, record) + _finished(link, task_id, record)
+    how = _progress(record) + steps_block(link, task_id, record)
+    if record.get("state") == "completed":  # the reply comes first; how the task went is one click away
+        how += _outcome(record)
+        reply = _finished(link, task_id, record, how)
+        if not reply.startswith("<div class='answer'>"):
+            reply += f"<details class='reply-details'><summary>Details</summary>{how}</details>"
+        return earlier + asked + reply
+    return earlier + asked + _finished(link, task_id, record) + _outcome(record) + how
+
+
+def _asked(task_id: str, record: dict[str, Any]) -> str:
+    """The owner's own question, shown as their side of the conversation."""
+    words = record.get("objective") or _TURNS.get(task_id, ("", ""))[0]
+    return f"<p class='bubble you'>{_e(words)}</p>" if isinstance(words, str) and words.strip() else ""
+
+
+_TURNS: dict[str, tuple[str, str]] = {}  # task -> (question, the task it followed); memory only, gone on restart, never logged
+THREAD_TURNS = 20
+TURNS_KEPT = 200
+
+
+def _earlier(link: Any, task_id: str) -> str:
+    """The turns before this one, oldest first. Each is read from the Core again, so a deleted question is not shown."""
+    turns: list[str] = []
+    previous = _TURNS.get(task_id, ("", ""))[1]
+    while previous and len(turns) < THREAD_TURNS:
+        record = link.task(previous, "")
+        if record is None:
+            break
+        answer = link.task(previous, "answer") or {}
+        said = f"<p class='reply'>{_e(answer['answer'])}</p>" if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
+        link_to = f"<small><a href='/home?task={_e(previous)}'>Sources and details</a></small>"
+        turns.append(f"{_asked(previous, record)}<div class='answer'>{said}{link_to}</div>")
+        previous = _TURNS.get(previous, ("", ""))[1]
+    return "".join(reversed(turns))
 
 
 def _outcome(record: dict[str, Any]) -> str:
@@ -386,17 +443,17 @@ def _why_used(link: Any, answer: dict[str, Any]) -> str:
         source = "from one of your sources" if (item.get("provenance") or {}).get("kind") == "source" else "your own statement"
         rows.append(f"<li>Saved fact: {_e(item.get('text'))} <small>(version {_e(item.get('version'))}, {source})</small></li>")
     rows += [f"<li><a href='/home?task={_e(turn)}'>Earlier question {number}</a> in this conversation</li>" for number, turn in enumerate(turns, 1)]
-    return f"<details open><summary>Why used: given to the local model</summary><ul>{''.join(rows)}</ul><p><a href='/memory'>Review or correct saved facts</a></p></details>"
+    return f"<details><summary>Why used: given to the local model</summary><ul>{''.join(rows)}</ul><p><a href='/memory'>Review or correct saved facts</a></p></details>"
 
 
 def _count(value: Any, unit: str = "") -> str:
     return f"{_e(value)}{unit}" if type(value) in (int, float) else "unavailable"
 
 
-def _details_block(rows: list[tuple[str, str]]) -> str:
+def _details_block(rows: list[tuple[str, str]], extra: str = "") -> str:
     """One collapsed block under a reply. Values are already escaped."""
     body = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in rows)
-    return f"<details class='activity'><summary>Details</summary><dl>{body}</dl></details>"
+    return f"<details class='activity'><summary>Details</summary><dl>{body}</dl>{extra}</details>"
 
 
 def _not_searched(record: Mapping[str, Any], skipped: list[str]) -> str:
@@ -405,11 +462,11 @@ def _not_searched(record: Mapping[str, Any], skipped: list[str]) -> str:
     return "; ".join([*skipped, "the public web"])
 
 
-def _details(answer: dict[str, Any], record: Mapping[str, Any]) -> str:
+def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "") -> str:
     """The model that ran, the numbers the runtime reported, and what was and was not searched. Counts only: no prompt, query or model reasoning."""
     activity = answer.get("activity")
     if not isinstance(activity, dict):
-        return _details_block([("Activity", "No record is available for this answer.")])
+        return _details_block([("Activity", "No record is available for this answer.")], extra)
     model = answer.get("model")
     called = bool(activity.get("model_calls"))
     if not called:
@@ -444,7 +501,7 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any]) -> str:
     rows.append(("Items that could not be read", _count(failed)))
     skipped = [f"{_e(item.get('source_type'))} ({_e(item.get('reason_code'))})" for item in answer.get("not_searched") or [] if isinstance(item, dict)]
     rows.append(("Not searched", _not_searched(record, skipped)))
-    return _details_block(rows)
+    return _details_block(rows, extra)
 
 
 def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
@@ -463,12 +520,17 @@ def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
     )
 
 
-def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
+def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "") -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_why_used(link, answer)}{_citations(answer, task_id, link)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}{_details(answer, record)}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        # Answer first; disagreements and failed checks stay in the open, sources and the rest are one click away
+        sources = _citations(answer, task_id, link)
+        if sources:
+            sources = f"<details class='sources'><summary>Sources ({len(answer['citations'])})</summary>{sources}</details>"
+        about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
+        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)

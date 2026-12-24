@@ -229,6 +229,7 @@ def test_the_settings_and_consent_forms_and_the_source_behind_an_answer(page):
             break
         page.wait_for_timeout(200)
         page.reload()
+    page.locator("details.sources > summary").click()  # sources are collapsed under the reply until asked for
     link.first.focus()
     with page.expect_navigation():
         page.keyboard.press("Enter")

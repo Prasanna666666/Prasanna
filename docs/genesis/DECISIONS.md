@@ -1267,3 +1267,7 @@ Per the reviewer's direction (PR #8 comment 8034270837): numbers only, unavailab
 ## 24 Dec 2026 — Site sign-in wired; on-demand lookups go further
 
 BRW-01 to BRW-04 return to Built: the reason they were Partly built (no running caller) no longer holds. Sign-in stays off by default. Known limits: closing the window early can show Signed in, and second-host sites do not work. Lookups take up to 5 Gmail searches in 12 s and up to 2,000 files or 200 MB in 5 more seconds, and say when they stopped.
+
+## 24 Dec 2026 — Website chat page, Dashboard and logo
+
+Per the owner's feedback in the session and the reviewer's direction (PR #8 comment 8034315998): Home is a chat (question bubble, plain reply, earlier turns, one Sources and one Details fold); Dashboard (/today) holds the panels that were on Home; the sidebar lists every section. Failed checks, disagreements and missing sources stay in the open. Questions for the on-screen thread are held only in the website process memory. The website may now read travel, projects and commitments records through its allowed list; the Core still applies the owner's grants.

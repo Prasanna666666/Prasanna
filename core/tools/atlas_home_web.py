@@ -17,7 +17,7 @@ from typing import Any
 from atlas_chat_web import compare_controls, file_ask_controls, filter_controls
 from atlas_core_link import draft_digest
 from atlas_mail_gmail_web import home_controls as mail_controls
-from atlas_shell import close_shell, empty_state, open_shell
+from atlas_shell import MARK, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core.connectors import catalogue
@@ -31,31 +31,44 @@ def _e(value: object) -> str:
 
 
 HOME_CSS = """
-.content:has(.home){background:#0d0e12}
-.home{background:transparent;color:#eceef4;min-height:100dvh}
-.home h1,.home h2,.home strong,.home b{color:#f6f7fb}
-.home p,.home small,.home span.muted{color:#aab0bf}
-.home .hero{position:relative;padding:clamp(1.4rem,3.5vw,2.6rem) 0 1.2rem;overflow:hidden}
-.home .hero>*:not(.hero-art){position:relative;z-index:1}
-.home .hero::before{content:"";position:absolute;inset:-30% -10% auto 30%;height:620px;background:radial-gradient(closest-side,#4f5fe866,transparent 70%),radial-gradient(closest-side at 70% 60%,#2dd4bf33,transparent 70%);pointer-events:none;animation:drift 14s ease-in-out infinite alternate}
-@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-4%,3%,0) scale(1.08)}}
-@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.home .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
-.home .rise.d2{animation-delay:.12s}.home .rise.d3{animation-delay:.24s}.home .rise.d4{animation-delay:.36s}
-
-.home .eyebrow{display:inline-flex;align-items:center;gap:.5rem;font:600 .78rem/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#a9b4ff;margin:0 0 1.3rem}
-.home .eyebrow i{width:.45rem;height:.45rem;border-radius:50%;background:#5eead4;box-shadow:0 0 0 4px #5eead422}
-.home h1{font-family:var(--serif);font-weight:500;font-size:clamp(3rem,8.4vw,6.6rem);line-height:.96;letter-spacing:-.04em;margin:0 0 1.2rem;max-width:13ch}
-.home h1 em{font-style:italic;color:#a9b4ff}
-.home .lede{font-size:1.12rem;max-width:38rem;margin:0 0 2rem}
-.home .bar{display:flex;align-items:center;gap:.7rem;max-width:44rem;padding:.4rem .4rem .4rem 1.2rem;border-radius:18px;background:#15171e;border:1px solid #2a2e3a;box-shadow:0 30px 60px -30px #000}
-.home .bar:focus-within{border-color:#8f9bff;box-shadow:0 0 0 4px #8f9bff33}
-.home .bar svg{width:22px;height:22px;stroke:#8c94a6;fill:none;stroke-width:2;flex:none}
-.home .bar input{flex:1;min-width:0;border:0;background:transparent;font:1.08rem/1.4 var(--sans);color:#f6f7fb;padding:.72rem 0;outline:none}
-.home .bar input::placeholder{color:#8c94a6}
-.home .bar button{border:0;border-radius:12px;background:#8f9bff;color:#0d0e12;font:700 .98rem/1 var(--sans);padding:.95rem 1.35rem;cursor:pointer}
-.home .bar button:hover{filter:brightness(1.08)}
-@media (prefers-reduced-motion:reduce){.home *,.home *::before,.home *::after{animation:none!important;transition:none!important}.home .bento a:hover{transform:none}}
+.content[data-eyebrow]:has(.home)::before,.content[data-eyebrow]:has(.home)::after{display:none}
+.content:has(.home){max-width:none;padding-top:16px;padding-bottom:16px;display:flex;flex-direction:column}
+.home{flex:1;display:flex;flex-direction:column;gap:14px;width:100%;max-width:720px;margin:0 auto}
+.home.fresh{justify-content:center;padding-bottom:12vh}
+.home .page-head{position:fixed;top:12px;right:16px;margin:0;z-index:3}
+.home .page-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.home .page-head form{margin:0}
+.home .page-head button,.home .page-head .lede{font-size:.78rem;min-height:30px;padding:3px 10px;margin:0;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:999px}
+.home .chat-log{flex:1;display:flex;flex-direction:column;gap:18px;padding-top:40px}
+.home.fresh .chat-log{flex:0;padding:0}
+.home .hello{text-align:center}
+.home .hello .mark{width:56px;height:56px;margin:0 auto 10px}
+.home .hello .mark svg{width:40px;height:40px}
+.home .hello p{margin:0 auto;font-family:var(--serif);font-size:1.7rem;color:var(--ink)}
+.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 16px;border-radius:18px;background:var(--surface-2);color:var(--ink);white-space:pre-wrap}
+.home .answer{margin:0}
+.home .reply{font-size:1.05rem;line-height:1.7;white-space:pre-wrap;margin:0}
+.home .answer>details{display:inline-block;vertical-align:top;margin:6px 14px 0 0}
+.home .answer>details[open]{display:block}
+.home .chat-log summary{font-size:.8rem;color:var(--muted);font-weight:500;cursor:pointer}
+.home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.home .composer{position:sticky;bottom:12px;z-index:2;display:flex;flex-direction:column;padding:10px 12px;border:1px solid var(--line);border-radius:24px;background:var(--surface);box-shadow:0 4px 24px rgba(0,0,0,.08)}
+.home .composer:focus-within{border-color:var(--muted)}
+.home .bar{display:flex;flex-wrap:wrap;gap:8px;margin:0;justify-content:flex-end}
+.home .bar input{flex:1 1 100%;min-width:0;border:0;background:transparent;font-size:1.05rem}
+.home .bar input:focus-visible{outline:none}
+.home .bar button{min-height:36px;border-radius:999px;padding:6px 16px}
+.home .bar button[name=agent]{order:1;background:transparent;color:var(--muted);border:1px solid var(--line);font-size:.82rem;font-weight:500}
+.home .bar button.send{order:2;width:36px;padding:0;font-size:1.15rem}
+.home .tools{margin:-36px 0 0;font-size:.9rem;align-self:flex-start;max-width:100%}
+.home .tools>summary{list-style:none;width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line);border-radius:999px;font-size:1.3rem;color:var(--muted);cursor:pointer}
+.home .tools>summary::-webkit-details-marker{display:none}
+.home .tools[open]{align-self:stretch;max-height:45vh;overflow-y:auto}
+.home .composer-note{margin:0;font-size:.78rem;color:var(--muted);display:flex;flex-wrap:wrap;justify-content:center;gap:2px 16px}
+.home .composer-note p{margin:0}
+.home .composer-note label{display:flex;align-items:center;gap:6px}
+.home .composer-note input{min-height:0;margin:0}
+@media (max-width:820px){.content:has(.home){padding:8px 12px 88px;min-height:100dvh}.home .bar button[name=agent],.home .bar button.send{flex:0 0 auto}.home .bar button.send{width:36px}.home .composer{bottom:80px}.home.fresh{padding-bottom:4vh}}
 """
 
 
@@ -153,10 +166,8 @@ def _conversation_controls(follow: str, temporary: bool) -> str:
             "<p role='status'>Temporary chat: no saved facts are read or saved. Your sources are read only as you have allowed. The questions and answers are "
             "still kept in Past questions until you delete them. <a href='/home'>End temporary chat</a></p>"
         )
-    new = "<p>Your next question follows this one. <a href='/home'>Start a new chat</a></p>" if follow else ""
-    return (
-        f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat (reads and saves no saved facts)</label></p>"
-    )
+    new = "<p><span class='sr'>Your next question follows this one. </span><a href='/home'>New chat</a></p>" if follow else ""
+    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat<span class='sr'> (reads and saves no saved facts)</span></label></p>"
 
 
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
@@ -186,7 +197,6 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         switch = "<form method='post' action='/internet/disconnect'><button type='submit'>Internet: on (disconnect)</button></form>"
     else:
         switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
-    answer = f"<div class='chat-log'>{core_html}</div>" if core_html else ""
     tools = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
     if getattr(site, "core_link", None) is not None:
         files = getattr(site, "files", None)
@@ -194,21 +204,22 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         tools = filter_controls(filters or {}) + file_ask_controls(names) + compare_controls(names) + compute_controls()
     elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
         tools = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
+    hello = f"<div class='hello'>{MARK}<p>How can I help?</p></div>"
+    links = (
+        "<p class='pill-row'><a href='/today'>Dashboard</a><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
+        "<a href='/letters'>Read a letter</a><a href='/changes'>What changed?</a><a href='/history'>Past questions</a>"
+        "<a href='/capabilities'>Help: what can Atlas do?</a><a href='/capabilities#inventory'>Connected apps and devices</a></p>"
+    )
     page = (
-        "<div class='home'><section class='hero'>"
-        "<p class='eyebrow rise'><i></i>On this computer</p>"
-        "<h1 class='rise d2'>Ask about <em>your files.</em></h1>"
-        f"{alert}{answer}{panel}"
-        "<form id='home-ask' class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
-        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
-        "<button type='submit'>Ask</button>"
+        f"<div class='home{'' if core_html else ' fresh'}'><header class='page-head'><h1>Atlas</h1>{switch}</header>"
+        f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'>"
+        "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
+        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'>"
+        "<button type='submit' class='send' aria-label='Ask'>&#8593;</button>"
         + ("<button type='submit' name='agent' value='1'>Work through it</button>" if getattr(site, "core_link", None) is not None else "")
         + "</form>"
-        f"{_conversation_controls(follow, temporary)}{tools}{mail_controls(getattr(site, 'mail_connect', None))}{START_NOTE}"
-        f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/purchases'>Purchases</a><a class='btn' href='/letters'>Read a letter</a>"
-        "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
-        "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a><a class='btn' href='/capabilities#inventory'>Connected apps and devices</a></div>"
-        "</section></div>"
+        f"<details class='tools'{' open' if filters else ''}><summary aria-label='Files and tools'>+</summary>{tools}{mail_controls(getattr(site, 'mail_connect', None))}{index_button}{panel}{START_NOTE}{links}</details>"
+        f"</div><div class='composer-note'>{_conversation_controls(follow, temporary)}</div></div>"
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

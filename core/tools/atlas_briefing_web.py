@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import re
 import sys
+from datetime import date
 from html import escape
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from atlas_shell import close_shell, open_shell
+from atlas_shell import MARK, close_shell, open_shell
 from atlas_style import CSS as _CSS
 
 from atlas_core.watchers import notification_id
@@ -86,7 +88,7 @@ CATEGORY_NAMES = {
 # Storage opens the storage card on Settings; a possible duplicate opens a page of its own that shows the two records.
 _REVIEW_PAGES = {"calendar": "/calendar", "finance": "/finance"}
 _REVIEW_KINDS = {
-    "briefing_ready": "/home",
+    "briefing_ready": "/today",
     "source_changed": "/watchers",
     "calendar_conflict": "/calendar",
     "unusual_transaction": "/finance",
@@ -472,3 +474,223 @@ def handle(path: str, form: dict[str, str], link: Any, mail_source: str) -> byte
     if path.startswith("/notifications/"):
         return notifications_page(link, _change_notification(path, form, link))
     return watchers_page(link, _disconnect(form, link) if path == "/watchers/disconnect" else _change_watcher(form, link))
+
+
+# ---- Today: one thing that matters now, what changed, and the next confirmed commitments. Read from the Core on each visit. --------------------
+
+TODAY_PATH, TODAY_SOURCE = "/today", "/today/source"
+# record kind -> (the owner's word for it, the field that is a commitment date)
+COMMITMENTS = {
+    "admin": ("Paperwork", "due_on"),
+    "projects": ("Projects", "due_on"),
+    "commitments": ("Commitments", "due_on"),
+    "calendar": ("Calendar", "starts"),
+    "travel": ("Trips", "starts"),
+}
+RECORD_PAGES = 4  # pages of one kind read per visit
+SOON_DAYS = 14
+UPCOMING_SHOWN = 4
+_RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+_FLAGS = {"calendar_conflict": "Two events overlap", "possible_duplicate": "Possibly recorded twice", "storage_pressure": "Disk space is low"}
+
+# (rank, date, title, why, link, action words): the lowest rank and then the earliest date come first
+Entry = tuple[int, date, str, str, str, str]
+
+
+def _day(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _fields(row: dict[str, Any]) -> dict[str, Any]:
+    fields = row.get("fields")
+    return fields if isinstance(fields, dict) else {}
+
+
+def _source_link(kind: str, ident: str) -> str:
+    return TODAY_SOURCE + "?" + urlencode({"kind": kind, "id": ident})
+
+
+def _records(link: Any, kind: str, notes: list[str]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    path = f"{RECORDS}{kind}"
+    for _ in range(RECORD_PAGES):
+        reply = link.fetch(path)
+        if reply is None:
+            notes.append(f"{COMMITMENTS[kind][0]}: could not be read.")
+            return rows
+        rows += _rows(reply.get("records"))
+        if not reply.get("next_cursor"):
+            return rows
+        path = f"{RECORDS}{kind}?cursor={reply['next_cursor']}"
+    notes.append(f"{COMMITMENTS[kind][0]}: only the newest {len(rows)} records were read.")
+    return rows
+
+
+def _from_records(link: Any, today: date, notes: list[str]) -> tuple[list[Entry], list[Entry]]:
+    """(what needs the owner now, the future commitments) from due dates, event dates and the owner's own follow-up priority."""
+    now: list[Entry] = []
+    coming: list[Entry] = []
+    for kind, (word, field) in COMMITMENTS.items():
+        for row in _records(link, kind, notes):
+            fields = _fields(row)
+            if fields.get("status") == "resolved" or fields.get("journey_status") == "not_taken":
+                continue
+            ident = str(row.get("id"))
+            title, href = str(row.get("title") or ident), _source_link(kind, ident)
+            high = fields.get("follow_up_priority") == "high"
+            day = _day(fields.get(field) or (row.get("date") if field == "starts" else ""))
+            if day is None:
+                if high:
+                    now.append((3, date.max, title, f"{word}: you marked this high priority.", href, "Open the record"))
+                continue
+            away = (day - today).days
+            if field == "starts" and away < 0:
+                continue
+            verb = "starts" if field == "starts" else "is due"
+            why = f"{word}: {verb} {day.isoformat()}" + (", which has passed" if away < 0 else "") + ("; high priority" if high else "") + "."
+            entry = (0 if away < 0 else 2, day, title, why, href, "Open the record")
+            if away >= 0:
+                coming.append(entry)
+            if away < 0 or (field == "due_on" and (away <= SOON_DAYS or high)) or (field == "starts" and away == 0):
+                now.append(entry)
+    return now, coming
+
+
+def _from_money(link: Any, today: date, notes: list[str]) -> tuple[list[Entry], list[Entry]]:
+    summary = link.fetch("/v1/finance/summary")
+    if summary is None or summary.get("state") == "denied":
+        notes.append("Money: not connected or not allowed, so no bill is shown.")
+        return [], []
+    if summary.get("state") == "failed":
+        notes.append("Money: the records do not agree with each other, so no figure is shown.")
+        return [], []
+    now: list[Entry] = []
+    coming: list[Entry] = []
+    for bill in _rows(summary.get("planned_bills")):
+        day = _day(bill.get("due_date"))
+        if day is None or bill.get("payment_state") == "confirmed":
+            continue
+        away = (day - today).days
+        why = f"Planned bill of {bill.get('amount')} {bill.get('currency')} due {day.isoformat()}; no payment is confirmed."
+        entry = (0 if away < 0 else 2, day, str(bill.get("description")), why, "/finance", "Open Money records")
+        if away >= 0:
+            coming.append(entry)
+        if away <= SOON_DAYS:
+            now.append(entry)
+    return now, coming
+
+
+def _from_core_notices(link: Any, today: date, notes: list[str]) -> list[Entry]:
+    """Approvals waiting for the owner, and the Core's own conflicts and duplicates."""
+    out: list[Entry] = []
+    pending = link.fetch("/v1/actions/pending")
+    if pending is None:
+        notes.append("Approvals: could not be read.")
+    for row in _rows((pending or {}).get("items")):
+        why = f"Expires {row.get('expires_at')}. Nothing happens without you."
+        out.append((1, date.min, f"Waiting for your decision: {row.get('action')}", why, "/actions", "Review"))
+    attention = link.fetch(ATTENTION)
+    if attention is None:
+        notes.append("Conflicts and duplicates: could not be checked.")
+    for row in _rows((attention or {}).get("items")):
+        kind, ident = str(row.get("kind")), str(row.get("record_id"))
+        href = "/settings" if kind == "storage_pressure" else _source_link(str(row.get("area") or "calendar"), ident)
+        rank = 0 if row.get("priority") == "urgent" else 2
+        out.append((rank, today, _FLAGS.get(kind, kind), str(row.get("title") or ident), href, "Open"))
+    return out
+
+
+def _changed(link: Any) -> str:
+    reply = link.post("/v1/changes/page", {"cursor": None})
+    summary = (reply or {}).get("summary")
+    if not isinstance(summary, dict):
+        return "<p role='status'>Changes could not be read.</p>"
+    if summary.get("state") == "no_baseline":
+        return "<p>Nothing to compare with yet. <a href='/changes'>Mark what you have seen</a> to start.</p>"
+    rows = ""
+    for row in _rows(summary.get("records"))[:UPCOMING_SHOWN]:
+        kind, change = str(row.get("domain")), str(row.get("change"))
+        if kind not in COMMITMENTS:
+            continue
+        href = "/changes" if change == "removed" else _source_link(kind, str(row.get("id")))
+        rows += f"<li>{_e(change)}: <a href='{_e(href)}'>{_e(row.get('title'))}</a></li>"
+    counts = summary.get("counts") or {}
+    head = f"<p>Since {_e(summary.get('since'))}: {_e(counts.get('added', 0))} added, {_e(counts.get('edited', 0))} edited, {_e(counts.get('removed', 0))} removed.</p>"
+    return head + (f"<ul class='timeline'>{rows}</ul>" if rows else "") + "<p><a href='/changes'>All changes</a></p>"
+
+
+def _lines(entries: list[Entry]) -> str:
+    return "".join(f"<li><a href='{_e(href)}'>{_e(title)}</a><br><small>{_e(why)}</small></li>" for _rank, _on, title, why, href, _words in entries)
+
+
+def _more(summary: str, entries: list[Entry]) -> str:
+    return f"<details><summary>{_e(summary)}</summary><ul class='timeline'>{_lines(entries)}</ul></details>" if entries else ""
+
+
+def _today_body(link: Any, today: date) -> str:
+    notes: list[str] = []
+    now, coming = _from_records(link, today, notes)
+    bills_now, bills_coming = _from_money(link, today, notes)
+    now = sorted(now + bills_now + _from_core_notices(link, today, notes))
+    lead = now[0] if now else None
+    coming = sorted(entry for entry in coming + bills_coming if entry != lead)
+    if lead is not None:
+        _rank, _on, title, why, href, words = lead
+        first = (
+            f"<section class='lead-item' aria-label='Needs you now'><p class='value'>{_e(title)}</p><p>{_e(why)}</p>"
+            f"<a class='btn' href='{_e(href)}'>{_e(words)}</a></section>{_more(f'{len(now) - 1} more waiting for you', now[1:])}"
+        )
+    else:
+        quiet = "Nothing was found in what could be read." if notes else "Nothing needs attention."
+        first = f"<section class='lead-item' aria-label='Needs you now'><p class='value'>{_e(quiet)}</p></section>"
+    gaps = f"<div role='status'><h2>Not complete</h2><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes)}</ul></div>" if notes else ""
+    listed = (
+        f"<ul class='timeline'>{_lines(coming[:UPCOMING_SHOWN])}</ul>" + _more(f"{len(coming) - UPCOMING_SHOWN} later", coming[UPCOMING_SHOWN:])
+        if coming
+        else "<p>No coming commitment was found.</p>"
+    )
+    return f"{first}{gaps}<h2>What changed</h2>{_changed(link)}<h2>Coming up</h2>{listed}"
+
+
+def today_page(link: Any, today: date, extra: str = "") -> bytes:
+    """Today, from real records only. `extra` holds the other live panels (briefing, projects, index), already escaped."""
+    body = "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today)
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Atlas dashboard</title><style>"
+        + _CSS
+        + "</style></head><body>"
+        + open_shell("today")
+        + f"<div class='today'><header class='page-head'>{MARK}<h1>Dashboard</h1></header><p class='date'>{today.strftime('%A')} {today.day} {today.strftime('%B %Y')}</p>"
+        + body
+        + extra
+        + "</div>"
+        + close_shell()
+        + "</body></html>"
+    ).encode()
+
+
+def today_source(link: Any, query: dict[str, list[str]]) -> bytes:
+    """One record behind a Today line, read again now."""
+    kind, ident = (query.get("kind") or [""])[0], (query.get("id") or [""])[0]
+    if link is not None and (kind in COMMITMENTS or kind == "contacts") and _RECORD_ID.fullmatch(ident):
+        path = f"{RECORDS}{kind}"
+        for _ in range(RECORD_PAGES):
+            reply = link.fetch(path)
+            if reply is None:
+                break
+            for row in _rows(reply.get("records")):
+                if str(row.get("id")) != ident:
+                    continue
+                fields = _fields(row)
+                shown = [("Title", row.get("title")), ("Record date", row.get("date")), ("Version", row.get("version")), *fields.items()]
+                rows = "".join(f"<tr><th scope='row'>{_e(name)}</th><td>{_e(value)}</td></tr>" for name, value in shown)
+                back = f"<p><a href='{TODAY_PATH}'>Back to Today</a></p>"
+                return _page("Source", "", f"<p>Read just now from your records.</p><table><tbody>{rows}</tbody></table>{back}")
+            if not reply.get("next_cursor"):
+                break
+            path = f"{RECORDS}{kind}?cursor={reply['next_cursor']}"
+    return _page("Source", "", f"<p role='status'>That record is not there, or is not allowed now.</p><p><a href='{TODAY_PATH}'>Back to Today</a></p>")
