@@ -200,13 +200,16 @@ def _approval_card(pending: dict[str, Any]) -> str:
 
 def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[str, Any] | None = None, pending: dict[str, Any] | None = None) -> bytes:
     if post is None or fetch is None:
-        body = "<p class='notice'>Sign in to the Core to use this page. Nothing is saved until the Core is connected.</p>"
+        body = "<h1>Dates and commitments</h1><p class='notice'>Sign in to the Core to use this page. Nothing is saved until the Core is connected.</p>"
         return _wrap(body)
     listing = fetch(LIST_PATH)
     drafts = fetch(DRAFTS_PATH)
     preferences = fetch(PREFERENCES_PATH)
     if listing is None or drafts is None or preferences is None:
-        return _wrap(_notice(notice) + "<p class='notice'>The Core did not answer. Nothing is shown as empty; try again once the Core is running.</p>")
+        return _wrap(
+            _notice(notice)
+            + "<h1>Dates and commitments</h1><p class='notice'>The Core did not answer. Nothing is shown as empty; try again once the Core is running.</p>"
+        )
     today = listing.get("today", "")
     commitments = listing.get("commitments", [])
     body = (

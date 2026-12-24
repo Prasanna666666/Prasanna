@@ -183,12 +183,20 @@ def _checklist(fields: dict[str, Any], trip_id: str = "", version: str = "") -> 
             tick = _tick_form(trip_id, version, f"pack:{number}", parts[-1]) if tickable and parts[0] == "0" and len(parts) in (2, 3) else ""
             packing.append(f"<li>{'&#10003; packed' if parts[0] == '1' else '&#9675; to pack'}: {_text(parts[-1] + where)}{tick}</li>")
     packed = sum("&#10003;" in item for item in packing)
-    listing = f"<p>Packing: {packed} of {len(packing)} packed.</p><ul>{''.join(packing)}</ul>" if packing else "<p>No packing list is recorded.</p>"
+    listing = (
+        f"<p>Packing: {packed} of {len(packing)} packed.</p><ul class='checks'>{''.join(packing)}</ul>" if packing else "<p>No packing list is recorded.</p>"
+    )
     return (
         f"<h3>Booking and budget checklist</h3><p><progress max='{len(CHECKLIST)}' value='{done}'></progress> {done} of {len(CHECKLIST)} checks done</p>"
-        f"<p>Booking: {_text(fields.get('booking') or 'none recorded')}</p><ul>{items}</ul>{listing}"
+        f"<p>Booking: {_text(fields.get('booking') or 'none recorded')}</p><ul class='checks'>{items}</ul>{listing}"
         "<p><small>A trip record holds no amounts. Exact totals come from the option comparison and the booking preview below.</small></p>"
     )
+
+
+def _time(stamp: object) -> str:
+    """The clock time and offset of a record's own timestamp; the day it falls on is already the day's heading. Anything else is shown as recorded."""
+    found = re.fullmatch(r"[0-9-]{10}T([0-9]{2}:[0-9]{2})(?::[0-9.]+)?(Z|[+-][0-9]{2}:[0-9]{2})", str(stamp))
+    return f"{found[1]} (UTC{'' if found[2] in ('Z', '+00:00') else found[2]})" if found else str(stamp)
 
 
 def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None, events_more: bool = False) -> str:
@@ -202,14 +210,14 @@ def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None, event
         day = first + timedelta(days=number)
         entries = []
         if day == first:
-            entries.append(f"Trip starts: {_text(fields.get('starts'))}")
+            entries.append(f"Trip starts: {_text(_time(fields.get('starts')))}")
         for event in events or []:
             data = event.get("fields") or {}
             if _day(data.get("starts")) == day:
                 place = f" at {data['location']}" if data.get("location") else ""
                 entries.append(_text(f"{str(data.get('starts'))[11:16]} {event.get('title', '')}{place} (calendar)"))
         if day == last and fields.get("ends"):
-            entries.append(f"Trip ends: {_text(fields.get('ends'))}")
+            entries.append(f"Trip ends: {_text(_time(fields.get('ends')))}")
         body = "".join(f"<li>{entry}</li>" for entry in entries) or "<li>Nothing recorded for this day.</li>"
         days.append(f"<li><strong>Day {number + 1}, {day.strftime('%a')} {day.isoformat()}</strong><ul>{body}</ul></li>")
     more = f"<p>{total - MAX_DAYS} later day(s) not shown.</p>" if total > MAX_DAYS else ""

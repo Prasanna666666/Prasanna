@@ -293,6 +293,7 @@ def test_each_device_and_the_indoor_readings_are_shown_over_two_days_with_gaps_s
     assert "2026-12-15 (UTC): 55 Wh, measured, complete day" in fan and "2026-12-16 (UTC): no complete measured day" in fan
     assert "2026-12-15T08:00:00+00:00: 18.2 C, humidity 60.1 % <small>(estimated)</small>" in page
     assert "2026-12-16T09:00:00+00:00: 19.7 C, humidity 54.0 % <small>(measured)</small>" in page
+    assert "aria-label='Indoor temperature, 2 readings, lowest 18.2 C, highest 19.7 C'" in page and "<polyline" not in page  # dots, never joined
     assert "not shown" not in page and "No indoor reading on" not in page
 
 

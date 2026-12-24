@@ -1286,3 +1286,7 @@ This update is the single normative requirements baseline, prepared from exact c
 ## 24 Dec 2026 — One live status view
 
 Only [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md) reports live independent requirement and feature acceptance counts. Historical receipts are retained in the previous Git revision and linked from the current receipt file; retired rows and stale receipts do not appear in the live acceptance view. Claude does not maintain a parallel count.
+
+## 24 Dec 2026 — One visual system for every website page
+
+The owner asked for every page to be reviewed and redrawn, not only Home. Recommended option taken: redraw the shared stylesheet and shell that every page already uses, and change page markup only where the layout needed it. Each part of life has its own colour (`TERRITORIES` in `core/tools/atlas_style.py`), readable at 4.5:1 in both themes; Home, Today, Activity and Settings keep the brand teal. Home leads with the question box; attach, camera and microphone sit in it, and the last two stay disabled with their reason. No route, form field, Core contract or consent step changed. There is still no model selector, because no Core contract supports one. This is implementation evidence only; acceptance stays with the independent reviewer.

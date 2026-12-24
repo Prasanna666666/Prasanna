@@ -556,8 +556,9 @@ _PAGE_CSS = """
 :root{--fin-1:#2a78d6;--fin-2:#eb6834}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--fin-1:#3987e5;--fin-2:#d95926}}
 :root[data-theme="dark"]{--fin-1:#3987e5;--fin-2:#d95926}
-.fin-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px;margin:18px 0}
-.fin-cards .stat b{font-size:1.45rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.fin-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:14px;margin:18px 0}
+.fin-cards .stat{padding:16px}
+.fin-cards .stat b{font-size:1.25rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .fin-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:16px;align-items:start}
 .fin-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow);min-width:0}
 .fin-panel h2,.fin-panel h3{margin:0 0 10px}

@@ -470,12 +470,13 @@ def grid(folder: Path, photos: list[Photo], labels: dict, album: str = "") -> st
     return (
         f"<h2>{_e(album or 'Your photos')}</h2>{nav}{more}<form method='post' action='/photos/act'>"
         f"<div class='grid'>{''.join(_card(p, labels) for p in shown[:MAX_SHOWN])}</div>"
+        "<details class='quiet-tools' open><summary>With the ticked photos</summary>"
         f"<p><label>Album <input name='album' maxlength='{MAX_NAME}' value='{_e(album)}'></label> "
         "<button name='action' value='album-add'>Add to album</button> <button name='action' value='album-remove'>Remove from album</button></p>"
         "<p><label>Label <input name='label' maxlength='40'></label> <button name='action' value='label-add'>Label selected</button> "
         "<button name='action' value='label-remove'>Remove label</button></p>"
         "<p><label>New file name <input name='name' maxlength='120'></label> <button name='action' value='rename-review'>Review rename</button></p>"
-        "<p><button name='action' value='trash-review'>Review moving to trash</button></p></form>"
+        "<p><button name='action' value='trash-review'>Review moving to trash</button></p></details></form>"
     )
 
 

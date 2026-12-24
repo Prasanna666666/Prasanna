@@ -10,6 +10,9 @@ import html
 import secrets
 from typing import Any
 
+from atlas_shell import close_shell, open_shell
+from atlas_style import CSS
+
 LABELS = {
     "documents": "your documents",
     "finance": "your finance records",
@@ -56,7 +59,7 @@ def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str
         on = active_sources(state)
         listed = "".join(f"<li>{html.escape(LABELS[s])}: on</li>" for s in sorted(on) if s in LABELS) or "<li>Nothing is on yet.</li>"
         forms = "".join(
-            f"<form method='post' action='/consent/enable' class='card'><input type='hidden' name='source' value='{s}'>"
+            f"<form method='post' action='/consent/enable' ><input type='hidden' name='source' value='{s}'>"
             f"<button type='submit'>Allow {html.escape(LABELS[s])}</button></form>"
             for s in LABELS
             if s not in on
@@ -68,9 +71,9 @@ def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str
             "<p>Files, mail and photos: Turning a source on does not index it. They are indexed only after you press Index now on "
             "<a href='/home'>Home</a>, or save a watcher for that source that is not paused.</p>"
             "<p>Finance and health records are different: once you turn them on, Atlas indexes them on its own, without Index now.</p>"
-            f"<h2>On</h2><ul>{listed}</ul>{_get_started([s for s in LABELS if s not in on])}{forms}"
+            f"<h2>On</h2><ul class='facts'>{listed}</ul>{_get_started([s for s in LABELS if s not in on])}<div class='one-by-one quiet-tools'>{forms}</div>"
         )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas consent</title></head><body><h1>What Atlas may read</h1>" + banner + body + "</body></html>"
+        f"<title>Atlas consent</title><style>{CSS}</style></head><body>{open_shell('settings')}<h1>What Atlas may read</h1>{banner}{body}{close_shell()}</body></html>"
     )

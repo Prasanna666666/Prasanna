@@ -81,12 +81,12 @@ def open_shell(active: str) -> str:
         f"<div class='app' data-section='{escape(active)}'>"
         "<aside class='side' aria-label='Sections'>"
         f"<a class='brand' href='/home' aria-label='Atlas home'>{MARK}<span>Atlas</span></a>"
+        "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
         "<div class='side-foot'>"
         f"<nav class='rail quiet' aria-label='Activity and settings'>{''.join(_link(active, *row) for row in QUIET)}</nav>"
-        "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>"
-        "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button>"
-        "<p class='local'>Your files stay on this computer.<span class='visually-hidden'> Provider searches, such as Gmail, are sent to that provider.</span></p>"
+        "<div class='foot-row'><p class='local'>Your files stay on this computer.<span class='visually-hidden'> Provider searches, such as Gmail, are sent to that provider.</span></p>"
+        "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button></div>"
         "</div></aside>"
         f"<main class='content' id='main' data-eyebrow='{escape({k: name for k, name, _p, _i in SECTIONS}.get(active, 'Atlas'))}'>"
     )
@@ -125,6 +125,8 @@ SCRIPT = """
     var next=dark?'light':'dark';root.setAttribute('data-theme',next);
     try{localStorage.setItem(key,next);}catch(e){}
   };
+  var here=document.querySelector('.side .navlink[aria-current]');
+  if(here){var tab=document.querySelector('.tabbar a[href="'+here.getAttribute('href')+'"]');if(tab)tab.setAttribute('aria-current','page');}
   var dlg=document.getElementById('palette'),input=document.getElementById('pal-input'),list=document.getElementById('pal-list');
   function openPalette(){if(!dlg)return;if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');input.value='';filter();input.focus();}
   function filter(){var q=input.value.trim().toLowerCase();Array.prototype.forEach.call(list.children,function(li){li.hidden=q!==''&&li.textContent.toLowerCase().indexOf(q)<0;});}

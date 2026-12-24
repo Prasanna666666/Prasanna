@@ -37,6 +37,7 @@ PAGES = [
     "/mail/connect",
     "/mail/gmail",
     "/voice",
+    "/consent",
 ]
 
 AUDIT = """

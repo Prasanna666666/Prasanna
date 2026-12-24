@@ -172,10 +172,13 @@ def browser_page(site: Any, query: dict[str, list[str]]) -> bytes:
         shown = [n for n in names if not collection or n in saved.get(collection, [])]
         chips = "".join(f"<a href='{ROUTE}?c={quote(c)}'>{_e(c)} ({len(set(m) & set(names))})</a> " for c, m in sorted(saved.items()))
         current = " aria-current='true'"
-        rows = "".join(f"<li><a href='{ROUTE}?{_e(urlencode({'c': collection, 'f': n}))}'{current if n == chosen else ''}>{_e(n)}</a></li>" for n in shown)
+        rows = "".join(
+            f"<li><a href='{ROUTE}?{_e(urlencode({'c': collection, 'f': n}))}'{current if n == chosen else ''}><small>{_e(Path(n).suffix.lstrip('.').upper())}</small>{_e(n)}</a></li>"
+            for n in shown
+        )
         body += (
             f"<nav class='pill-row' aria-label='Collections'><a href='{ROUTE}'>All documents ({len(names)})</a> {chips}</nav>"
-            f"<ul aria-label='Documents'>{rows or '<li>No documents here.</li>'}</ul>"
+            f"<ul class='shelf' aria-label='Documents'>{rows or '<li>No documents here.</li>'}</ul>"
         )
         if chosen in names:
             body += _record(site, chosen, saved)

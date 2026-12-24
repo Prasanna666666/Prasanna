@@ -13,11 +13,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from html import escape
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 from atlas_chat_web import compare_controls, file_ask_controls, filter_controls
 from atlas_core_link import draft_digest
 from atlas_mail_gmail_web import home_controls as mail_controls
-from atlas_shell import MARK, close_shell, empty_state, open_shell
+from atlas_shell import MARK, _icon, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core.connectors import catalogue
@@ -32,49 +33,104 @@ def _e(value: object) -> str:
 
 HOME_CSS = """
 .content[data-eyebrow]:has(.home)::before,.content[data-eyebrow]:has(.home)::after{display:none}
-.content:has(.home){max-width:none;padding-top:16px;padding-bottom:16px;display:flex;flex-direction:column}
-.home{flex:1;display:flex;flex-direction:column;gap:14px;width:100%;max-width:720px;margin:0 auto}
-.home.fresh{justify-content:center;padding-bottom:12vh}
-.home .page-head{position:fixed;top:12px;right:16px;margin:0;z-index:3}
+.content:has(.home){max-width:none;padding-top:0;padding-bottom:16px;display:flex;flex-direction:column}
+.home{flex:1;display:flex;flex-direction:column;gap:14px;width:100%;max-width:760px;margin:0 auto}
+.home p{max-width:none}
+/* An empty Home: contour lines spread from the question box, faded behind the words. Decoration only. */
+.content:has(.home.fresh){background:linear-gradient(var(--bg) 48px,transparent 110px),radial-gradient(ellipse 500px 260px at 50% 46%,var(--bg) 84%,transparent),radial-gradient(ellipse 62% 66% at 50% 45%,transparent 45%,var(--bg)),
+  repeating-radial-gradient(ellipse 600px 330px at 50% 45%,transparent 0 27px,color-mix(in srgb,var(--accent) 42%,transparent) 28px,transparent 29.5px)}
+.content:has(.home:not(.fresh)){background:none}
+.home.fresh .page-head{background:transparent}
+.home.fresh .hello,.home.fresh .composer,.home.fresh .starters{animation:home-in .5s cubic-bezier(.2,.8,.2,1) both}
+.home.fresh .composer{animation-delay:.06s}
+.home.fresh .starters{animation-delay:.12s}
+@keyframes home-in{from{opacity:0;transform:translateY(10px)}}
+.home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.home .page-head{position:sticky;top:0;z-index:3;margin:0;padding:12px 0;gap:4px;background:var(--bg)}
 .home .page-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.home .page-head nav{display:flex;flex-wrap:wrap;gap:2px;margin-left:-10px;flex:1}
+.home .page-head nav a{padding:5px 10px;border-radius:999px;font-size:.86rem;color:var(--muted)}
+.home .page-head nav a:hover{background:var(--surface-2);color:var(--ink);text-decoration:none}
+.home .page-head nav a.new{color:var(--accent)}
 .home .page-head form{margin:0}
-.home .page-head button,.home .page-head .lede{font-size:.78rem;min-height:30px;padding:3px 10px;margin:0;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:999px}
-.home .chat-log{flex:1;display:flex;flex-direction:column;gap:18px;padding-top:40px}
-.home.fresh .chat-log{flex:0;padding:0}
-.home .hello{text-align:center}
-.home .hello .mark{width:56px;height:56px;margin:0 auto 10px}
-.home .hello .mark svg{width:40px;height:40px}
-.home .hello p{margin:0 auto;font-family:var(--serif);font-size:1.7rem;color:var(--ink)}
-.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 16px;border-radius:18px;background:var(--surface-2);color:var(--ink);white-space:pre-wrap}
+.home .page-head button,.home .page-head .lede{font-size:.8rem;font-weight:600;min-height:32px;padding:4px 12px;margin:0;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:999px}
+.home .page-head button:hover{border-color:var(--muted);color:var(--ink)}
+.home .notice{margin:0;padding:10px 16px;border-radius:var(--radius-s);background:var(--accent-soft);color:var(--ink);font-size:.92rem}
+.home .chat-log{flex:1;display:flex;flex-direction:column;gap:18px;padding:12px 0 20px}
+.home.fresh .chat-log{flex:0;margin-top:auto;padding:0 0 8px}
+.home.fresh .composer{position:static;background:none}
+.home.fresh>:last-child{margin-bottom:auto;padding-bottom:9vh}
+.home .hello{display:flex;align-items:center;gap:14px}
+.home .hello .mark{width:52px;height:52px;border-radius:16px;background:var(--accent-soft);color:var(--accent)}
+.home .hello .mark svg{width:34px;height:34px}
+.home .hello p{margin:0;color:var(--muted);line-height:1.45}
+.home .hello p.ask{font-family:var(--serif);font-size:clamp(1.9rem,5vw,2.7rem);font-weight:700;letter-spacing:-.04em;line-height:1.15;color:var(--ink)}
+.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 16px;border-radius:18px 18px 4px 18px;background:var(--accent-soft);color:var(--ink);white-space:pre-wrap}
 .home .answer{margin:0}
 .home .reply{font-size:1.05rem;line-height:1.7;white-space:pre-wrap;margin:0}
-.home .answer>details{display:inline-block;vertical-align:top;margin:6px 14px 0 0}
+.home .answer>details{display:inline-block;vertical-align:top;margin:8px 8px 0 0}
 .home .answer>details[open]{display:block}
-.home .chat-log summary{font-size:.8rem;color:var(--muted);font-weight:500;cursor:pointer}
-.home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.home .composer{position:sticky;bottom:12px;z-index:2;display:flex;flex-direction:column;padding:10px 12px;border:1px solid var(--line);border-radius:24px;background:var(--surface);box-shadow:0 4px 24px rgba(0,0,0,.08)}
-.home .composer:focus-within{border-color:var(--muted)}
-.home .bar{display:flex;flex-wrap:wrap;gap:8px;margin:0;justify-content:flex-end}
-.home .bar input{flex:1 1 100%;min-width:0;border:0;background:transparent;font-size:1.05rem}
+.home .chat-log summary{font-size:.82rem;color:var(--muted);font-weight:600;cursor:pointer}
+.home .answer>details>summary{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.home .answer>details>summary:hover{color:var(--ink);border-color:var(--muted)}
+.home .composer{position:sticky;bottom:0;z-index:2;padding-bottom:4px;background:var(--bg)}
+.home .ask-card{border:1px solid var(--line);border-radius:22px;background:var(--surface);box-shadow:0 6px 28px rgba(23,35,34,.08);padding:8px 10px 10px}
+.home .ask-card:focus-within{border-color:var(--muted)}
+.home .ask-card:has(.bar input:focus-visible){border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
+.home .bar{margin:0}
+.home .bar input{flex:1 1 100%;min-width:0;min-height:56px;padding:12px 10px;border:0;background:transparent;font-size:1.12rem}
+.home .bar input::placeholder{color:var(--muted);opacity:1}
 .home .bar input:focus-visible{outline:none}
-.home .bar button{min-height:36px;border-radius:999px;padding:6px 16px}
-.home .bar button[name=agent]{order:1;background:transparent;color:var(--muted);border:1px solid var(--line);font-size:.82rem;font-weight:500}
-.home .bar button.send{order:2;width:36px;padding:0;font-size:1.15rem}
-.home .tools{margin:-36px 0 0;font-size:.9rem;align-self:flex-start;max-width:100%}
-.home .tools>summary{list-style:none;width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line);border-radius:999px;font-size:1.3rem;color:var(--muted);cursor:pointer}
-.home .tools>summary::-webkit-details-marker{display:none}
-.home .tools[open]{align-self:stretch;max-height:45vh;overflow-y:auto}
-.home .device-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 4px 6px;font-size:.82rem;color:var(--muted)}
-.home .device-row form,.home .device-row span{display:inline-flex;align-items:center;gap:6px;margin:0}
-.home .device-row input[type=file]{max-width:220px;font-size:.78rem}
-.home .device-row button{min-height:30px;padding:3px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:.82rem}
-.home .device-row button[disabled]{color:var(--muted);opacity:.6;cursor:not-allowed}
-.home .device-row small{font-size:.75rem}
-.home .composer-note{margin:0;font-size:.78rem;color:var(--muted);display:flex;flex-wrap:wrap;justify-content:center;gap:2px 16px}
+.home .chat-log form>label{flex:1 1 260px}
+.home .ask-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.home .device-row,.home .device-row form,.home .send-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0}
+.home .device-row button,.home .pick{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);font-size:.84rem;font-weight:600;cursor:pointer}
+.home .device-row svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.home .pick{position:relative}
+.home .pick:hover{border-color:var(--muted)}
+.home .pick:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:3px}
+.home .pick .picked{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home .device-row form:has(input:invalid) button{display:none}
+.home .device-row form button{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.home .device-row button[disabled]{color:var(--muted);border-style:dashed;cursor:not-allowed;filter:none;transform:none}
+.home .device-row small{max-width:118px;font-size:.74rem;line-height:1.25}
+.home .send-row{margin-left:auto}
+.home .send-row button{flex:0 0 auto;min-height:40px;border-radius:999px;padding:6px 16px}
+.home .send-row button[name=agent]{order:1;background:transparent;color:var(--ink);border:1px solid var(--line);font-size:.84rem;font-weight:600}
+.home .send-row button[name=agent]:hover{border-color:var(--muted)}
+.home .send-row .send{order:2;width:40px;padding:0;font-size:1.2rem}
+.home .ask-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:2px 16px;padding:6px 10px 0;font-size:.84rem;color:var(--muted)}
+.home .tools{margin:0}
+.home .tools>summary{padding:4px 0;color:var(--muted)}
+.home .tools>summary:hover{color:var(--ink)}
+.home .tools[open]{flex:1 1 100%}
+.home .tools-body{max-height:50vh;overflow-y:auto;margin:6px 0 8px;padding:2px 18px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font-size:.9rem;color:var(--ink)}
+.home.fresh .tools-body{max-height:none}
+.home .tools-body h2{margin:16px 0 4px;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:0;color:var(--muted)}
+.home .tools-body details{margin:0;border-top:1px solid var(--line)}
+.home .tools-body h2+details{border-top:0}
+.home .tools-body summary{padding:9px 0;color:var(--ink)}
+.home .tools-body button{min-height:38px;padding:6px 14px;background:transparent;color:var(--ink);border:1px solid var(--line);font-size:.86rem;flex:0 0 auto}
+.home .tools-body button:hover{border-color:var(--accent)}
+.home .tools-body .pill-row{margin:6px 0 4px}
+.home .tools-body .pill-row a{padding:5px 12px;font-size:.84rem}
+.home .composer-note{display:flex;flex-wrap:wrap;gap:2px 16px;padding:4px 0}
 .home .composer-note p{margin:0}
 .home .composer-note label{display:flex;align-items:center;gap:6px}
 .home .composer-note input{min-height:0;margin:0}
-@media (max-width:820px){.content:has(.home){padding:8px 12px 88px;min-height:100dvh}.home .bar button[name=agent],.home .bar button.send{flex:0 0 auto}.home .bar button.send{width:36px}.home .composer{bottom:80px}.home.fresh{padding-bottom:4vh}}
+.home .starters{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:8px;padding:4px 10px 0;font-size:.88rem;color:var(--muted)}
+.home .starters a{background:var(--bg);padding:6px 14px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-weight:550}
+.home .starters a:hover{border-color:var(--accent);background:var(--surface);text-decoration:none}
+@media (max-width:820px){
+.content:has(.home){padding:0 14px 92px;min-height:100dvh}
+.home .composer{bottom:84px}
+.home .page-head form{flex:0 0 auto}
+.home .page-head nav a{padding:5px 8px}
+.home .page-head nav a[href='/today']{display:none}
+.home .device-row small{max-width:none}
+.home .device-row button,.home .pick{flex:0 0 auto}
+.home.fresh>:last-child{padding-bottom:2vh}
+}
 """
 
 
@@ -172,13 +228,24 @@ def _conversation_controls(follow: str, temporary: bool) -> str:
             "<p role='status'>Temporary chat: no saved facts are read or saved. Your sources are read only as you have allowed. The questions and answers are "
             "still kept in Past questions until you delete them. <a href='/home'>End temporary chat</a></p>"
         )
-    new = "<p><span class='sr'>Your next question follows this one. </span><a href='/home'>New chat</a></p>" if follow else ""
+    new = "<p class='sr'>Your next question follows this one.</p>" if follow else ""
     return (
         f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat (reads and saves no saved facts)</label></p>"
     )
 
 
 DEVICE_REASON = "needs permission on this computer"  # the Core has no permission report yet, so camera and microphone stay disabled
+CLIP = "M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.6 1.6 0 0 1-2.3-2.3l7.5-7.5"
+CAMERA = "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z"
+MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
+# The chosen file's name beside the picker. Without the script the picker and the Attach button still work.
+PICKED_SCRIPT = """
+(function(){
+  var pick=document.querySelector('.pick input[type=file]'),out=document.querySelector('.picked');if(!pick||!out)return;
+  function show(){out.textContent=pick.files.length?pick.files[0].name:'File';}
+  pick.addEventListener('change',show);show();
+})();
+"""
 ATTACH_TYPES = ".txt,.md,.pdf,.docx"  # the same types the documents folder accepts (DOC-02)
 
 
@@ -186,21 +253,40 @@ def attach_control(docs_ready: bool) -> str:
     """The attach control: one file goes through the documents upload (the same reviewed route as Settings) and is opened for a question.
     Nothing is read until the owner asks about it. Without a documents folder it is shown disabled with the reason."""
     if not docs_ready:
-        return "<span><button type='button' disabled aria-describedby='attach-why'>Attach file</button> <small id='attach-why'>choose a documents folder in Settings first</small></span>"
+        return (
+            f"<button type='button' disabled aria-describedby='attach-why'>{_icon(CLIP)}Attach file</button>"
+            " <small id='attach-why'>choose a documents folder in Settings first</small>"
+        )
     return (
         "<form method='post' action='/documents/upload?return=home' enctype='multipart/form-data' aria-label='Attach a file'>"
-        f"<input type='file' name='file' accept='{ATTACH_TYPES}' required aria-label='File to attach'>"
+        f"<label class='pick'>{_icon(CLIP)}<span class='picked'>File</span>"
+        f"<input class='sr' type='file' name='file' accept='{ATTACH_TYPES}' required aria-label='File to attach'></label>"
         "<button type='submit'>Attach file</button></form>"
     )
 
 
 def device_controls() -> str:
     """Camera and microphone as explicit buttons. Both are disabled with the reason until the Core reports the permission; nothing
-    is captured by a page load or a click, and no capture is started from here."""
+    is captured by a page load or a click, and no capture is started from here. The reason is each button's own description; it is
+    drawn once, after the pair, because it is the same for both."""
+    controls = (("camera", "Camera", CAMERA, " class='sr'"), ("mic", "Microphone", MIC, ""))
     return "".join(
-        f"<span><button type='button' disabled aria-describedby='{key}-why'>{label}</button> <small id='{key}-why'>{DEVICE_REASON}</small></span>"
-        for key, label in (("camera", "Camera"), ("mic", "Microphone"))
+        f"<button type='button' disabled aria-describedby='{key}-why'>{_icon(icon)}{label}</button> <small id='{key}-why'{seen}>{DEVICE_REASON}</small>"
+        for key, label, icon, seen in controls
     )
+
+
+STARTERS = ("What did the boiler repair cost?", "When does my lease end?", "What is the total on my last invoice?")
+
+
+def _starters() -> str:
+    """Example questions on an empty Home. Each only fills the editable question box; nothing is asked or read until Ask is pressed."""
+    links = "".join(f"<a href='/home?draft={quote_plus(words)}'>{_e(words)}</a>" for words in STARTERS)
+    return f"<div class='starters' role='group' aria-label='Example questions'><span>For example</span>{links}</div>"
+
+
+def _group(title: str, body: str) -> str:
+    return f"<h2>{title}</h2>{body}" if body else ""
 
 
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
@@ -216,7 +302,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
 ) -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box."""
-    alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
+    alert = f"<p class='notice' role='status'>{_e(notice)}</p>" if notice else ""
     index_button = (
         "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>"
         "<p><small>Atlas indexes no file or mail until you press Index now; after that it keeps the allowed sources up to date. "
@@ -230,35 +316,48 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         switch = "<form method='post' action='/internet/disconnect'><button type='submit'>Internet: on (disconnect)</button></form>"
     else:
         switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
-    tools = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
-    if getattr(site, "core_link", None) is not None:
+    connected = getattr(site, "core_link", None) is not None
+    search = exact = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
+    if connected:
         files = getattr(site, "files", None)
         names = files() if files is not None and site.docs is not None else []
-        tools = filter_controls(filters or {}) + file_ask_controls(names) + compare_controls(names) + compute_controls()
+        search = filter_controls(filters or {}) + file_ask_controls(names) + compare_controls(names)
+        exact = compute_controls()
     elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
-        tools = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
-    hello = f"<div class='hello'>{MARK}<p>How can I help?</p></div>"
+        search = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
+    hello = (
+        f"<div class='hello'>{MARK}<div><p class='ask'>How can I help?</p><p>Ask in your own words. Atlas reads only the sources you allowed.</p></div></div>"
+    )
     links = (
-        "<p class='pill-row'><a href='/today'>Today</a><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
-        "<a href='/letters'>Read a letter</a><a href='/changes'>What changed?</a><a href='/history'>Past questions</a>"
+        "<p class='pill-row'><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
+        "<a href='/letters'>Read a letter</a><a href='/changes'>What changed?</a>"
         "<a href='/capabilities'>Help: what can Atlas do?</a><a href='/capabilities#inventory'>Connected apps and devices</a></p>"
     )
+    tools = (
+        _group("Search and documents", search + mail_controls(getattr(site, "mail_connect", None)))
+        + _group("Calculate", exact)
+        + _group("What Atlas reads", index_button + panel + START_NOTE)
+        + _group("Open", links)
+    )
+    new = "<a class='new' href='/home'>New chat</a>" if follow and not temporary else ""
+    # Ask is the first submit button of the question form in page order, so the Enter key asks; the tools' own submit buttons come after it.
+    agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected else ""
     page = (
-        f"<div class='home{'' if core_html else ' fresh'}'><header class='page-head'><h1>Atlas</h1>{switch}</header>"
-        f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'>"
-        f"<div class='device-row'>{attach_control(getattr(site, 'docs', None) is not None)}{device_controls()}</div>"
+        f"<div class='home{'' if core_html else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
+        f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav>{switch}</header>"
+        f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
-        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'>"
-        "<button type='submit' class='send' aria-label='Ask'>&#8593;</button>"
-        + ("<button type='submit' name='agent' value='1'>Work through it</button>" if getattr(site, "core_link", None) is not None else "")
-        + "</form>"
-        f"<details class='tools'{' open' if filters else ''}><summary aria-label='Files and tools'>+</summary>{tools}{mail_controls(getattr(site, 'mail_connect', None))}{index_button}{panel}{START_NOTE}{links}</details>"
-        f"</div><div class='composer-note'>{_conversation_controls(follow, temporary)}</div></div>"
+        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'></form>"
+        f"<div class='ask-row'><div class='device-row'>{attach_control(getattr(site, 'docs', None) is not None)}{device_controls()}</div>"
+        f"<div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div></div></div>"
+        f"<div class='ask-foot'><details class='tools'{' open' if filters else ''}><summary>Files and tools</summary><div class='tools-body'>{tools}</div></details>"
+        f"<div class='composer-note'>{_conversation_controls(follow, temporary)}</div></div></div>"
+        f"{'' if core_html or draft else _starters()}</div>"
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
-        "<body>" + open_shell("home") + page + close_shell() + "</body></html>"
+        "<body>" + open_shell("home") + page + close_shell() + f"<script>{PICKED_SCRIPT}</script></body></html>"
     )
     return html.encode()
 
@@ -1108,7 +1207,7 @@ def capabilities_page(link: Any, gmail: str = "", receipt: str = "") -> bytes:
             f"<li>{_e(str(entry.get('id')).replace('_', ' '))}: <strong>{_e(STATE_WORDS.get(state, state.replace('_', ' ')))}</strong>{asks}</li>"
         )
     order = [*KIND_TITLES, *(kind for kind in groups if kind not in KIND_TITLES)]
-    body = "".join(f"<h2>{_e(KIND_TITLES.get(kind, kind))}</h2><ul>{''.join(groups[kind])}</ul>" for kind in order if kind in groups)
+    body = "".join(f"<h2>{_e(KIND_TITLES.get(kind, kind))}</h2><ul class='facts'>{''.join(groups[kind])}</ul>" for kind in order if kind in groups)
     lead = "<p>This is what the Core reports now. Only entries marked Available, On or Connected work.</p>"
     return _page(title, top + lead + body)
 
@@ -1193,6 +1292,23 @@ def _device_days(devices: list[dict[str, Any]], window: list[str]) -> str:
     return f"<h3>Device days (latest {DAYS_SHOWN} at most)</h3>" + "".join(blocks) + _not_shown(len(window[:-DAYS_SHOWN]), "day(s) of this window")
 
 
+def _comfort_chart(readings: list[dict[str, Any]]) -> str:
+    """The shown indoor temperatures as separate dots, evenly spaced in reading order. They are not joined: between readings there is no data."""
+    values = [int(c["temperature_tenths_c"]) for c in readings]
+    low, high = min(values), max(values)
+    marks = ""
+    for index, value in enumerate(values):
+        x, y = 26 + index * 52, 66 - (round((value - low) * 40 / (high - low)) if high > low else 20)
+        marks += (
+            f"<line x1='{x}' y1='{y}' x2='{x}' y2='82' stroke='var(--line)' stroke-width='2'/><circle cx='{x}' cy='{y}' r='6' fill='var(--accent)'/>"
+            f"<text x='{x}' y='{y - 12}' text-anchor='middle' font-size='12' font-weight='650' fill='var(--ink)'>{_e(_tenths(value))}</text>"
+        )
+    return (
+        f"<svg viewBox='0 0 {52 * len(values)} 84' width='100%' height='120' preserveAspectRatio='xMinYMax meet' role='img' "
+        f"aria-label='Indoor temperature, {len(values)} readings, lowest {_e(_tenths(low))} C, highest {_e(_tenths(high))} C'>{marks}</svg>"
+    )
+
+
 def _comfort_section(readings: list[dict[str, Any]], window: list[str]) -> str:
     """The indoor readings carry no device id, so they are shown for the home, not per device."""
     head = "<h3>Indoor readings</h3>"
@@ -1204,11 +1320,13 @@ def _comfort_section(readings: list[dict[str, Any]], window: list[str]) -> str:
         for c in readings[-READINGS_SHOWN:]
     )
     seen = {str(c["observed_at"])[:10] for c in readings}
+    chart = _comfort_chart(readings[-READINGS_SHOWN:])
     missing = [day for day in window[-DAYS_SHOWN:] if day not in seen]
     gaps = f"<p>No indoor reading on: {_e(', '.join(missing))} (UTC).</p>" if missing else ""
     return (
         head
         + "<p><small>For the home as a whole; the report does not tie them to a device. Times between readings have no data.</small></p>"
+        + chart
         + f"<ul>{items}</ul>"
         + _not_shown(len(readings[:-READINGS_SHOWN]), "reading(s)")
         + gaps
@@ -1289,9 +1407,9 @@ def _energy_section(report: dict[str, Any] | None, tariff: str, other: str = "")
     summary = (report or {}).get("summary")
     if report is None or report.get("status") != "available" or not isinstance(summary, dict):
         state = str((report or {}).get("status"))
-        return head + f"<p role='status'>{_BRIDGE_STATES.get(state, 'The Core did not return the energy report.')}</p>"
+        return f"<section class='card'>{head}<p role='status'>{_BRIDGE_STATES.get(state, 'The Core did not return the energy report.')}</p></section>"
     body = (
-        head + f"<p>Source: connected home bridge, read now. Window {_e(summary['starts_at'])} to {_e(summary['ends_at'])}.</p>"
+        f"<section class='card wide'>{head}<p>Source: connected home bridge, read now. Window {_e(summary['starts_at'])} to {_e(summary['ends_at'])}.</p>"
         f"<p><strong>Whole home: {_e(summary['measured_wh'])} Wh measured</strong>, {_e(summary['estimated_wh'])} Wh estimated. "
         f"Quality: {_e(_quality(summary['missing_seconds'], summary['estimated_wh'] or summary['estimated_seconds']))}.</p>"
     )
@@ -1306,15 +1424,15 @@ def _energy_section(report: dict[str, Any] | None, tariff: str, other: str = "")
             f"<table><thead><tr><th>Device</th><th>Measured</th><th>Estimated</th><th>Quality</th></tr></thead><tbody>{rows}</tbody></table>"
         )
     window = _window_days(summary["starts_at"], summary["ends_at"])
+    body += _energy_chart(summary.get("measured_days") or [], window) + "</section>"
     if summary.get("devices"):
-        body += _device_days(summary["devices"], window)
-    body += _comfort_section(summary.get("comfort") or [], window)
+        body += f"<section class='card'>{_device_days(summary['devices'], window)}</section>"
+    body += f"<section class='card'>{_comfort_section(summary.get('comfort') or [], window)}</section>"
     days = "".join(
         f"<li>{_e(d['day'])}: {_e(d['energy_wh'])} Wh measured. Cost: {_e(_cost(d['energy_wh'], tariff))}.</li>"
         for d in (summary.get("measured_days") or [])[-DAYS_SHOWN:]
     )
-    body += _energy_chart(summary.get("measured_days") or [], window)
-    body += f"<h3>Completed days (latest {DAYS_SHOWN} at most)</h3>" + (
+    body += f"<section class='card wide'><h3>Completed days (latest {DAYS_SHOWN} at most)</h3>" + (
         f"<ul>{days}</ul>" if days else "<p>No completed measured day in this window, so no cost.</p>"
     )
     return (
@@ -1326,6 +1444,7 @@ def _energy_section(report: dict[str, Any] | None, tariff: str, other: str = "")
             f"<input name='compare' inputmode='decimal' maxlength='10' value='{_e(other)}'></label> <button type='submit'>Estimate cost</button></form>"
         )
         + _cost_comparison(summary.get("measured_days") or [], tariff, other)
+        + "</section>"
     )
 
 
@@ -1401,10 +1520,10 @@ def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "", c
     if compare_tariff and not _TARIFF.fullmatch(compare_tariff):
         notice, compare_tariff = "The second tariff was not understood, so no comparison is shown.", ""
     devices = link.fetch(DEVICES_PATH)
-    body = _status(notice) + extra + _energy_section(link.fetch(ENERGY_PATH), tariff, compare_tariff)
-    return _house_html(
-        title, body + _device_section(devices) + _schedule_section(link.fetch(SCHEDULE_PATH), devices) + _inventory_section(link.fetch(INVENTORY_PATH))
-    )
+    energy = _energy_section(link.fetch(ENERGY_PATH), tariff, compare_tariff)
+    rest = (_device_section(devices), _schedule_section(link.fetch(SCHEDULE_PATH), devices), _inventory_section(link.fetch(INVENTORY_PATH)))
+    cards = "".join(f"<section class='card'>{part}</section>" for part in rest)
+    return _house_html(title, f"{_status(notice)}{extra}<div class='panels'>{energy}{cards}</div>")
 
 
 def _house_html(title: str, body: str) -> bytes:

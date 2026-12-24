@@ -163,3 +163,17 @@ def test_a_refused_attachment_changes_nothing_and_is_not_opened(web):
     status, location, _ = _request(port, "POST", "/documents/upload?return=home", site.token, body, f"multipart/form-data; boundary={boundary}")
     assert status == 400 and location is None
     assert list(docs.iterdir()) == []
+
+
+def test_enter_asks_because_ask_is_the_first_submit_button_of_the_question_form():
+    page = atlas_home_web.home_page(SimpleNamespace(core_link=_FileCore(""), docs=None)).decode()
+    ask = page.index("form='home-ask' class='send' aria-label='Ask'")
+    assert "type='submit'" not in page[page.index("<form id='home-ask'") : page.index("</form>", page.index("<form id='home-ask'"))]
+    assert ask < page.index("name='agent' value='1'") < page.index("name='search_only' value='1'")
+
+
+def test_example_questions_only_fill_the_box_and_leave_once_there_is_a_draft_or_an_answer(tmp_path):
+    fresh = atlas_home_web.home_page(_Site(tmp_path)).decode()
+    assert fresh.count("href='/home?draft=") == len(atlas_home_web.STARTERS)
+    for page in (atlas_home_web.home_page(_Site(tmp_path), draft="x"), atlas_home_web.home_page(_Site(tmp_path), core_html="<p>x</p>")):
+        assert "/home?draft=" not in page.decode()

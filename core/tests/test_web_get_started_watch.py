@@ -63,7 +63,7 @@ def test_get_started_then_an_opted_in_watcher_surfaces_one_change_with_its_reaso
             world.os.set(source, "granted")  # the system's own permission, synthetic here
         consent = web.call("GET", "/consent")
         assert "Get started" in consent and f"name='get_{kind}'" in consent and "Allow your documents" in consent  # single controls stay
-        assert "checked" not in consent and link.fetch(atlas_core_link.CONSENT_PATH)["grants"] == []
+        assert "checked" not in consent[consent.index("<main") :] and link.fetch(atlas_core_link.CONSENT_PATH)["grants"] == []
 
         assert _submit(web, "/consent/enable", {f"get_{kind}": "yes", "get_finance": "yes"}) == "/consent?notice=ok"
         on = web.call("GET", "/consent")

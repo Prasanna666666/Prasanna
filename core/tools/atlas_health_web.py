@@ -34,7 +34,7 @@ _HEADS = ("Measure", "Unit", "Count", "Latest", "Min", "Max", "Average", "Basis"
 _HEALTH_CSS = (
     """
 .health .status,.health .note,.health .meta{color:var(--muted);font-size:.88rem}
-.health .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px;margin:16px 0;align-items:start}
+.health .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px;margin:16px 0;align-items:start}
 .health .metric h2{margin:0;font-size:1.1rem}
 .health .latest{margin:6px 0 0;line-height:1.1}
 .health .latest strong{font-size:2.6rem;font-variant-numeric:tabular-nums}
