@@ -1127,3 +1127,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## R41: five rows repaired and a malformed-row check (24 Dec 2026)
 - An edit script had put a file path in the wrong column of DOC-03, SRC-02, UC-005, UC-031 and UC-032. DOC-03 and SRC-02 then had six cells and were silently left out of the counts (206 shown instead of 208).
 - `requirements_status.py` now fails on a requirement row that does not have seven cells.
+
+## Batch 4 track A: briefing, notifications and watched sources on the website (24 Dec 2026, UC-014, UC-029, EXP-01, UC-L25, UC-038)
+- The website's Core link gains the owner's existing briefing, notification, watcher and library-search routes, and a confirmed Disconnect that withdraws the source's grant. It only reduces what the Core may read; the Core's checks are unchanged.
+- The two network briefing areas are not offered on the website.
