@@ -53,7 +53,10 @@ DUPLICATE_PATHS = frozenset({"/finance/duplicate", "/finance/duplicate/clear"})
 PORTFOLIO_PATHS = frozenset({"/finance/portfolio/preview", "/finance/portfolio/save"})
 PORTFOLIO_PREVIEW_PATH = "/v1/finance/portfolio/preview"
 WHATIF_PATH = "/finance/what-if"  # a calculation on this page only: nothing is sent to the Core to be saved
-MONTH_PATHS = frozenset({MONTH_PATH, WHATIF_PATH})  # reads, kept apart from the writing forms
+BAR_PATH = "/finance/bar-evidence"  # the records a chart bar sums: read from the Core's month records, checked against the bar
+MONTH_PATHS = frozenset({MONTH_PATH, WHATIF_PATH, BAR_PATH})  # reads, kept apart from the writing forms
+BAR_KINDS = {"spending": "expense", "category": "expense", "money_in": "income", "money_out": "expense"}  # bar -> the record kind it sums
+MAX_BAR_PAGES = 40  # 40 pages of EVIDENCE_PAGE_SIZE records; a bar over that is not listed here
 PORTFOLIO_SAVED_PATH = "/v1/finance/portfolio/saved"
 NOTIFICATIONS_PATH = "/v1/notifications"
 # PRD-O02: website Ask path -> the one restricted domain it names; the Core's route re-checks that domain's grant
@@ -91,6 +94,8 @@ _ONE_PLACE = re.compile(r"^[0-9]{1,12}\.[0-9]$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 _RECORD_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 _MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+_INDEX = re.compile(r"^[0-9]{1,3}$")  # a bar's position in the Core's category list, from the page's hidden field
+BAR_LABEL_LIMIT = 120  # the Core cuts a payee or category label to this many characters (finance_calc EVIDENCE_LABEL_LIMIT)
 _CURSOR = re.compile(r"^(0|[1-9][0-9]{0,8}):[a-f0-9]{64}$")
 _TEXT_CONTROL = re.compile(r"[\x00-\x1f]")
 _STATES = {"ready": "Ready", "empty": "No entries yet", "denied": "Not allowed by your finance grant"}
@@ -564,6 +569,9 @@ _PAGE_CSS = """
 .fin-bars svg{display:block;width:100%;height:12px;background:var(--surface-2);border-radius:4px}
 .fin-bars rect{fill:var(--fin-1)}
 .fin-bars .two rect{fill:var(--fin-2)}
+.fin-bars form{margin:0}
+.fin-bars .bar-open{display:block;width:100%;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.fin-bars .bar-open:focus-visible{outline:2px solid var(--fin-1);outline-offset:3px;border-radius:4px}
 .fin-line{list-style:none;border-left:2px solid var(--line);margin:8px 0 8px 6px;padding:0 0 0 18px}
 .fin-line li{position:relative;margin:0 0 14px}
 .fin-line li::before{content:"";position:absolute;left:-25px;top:.45em;width:12px;height:12px;border-radius:50%;background:var(--fin-1);box-shadow:0 0 0 2px var(--surface)}
@@ -578,17 +586,23 @@ def _number(value: object) -> Decimal | None:
     return Decimal(value) if isinstance(value, str) and _MONEY_TEXT.match(value) else None
 
 
-def _bars(rows: list[tuple[str, str, Decimal, str]]) -> str:
-    """One labelled bar per (label, shown value, amount, css class), all on one scale that starts at zero."""
+def _bars(rows: list[tuple[str, str, Decimal, str]], drill: list[dict[str, str] | None] | None = None) -> str:
+    """One labelled bar per (label, shown value, amount, css class), all on one scale that starts at zero. A `drill` entry (the
+    fields that name this bar's records) makes the bar a button that opens the records it sums; without one the bar is plain."""
     top = max((abs(amount) for _l, _s, amount, _c in rows), default=Decimal(0))
     items = []
-    for label, shown, amount, kind in rows:
+    for index, (label, shown, amount, kind) in enumerate(rows):
         width = (abs(amount) * 100 / top).quantize(Decimal("0.01")) if top else Decimal("0.00")
-        items.append(
-            f"<li class='{kind}'><span class='lab'><span>{_text(label)}</span><b>{_text(shown)}</b></span>"
+        bar = (
+            f"<span class='lab'><span>{_text(label)}</span><b>{_text(shown)}</b></span>"
             f"<svg role='img' aria-label='{_text(label)}: {_text(shown)}'><title>{_text(label)}: {_text(shown)}</title>"
-            f"<rect width='{width}%' height='12' rx='4'/></svg></li>"
+            f"<rect width='{width}%' height='12' rx='4'/></svg>"
         )
+        fields = drill[index] if drill is not None and index < len(drill) else None
+        if fields:
+            hidden = "".join(f"<input type='hidden' name='{_text(name)}' value='{_text(value)}'>" for name, value in fields.items())
+            bar = f"<form method='post' action='{BAR_PATH}'>{hidden}<button type='submit' class='bar-open'>{bar}</button></form>"
+        items.append(f"<li class='{kind}'>{bar}</li>")
     return f"<ul class='fin-bars'>{''.join(items)}</ul>"
 
 
@@ -633,35 +647,52 @@ def _cards(summary: dict[str, Any]) -> str:
     return f"<div class='fin-cards'>{''.join(cards)}</div>" if cards else ""
 
 
-def _charts(summary: dict[str, Any]) -> str:
+def _bar_fields(kind: str, month: object, currency: object, amount: object, index: int | None = None) -> dict[str, str]:
+    """The hidden fields of one bar's drilldown: its kind, month, currency and the exact amount it shows (and the category index)."""
+    fields = {"kind": kind, "month": str(month), "currency": str(currency), "amount": str(amount)}
+    return fields if index is None else {**fields, "index": str(index)}
+
+
+def _charts(summary: dict[str, Any], can_write: bool = False) -> str:
     currency = summary.get("currency", "")
     panels = []
     months = [
-        (str(m.get("month")), f"{m.get('total', m.get('out'))} {currency}", amount, "one")
+        (str(m.get("month")), f"{m.get('total', m.get('out'))} {currency}", amount, "one", m.get("month"), m.get("total", m.get("out")))
         for m in _dicts(summary.get("months"))
         if (amount := _number(m.get("total", m.get("out")))) is not None
     ]
+    spending_drill = [_bar_fields("spending", month, currency, text) if can_write else None for *_, month, text in months]
     spending = f"<h2>Spending by month ({_text(currency)})</h2>" + (
-        _bars(months) if months else "<p>No spending is recorded yet, so there is nothing to chart.</p>"
+        _bars([row[:4] for row in months], spending_drill) if months else "<p>No spending is recorded yet, so there is nothing to chart.</p>"
     )
     panels.append(spending)
     latest = summary.get("latest")
+    month_of_latest = latest.get("month") if isinstance(latest, dict) else None
     categories = [
-        (str(c.get("category")), f"{c.get('total')} {currency}", amount, "one")
-        for c in _dicts(latest.get("categories") if isinstance(latest, dict) else None)
+        (str(c.get("category")), f"{c.get('total')} {currency}", amount, "one", index, c.get("total"))
+        for index, c in enumerate(_dicts(latest.get("categories") if isinstance(latest, dict) else None))
         if (amount := _number(c.get("total"))) is not None
     ]
     if categories:
-        panels.append(f"<h2>Where it went, {_text(latest.get('month'))}</h2>" + _bars(categories))  # type: ignore[union-attr]
+        category_drill = [_bar_fields("category", month_of_latest, currency, text, index) if can_write else None for *_, index, text in categories]
+        panels.append(f"<h2>Where it went, {_text(month_of_latest)}</h2>" + _bars([row[:4] for row in categories], category_drill))
     flows = []
     for row in _dicts(summary.get("cash_flow")):
         income, expense = _number(row.get("income")), _number(row.get("expense"))
         if income is None or expense is None:
             continue
         code = row.get("currency")
+        drill = (
+            [
+                _bar_fields("money_in", row.get("month"), code, row.get("income")),
+                _bar_fields("money_out", row.get("month"), code, row.get("expense")),
+            ]
+            if can_write
+            else None
+        )
         flows.append(
             f"<h3>{_text(code)}, {_text(row.get('month'))}</h3>"
-            + _bars([("Money in", f"{row.get('income')} {code}", income, "one"), ("Money out", f"{row.get('expense')} {code}", expense, "two")])
+            + _bars([("Money in", f"{row.get('income')} {code}", income, "one"), ("Money out", f"{row.get('expense')} {code}", expense, "two")], drill)
         )
     panels.append(
         "<h2>Money in and out</h2>"
@@ -830,7 +861,7 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
         )
         values, results = what_if or ({}, {})
         if summary.get("state") in ("ready", "empty"):
-            parts.append(_cards(summary) + _charts(summary))
+            parts.append(_cards(summary) + _charts(summary, can_write))
             if can_write:
                 parts.append(_what_if(summary, values, results))
         tables = []
@@ -963,12 +994,125 @@ def _month_records(post: Post, form: dict[str, str]) -> tuple[str, dict[str, Any
     return "", answer
 
 
+def _bar_source(form: dict[str, str], summary: dict[str, Any]) -> tuple[str, Decimal, str, str | None] | None:
+    """The bar the form names, read from the Core's current figures: its label, the exact amount it shows, the record kind it sums and
+    its category. None when the current figures no longer show that bar with that amount."""
+    kind, month, currency = form.get("kind", ""), form.get("month", ""), form.get("currency", "")
+    shown = _number(form.get("amount", ""))
+    amount: Decimal | None = None
+    category: str | None = None
+    label = ""
+    if kind == "spending" and currency == summary.get("currency"):
+        for m in _dicts(summary.get("months")):
+            if m.get("month") == month:
+                amount = _number(m.get("total", m.get("out")))
+        label = f"Spending by month, {month} ({currency})"
+    elif kind == "category" and currency == summary.get("currency") and isinstance(summary.get("latest"), dict):
+        latest = summary["latest"]
+        cats = _dicts(latest.get("categories"))
+        index = form.get("index", "")
+        if latest.get("month") == month and _INDEX.match(index) and int(index) < len(cats):
+            category = str(cats[int(index)].get("category"))
+            amount = _number(cats[int(index)].get("total"))
+            label = f"Where it went, {month}: {category}"
+    elif kind in ("money_in", "money_out"):
+        for row in _dicts(summary.get("cash_flow")):
+            if row.get("month") == month and row.get("currency") == currency:
+                amount = _number(row.get("income" if kind == "money_in" else "expense"))
+        label = f"{'Money in' if kind == 'money_in' else 'Money out'}, {month} ({currency})"
+    elif kind not in BAR_KINDS:
+        return None
+    if amount is None or shown is None or amount != shown:
+        return None
+    return label, amount, BAR_KINDS[kind], category
+
+
+def _every_month_record(post: Post, month: str, currency: str) -> tuple[list[dict[str, Any]], str]:
+    """Every record of one month and currency, page by page from the Core's evidence route: the records its totals are computed from."""
+    rows: list[dict[str, Any]] = []
+    cursor = ""
+    for _page_number in range(MAX_BAR_PAGES):
+        notice, answer = _month_records(post, {"month": month, "currency": currency, "cursor": cursor})
+        if answer is None:
+            return [], notice
+        if answer.get("state") != "ready":
+            reason = {"changed": "The records changed. Open the bar again.", "denied": "Your Finance grant does not allow this."}
+            return [], reason.get(str(answer.get("state")), "The records for that bar cannot be shown.")
+        rows.extend(item for item in answer.get("rows", []) if isinstance(item, dict))
+        cursor = answer.get("next") or ""
+        if not cursor:
+            if len(rows) != answer.get("count"):
+                return [], "The Core's records do not match its count. Nothing is listed."
+            return rows, ""
+    return [], "This month has more records than the bar can list here. Nothing is listed."
+
+
+def _bar_records(post: Post, form: dict[str, str], summary: dict[str, Any] | None) -> tuple[str, str]:
+    """A chart bar's records: every record of its month and currency is read from the Core, the ones of the bar's kind (and category) are
+    summed exactly, and they are listed only when that sum equals the bar. Otherwise a notice says why, and nothing is listed."""
+    if summary is None or summary.get("state") not in ("ready", "empty"):
+        return "The Core did not show the Finance figures. Nothing was read.", ""
+    if form.get("kind") not in BAR_KINDS or not _MONTH.match(form.get("month", "")) or not _CURRENCY.match(form.get("currency", "")):
+        return "Choose a bar from the chart. Nothing was read.", ""
+    bar = _bar_source(form, summary)
+    if bar is None:
+        return "This bar is not in the current Finance figures. Nothing was read.", ""
+    return _bar_listing(post, form["month"], form["currency"], form["amount"], bar)
+
+
+def _bar_listing(post: Post, month: str, currency: str, amount_text: str, bar: tuple[str, Decimal, str, str | None]) -> tuple[str, str]:
+    """The bar's records, summed exactly; listed only when their sum equals the bar's own amount."""
+    label, expected, wanted, category = bar
+    rows, problem = _every_month_record(post, month, currency)
+    if problem:
+        return problem, ""
+    amounts = [_number(row.get("amount")) for row in rows]
+    if any(amount is None for amount in amounts):
+        return "The Core returned an amount that cannot be read exactly. Nothing is listed.", ""
+    if category is not None and (len(category) > BAR_LABEL_LIMIT or any(row.get("label_trimmed") for row in rows if row.get("kind") == wanted)):
+        return "A payee or category in these records is longer than the list shows, so this bar cannot be listed exactly.", ""
+    picked = [
+        (row, amount) for row, amount in zip(rows, amounts, strict=True) if row.get("kind") == wanted and (category is None or row.get("category") == category)
+    ]
+    total = sum((amount for _row, amount in picked if amount is not None), Decimal("0"))
+    if total != expected:
+        return f"The records for {label} add up to {total} {currency}, not the {expected} {currency} the bar shows. Nothing is listed.", ""
+    shown = f"{amount_text} {currency}"
+    if not picked:
+        body = (
+            f"<p>No {_text(wanted)} record in {_text(month)} for {_text(currency)} makes up this bar. "
+            f"It shows {_text(shown)}, which is zero, so no record is part of it.</p>"
+        )
+    else:
+        heads = "".join(f"<th>{h}</th>" for h in ("Record id", "Date", "Amount", "Kind", "Payee", "Category"))
+        cells = "".join(
+            "<tr>" + "".join(f"<td>{_text(row.get(key, ''))}</td>" for key in ("record_id", "date", "amount", "kind", "payee", "category")) + "</tr>"
+            for row, _amount in picked
+        )
+        body = f"<table><thead><tr>{heads}</tr></thead><tbody>{cells}</tbody></table>"
+    return "", (
+        f"<section><h2>Records behind {_text(label)}</h2>"
+        f"<p>Records: {len(picked)}. Their exact sum is {_text(total)} {_text(currency)}, the amount the bar shows ({_text(shown)}). "
+        f"Computed by code from these records.</p>{body}</section>"
+    )
+
+
+def _bar_drilldown(form: dict[str, str], post: Post, fetch: Fetch, panels: Fetch | None) -> tuple[int, bytes]:
+    """The records behind one chart bar, shown above the Core's current figures."""
+    summary = finance_summary(fetch)
+    notice, shown = _bar_records(post, form, summary)
+    portfolio = portfolio_panel(panels, can_write=True) if panels is not None else ""
+    return 200, finance_page(summary, notice, can_write=True, alerts=shown + watch_notice(panels), portfolio=portfolio)
+
+
 def handle_month(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None, panels: Fetch | None = None) -> tuple[int, bytes]:
     """UC-017: the records behind one line, shown above the Core's current figures; the what-if calculation arrives here too."""
     if path == WHATIF_PATH:
         return handle_what_if(form, post, fetch, panels)
     if post is None or fetch is None:
         return 200, _page(None, None)
+    if path == BAR_PATH:
+        return _bar_drilldown(form, post, fetch, panels)
     notice, evidence = _month_records(post, form)
     portfolio = portfolio_panel(panels, can_write=True) if panels is not None else ""
     shown = _month_evidence(evidence) + watch_notice(panels)
