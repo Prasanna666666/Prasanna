@@ -68,7 +68,6 @@ from atlas_index import (  # noqa: E402
     start_scan,
     summarize,
 )
-from atlas_photos import search as photo_search  # noqa: E402
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 
 from atlas_core import (  # noqa: E402
@@ -114,7 +113,13 @@ HEALTH_CORE_PATHS = {
     "/health/medication-log/remove": "/v1/health/medication-log/remove",
 }
 CALENDAR_CREATE = "/calendar/create"
-WORKSPACE_PAGES = frozenset({"/photos/duplicates", "/photos/trash", atlas_library_web.ROUTE})
+PHOTO_PAGES = {  # UC-026: the photo manager's pages and their titles
+    "/photos/view": "Photo",
+    "/photos/duplicates": "Compare duplicates",
+    "/photos/trash": "Photo trash",
+    "/photos/changes": "Recent photo changes",
+}
+WORKSPACE_PAGES = frozenset({*PHOTO_PAGES, "/photos/image", atlas_library_web.ROUTE})
 WORKSPACE_POSTS = frozenset({"/photos/act", atlas_library_web.COLLECTION_PATH})
 
 
@@ -152,7 +157,8 @@ class Site:
         # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
-        self.photo_reviews: dict[str, tuple] = {}  # single-use reviews of a rename or a move to trash, in memory only
+        self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
+        self.photo_change = atlas_photos.ChangeJob()  # UC-026: the one reviewed photo change now running
         self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
@@ -208,7 +214,7 @@ def label_text(photo, labels: dict) -> str:
 
 def _all_photos(site) -> list:
     with site.lock:
-        return photo_search(site.photos).photos
+        return atlas_photos.catalogued(site.photos).photos  # the saved catalogue first: only new and changed files are read
 
 
 def read_form(handler, limit: int = MAX_FORM_BYTES) -> dict:
@@ -228,8 +234,28 @@ def time_left(seconds: int | None) -> str:
     return f"About {minutes} minute{'s' if minutes != 1 else ''} left."
 
 
-def render_index(site, notice: str = "", album: str = "") -> bytes:
-    """Library page: scan status and controls, saved-data counts, proposed albums, owner labels."""
+def photo_coverage(result) -> str:
+    """How much of the folder the photo wall shows, in one line; nothing when it is complete."""
+    parts = [
+        f"{result.waiting} new photo(s) are not in the catalogue yet. Scan all photos to add them." if result.waiting else "",
+        f"{len(result.unreadable)} file(s) could not be read as a picture." if result.unreadable else "",
+        f"{len(result.skipped)} file(s) are too large." if result.skipped else "",
+    ]
+    return f"<p role='status'>{html.escape(' '.join(p for p in parts if p))}</p>" if any(parts) else ""
+
+
+def _last_photo_change(site) -> str:
+    change = getattr(site, "photo_change", None)
+    if change is not None and change.running:
+        return "<p role='status'>A photo change is still running. <a href='/photos/changes'>See its progress</a></p>"
+    try:
+        return atlas_photos.last_change(site.photos)
+    except atlas_photos.WorkspaceError as error:
+        return f"<p role='alert'>{html.escape(str(error))}</p>"
+
+
+def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> bytes:
+    """Photos page: the photo wall and its actions, then the scan, saved-data counts, proposed albums and owner labels."""
     job = site.scan.snapshot()
     running = job["status"] == "running"
     refresh = "<meta http-equiv='refresh' content='3'>" if running else ""
@@ -251,7 +277,9 @@ def render_index(site, notice: str = "", album: str = "") -> bytes:
         if running
         else "<form method='post' action='/photos/scan'><button type='submit'>Scan all photos</button></form>"
     )
-    photos = _all_photos(site)
+    with site.lock:
+        library = atlas_photos.catalogued(site.photos)
+    photos = library.photos
     records = build_records(site.photos, photos)
     counts = summarize(records, photos, job["unreadable"], job["skipped"])
     proposals = propose_albums(photos, records)
@@ -281,19 +309,26 @@ def render_index(site, notice: str = "", album: str = "") -> bytes:
     proposal_html = (
         "".join(
             f"<li><strong>{html.escape(p['title'])}</strong> ({len(p['files'])}) · {html.escape(p['reason'])}<br>"
-            f"<small>{html.escape(', '.join(f.rsplit('/', 1)[-1] for f in p['files'][:PROPOSAL_PREVIEW]))}{' …' if len(p['files']) > PROPOSAL_PREVIEW else ''}</small></li>"
+            f"<small>{html.escape(', '.join(f.rsplit('/', 1)[-1] for f in p['files'][:PROPOSAL_PREVIEW]))}{' …' if len(p['files']) > PROPOSAL_PREVIEW else ''}</small>"
+            f"<form method='post' action='/photos/act'><label>Album name <input name='album' maxlength='40' value='{html.escape(p['title'].split(': ', 1)[-1][:40], quote=True)}'></label>"
+            + "".join(f"<input type='hidden' name='f' value='{html.escape(f, quote=True)}'>" for f in p["files"])
+            + "<button name='action' value='album-add'>Save this album</button></form></li>"
             for p in proposals
         )
         or "<li>No proposals yet.</li>"
     )
     notice_html = f"<p role='status'>{html.escape(notice)}</p>" if notice else ""
+    if library.state == "unavailable":
+        wall = "<div class='card'><h2>Your photos folder is not connected</h2><p>Connect its drive, then open this page again. Nothing was changed.</p></div>"
+    else:
+        wall = photo_coverage(library) + _last_photo_change(site) + atlas_photos.grid(site.photos, photos, load_labels(site.photos), view)
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
-        "<h1>Photo library</h1><p><a href='/photos'>Back to photo search</a> · <a href='/photos/timeline'>Photo timeline</a></p>"
-        f"{notice_html}{atlas_photos.grid(site.photos, photos, load_labels(site.photos), album)}{status_html}{controls}"
+        "<h1>Photo library</h1><p><a href='/photos/timeline'>Photo timeline</a></p>"
+        f"{notice_html}{wall}<h2>Catalogue</h2>{status_html}{controls}"
         f"<h2>Saved data</h2>{counts_html}"
-        "<h2>Proposed albums</h2><p><small>Proposals only. Nothing is moved, copied or saved as an album.</small></p>"
+        "<h2>Proposed albums</h2><p><small>Proposals only. Nothing is saved until you press Save this album, and no file is moved.</small></p>"
         f"<ul>{proposal_html}</ul>"
         "<h2>Owner labels</h2>"
         "<form method='post' action='/photos/label'>"
@@ -379,10 +414,10 @@ def index_panel(status: dict | None, unreadable: dict | None) -> str:
     return "".join(parts)
 
 
-def thumb_response(site, query: dict) -> tuple[int, bytes, str]:
+def thumb_response(site, query: dict, size: int = atlas_photos.THUMB_SIZE) -> tuple[int, bytes, str]:
     try:
-        return 200, photo_thumbnail(site.photos, query.get("f", [""])[0]), "image/jpeg"
-    except (ValueError, OSError):
+        return 200, photo_thumbnail(site.photos, query.get("f", [""])[0], size), "image/jpeg"
+    except atlas_photos.UNREADABLE:
         return 404, b"Not found", "text/plain"
 
 
@@ -931,7 +966,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/photos/index":
-            return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], query.get("album", [""])[0][:40]))
+            return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], self._photo_query(query)))
         if parts.path == "/apple":
             return self._send(200, apple_web.apple_page(self.site.core_link is not None, docs=self._apple_docs()))
         if parts.path == "/photos/timeline":
@@ -1423,7 +1458,14 @@ class Handler(BaseHTTPRequestHandler):
     def _workspace_get(self, path: str, query: dict) -> None:
         if path == atlas_library_web.ROUTE:
             return self._send(200, atlas_library_web.browser_page(self.site, query))
-        self._photo_page(path)
+        if path == "/photos/image":  # UC-026: the selected photo, large
+            return self._send(*thumb_response(self.site, query, atlas_photos.LARGE_SIZE))
+        self._photo_page(path, view={**self._photo_query(query), "f": query.get("f", [""])[0]}, notice=query.get("notice", [""])[0][:200])
+
+    @staticmethod
+    def _photo_query(query: dict) -> dict[str, str]:
+        """The album, year, place, folder, event and page the owner is browsing."""
+        return {key: query[key][0][:200] for key in atlas_photos.VIEW_KEYS if key in query}
 
     def _workspace_post(self, path: str) -> None:
         if path == "/photos/act":
@@ -1434,26 +1476,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         self._send(303, b"", "text/plain", {"Location": atlas_library_web.collection_post(self.site, form)})
 
-    def _photo_page(self, path: str, body: str = "") -> None:
-        title = "Photo trash" if path == "/photos/trash" else "Compare duplicates"
+    def _photo_page(self, path: str, body: str = "", view: dict[str, str] | None = None, notice: str = "") -> None:
+        site, title = self.site, PHOTO_PAGES.get(path, "Review the exact files")
+        refresh = "<meta http-equiv='refresh' content='2'>" if path == "/photos/changes" and site.photo_change.running else ""
         try:
             if path == "/photos/trash":
-                body = atlas_photos.trash_view(self.site.photos)
+                body = atlas_photos.trash_view(site.photos)
+            elif path == "/photos/changes":
+                body = atlas_photos.changes_view(site.photos, site.photo_change)
             elif path == "/photos/duplicates":
-                body = atlas_photos.duplicates_view(self.site.photos, _all_photos(self.site), load_labels(self.site.photos))
-            else:
-                title = "Review the exact files"
+                body = atlas_photos.duplicates_view(_all_photos(site), load_labels(site.photos))
+            elif path == "/photos/view":
+                body = atlas_photos.photo_view(site.photos, _all_photos(site), load_labels(site.photos), view or {})
         except atlas_photos.WorkspaceError as error:
             body = f"<p role='alert'>{html.escape(str(error))}</p>"
+        body = (f"<p role='status'>{html.escape(notice)}</p>" if notice else "") + body
+        back = "" if path == "/photos/view" and "class='viewer'" in body else "<p><a href='/photos/index'>Back to photos</a></p>"
         page = (
             "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>Atlas {title.lower()}</title><style>{_CSS}</style></head><body>{open_shell('photos')}<h1>{title}</h1>"
-            f"<p><a href='/photos/index'>Back to photos</a></p>{body}{close_shell()}</body></html>"
+            f"{refresh}<title>Atlas {title.lower()}</title><style>{_CSS}</style></head><body>{open_shell('photos')}<h1>{title}</h1>"
+            f"{back}{body}{close_shell()}</body></html>"
         )
         self._send(200, page.encode())
 
     def _photo_act(self) -> None:
-        """One workspace action. A rename or a move to trash is only reviewed here; a second, single-use confirmation does it."""
+        """One workspace action. A move, copy, rename or trash is only reviewed here; a second, single-use confirmation does it."""
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length <= 0 or length > atlas_library_web.MAX_SELECTION_BYTES:
             return self._send(400, b"The form is empty or too large.", "text/plain")
@@ -1463,20 +1510,29 @@ class Handler(BaseHTTPRequestHandler):
         photos = _all_photos(self.site)
         try:
             with self.site.lock:
-                notice, review = atlas_photos.act(self.site.photos, photos, self.site.photo_reviews, form)
+                notice, review = atlas_photos.act(self.site.photos, photos, self.site.photo_reviews, form, self.site.photo_change)
         except (atlas_photos.WorkspaceError, LabelError) as error:
             notice, review = str(error), ""
         except OSError:
             notice, review = "The file could not be changed. Check the trash page: nothing was deleted.", ""
         if review:
             return self._photo_page("/photos/act", review)
-        self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
+        file = form.get("f", [""])[0]
+        if self.site.photo_change.running:
+            back = "/photos/changes?"
+        elif form.get("from") == ["view"] and (self.site.photos / file).is_file():  # stay on the open photo while it is still there
+            back = "/photos/view?f=" + quote(file) + "&"
+        else:
+            back = "/photos/index?"
+        self._send(303, b"", "text/plain", {"Location": back + "notice=" + quote(notice[:200])})
 
     def photos_post(self, path: str) -> None:
         def back(notice: str) -> None:
             self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
 
         if path == "/photos/scan":
+            if self.site.photo_change.running:
+                return back("A photo change is still running. Wait for it, then scan.")
             started = start_scan(self.site.photos, self.site.scan, use_clip=self.site.save_topics)
             return back("Scan started. It saves as it goes and can be stopped." if started else "A scan is already running.")
         if path == "/photos/stop":

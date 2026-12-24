@@ -27,6 +27,7 @@ from atlas_photos import (
     Photo,
     _clip_vectors,
     _ocr_for,
+    catalogued,
     duplicates,
     events,
     load_cache,
@@ -182,7 +183,7 @@ def _meta(path: Path) -> dict:
 def run_scan(folder: Path, job: ScanJob, use_clip: bool) -> None:
     """Scan every photo in the folder: fill in what is missing, save in chunks, stop when asked. Blocking; run in a thread."""
     try:
-        result = search(folder)
+        result = catalogued(folder, budget=None)  # UC-026: the scan the owner starts also completes the saved catalogue
         photos = result.photos
         job.update(total=len(photos), unreadable=len(result.unreadable), skipped=len(result.skipped))
         cache = load_cache(folder)

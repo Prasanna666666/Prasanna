@@ -126,6 +126,7 @@ dialog#palette::backdrop{background:rgba(14,16,20,.5)}
 .tile small{color:var(--muted)}
 .pill-row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .pill-row a,ul.pills a{display:inline-flex;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-weight:600;font-size:.92rem}
+.pill-row a[aria-current]{border-color:var(--accent);background:var(--accent-soft)}
 .pill-row a:hover,ul.pills a:hover{border-color:var(--accent);text-decoration:none}
 ul:has(>li>a){display:flex;flex-wrap:wrap;gap:8px}
 ul:has(>li>a)>li{margin:0}
@@ -205,6 +206,14 @@ mark{background:var(--mark);color:var(--mark-ink);padding:0 .2em;border-radius:5
 .grid label.card>input{position:absolute;top:12px;left:12px;width:22px;height:22px;z-index:1}
 .grid label.card:hover{border-color:var(--accent)}
 .grid label.card:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}
+/* One selected photo, large, and photos side by side: the whole picture is shown, never cropped. */
+.viewer img,.compare img{object-fit:contain;aspect-ratio:auto;background:var(--surface-2)}
+.viewer img{max-height:72vh}
+.compare{display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.compare img{height:min(46vh,420px)}
+ul.picked>li{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+ul.picked img{width:96px;border-radius:var(--radius-s)}
+ul.picked form{margin:0 0 0 auto}
 figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-s);overflow:hidden;transition:transform .22s ease,box-shadow .22s ease}
 figure:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
 figcaption{font-size:.78rem;padding:8px 10px;word-break:break-all}

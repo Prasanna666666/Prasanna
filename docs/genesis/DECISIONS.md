@@ -1301,3 +1301,9 @@ The owner asked for every page to be reviewed and redrawn, not only Home. Recomm
 - Documents are read only under the Documents permission, checked again before the answer leaves the Core. Finance permission alone still gives every record-based exception.
 - A balance is only what a statement says, on its date. Without one it stays unknown, also in a scenario.
 - A scenario starts from the middle recorded whole month (a real month, not an average) and the farthest other month as its range. Low and high cases are the ends of the owner's own ranges. Assumptions are not saved.
+## Photo manager choices (24 Dec 2026, UC-026)
+- The photos page starts from a saved, sealed catalogue in the photos folder (`.atlas-cache/catalogue.json`): one row per file, reused while its size and time are unchanged, whatever the drive's mount point. Opening the page reads at most 200 new photos; the owner starts a scan for the rest (no default full scan).
+- Move, copy, rename and trash run only from a single-use review of the exact files and places. A taken name gets a number, or that photo stays; nothing is replaced. On a volume without hard links, or another volume, the original goes only after a copy is read back and matches.
+- The record that undoes a change is plain JSON in `.atlas-trash/history.json`, like the trash list, so it works without the key and after a restart. Undoing a copy moves it to the trash: Atlas deletes no photo.
+- Look-alikes are found by a fixed calculation (64 shape points and a 4 x 4 colour reduction), not a model. None is ticked in advance.
+- Tests: `core/tests/test_photo_manager.py`, 23 passed. Not built: a map, and reading the older Atlas installation's index (its format is not in this repository).
