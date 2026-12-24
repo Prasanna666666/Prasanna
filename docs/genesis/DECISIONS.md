@@ -1223,3 +1223,11 @@ Owner decision in session: remove the Search Gmail button and build its rules in
 ## 24 Dec 2026 — Browser rows set to Partly built; emergency packet writer
 
 BRW-01 to BRW-04 were marked Built although the running app never calls the sign-in, pass or profile code, so they are Partly built (recommended option: report what runs). UC-045 gains a command that writes the packet after the owner reviews the exact text; the writer had only existed in the removed Mac app.
+
+## 24 Dec 2026 — MAIL-03 to MAIL-06 set to Partly built
+
+The running website never connects the mail source that the attachment, draft and send pages need, so these rows are Partly built (recommended option: report what runs). Connecting them is open work.
+
+## 24 Dec 2026 — UC-037 Partly built; sign-offs on demoted rows removed
+
+UC-037 has only a module, so it is Partly built. Sign-offs for rows moved from Built to Partly built were removed from CLOSURE_SIGNOFFS.json because they cannot count (recommended option); the reviewer's receipts remain on PR #8. Removed: MAIL-05.
