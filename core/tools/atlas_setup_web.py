@@ -109,23 +109,47 @@ _REBUILD_STATES = {
 }
 
 
-def _caches(storage: dict[str, Any]) -> str:
-    """UC-044: each allowed source's derived search cache, with its size and rebuild state. Originals are never held, so they have no size here."""
-    rows = "".join(
-        f"<li>{_e(str(row.get('source_type')).capitalize())} search index: {_size(row.get('bytes'))}, "
-        f"{_e(_REBUILD_STATES.get(str(row.get('state')), 'state unknown'))}.</li>"
-        for row in storage.get("index_rebuilds", [])
-    )
-    if not rows:
+def _items(row: dict[str, Any] | None) -> str:
+    """The counts the index already holds for one source; nothing is read or scanned to show them."""
+    if row is None or not isinstance(row.get("indexed"), int) or not isinstance(row.get("total"), int):
+        return "Items indexed: not measured."
+    partial = " (the listing is not complete)" if row.get("coverage_limited") or row.get("state") == "building" else ""
+    return f"Items indexed: {row['indexed']} of {row['total']} listed{partial}."
+
+
+def _rebuild_form(source: str, state: str) -> str:
+    """UC-044: the owner's explicit request to rebuild one source's derived cache; not offered while one is already asked for."""
+    if state not in ("idle", "finished"):
         return ""
     return (
-        "<p>Rebuildable caches, by source (also counted under Search indexes above):</p>"
-        f"<ul>{rows}</ul><p class='muted'>Your source files and messages stay where they are. Atlas does not count their size here.</p>"
+        "<form method='post' action='/settings/rebuild-cache'>"
+        f"<input type='hidden' name='source_type' value='{_e(source)}'>"
+        f"<button class='btn ghost' type='submit'>Rebuild {_e(source)} search cache</button></form>"
     )
 
 
-def _storage_card(storage: dict[str, Any] | None) -> str:
-    """UC-L24, UC-L25: the Core's storage view as it is now. Read only: there is nothing to press."""
+def _caches(storage: dict[str, Any], index: dict[str, Any] | None) -> str:
+    """UC-044: each allowed source's known item counts and its derived search cache. Originals are never held, so their size is not measured."""
+    counts = {str(row.get("source_type")): row for row in (index or {}).get("sources", [])}
+    rows = ""
+    for row in storage.get("index_rebuilds", []):
+        source, state = str(row.get("source_type")), str(row.get("state"))
+        rows += (
+            f"<li>{_e(source.capitalize())} search index: {_size(row.get('bytes'))}, {_e(_REBUILD_STATES.get(state, 'state unknown'))}. "
+            f"{_items(counts.pop(source, None))} Size of the originals: not measured.{_rebuild_form(source, state)}</li>"
+        )
+    rows += "".join(f"<li>{_e(source.capitalize())}: {_items(row)} Cache size and size of the originals: not measured.</li>" for source, row in counts.items())
+    if not rows:
+        return "<p class='muted'>Usage by source: not measured.</p>"
+    return (
+        "<p>Usage and rebuildable caches, by source (caches are also counted under Search indexes above):</p>"
+        f"<ul>{rows}</ul><p class='muted'>Your source files and messages stay where they are. Atlas does not count their size here. "
+        "A rebuild replaces only Atlas's search cache; results are incomplete until it finishes.</p>"
+    )
+
+
+def _storage_card(storage: dict[str, Any] | None, index: dict[str, Any] | None = None) -> str:
+    """UC-L24, UC-L25: the Core's storage view as it is now. The one control asks for a search cache to be rebuilt."""
     if storage is None or storage.get("pressure") not in _PRESSURE:
         return "<p class='muted'>Storage status is unavailable: the Core is not connected or does not report it.</p>"
     held = "".join(f"<li>{_code(row.get('category'))}: {_size(row.get('bytes'))}</li>" for row in storage.get("categories", []))
@@ -133,12 +157,18 @@ def _storage_card(storage: dict[str, Any] | None) -> str:
     return (
         f"<p><strong>{_PRESSURE[storage['pressure']]}.</strong> {_size(storage.get('free_bytes'))} free of {_size(storage.get('total_bytes'))}.</p>"
         + (f"<p>Atlas is: {doing}.</p>" if doing else "")
-        + f"<p>What Atlas holds:</p><ul>{held}</ul>{_caches(storage)}<p class='muted'>Atlas never deletes your originals, tasks, permissions or backups to make room.</p>"
+        + f"<p>What Atlas holds:</p><ul>{held}</ul>{_caches(storage, index)}"
+        + "<p class='muted'>Atlas never deletes your originals, tasks, permissions or backups to make room.</p>"
     )
 
 
 def settings_page(
-    site: Any, notice: str = "", internet: bool | None = None, backup: dict[str, Any] | None = None, storage: dict[str, Any] | None = None
+    site: Any,
+    notice: str = "",
+    internet: bool | None = None,
+    backup: dict[str, Any] | None = None,
+    storage: dict[str, Any] | None = None,
+    index: dict[str, Any] | None = None,
 ) -> bytes:
     """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
@@ -175,7 +205,7 @@ def settings_page(
         "<p><button class='btn' type='submit'>Add to documents</button></p></form></section>"
         f"<section class='card'><h2>Internet</h2>{internet_card}</section>"
         f"<section class='card'><h2>Backups</h2>{_backup_card(backup)}</section>"
-        f"<section class='card'><h2>Storage</h2>{_storage_card(storage)}</section>"
+        f"<section class='card'><h2>Storage</h2>{_storage_card(storage, index)}</section>"
         "<section class='card'><h2>Privacy and sources</h2>"
         "<p class='muted'>See what Atlas may read and turn sources on or off.</p>"
         "<p><a class='btn ghost' href='/consent'>Open privacy and sources</a></p></section>"

@@ -206,6 +206,66 @@ def test_settings_shows_cache_size_and_a_queued_rebuild_that_recovers_after_a_re
         world.close()
 
 
+def test_the_owner_asks_for_a_cache_rebuild_on_settings_and_it_finishes_after_low_space_and_a_restart(tmp_path):
+    disk = Disk()
+    world, core, _link, web = _world(tmp_path, manual=True, disk_usage=disk)
+
+    def originals() -> dict[str, bytes]:
+        return {str(p.relative_to(world.docs)): p.read_bytes() for p in sorted(world.docs.rglob("*")) if p.is_file()}
+
+    def press(source: str) -> str:
+        """The storage card's form as the browser posts it; returns the notice carried by the redirect."""
+        connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=30)
+        headers = {"Cookie": f"{atlas_web.COOKIE}={web.site.token}", "Content-Type": "application/x-www-form-urlencoded"}
+        connection.request("POST", "/settings/rebuild-cache", urlencode({"source_type": source}), headers)
+        reply = connection.getresponse()
+        reply.read()
+        location = reply.getheader("Location") or ""
+        connection.close()
+        assert reply.status == 303
+        return parse_qs(urlsplit(location).query)["notice"][0]
+
+    before = originals()
+    try:
+        card = web.call("GET", "/settings")
+        assert "action='/settings/rebuild-cache'" in card and "Rebuild documents search cache" in card
+        listed = core.indexes["documents"].coverage()["total"]
+        assert f"Items indexed: {listed} of {listed} listed. Size of the originals: not measured." in card
+
+        disk.free = 1 * GIB
+        for source in ("finance", "../documents", "unknown"):  # not a rebuildable source: the Core refuses
+            assert "did not queue" in press(source)
+        connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=30)
+        connection.request("POST", "/settings/rebuild-cache", "source_type=documents", {"Content-Type": "application/x-www-form-urlencoded"})
+        assert connection.getresponse().status == 403  # without the owner's sign-in cookie
+        connection.close()
+        assert core.indexes["documents"].rebuild_state() == "idle"
+
+        assert "Rebuild requested." in press("documents")
+        core.tick()
+        card = web.call("GET", "/settings")
+        assert "rebuild queued" in card and "action='/settings/rebuild-cache'" not in card
+        assert core.indexes["documents"].rebuild_state() == "queued" and originals() == before
+
+        web.close()
+        assert core.close()
+        core = _start(world, manual=True)
+        web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+        assert "rebuild queued" in web.call("GET", "/settings")
+
+        disk.free = 900 * GIB
+        for _ in range(10):
+            core.tick()
+            if core.indexes["documents"].rebuild_state() == "finished":
+                break
+        card = web.call("GET", "/settings")
+        assert "rebuild finished" in card and "Rebuild documents search cache" in card
+        assert list(core.indexes["documents"].search("documents", "boiler")) and originals() == before
+    finally:
+        web.close()
+        world.close()
+
+
 # ---- PRD-Q05: ready without a scan; a slow provider does not hold up a local question ----------------------------------------------------------
 
 

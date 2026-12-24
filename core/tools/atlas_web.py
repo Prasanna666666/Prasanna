@@ -434,7 +434,21 @@ class Handler(BaseHTTPRequestHandler):
         internet = bool(state.get("enabled")) if state is not None else None
         backup = link.fetch("/v1/backup") if link is not None else None
         storage = link.fetch("/v1/storage") if link is not None else None
-        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage))
+        index = link.fetch("/v1/index/status") if link is not None else None
+        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index))
+
+    def _rebuild_cache_post(self) -> None:
+        """UC-044: the owner asks the Core to queue one source's cache rebuild; the Core's signed route makes every check."""
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        reply = link.post("/v1/storage/rebuild-index", {"source_type": str(form.get("source_type", ""))}) if link is not None else None
+        text = "The Core did not queue the rebuild."
+        if reply is not None:
+            text = "Rebuild requested. It runs when there is enough free disk space and memory."
+        self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(text)})
 
     def _consent_page(self, query: dict) -> None:
         link = self.site.core_link
@@ -790,6 +804,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._booking_post()
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
+        if parts.path == "/settings/rebuild-cache":
+            return self._rebuild_cache_post()
         if parts.path == "/setup/save":
             return self._setup_save()
         if parts.path == "/consent/enable":

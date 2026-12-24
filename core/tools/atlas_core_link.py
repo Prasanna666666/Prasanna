@@ -90,6 +90,7 @@ POST_PATHS = frozenset(
         "/v1/actions/pending/review",  # UC-028: what one pending approval would do, checked before the owner's approval is sent
         "/v1/evidence/reveal-file",  # DOC-04: the cited document's path; the website shows only its file name
         "/v1/index/run",
+        "/v1/storage/rebuild-index",  # UC-044: the owner asks for one source's search cache to be rebuilt; queued by the Core
         "/v1/index/documents-folder",
         "/v1/settings/public-research",
         "/v1/fetch",
