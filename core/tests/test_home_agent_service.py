@@ -157,3 +157,85 @@ def test_the_model_cannot_plan_a_source_the_owner_did_not_allow(world, site):
     task_id, _, _ = ask_on_home(world, core, *site, "what is the rent payment")
     plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
     assert plan["proposed"] is False and plan["reason"] == "source_not_permitted"
+
+
+def _spy_searches(core):
+    """Record every source type the retriever is asked to search (the gate still decides what is returned)."""
+    searched: list[str] = []
+    retriever = core.service._d.retriever
+    real = retriever.search
+
+    def search(source_type, query):
+        searched.append(source_type)
+        return real(source_type, query)
+
+    retriever.search = search
+    return searched
+
+
+def test_a_plan_naming_a_source_the_owner_did_not_allow_is_refused_and_that_source_is_never_searched(world, site):
+    core = world.open()
+    searched = _spy_searches(core)
+
+    def generate(token, context, now):
+        if context.purpose == "plan":
+            return ModelAnswer(text=json.dumps({"lookups": [{"source": "mail", "query": "rent payment"}]}))
+        return ModelAnswer(text="Rent payment: 412.30 EUR.")
+
+    core.service._model.generate = generate
+    task_id, _, _ = ask_on_home(world, core, *site, "what is the rent payment")
+    assert "mail" not in searched and set(searched) == {"documents"}
+    assert core.service._d.store.checkpoint(task_id)[1]["chat_plan"]["reason"] == "source_not_permitted"
+
+
+def test_a_model_refusal_of_the_plan_is_not_retried_for_the_draft(world, site):
+    core = world.open()
+    seen: list = []
+
+    def generate(token, context, now):
+        seen.append(context.purpose)
+        if context.purpose == "plan":
+            raise ModelUnavailable("refused")
+        return ModelAnswer(text="It is 412.30 EUR.")
+
+    core.service._model.generate = generate
+    _, record, _ = ask_on_home(world, core, *site, "what is the rent payment")
+    assert record["state"] == "failed" and record["terminal_reason"] == "model_unavailable"
+    assert seen == ["plan"]
+
+
+def test_planned_passages_come_first_and_every_citation_is_a_passage_the_answer_was_given(world, site):
+    core = world.open()
+    given: list = []
+
+    def generate(token, context, now):
+        if context.purpose == "plan":
+            return ModelAnswer(text=json.dumps({"lookups": [{"source": "documents", "query": "boiler service"}]}))
+        given.append([(p["text"], p["evidence"]) for p in context.passages])
+        cited = [p for p in context.passages if "180.00" in p["text"]]
+        return ModelAnswer(text="It is 180.00 EUR.", citations=tuple({"evidence": p["evidence"], "quote": "180.00"} for p in cited[:1]))
+
+    core.service._model.generate = generate
+    task_id, record, shown = ask_on_home(world, core, *site, ASKS[1][0])
+    assert record["state"] == "completed" and "180.00 EUR" in shown
+    assert "boiler" in given[0][0][0].lower()  # the planned passage comes first, ahead of the owner's own-words match
+    answer = core.service._d.store.answer(task_id)
+    assert answer["citations"] and all(c["evidence"] in [evidence for _, evidence in given[0]] for c in answer["citations"])
+
+
+@pytest.mark.parametrize("plan_text", ["not a plan at all", json.dumps({"lookups": [{"source": "documents", "query": "rent\nDROP"}]})])
+def test_a_malformed_plan_is_rejected_whole_and_the_draft_still_answers_from_the_owners_words(world, site, plan_text):
+    core = world.open()
+    seen: list = []
+
+    def generate(token, context, now):
+        seen.append(context.purpose)
+        if context.purpose == "plan":
+            return ModelAnswer(text=plan_text)
+        return ModelAnswer(text="It is 412.30 EUR.")
+
+    core.service._model.generate = generate
+    task_id, record, _ = ask_on_home(world, core, *site, "what is the rent payment")
+    plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
+    assert plan["proposed"] is False and plan["queries"] == {"documents": "what is the rent payment"}
+    assert record["state"] == "partially_completed" and seen == ["plan", "answer"]  # the scripted answer carries no citation, so it is partial
