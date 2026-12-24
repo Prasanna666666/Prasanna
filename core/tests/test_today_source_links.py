@@ -286,3 +286,64 @@ def test_the_exact_payee_date_and_amount_with_the_listed_version_still_shows_the
     page = _source(core, "doc-1", read)
     assert names == ["bill.txt"]
     assert "Read just now from your document." in page and "Amount due: EUR 412.30" in page and "<pre" in page
+
+
+# ---- R76: the file name is an exact identity only when no other listed source shares it ----
+
+
+def _listing(*rows: tuple[str, str]) -> dict:
+    """An attention listing with one unpaid invoice per (record id, title) pair."""
+    return {
+        "items": [
+            {
+                "kind": "unpaid_invoice",
+                "record_id": ident,
+                "title": title,
+                "priority": "normal",
+                "key": f"invoice:{ident}:aaaaaaaaaaaaaaaa",
+                "due_on": "2030-01-05",
+                "area": "documents",
+            }
+            for ident, title in rows
+        ]
+    }
+
+
+def test_two_documents_with_the_same_basename_in_different_folders_show_no_text():
+    """Both folders' files are listed under the one basename: the name cannot say which document the line came from, so no text is shown."""
+    core = _Core(_listing(("doc-1", INVOICE_LINE), ("doc-2", INVOICE_LINE)))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == []  # the file is not read at all
+    assert "The source identity is unavailable" in page and "Built from this line" in page
+    assert "<pre" not in page and "Amount due" not in page and "Read just now from your document." not in page
+    assert "Nothing was paid or sent." in page
+
+
+def test_a_same_basename_source_whose_line_is_cut_or_unparseable_also_blocks_the_text():
+    """A listed line that cannot be read in full may name the same file, so it counts as sharing the name. A fully read line with another name does not."""
+    truncated = (
+        "P" * 150
+    ) + ": EUR 99.00 due 2030-02-01; no recorded payment found. Source: bil"  # over the Core's length cap: its name is cut to a prefix of bill.txt
+    core = _Core(_listing(("doc-1", INVOICE_LINE), ("doc-3", truncated)))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == [] and "<pre" not in page and "The source identity is unavailable" in page
+
+
+def test_a_single_unambiguous_top_level_document_still_shows_its_text_next_to_other_listed_sources():
+    """Another invoice with a different file name does not make this one ambiguous."""
+    other = "Other Power: EUR 99.00 due 2030-02-01; no recorded payment found. Source: other-invoice.txt"
+    core = _Core(_listing(("doc-1", INVOICE_LINE), ("doc-4", other)))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == ["bill.txt"]
+    assert "Read just now from your document." in page and "Amount due: EUR 412.30" in page and "<pre" in page
+    assert "source identity is unavailable" not in page
+
+
+def test_a_single_unambiguous_top_level_document_shows_its_text_on_its_own():
+    core = _Core(_listing(("doc-1", INVOICE_LINE)))
+    read, names = _document(INVOICE)
+    page = _source(core, "doc-1", read)
+    assert names == ["bill.txt"] and "Amount due: EUR 412.30" in page and "<pre" in page

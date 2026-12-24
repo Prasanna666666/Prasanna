@@ -835,6 +835,24 @@ def _same_invoice(line: re.Match[str], found: Obligation, name: str) -> bool:
     )
 
 
+def _shares_file_name(reply: Mapping[str, Any], ident: str, name: str) -> bool:
+    """Another unpaid invoice the Core lists now has the same file name (or a name this one could be a cut-off part of), so the name
+    does not identify one document. A listed line that cannot be parsed is treated as sharing it: no text is shown when in doubt."""
+    for row in _rows(reply.get("items")):
+        if row.get("kind") != "unpaid_invoice" or str(row.get("record_id")) == ident:
+            continue
+        title = str(row.get("title") or "")
+        match = _INVOICE_LINE.fullmatch(title) if len(title) < INVOICE_LINE_MAX else None
+        if match is not None:
+            if match.group("name") == name:
+                return True
+            continue
+        tail = title.rsplit("Source: ", 1)[-1] if "Source: " in title else ""
+        if not tail or name.startswith(tail) or tail.startswith(name):
+            return True
+    return False
+
+
 def _invoice_source(link: Any, ident: str, document: Callable[[str], tuple[str, str]] | None) -> bytes:
     """An unpaid invoice's line, with the document's own text only when the line's source record, its version and the document's exact
     payee, date and amount all agree. Anything else shows the line and no text."""
@@ -852,7 +870,12 @@ def _invoice_source(link: Any, ident: str, document: Callable[[str], tuple[str, 
     if match is None:
         note, text = "The line is not in the form Atlas reads, so its document is not identified and its text is not shown.", ""
     elif not _BARE_FILE_NAME.fullmatch(name) or name.startswith("."):  # a nested source (inside another file or a mail) has no verified provenance here
-        note, text = "The source is nested or not a file in your documents folder, so its provenance is not verified and its text is not shown.", ""
+        note, text = (
+            "The source is nested or not a file in your documents folder, so its provenance is not verified, its source identity is unavailable and its text is not shown.",
+            "",
+        )
+    elif _shares_file_name(reply, ident, name):  # two listed sources with one file name: the name cannot say which document this is
+        note, text = "The source identity is unavailable: another listed source has the same file name, so its text is not shown.", ""
     elif document is None:
         note, text = "Its document is not opened from here.", ""
     else:
