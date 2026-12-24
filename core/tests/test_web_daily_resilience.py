@@ -268,6 +268,27 @@ def test_the_owner_asks_for_a_cache_rebuild_on_settings_and_it_finishes_after_lo
         world.close()
 
 
+def test_settings_offers_no_cache_rebuild_until_the_source_is_chosen_for_indexing(tmp_path):
+    world = MemoryWorld(tmp_path)
+    (world.docs / "boiler.txt").write_text(CITED + ".\n", encoding="utf-8")
+    core = _start(world, manual=True)
+    world.enable(core, "documents", index=False)  # allowed, never asked to be indexed
+    web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+    try:
+        card = web.call("GET", "/settings")
+        core.tick()
+        assert "Documents search index:" in card and "action='/settings/rebuild-cache'" not in card
+        assert "Rebuild is not offered: a rebuild cannot start until this source is chosen for indexing." in card
+        assert core.indexes["documents"].coverage()["total"] == 0 and not core.indexing.chosen("documents")  # opening Settings scanned nothing
+
+        core.consent.request_index_run()  # the owner's Index now
+        card = web.call("GET", "/settings")
+        assert "action='/settings/rebuild-cache'" in card and "Rebuild is not offered" not in card
+    finally:
+        web.close()
+        world.close()
+
+
 # ---- PRD-Q05: ready without a scan; a slow provider does not hold up a local question ----------------------------------------------------------
 
 

@@ -117,8 +117,17 @@ def _items(row: dict[str, Any] | None) -> str:
     return f"Items indexed: {row['indexed']} of {row['total']} listed{partial}."
 
 
-def _rebuild_form(source: str, state: str) -> str:
-    """UC-044: the owner's explicit request to rebuild one source's derived cache; not offered while one is already asked for."""
+def _rebuild_form(source: str, state: str, row: dict[str, Any] | None) -> str:
+    """UC-044: the owner's explicit request to rebuild one source's derived cache; not offered while one is already asked for.
+    PRD-Q05: nor before the owner has asked for that source to be indexed, because the Core would queue it and never start it.
+    `row` is the source's index status; without one, that choice is unknown and no button is offered."""
+    if row is None:
+        return " Rebuild is not offered: the index status is unavailable."
+    if row.get("indexing_off"):
+        return (
+            " Rebuild is not offered: a rebuild cannot start until this source is chosen for indexing. "
+            "Press Index now on Home, or save a running watcher for it."
+        )
     if state not in ("idle", "finished"):
         return ""
     return (
@@ -134,9 +143,10 @@ def _caches(storage: dict[str, Any], index: dict[str, Any] | None) -> str:
     rows = ""
     for row in storage.get("index_rebuilds", []):
         source, state = str(row.get("source_type")), str(row.get("state"))
+        known = counts.pop(source, None)
         rows += (
             f"<li>{_e(source.capitalize())} search index: {_size(row.get('bytes'))}, {_e(_REBUILD_STATES.get(state, 'state unknown'))}. "
-            f"{_items(counts.pop(source, None))} Size of the originals: not measured.{_rebuild_form(source, state)}</li>"
+            f"{_items(known)} Size of the originals: not measured.{_rebuild_form(source, state, known)}</li>"
         )
     rows += "".join(f"<li>{_e(source.capitalize())}: {_items(row)} Cache size and size of the originals: not measured.</li>" for source, row in counts.items())
     if not rows:
