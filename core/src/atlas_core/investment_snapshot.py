@@ -123,6 +123,14 @@ def allocation_snapshot(holdings: Iterable[Holding], as_of: date, allocations: M
     return AllocationSnapshot(as_of, dict(sorted(totals.items())), total, currency, tuple(exposures), status)
 
 
+def by_account(holdings: Iterable[Holding], as_of: date) -> tuple[tuple[str, AllocationSnapshot], ...]:
+    """One allocation for each account and currency, so that neither is ever mixed with another."""
+    groups: dict[tuple[str, str], list[Holding]] = defaultdict(list)
+    for holding in unique_holdings(holdings, as_of):
+        groups[holding.account_id, holding.currency].append(holding)
+    return tuple((account, allocation_snapshot(rows, as_of)) for (account, _), rows in sorted(groups.items()))
+
+
 def concentration(snapshot: AllocationSnapshot) -> Concentration | None:
     """Direct holding concentration only; never infer constituents of a fund."""
     total = snapshot.total_minor

@@ -1,5 +1,6 @@
 """The Finance screen of the local website (SCR-01): the Core's owner finance summary, shown as plain text, with the owner's
-entry, correction, removal and statement reconciliation forms (FIN-02..04, UC-L23).
+entry, correction, removal and statement reconciliation forms (FIN-02..04, UC-L23), the unusual-spending notice the Core's watcher
+raises (FIN-02) and the portfolio snapshot panel with its preview before saving (FIN-05).
 
 The website never opens the finance store. It asks the Core, through `fetch` and `post` (signed, enrolled owner client), for
 `/v1/finance/summary` and the finance routes. Every figure and every decision is made by the Core; this page validates the
@@ -14,7 +15,7 @@ import binascii
 import json
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime
 from decimal import Decimal
 from html import escape
@@ -43,6 +44,18 @@ STATEMENT_PATH = "/finance/bank-statement"
 POST_PATHS = frozenset({"/finance/entry", "/finance/edit", "/finance/remove", "/finance/reconcile", STATEMENT_PATH})
 # UC-L23: the owner's duplicate confirmation and its undo, both sent to the Core's entry route
 DUPLICATE_PATHS = frozenset({"/finance/duplicate", "/finance/duplicate/clear"})
+# FIN-05: preview a holdings snapshot, then save exactly the reviewed one
+PORTFOLIO_PATHS = frozenset({"/finance/portfolio/preview", "/finance/portfolio/save"})
+PORTFOLIO_PREVIEW_PATH = "/v1/finance/portfolio/preview"
+PORTFOLIO_SAVED_PATH = "/v1/finance/portfolio/saved"
+NOTIFICATIONS_PATH = "/v1/notifications"
+MAX_SNAPSHOT_BYTES = 64 * 1024  # the Core's request body limit
+_SHA256 = re.compile(r"^[a-f0-9]{64}$")
+_REVISION = re.compile(r"^(?:0|[1-9][0-9]{0,8})$")
+_EXAMPLE_SNAPSHOT = (
+    '{"version": 1, "priced_on": "2026-01-31", "positions": [{"position_id": "lot-1", "account_id": "broker", '
+    '"pie_id": "main", "instrument_id": "FUND-A", "currency": "EUR", "value_minor": 12500}]}'
+)
 MAX_LISTS_BYTES = 256 * 1024
 MAX_STATEMENT_BYTES = 36 * 1024  # the Core's OwnerBankStatementImport caps content_base64 at 48 KiB, so the raw file is at most 36 KiB
 STATEMENT_FORMATS = ("csv", "ofx")
@@ -239,6 +252,124 @@ def _reconciliation(answer: dict[str, Any] | None) -> str:
     )
 
 
+def watch_notice(fetch: Fetch | None) -> str:
+    """FIN-02: one notice for each unusual transaction the Core's watcher has kept and the owner has not dismissed. The Core's notification
+    is content-free, so the notice names no amount or payee; the Core lists none without a current Finance grant."""
+    reply = fetch(NOTIFICATIONS_PATH) if fetch is not None else None
+    items = reply.get("notifications") if isinstance(reply, dict) else None
+    return "".join(
+        "<p class='notice' role='status'>Unusual spending: a recent expense is much larger than usual for its category "
+        f"(noticed {_text(item.get('at', ''))}). <a href='/finance'>Review your Finance records</a>.</p>"
+        for item in (items if isinstance(items, list) else [])
+        if isinstance(item, dict) and item.get("kind") == "unusual_transaction"
+    )
+
+
+def _percent(bps: object) -> str:
+    return f"{bps // 100}.{bps % 100:02d}%" if isinstance(bps, int) else "not available"
+
+
+def _table(heads: tuple[str, ...], rows: Iterable[tuple[object, ...]]) -> str:
+    head = "".join(f"<th>{_text(h)}</th>" for h in heads)
+    body = "".join("<tr>" + "".join(f"<td>{_text(cell)}</td>" for cell in row) + "</tr>" for row in rows)
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def _allocation(preview: dict[str, Any]) -> str:
+    """The Core's figures as they are: one table per account and currency. Nothing is added up or converted here."""
+    parts = [f"<p>Valued on {_text(preview.get('priced_on'))}. Amounts are whole minor units (cents) of each currency.</p>"]
+    for account in preview.get("accounts", []):
+        rows = [(h["instrument_id"], h["value_minor"], _percent(h["share_bps"])) for h in account["holdings"]]
+        parts.append(
+            f"<h3>Account {_text(account['account_id'])}, {_text(account['currency'])}: total {_text(account['total_minor'])}</h3>"
+            + _table(("Instrument", "Value", "Share of this account and currency"), rows)
+        )
+    if not preview.get("accounts"):
+        parts.append("<p>This snapshot has no holdings.</p>")
+    totals = [(currency, total) for currency, total in preview.get("totals_by_currency", {}).items()]
+    if totals:
+        parts.append("<h3>Totals by currency</h3>" + _table(("Currency", "Total"), totals))
+    return "".join(parts)
+
+
+def _saved_snapshot(fetch: Fetch | None) -> dict[str, Any] | None:
+    reply = fetch(PORTFOLIO_SAVED_PATH) if fetch is not None else None
+    if not isinstance(reply, dict) or not isinstance(reply.get("revision"), int) or "preview" not in reply:
+        return None
+    return reply
+
+
+def portfolio_panel(fetch: Fetch | None, *, can_write: bool = False, review: dict[str, str] | None = None) -> str:
+    """FIN-05: the saved snapshot, the preview under review (if any) and the input form. `review` holds the preview's HTML, the exact
+    document, its digest and the revision it would replace."""
+    saved = _saved_snapshot(fetch)
+    parts = ["<h2>Portfolio snapshot</h2>"]
+    if review is not None:
+        parts.append(
+            "<h3>Preview: not saved yet</h3>"
+            + review["allocation"]
+            + "<form method='post' action='/finance/portfolio/save'>"
+            + "".join(f"<input type='hidden' name='{name}' value='{_text(review[name])}'>" for name in ("document", "digest", "revision"))
+            + "<button type='submit'>Save this snapshot</button></form>"
+        )
+    if saved is None:
+        parts.append("<p>The saved snapshot is not available. Saving needs your Finance grant.</p>")
+    elif saved["preview"] is None:
+        parts.append("<p>No snapshot is saved.</p>")
+    else:
+        parts.append("<h3>Saved snapshot</h3>" + _allocation(saved["preview"]))
+    if can_write:
+        parts.append(
+            "<form method='post' action='/finance/portfolio/preview'>"
+            "<p>Paste one JSON snapshot: version, priced_on and positions (position_id, account_id, pie_id, instrument_id, currency, "
+            f"value_minor). Example: <code>{_text(_EXAMPLE_SNAPSHOT)}</code></p>"
+            "<label>Holdings snapshot <textarea name='snapshot' rows='8' required></textarea></label>"
+            "<button type='submit'>Preview snapshot</button></form>"
+        )
+    return "".join(parts)
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError  # the Core refuses a repeated field; it must not be dropped silently here
+    return dict(pairs)
+
+
+def _document(raw: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(raw, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) and len(json.dumps(value).encode()) <= MAX_SNAPSHOT_BYTES else None
+
+
+def _preview_portfolio(post: Post, fetch: Fetch, raw: str) -> tuple[str, dict[str, str] | None]:
+    document = _document(raw)
+    answer = post(PORTFOLIO_PREVIEW_PATH, document) if document is not None else None
+    if not isinstance(answer, dict) or not isinstance(answer.get("accounts"), list) or not _SHA256.match(str(answer.get("snapshot_sha256"))):
+        return "That snapshot is not valid, so nothing was saved. Check the fields, amounts and date, then preview again.", None
+    saved = _saved_snapshot(fetch)
+    if saved is None:
+        return "Previewed only: the saved snapshot cannot be read, so it cannot be saved. Check your Finance grant.", None
+    review = {
+        "allocation": _allocation(answer),
+        "document": json.dumps(document),
+        "digest": answer["snapshot_sha256"],
+        "revision": str(saved["revision"]),
+    }
+    return "Preview ready. Nothing is saved until you choose Save.", review
+
+
+def _save_portfolio(post: Post, form: dict[str, str]) -> str:
+    document, digest, revision = _document(form.get("document", "")), form.get("digest", ""), form.get("revision", "")
+    answer = None
+    if document is not None and _SHA256.match(digest) and _REVISION.match(revision):
+        answer = post(f"{PORTFOLIO_SAVED_PATH}?revision={revision}&review={digest}", document)
+    if not isinstance(answer, dict) or not isinstance(answer.get("preview"), dict):
+        return "Not saved: the Core refused it. The preview may be out of date or Finance may be off. Preview again."
+    return "Snapshot saved."
+
+
 def finance_page(
     summary: dict[str, Any] | None,
     notice: str = "",
@@ -246,8 +377,10 @@ def finance_page(
     can_write: bool = False,
     reconciliation: dict[str, Any] | None = None,
     statement: dict[str, Any] | None = None,
+    alerts: str = "",
+    portfolio: str = "",
 ) -> bytes:
-    parts = [_notice(notice)]
+    parts = [_notice(notice), alerts]
     if summary is None:
         parts.append(NOT_CONNECTED)
     else:
@@ -268,6 +401,7 @@ def finance_page(
             parts.append(_forms())
         parts.append(_reconciliation(reconciliation))
         parts.append(_statement_receipt(statement))
+        parts.append(portfolio)
     body = "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -336,10 +470,34 @@ def _page(
     notice: str = "",
     reconciliation: dict[str, Any] | None = None,
     statement: dict[str, Any] | None = None,
+    review: dict[str, str] | None = None,
+    panels: Fetch | None = None,
 ) -> bytes:
     if post is None or fetch is None:
         return finance_page(None, SIGN_IN)
-    return finance_page(finance_summary(fetch), notice, can_write=True, reconciliation=reconciliation, statement=statement)
+    return finance_screen(fetch, notice, can_write=True, reconciliation=reconciliation, statement=statement, review=review, panels=panels)
+
+
+def finance_screen(
+    fetch: Fetch | None,
+    notice: str = "",
+    *,
+    can_write: bool = False,
+    reconciliation: dict[str, Any] | None = None,
+    statement: dict[str, Any] | None = None,
+    review: dict[str, str] | None = None,
+    panels: Fetch | None = None,
+) -> bytes:
+    """The Finance page from the Core's current answers: the summary and, when `panels` reads them, the watcher's notices and the portfolio panel."""
+    return finance_page(
+        finance_summary(fetch),
+        notice,
+        can_write=can_write,
+        reconciliation=reconciliation,
+        statement=statement,
+        alerts=watch_notice(panels),
+        portfolio=portfolio_panel(panels, can_write=can_write, review=review) if panels is not None else "",
+    )
 
 
 def _statement_body(form: dict[str, str]) -> dict[str, Any] | None:
@@ -429,11 +587,11 @@ def _duplicate(post: Post, path: str, form: dict[str, str]) -> str:
     return "Duplicate confirmed. Both records are kept and the repeat is no longer counted."
 
 
-def handle_duplicate(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None) -> tuple[int, bytes]:
+def handle_duplicate(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None, panels: Fetch | None = None) -> tuple[int, bytes]:
     """UC-L23: one duplicate confirmation or its undo, then the page with the Core's recalculated summary."""
     if post is None or fetch is None:
         return 200, _page(None, None)
-    return 200, _page(post, fetch, _duplicate(post, path, form))
+    return 200, _page(post, fetch, _duplicate(post, path, form), panels=panels)
 
 
 def _reconcile(post: Post, raw: str) -> tuple[str, dict[str, Any] | None]:
@@ -449,16 +607,28 @@ def _reconcile(post: Post, raw: str) -> tuple[str, dict[str, Any] | None]:
     return "Reconciled.", answer
 
 
+def handle_portfolio(path: str, form: dict[str, str], post: Post | None, fetch: Fetch | None, panels: Fetch | None = None) -> tuple[int, bytes]:
+    """FIN-05: preview the pasted snapshot, or save the reviewed one, then the page with the Core's answer."""
+    if post is None or fetch is None:
+        return 200, _page(None, None)
+    if path == "/finance/portfolio/save":
+        return 200, _page(post, fetch, _save_portfolio(post, form), panels=panels)
+    notice, review = _preview_portfolio(post, fetch, form.get("snapshot", ""))
+    return 200, _page(post, fetch, notice, review=review, panels=panels)
+
+
 def handle(
     path: str,
     form: dict[str, str],
     post: Post | None,
     fetch: Fetch | None,
     today: date | None = None,
+    panels: Fetch | None = None,
 ) -> tuple[int, bytes]:
     """A POST from the Finance page: validated here, then one or two signed Core calls, then the page with the Core's answer."""
-    if path in DUPLICATE_PATHS:
-        return handle_duplicate(path, form, post, fetch)
+    if path in DUPLICATE_PATHS | PORTFOLIO_PATHS:
+        other = handle_duplicate if path in DUPLICATE_PATHS else handle_portfolio
+        return other(path, form, post, fetch, panels)
     if path not in POST_PATHS:
         return 404, b"Not found"
     if post is None or fetch is None:
@@ -466,14 +636,14 @@ def handle(
     today = today or datetime.now().astimezone().date()
     if path == "/finance/reconcile":
         notice, answer = _reconcile(post, form.get("lists", ""))
-        return 200, _page(post, fetch, notice, answer)
+        return 200, _page(post, fetch, notice, answer, panels=panels)
     if path == STATEMENT_PATH:
         notice, receipt = _import_statement(post, form)
-        return 200, _page(post, fetch, notice, statement=receipt)
+        return 200, _page(post, fetch, notice, statement=receipt, panels=panels)
     if path == "/finance/entry":
         notice = _record(post, form, today)
     elif path == "/finance/edit":
         notice = _correct(post, form, today)
     else:
         notice = _remove(post, form)
-    return 200, _page(post, fetch, notice)
+    return 200, _page(post, fetch, notice, panels=panels)

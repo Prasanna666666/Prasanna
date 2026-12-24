@@ -1115,3 +1115,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 ## Batch 3 track A: search, what changed, history, capabilities (24 Dec 2026, DOC-03, SRC-02, UC-005, UC-031, UC-032)
 - Deleting a past question has no undo, so it is PRD section 4.4 category 3. It now runs only as the `conversation.erase` action with a single-use approval bound to the task id; before this the Core deleted immediately. Pin and archive stay prompt-free.
 - DOC-03: only the direct Search only path reads files at search time; index-based paths keep the encrypted index. This is a stated scope difference, not a waiver.
+
+## Batch 3 track B: finance notice, portfolio panel, booking preview (24 Dec 2026, FIN-02, FIN-05, TRV-02)
+- FIN-05: `PortfolioPreviewResponse` in API 1.1 has an optional `accounts` list (each account and currency kept apart, computed by the Core). API 1.0 is unchanged.
+- TRV-02: the website reads one quoted offer and has no booking or payment control.

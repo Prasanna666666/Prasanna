@@ -408,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
-        panel = self._index_panel()
+        panel = finance_web.watch_notice(self.site.core_fetch) + self._index_panel()  # FIN-02: the watcher's notice, then index progress
         if link is not None:  # WRK-01: the connected work service's project status, read on each visit
             panel = home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)) + panel
         draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
@@ -432,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._health_page()
         if path == "/travel":
             return travel_web.travel_page({}, None, connected=self.site.core_post is not None)
-        return finance_web.finance_page(finance_web.finance_summary(self.site.core_fetch), can_write=self.site.core_post is not None)
+        return finance_web.finance_screen(self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch)
 
     def _fetch(self) -> Callable[[str], dict | None]:
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
@@ -588,6 +588,15 @@ class Handler(BaseHTTPRequestHandler):
         values, result = travel_web.compare(self.site.core_post, {key: str(value) for key, value in form.items()})
         self._send(200, travel_web.travel_page(values, result, connected=self.site.core_post is not None))
 
+    def _booking_post(self) -> None:
+        """TRV-02: show one quoted booking offer. Read only; nothing is booked or paid."""
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        status, body = travel_web.booking(self.site.core_post, {key: str(value) for key, value in form.items()})
+        self._send(status, body)
+
     def _get(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
@@ -716,6 +725,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._chat_stop()
         if parts.path == "/travel/compare":
             return self._travel_post()
+        if parts.path == travel_web.BOOKING_PATH:
+            return self._booking_post()
         if parts.path in ("/apple/reminder", "/apple/note", "/apple/undo", "/apple/done", "/apple/append"):
             return self._apple_post(parts.path)
         if parts.path == "/setup/save":
@@ -840,7 +851,7 @@ class Handler(BaseHTTPRequestHandler):
         """The POST routes of the Health, Finance, Calendar, mail and Actions pages. Returns False for any other path."""
         if path in HEALTH_CORE_PATHS:
             self._health_post(path)
-        elif path in finance_web.POST_PATHS or path in finance_web.DUPLICATE_PATHS:
+        elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS:
             self._finance_post(path)
         elif path == CALENDAR_CREATE:
             self._calendar_post(path)
@@ -876,10 +887,12 @@ class Handler(BaseHTTPRequestHandler):
                 form = statement_form(self)
             else:
                 limit = finance_web.MAX_LISTS_BYTES + 1024 if path == "/finance/reconcile" else MAX_FORM_BYTES
+                if path in finance_web.PORTFOLIO_PATHS:  # a URL-encoded character is at most three bytes; the Core limits the document itself
+                    limit = 3 * finance_web.MAX_SNAPSHOT_BYTES + 1024
                 form = {key: str(value) for key, value in read_form(self, limit).items()}
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
-        status, body = finance_web.handle(path, form, self.site.core_post, self.site.core_fetch)
+        status, body = finance_web.handle(path, form, self.site.core_post, self.site.core_fetch, panels=self.site.core_fetch)
         self._send(status, body)
 
     def _calendar_post(self, path: str) -> None:

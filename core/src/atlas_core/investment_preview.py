@@ -13,7 +13,7 @@ from .investment_fees import FeeScenario, compare_fees
 from .investment_fx import FXAssumptions, apply_fx
 from .investment_overlap import FundOverlap, disclosed_overlap
 from .investment_performance import Benchmark, Performance, compare_benchmark, time_weighted
-from .investment_snapshot import AllocationSnapshot, Holding, SnapshotError, allocation_snapshot, concentration
+from .investment_snapshot import AllocationSnapshot, Holding, SnapshotError, allocation_snapshot, by_account, concentration
 
 MAX_BYTES = 256 * 1024
 MAX_POSITIONS = 1_000
@@ -30,6 +30,7 @@ class Preview:
     fund_overlap: FundOverlap | None = None
     attribution: Attribution | None = None
     fx: FXAssumptions | None = None
+    accounts: tuple[tuple[str, AllocationSnapshot], ...] = ()
 
 
 def _unique_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -111,7 +112,14 @@ def preview(document: bytes, today: date) -> Preview:
     benchmark = compare_benchmark(content["benchmark"], periods) if "benchmark" in content else None
     overlap = disclosed_overlap(content["fund_compositions"], allocation) if "fund_compositions" in content else None
     attribution = attributed_change(content["performance_attribution"], periods) if "performance_attribution" in content else None
-    return Preview(allocation, periods, fees, benchmark, overlap, attribution, assumptions)
+    return Preview(allocation, periods, fees, benchmark, overlap, attribution, assumptions, by_account(holdings, priced_on))
+
+
+def _account(account_id: str, snapshot: AllocationSnapshot) -> dict[str, Any]:
+    """One account in one of its source currencies (never converted): its total and each instrument's share of it."""
+    (currency, total), *_ = snapshot.totals_by_currency.items()
+    holdings = [{"instrument_id": e.instrument_id, "value_minor": e.value_minor, "share_bps": e.actual_bps} for e in snapshot.exposures]
+    return {"account_id": account_id, "currency": currency, "total_minor": total, "holdings": holdings}
 
 
 def payload(result: Preview) -> dict[str, Any]:
@@ -139,6 +147,7 @@ def payload(result: Preview) -> dict[str, Any]:
     direct = concentration(result.allocation)
     if direct is not None:
         full["concentration"] = {key: list(value) if isinstance(value, tuple) else value for key, value in asdict(direct).items()}
+    full["accounts"] = [_account(account, snapshot) for account, snapshot in result.accounts]
     full["exposures"] = [{**row, "sources": [list(source) for source in row["sources"]]} for row in full["exposures"]]
     return full
 

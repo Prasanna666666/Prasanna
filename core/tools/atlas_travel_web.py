@@ -1,4 +1,7 @@
-"""The Travel screen of the local website (SCR-01): compare the owner's own trip options against a budget.
+"""The Travel screen of the local website (SCR-01): compare the owner's own trip options against a budget, and preview one quoted booking.
+
+The booking preview (TRV-02) sends a quote ID to the Core's `/v1/travel/booking-preview` and shows the connected provider's exact offer.
+It is read only: this page has no way to book or pay.
 
 The owner types each option's amounts (in minor units, e.g. cents). The website sends them to the Core's `/v1/travel/compare`
 (signed, enrolled owner client), which computes totals and remaining budget by code and reports the lowest-cost options.
@@ -24,6 +27,21 @@ DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
 CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
+BOOKING_PATH = "/travel/booking-preview"
+CORE_BOOKING_PATH = "/v1/travel/booking-preview"
+QUOTE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
+_BOOKING_STATES = {
+    "not_connected": "No travel provider is connected, so there is no quote to show.",
+    "no_match": "The provider has no offer with that quote ID.",
+    "expired": "That quote has expired. Ask the provider for a new one.",
+    "unavailable": "The quote cannot be shown: it is incomplete, excludes fees, or the provider could not answer.",
+}
+_REFUNDS = {
+    "refundable": "Refundable",
+    "window_passed": "The refund window has passed",
+    "nonrefundable": "Not refundable",
+    "unknown": "Refund terms are unknown",
+}
 NOT_CONNECTED = empty_state("Travel comparison is not available", "The comparison runs on this computer; it could not start.", "/home", "Back to home", PLUG)
 
 
@@ -102,7 +120,51 @@ def _form(values: dict[str, str]) -> str:
     )
 
 
-def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected: bool) -> bytes:
+def _offer(offer: dict[str, Any]) -> str:
+    """Every term as the Core reports it; amounts stay whole minor units."""
+    currency, fee = offer.get("currency", ""), offer.get("refund_fee_minor")
+    rows = (
+        ("Itinerary", offer.get("itinerary")),
+        ("Provider", offer.get("provider")),
+        ("Quote ID", offer.get("id")),
+        ("Total price, all fees included (minor units)", f"{offer.get('total_minor')} {currency}"),
+        ("Travellers", offer.get("travellers")),
+        ("Quote expires", offer.get("expires_at")),
+        ("Refund terms", _REFUNDS.get(str(offer.get("refund_policy")), "Refund terms are unknown")),
+        ("Refund fee (minor units)", f"{fee} {currency}" if fee is not None else "none reported"),
+        ("Refund possible before", offer.get("refund_before") or "none reported"),
+    )
+    body = "".join(f"<tr><th>{_text(name)}</th><td>{_text(value)}</td></tr>" for name, value in rows)
+    return f"<table><tbody>{body}</tbody></table><p>This is a preview only. Nothing was booked or paid.</p>"
+
+
+def _booking_section(quote_id: str, preview: dict[str, Any] | None, notice: str) -> str:
+    shown = ""
+    if preview is not None:
+        offer = preview.get("offer")
+        if preview.get("status") == "reported_offer" and isinstance(offer, dict):
+            shown = _offer(offer)
+        else:
+            notice = _BOOKING_STATES.get(str(preview.get("status")), _BOOKING_STATES["unavailable"])
+    return (
+        "<h2>Booking preview</h2><p>Enter the quote ID of the itinerary you chose. This only reads the quote; it cannot book or pay.</p>"
+        + (f"<p role='status'>{_text(notice)}</p>" if notice else "")
+        + shown
+        + f"<form method='post' action='{BOOKING_PATH}'>"
+        f"<label>Quote ID <input name='quote_id' required maxlength='80' value='{_text(quote_id)}'></label>"
+        "<button type='submit'>Preview booking</button></form>"
+    )
+
+
+def travel_page(
+    values: dict[str, str],
+    result: dict[str, Any] | None,
+    connected: bool,
+    *,
+    quote_id: str = "",
+    preview: dict[str, Any] | None = None,
+    booking_notice: str = "",
+) -> bytes:
     if not connected:
         body = NOT_CONNECTED
     elif result is None:
@@ -122,6 +184,8 @@ def travel_page(values: dict[str, str], result: dict[str, Any] | None, connected
             f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by code on this computer from the amounts you entered.</p>"
             f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>" + _form(values)
         )
+    if connected:
+        body += _booking_section(quote_id, preview, booking_notice)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Travel</title><style>" + _CSS + "</style></head>"
@@ -141,3 +205,16 @@ def compare(post: Post | None, form: dict[str, str]) -> tuple[dict[str, str], di
     if not isinstance(reply, dict) or reply.get("status") != "supplied_quotes_only" or "options" not in reply:
         return form, None
     return form, reply
+
+
+def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
+    """One read-only booking preview: the quote ID is checked here, the offer and its terms come from the Core."""
+    if post is None:
+        return 200, travel_page({}, None, connected=False)
+    quote_id = form.get("quote_id", "").strip()
+    if not QUOTE_ID.fullmatch(quote_id):
+        return 200, travel_page({}, None, True, booking_notice="That quote ID is not valid, so nothing was requested.")
+    reply = post(CORE_BOOKING_PATH, {"quote_id": quote_id})
+    if not isinstance(reply, dict):
+        return 200, travel_page({}, None, True, quote_id=quote_id, booking_notice="The Core did not answer with a quote.")
+    return 200, travel_page({}, None, True, quote_id=quote_id, preview=reply)

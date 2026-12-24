@@ -26,6 +26,8 @@ FETCH_PATHS = frozenset(
     {
         "/v1/health/summary",
         "/v1/finance/summary",
+        "/v1/finance/portfolio/saved",  # FIN-05: the saved portfolio snapshot
+        "/v1/notifications",  # FIN-02: the watchers' content-free notices
         "/v1/consent",
         "/v1/backup",  # UC-L15: the backup status, read only
         "/v1/photos/timeline",
@@ -53,6 +55,8 @@ NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
         "/v1/travel/compare",
+        "/v1/travel/booking-preview",  # TRV-02: read one quoted offer; no booking
+        "/v1/finance/portfolio/preview",  # FIN-05: allocation of the owner's supplied snapshot, not retained
         "/v1/goals/preview",  # UC-004: the read-only goal plan over the permitted sources
         "/v1/memory/search",  # UC-006 / UC-007: the owner's own saved facts, read, remember, correct and open the source
         "/v1/memory/remember",
@@ -103,6 +107,8 @@ POST_PATHS = frozenset(
 PLAN_PREVIEW, PLAN_RUN = "/v1/actions/plan/preview", "/v1/actions/plan/run"  # UC-030
 PLAN_ACTIONS = frozenset({"calendar.create", "notes.create"})  # UC-030: the only planned steps the website may send (local, reversible)
 TASK_CANCEL = re.compile(r"/v1/tasks/[A-Za-z0-9_-]{8,64}/cancel")  # UC-009: chat Stop asks the Core to stop one task
+# FIN-05: saving the reviewed portfolio snapshot names the revision it replaces and the digest of the reviewed bytes
+PORTFOLIO_SAVE = re.compile(r"/v1/finance/portfolio/saved\?revision=(?:0|[1-9][0-9]{0,8})&review=[a-f0-9]{64}")
 CALENDAR_ACTIONS = frozenset({"calendar.create"})  # CAL-01: the only calendar change the website may run (local, reversible, no prompt)
 RECEIPT_CURSOR = re.compile(r"(?:0|[1-9][0-9]{0,8}):[a-f0-9]{20}")  # the Core's receipt-page cursor, as the Core issues it
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
@@ -253,7 +259,7 @@ class CoreLink:
         return self.post(path, body)
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path):
+        if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path) and not PORTFOLIO_SAVE.fullmatch(path):
             return None
         client = self._client.with_timeout(MODEL_WAIT_SECONDS) if path == DOMAIN_ASK and hasattr(self._client, "with_timeout") else self._client
         try:
