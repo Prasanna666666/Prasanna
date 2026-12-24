@@ -199,7 +199,9 @@ def test_a_cross_domain_answer_says_which_domains_it_searched_and_which_it_did_n
         assert core.service.run(task["task_id"])["state"] == "completed"
         answer = call("GET", f"{target}/answer")
         searched = {row["source_type"]: row for row in answer["coverage"]["sources"]}
-        assert set(searched) == {"finance", "documents"} and all(row["state"] == "complete" for row in searched.values())
+        # PRD-Q09: both searches returned the 8-passage limit, so neither source may read as complete
+        assert set(searched) == {"finance", "documents"} and all(row["state"] == "partial" and row["total"] is None for row in searched.values())
+        assert answer["coverage"]["state"] == "partial" and "partial_work" in answer["limitations"]
         assert answer["not_searched"] == [{"source_type": "health", "reason_code": "restricted_domain"}]
         assert "source_type_not_searched" in answer["limitations"]
         assert world.sources["health"].reads == 0

@@ -226,6 +226,10 @@ class _Retriever:
         index = self._indexes.get(source_type)
         return [] if index is None else index.search(source_type, query)
 
+    def result_limit(self, source_type: str) -> int | None:
+        """PRD-Q09: the most one search of this source returns, so the gate can report a search that hit it."""
+        return getattr(self._indexes.get(source_type), "result_limit", None)
+
 
 class _Sources:
     """The evidence store: a source id belongs to exactly one index, and an index resolves only its own."""

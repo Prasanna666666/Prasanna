@@ -3,7 +3,7 @@
 * **On-device only.** A recogniser must declare `on_device = True`; any other is refused (`not_on_device`). There is no cloud fallback.
 * **Reviewed before use.** What the recogniser heard is a draft (`needs_review`) with its uncertain segments marked. Nothing is asked, sent
   or acted on from a draft: only `review` (the owner accepts or corrects the text) gives a usable request, labelled `speech_reviewed`.
-* **Typed fallback.** No recogniser, a failed or empty recognition, or audio over the limit gives `type_instead` with a code; the owner
+* **Typed fallback.** No recogniser, a failed or empty recognition, audio or a transcript over the limit gives `type_instead` with a code; the owner
   types the request and it is used as `typed`.
 * **The audio is never kept.** A draft holds the text and segment confidences only; a used or discarded draft is removed."""
 
@@ -65,9 +65,9 @@ class SpeechInput:
             return {"status": "type_instead", "code": "recognition_failed"}
         segments = [s for s in segments if s["text"] and 0.0 <= s["confidence"] <= 1.0]
         text = " ".join(s["text"] for s in segments)
-        if not text:
-            return {"status": "type_instead", "code": "nothing_heard"}
-        text = text[:MAX_TEXT_CHARS]
+        if not text or len(text) > MAX_TEXT_CHARS:
+            # PRD-Q09: never cut. No draft is kept, so none of an over-long transcript can be used; the whole text is shown back.
+            return {"status": "type_instead", "code": "transcript_too_long" if text else "nothing_heard", **({"text": text} if text else {})}
         uncertain = [i for i, s in enumerate(segments) if s["confidence"] < UNCERTAIN_BELOW]
         confirm = [i for i in uncertain if segments[i]["confidence"] < GUESS_BELOW or _MATTERS.search(segments[i]["text"])]
         draft_id = secrets.token_urlsafe(12)

@@ -14,9 +14,9 @@ from urllib.parse import urlencode
 from atlas_mail_web import _page
 
 from atlas_core.errors import CoreError
-from atlas_core.speech import MAX_AUDIO_BYTES, SpeechInput
+from atlas_core.speech import MAX_AUDIO_BYTES, MAX_TEXT_CHARS, SpeechInput
 
-MAX_FORM_BYTES = 4096
+MAX_FORM_BYTES = 32768  # a correction of MAX_TEXT_CHARS characters, percent-encoded, is at most 24,000 bytes
 HTTP_OK = 200
 
 
@@ -36,12 +36,13 @@ def voice_page(speech: SpeechInput | None) -> bytes:
             "function esc(s){return String(s).replace(/[&<>\"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c];});}"
             "b.onclick=function(){var f=document.getElementById('clip').files[0];if(!f){d.textContent='Choose a file first.';return;}"
             "fetch('/voice/listen',{method:'POST',headers:{'Content-Type':'audio/wav'},body:f}).then(function(r){return r.json().then(function(j){return [r.status,j];});})"
-            ".then(function(x){var j=x[1];if(j.status!=='needs_review'){d.textContent=j.message||'Type your request instead.';return;}"
+            ".then(function(x){var j=x[1];if(j.status!=='needs_review'){d.textContent=j.message||'Type your request instead.';"
+            "if(j.text){var q=document.createElement('blockquote');q.textContent=j.text;d.appendChild(q);}return;}"
             "var needs=j.confirm&&j.confirm.length?'<p>Some words need checking before use.</p>':'';"
             "d.innerHTML='<p>I heard:</p><blockquote>'+esc(j.text)+'</blockquote>'+needs+"
             '\'<form method="post" action="/voice/review"><input type="hidden" name="draft_id" value="\'+esc(j.draft_id)+\'">\''
             '+(j.confirm&&j.confirm.length?\'<label><input type="checkbox" name="confirmed" value="1"> I have checked it</label> \':\'\')+'
-            '\'<label>Correct it only if it is wrong <input name="text" maxlength="2000" size="60"></label> \'+'
+            f'\'<label>Correct it only if it is wrong (up to {MAX_TEXT_CHARS} characters) <input name="text" size="60"></label> \'+'
             "'<button type=\"submit\">Use this request</button></form>';});};})();</script>"
         )
     return _page("Voice", body)
@@ -59,7 +60,12 @@ def listen(speech: SpeechInput | None, audio: bytes) -> tuple[int, dict[str, Any
         }
     answer = speech.listen(audio)
     del audio
-    if answer.get("status") != "needs_review":
+    if answer.get("code") == "transcript_too_long":
+        answer["message"] = (
+            f"What I heard is {len(answer['text'])} characters. The limit is {MAX_TEXT_CHARS}. Nothing was used. "
+            "The full text is below: type a shorter request instead."
+        )
+    elif answer.get("status") != "needs_review":
         answer["message"] = "I could not hear a request. Try again or type it instead."
     return 200, answer
 
@@ -71,19 +77,19 @@ def review(speech: SpeechInput | None, form: dict[str, str]) -> tuple[int, dict[
     draft_id = form.get("draft_id", "")[:64]
     text = form.get("text")
     try:
-        result = speech.review(draft_id, text[:2000] if text else None, confirmed=form.get("confirmed") == "1")
+        result = speech.review(draft_id, text or None, confirmed=form.get("confirmed") == "1")
     except CoreError as error:
         code = str(error)
-        return (404 if code == "not_found" else 409), {
-            "status": "refused",
-            "code": code if code in {"not_found", "conflict", "invalid_request"} else "conflict",
-        }
+        refusal = {"status": "refused", "code": code if code in {"not_found", "conflict", "invalid_request"} else "conflict"}
+        if text and len(" ".join(text.split())) > MAX_TEXT_CHARS:
+            refusal["message"] = f"The correction is longer than {MAX_TEXT_CHARS} characters. Nothing was used. Go back and shorten it."
+        return (404 if code == "not_found" else 409), refusal
     return 200, {"status": "accepted", **result}
 
 
 def composer_location(text: str) -> str:
     """UC-013: the Home page with the accepted text in its editable question box, ready to send into normal chat."""
-    return "/home?" + urlencode({"draft": text[:2000]})
+    return "/home?" + urlencode({"draft": text})
 
 
 def review_location(speech: SpeechInput | None, form: dict[str, str]) -> str | None:

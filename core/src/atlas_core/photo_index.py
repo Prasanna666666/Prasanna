@@ -76,6 +76,8 @@ class PhotoRef:
 
 
 class PhotoIndex:
+    result_limit = FIND_LIMIT  # PRD-Q09: a search returns at most this many photos; the retrieval reports when it hit the limit
+
     def __init__(self, path: Path, key: str, folder: Path, source_type: str, *, access: Any) -> None:
         self.source_type = source_type
         self._folder = folder

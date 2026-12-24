@@ -930,6 +930,7 @@ class TaskService:
                     "grant_binding": binding,
                     "coverage": coverage,
                     "coverage_types": list(result.searched_types),
+                    "capped_types": list(result.capped_types),
                 },
             ),
         )
@@ -1087,7 +1088,7 @@ class TaskService:
                     raise PermissionRevoked(denied)
                 report = dict(d.coverage[source_type]())
                 if source_type in capped:  # PRD-Q09: this search hit its result limit, so the source is reported partial, never complete
-                    report["coverage_limited"] = True
+                    report["result_limited"] = True  # not `coverage_limited`: an unfinished scan must still read as indexing
                 return report
 
             return read
@@ -1171,8 +1172,10 @@ class TaskService:
         if limits["excluded"]:
             payload["excluded_sensitive"] = int(d.store.checkpoint(task_id)[1].get("excluded_sensitive", 0)) + limits["excluded"]
         if limits["capped"]:  # a source the model's search hit its limit on is partial in the coverage the answer is made under, never complete
-            covered = set(d.store.checkpoint(task_id)[1].get("coverage_types", [])) | limits["capped"]
-            payload["coverage"] = self._retrieval_coverage(token, tuple(sorted(covered)), tuple(sorted(limits["capped"])))
+            saved = d.store.checkpoint(task_id)[1]
+            covered = set(saved.get("coverage_types", [])) | limits["capped"]
+            capped = limits["capped"] | set(saved.get("capped_types", []))  # the first search's limits stay reported
+            payload["coverage"] = self._retrieval_coverage(token, tuple(sorted(covered)), tuple(sorted(capped)))
         if answer.identity is not None:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):

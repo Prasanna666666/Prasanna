@@ -829,7 +829,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _voice_review(self) -> None:
         """UC-013: an accepted transcript opens the Home composer with the text in it; a refusal answers JSON as before."""
-        status, answer = voice_web.review(self.site.speech, read_form(self))
+        try:
+            form = read_form(self, voice_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid. Nothing was used.", "text/plain")
+        status, answer = voice_web.review(self.site.speech, form)
         if status == HTTP_OK:
             return self._send(303, b"", "text/plain", {"Location": voice_web.composer_location(str(answer["text"]))})
         self._send(status, voice_web.read_json((status, answer)), "application/json")

@@ -213,6 +213,8 @@ class GatedRetrieval:
                     continue
                 out.append(passage)
             limit = getattr(retriever, "result_limit", None)
+            if callable(limit):  # one retriever over several indexes: each source has its own limit
+                limit = limit(source_type)
             if limit is not None and returned >= limit:
                 capped.append(source_type)
             searched.append(source_type)

@@ -473,6 +473,8 @@ class IndexStore:
     hook: Callable[[str], None] | None = None
     _write_guard: Callable[[], None] | None = None  # the access check that must pass INSIDE every write (see _transaction)
 
+    result_limit = RESULT_LIMIT  # PRD-Q09: a search returns at most this many passages; the retrieval reports when it hit the limit
+
     def _hit(self, name: str) -> None:
         if self.hook is not None:
             self.hook(name)
@@ -683,8 +685,6 @@ class IndexStore:
 class DocumentIndex(IndexStore):
     """The encrypted, restart-safe index of one designated folder. Every document's state change (and its text) commits as ONE transaction, so a crash leaves each document
     either as it was or fully in its new state; re-running any step is harmless (same bytes -> same result)."""
-
-    result_limit = RESULT_LIMIT  # PRD-Q09: a search returns at most this many passages; the retrieval reports when it hit the limit
 
     def __init__(  # noqa: PLR0913 - explicit independent source, storage, policy and optional OCR provider
         self,

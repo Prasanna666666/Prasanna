@@ -142,7 +142,8 @@ def _answer_coverage(answer: dict[str, Any]) -> str:
             )
             continue
         text = "fully checked" if entry.get("state") == "complete" else ("not searched" if not searched else "not finished")
-        items.append(f"{_e(entry.get('source_type'))}: {text} ({_e(searched)} of {_e(total)} checked)")
+        count = f"{_e(searched)} checked" if total is None else f"{_e(searched)} of {_e(total)} checked"
+        items.append(f"{_e(entry.get('source_type'))}: {text} ({count})")
     return _limits(items)
 
 
@@ -627,6 +628,7 @@ def _direct_documents(link: Any, site: Any, query: str) -> tuple[str, set[str]]:
     note = (
         f"<p><small>{result.read} file(s) read in full (.txt, .md, .pdf, .docx). Each line or paragraph is matched on its own. "
         "Nothing read here is saved.</small></p>"
+        "<p><small>Hidden files and folders (names starting with a dot) and links (symlinks) are not read.</small></p>"
     )
     return heading + notice + listing + note, {source_id_for(hit.file) for hit in result.hits}
 

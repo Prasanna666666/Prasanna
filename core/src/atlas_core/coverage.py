@@ -33,7 +33,7 @@ def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider
             continue
         report = provider()
         sources.append(_source_coverage(source_type, report))
-        unknown = unknown or bool(report.get("coverage_limited"))
+        unknown = unknown or _limited(report)
         searched += int(report["searched"])
         total += int(report["total"])
         _bump(pending, "not_yet_indexed", int(report["pending"]))
@@ -68,8 +68,13 @@ def _still_scanning(report: Mapping[str, Any]) -> bool:
     return (not report["scan_complete"] and not report.get("coverage_limited")) or report["paused"] is not None or int(report.get("arrivals_queued", 0)) > 0
 
 
+def _limited(report: Mapping[str, Any]) -> bool:
+    """The source's total is not known to be covered: its listing is limited, or this search hit its result limit (PRD-Q09)."""
+    return bool(report.get("coverage_limited") or report.get("result_limited"))
+
+
 def _source_coverage(source_type: str, report: Mapping[str, Any]) -> dict[str, Any]:
-    limited = bool(report.get("coverage_limited"))
+    limited = _limited(report)
     indexing = _still_scanning(report) or int(report["pending"]) > 0
     partial = limited or int(report["failed"]) > 0 or int(report.get("unsupported", 0)) > 0
     state = "indexing" if indexing else ("partial" if partial else "complete")
