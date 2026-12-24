@@ -1188,3 +1188,8 @@ The reviewer relayed this in PR #8 comment 8026022492; the owner confirmed it in
 
 ## Owner: import the reviewer's sign-offs (24 Dec 2026)
 - The owner approved copying the reviewer's entries whose fingerprints still match into `CLOSURE_SIGNOFFS.json`. Only entries the reviewer published are copied; none is written here.
+
+## Batch 6 track C and PRD-Q05 fixes (24 Dec 2026, SCR-01, SCR-05, SCR-06, SCR-07, PRD-Q05, PRD-Q06, UC-L01)
+- The Settings storage card offers a cache rebuild only for a source chosen for indexing.
+- On-screen and launcher wording now matches the code: no Health or Finance from exported files without the Core. The refusal is kept (safest, as since R8/R10).
+- Fixed launcher paths with spaces, narrow-width form overflow and missing focus marks; first-use consent states when indexing happens.
