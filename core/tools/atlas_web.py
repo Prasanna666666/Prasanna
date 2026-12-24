@@ -136,6 +136,7 @@ class Site:
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
         self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
+        self.mail_picks: mail_gmail_web.Picks = {}  # MAIL-09: the listed Gmail results the owner may ask about, in memory only
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         )
@@ -586,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool) -> None:
         """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""
-        block = FIXED_RULES + mail_gmail_web.request_block(self.site.mail_connect, request, ticked)
+        block = FIXED_RULES + mail_gmail_web.request_block(self.site.mail_connect, request, ticked, self.site.mail_picks, question)
         indexed = None if ticked or request.problem or self.site.core_link is None else self._indexed_counts()
         task_id = chat_web.start(self.site.core_link, question) if indexed and indexed[1] else None
         if task_id is not None:
@@ -875,6 +876,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/mail/gmail/read":
             return self._send(200, mail_gmail_web.read_page(self.site.mail_connect, query))
+        if parts.path == "/mail/gmail/ask":  # MAIL-09: one picked result; the answer itself is a POST
+            values = {key: value[0] for key, value in query.items()}
+            return self._send(200, mail_gmail_web.ask_page(self.site.mail_connect, self.site.core_link, self.site.mail_picks, values))
         if parts.path == "/mail/drafts":
             return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":
@@ -935,7 +939,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._mail_connect_post()
         if parts.path == "/mail/disconnect":  # MAIL-09: the owner drops the Gmail sign-in; this only removes access
             notice = mail_connect_web.disconnect(self.site.mail_connect)
+            self.site.mail_picks.clear()
+            if not mail_gmail_web.core_sign_out(self.site.core_link):  # the Core's sign-in for answers goes too
+                notice = "The website dropped its Gmail sign-in, but the Core's sign-in for answers could not be dropped. Stop Atlas to drop it."
             return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice)})
+        if parts.path == "/mail/gmail/ask":
+            return self._mail_ask_post()
+        if parts.path == "/mail/gmail/answers":
+            return self._mail_answers_post()
         if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
             if self.site.core_post is None:
                 return self._send(200, atlas_attachment_web.render("", None, "Sign in to the Core to confirm text."))
@@ -1088,7 +1099,25 @@ class Handler(BaseHTTPRequestHandler):
     def _gmail_state(self) -> str:
         """The website's own Gmail sign-in, for the UC-027 inventory. A local check: nothing is sent."""
         connect = self.site.mail_connect
-        return "" if connect is None else connect.status(mail_gmail_web.OWNER, mail_gmail_web.PROVIDER, owner_current=lambda: True)
+        state = "" if connect is None else connect.status(mail_gmail_web.OWNER, mail_gmail_web.PROVIDER, owner_current=lambda: True)
+        if state not in ("connected", "waiting"):  # the Core's sign-in for answers is access too, so it is listed and can be disconnected
+            core = mail_gmail_web.core_state(self.site.core_link)
+            state = core if core in ("connected", "waiting") else state
+        return state
+
+    def _mail_ask_post(self) -> None:
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The question is too large or not valid.", "text/plain")
+        self._send(200, mail_gmail_web.ask_post(self.site.mail_connect, self.site.core_link, self.site.mail_picks, form))
+
+    def _mail_answers_post(self) -> None:
+        """MAIL-09: the owner's click that starts the Core's own Gmail sign-in; Google's page opens in this tab."""
+        url = mail_gmail_web.core_sign_in(self.site.core_link)
+        if url:
+            return self._send(303, b"", "text/plain", {"Location": url})
+        self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote("The Core did not start the Gmail sign-in.")})
 
     def _mail_connect_post(self) -> None:
         try:

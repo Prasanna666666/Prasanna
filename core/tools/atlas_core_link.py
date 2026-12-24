@@ -23,6 +23,8 @@ from atlas_client import AtlasClient, ClientError  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 WEBSITE_CLIENT = "atlas-website"
+# MAIL-09 / PRD-Q05: the Core's own Gmail routes for one answer about one picked message. No other provider and no other operation is sent.
+MAIL_OPERATIONS = frozenset({"status", "begin", "disconnect", "search", "preview", "ask"})
 ADMIN_PAGE = re.compile(r"/v1/records/admin\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-025: a later page of the admin records
 DUPLICATE_PAGE = re.compile(r"/v1/records/(?:calendar|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-L25: a later page of a pair's records
 TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
@@ -435,6 +437,18 @@ class CoreLink:
         if path not in POST_PATHS or not path.startswith("/v1/actions/bulk/"):
             return None
         return self.post(path, body)
+
+    def mail(self, operation: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """One signed call of the Core's Gmail routes. Only the operations in MAIL_OPERATIONS are sent; a refusal or failure is None."""
+        if operation not in MAIL_OPERATIONS:
+            return None
+        slow = operation in ("search", "preview", "ask") and hasattr(self._client, "with_timeout")
+        client = self._client.with_timeout(MODEL_WAIT_SECONDS) if slow else self._client
+        try:
+            value = client.post_json("/v1/provider-mail/gmail/" + operation, body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
         if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path) and not PORTFOLIO_SAVE.fullmatch(path):

@@ -145,7 +145,11 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
     from atlas_client import ClientError  # the Core's client: a refused enrolment is the same fallback as a Core that did not start
 
     try:
-        core = setup(core_command(python, core_data, socket_path, documents, photos), socket_path, key_path)
+        command = core_command(python, core_data, socket_path, documents, photos)
+        # MAIL-09: the registered public Google desktop client ID (not a secret) lets the Core sign in to Gmail for answers about one message
+        if gmail_client := os.environ.get("ATLAS_GMAIL_DESKTOP_CLIENT", "").strip():
+            command += ["--gmail-desktop-client", gmail_client]
+        core = setup(command, socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
     except (LinkError, OSError, ClientError):
         print("The Core is not running; Health and Finance are not shown from exported files. Travel still works.", flush=True)

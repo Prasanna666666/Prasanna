@@ -5,15 +5,20 @@ Every call goes through ProviderMailConnect.find / read / original, which use th
 Home also uses this module (MAIL-01, MAIL-02, UC-047, PRD-Q05): a mail request typed in the question box is read by fixed rules (never a model), the
 provider is asked on demand with plain words, the few messages it returns are matched, sorted and filtered here by exact rules, and each result is cited
 with its stored From header, its quoted earlier text kept apart. Nothing is indexed.
+
+The owner may then pick one result and ask the local model about it (MAIL-09, PRD-Q05). That answer is the Core's existing provider-mail path: the Core's
+own Gmail sign-in, search, preview and ask routes, over the signed link. The website sends the Core the search words and the question, never mail text,
+and the Core's message is used only when its original bytes are the ones the owner picked. Only quotes the Core verified as exact are shown.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from html import escape
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 import atlas_chat_web as chat_web
@@ -36,6 +41,21 @@ FAILED = {
     "mail_preview_unavailable": "This message cannot be shown as text.",
 }
 FALLBACK = "Gmail could not complete that. Try again."
+
+
+MAX_QUESTION = 400  # the Core's own limit for a question about one message
+MAX_PICKS = 50
+SIGN_IN = "https://accounts.google.com/"
+
+
+class Pick(NamedTuple):
+    phrase: str
+    sha256: str
+    subject: str
+    question: str
+
+
+Picks = dict[tuple[str, int], Pick]
 
 
 def _e(value: object) -> str:
@@ -199,7 +219,7 @@ def _excerpt(text: str, patterns: list[re.Pattern[str]]) -> str:
     return text[start : start + EXCERPT]
 
 
-def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ticket: str) -> str:
+def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ticket: str, ask: bool = False) -> str:
     """One result: the stored From header, then exact text, with a quoted or forwarded earlier email kept apart. No author is inferred for it."""
     body = message["body"]
     runs = body_runs(body)
@@ -215,7 +235,9 @@ def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ticket: str
     return (
         f"<li><strong>{_e(message['subject'])}</strong><br><small>Stored sender (From header): {_e(message['sender'] or 'not recorded')}"
         f" · {_e(message['date'][:10] or 'no date')} · Gmail message ID {_e(message['id'])}</small>{passages}"
-        f"<a href='/mail/gmail/read?ticket={quote(ticket)}&amp;n={message['position']}'>Open message</a></li>"
+        f"<a href='/mail/gmail/read?ticket={quote(ticket)}&amp;n={message['position']}'>Open message</a>"
+        + (f" · <a href='/mail/gmail/ask?ticket={quote(ticket)}&amp;n={message['position']}'>Ask about this message</a>" if ask and message["body"] else "")
+        + "</li>"
     )
 
 
@@ -256,7 +278,17 @@ def _understood(request: ms.MailRequest) -> str:
     return "<p>Atlas understood this as:</p><ul>" + "".join(f"<li>{_e(k)}: {_e(v)}</li>" for k, v in rows) + "</ul>"
 
 
-def request_block(connect: object, request: ms.MailRequest, ticked: bool) -> str:  # noqa: PLR0911 - one return per refusal
+def _keep(picks: Picks | None, ticket: str, messages: list[dict[str, Any]], phrase: str, question: str) -> None:
+    """What a later pick needs, in memory only: the words that found the message, a digest of its original bytes, its subject and the question."""
+    if picks is None:
+        return
+    for message in messages:
+        picks[(ticket, message["position"])] = Pick(phrase, hashlib.sha256(message["raw"]).hexdigest(), message["subject"], question[:MAX_QUESTION])
+    while len(picks) > MAX_PICKS:
+        del picks[next(iter(picks))]
+
+
+def request_block(connect: object, request: ms.MailRequest, ticked: bool, picks: Picks | None = None, question: str = "") -> str:  # noqa: PLR0911
     """MAIL-01 / MAIL-02 from the question box: say how the request was understood and, only with the owner's tick, search Gmail by those rules."""
     heading = "<h2>Your mail request</h2>"
     if request.problem:
@@ -282,7 +314,8 @@ def request_block(connect: object, request: ms.MailRequest, ticked: bool) -> str
         return heading + _alert(_notice_for(error))
     by_id = {message["id"]: message for message in messages}
     patterns = ms.Query((), ()).patterns(request.words)
-    rows = "".join(_cited(by_id[hit["id"]], patterns, ticket) for hit in result["hits"])
+    _keep(picks, ticket, [by_id[hit["id"]] for hit in result["hits"]], phrase, question)
+    rows = "".join(_cited(by_id[hit["id"]], patterns, ticket, picks is not None) for hit in result["hits"])
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
     if not current():  # the connection was withdrawn while the messages were read: show nothing of them
         return heading + _alert(FAILED["mail_connection_unavailable"])
@@ -376,3 +409,126 @@ def tool_lookup(connect: object, request: ToolRequest, link: object, question: s
         f" {label}: {_e(value)}." for label, value in (("Sender contains", request.sender), ("From", request.since), ("Up to", request.until)) if value
     )
     return f"{heading}<p>Sent to Gmail: {_e(sent)}{'.' if narrowed else ''}{narrowed}</p>{answer}{listing}{_coverage(len(messages), partial, unread)}"
+
+
+# ---- one picked message, answered by the Core's local model ---------------------------------------------------------------------------------
+NO_CORE = "The Core is not running, so no answer can be written. Start Atlas with its launcher."
+NO_CLIENT = (
+    "No answer can be written yet: the Core has no registered Google desktop client ID. "
+    "Set ATLAS_GMAIL_DESKTOP_CLIENT to that public ID before starting Atlas with its launcher."
+)
+NOT_PICKED = "That message is no longer selected. Ask for your mail again on Home."
+
+
+def core_state(link: Any) -> str:
+    """The Core's own Gmail sign-in: not_configured, not_connected, waiting or connected; empty when the Core did not say."""
+    reply = None if link is None else link.mail("status", {})
+    return str(reply.get("status", "")) if reply else ""
+
+
+def core_sign_in(link: Any) -> str:
+    """Start the Core's Gmail sign-in (read-only scope). Returns Google's sign-in address, or empty when it did not start."""
+    reply = None if link is None else link.mail("begin", {})
+    url = str(reply.get("authorization_url", "")) if reply else ""
+    return url if url.startswith(SIGN_IN) else ""
+
+
+def core_sign_out(link: Any) -> bool:
+    """Drop the Core's Gmail sign-in too. False when the Core still says it is signed in."""
+    if link is None:
+        return True
+    link.mail("disconnect", {})
+    return core_state(link) not in ("connected", "waiting")
+
+
+def _ask_page(body: str) -> bytes:
+    return _page("Ask about one message", body + "<p><a href='/home'>Back to Home</a></p>")
+
+
+def _question_form(ticket: str, position: int, question: str) -> str:
+    return (
+        "<form method='post' action='/mail/gmail/ask'>"
+        f"<input type='hidden' name='ticket' value='{_e(ticket)}'><input type='hidden' name='n' value='{position}'>"
+        f"<label>Your question <input type='text' name='question' value='{_e(question)}' required maxlength='{MAX_QUESTION}' size='60'></label> "
+        "<button type='submit'>Answer from this message</button></form>"
+        "<p><small>Atlas sends the same search words to Gmail again to fetch this message for the local model. Your question is not sent to Gmail. "
+        "Only exact quotes from the message are shown; no other message, file or source is used.</small></p>"
+    )
+
+
+def _picked(connect: object, picks: Picks, values: dict[str, str]) -> tuple[str, int, Pick] | None:
+    ticket, number = values.get("ticket", "")[:200], values.get("n", "")
+    position = int(number) if number.isdecimal() and len(number) <= 3 else 0  # noqa: PLR2004
+    pick = picks.get((ticket, position))
+    return None if pick is None or not connected(connect) else (ticket, position, pick)
+
+
+def ask_page(connect: object, link: Any, picks: Picks, values: dict[str, str]) -> bytes:
+    """The question box for one picked message, or what is missing before the Core can answer. Nothing is sent to Gmail."""
+    found = _picked(connect, picks, values)
+    if found is None:
+        return _ask_page(_alert(NOT_PICKED))
+    ticket, position, pick = found
+    head = f"<p><strong>{_e(pick.subject)}</strong></p>"
+    state = core_state(link)
+    here = f"/mail/gmail/ask?ticket={quote(ticket)}&amp;n={position}"
+    if state == "connected":
+        return _ask_page(head + _question_form(ticket, position, pick.question))
+    if state == "not_configured":
+        return _ask_page(head + _alert(NO_CLIENT))
+    if state == "waiting":
+        return _ask_page(head + f"<p>Waiting for Google. Finish the sign-in, then <a href='{here}'>check again</a>.</p>")
+    if state == "not_connected":
+        return _ask_page(
+            head + "<p>The local model reads mail only through Atlas's Core, which has its own Gmail sign-in (read only; it cannot send, change or delete). "
+            f"Sign in once, then <a href='{here}'>come back to this message</a>.</p>"
+            "<form method='post' action='/mail/gmail/answers'><button type='submit'>Sign in to Gmail for answers</button></form>"
+        )
+    return _ask_page(head + _alert(NO_CORE))
+
+
+def _core_answer(link: Any, pick: Pick, question: str) -> dict[str, Any] | str:
+    """The Core's verified quotes for the picked message, or the sentence saying why there are none."""
+    matches = link.mail("search", {"query": pick.phrase})
+    if not matches:
+        return "The Core could not search Gmail. Try again."
+    for position in range(1, int(matches.get("count", 0)) + 1):
+        preview = link.mail("preview", {"ticket": matches["ticket"], "position": position})
+        if preview and preview.get("original_sha256") == pick.sha256:
+            body = {"ticket": matches["ticket"], "position": position, "original_sha256": pick.sha256, "question": question}
+            return link.mail("ask", body) or "The Core did not answer. The local model may be unavailable, or the message or sign-in changed. Try again."
+    return "The Core did not find this exact message in the Gmail account it is signed in to. Nothing was given to the model."
+
+
+def _answer_block(reply: dict[str, Any] | str) -> str:
+    """The Core's verified exact quotes, or why none are shown."""
+    if isinstance(reply, str):
+        return _alert(reply)
+    quotes = reply.get("quotes") if reply.get("status") == "verified_quotes" else None
+    if not quotes:
+        return "<p role='status'>The local model's answer could not be verified against this message, so nothing is shown.</p>"
+    shown = "".join(f"<blockquote class='quote' style='white-space: pre-wrap'>{_e(value)}</blockquote>" for value in quotes)
+    return (
+        "<h2>Answer: exact quotes from this message</h2>"
+        + shown
+        + "<p><small>Chosen by the local model and checked to be exact text of this one message. The words are the sender's, not checked facts. "
+        "Attachments and other messages were not read.</small></p>"
+    )
+
+
+def ask_post(connect: object, link: Any, picks: Picks, form: dict[str, str]) -> bytes:
+    """Answer the owner's question about the picked message through the Core. Only verified exact quotes are shown."""
+    found = _picked(connect, picks, form)
+    if found is None:
+        return _ask_page(_alert(NOT_PICKED))
+    ticket, position, pick = found
+    question = form.get("question", "").strip()
+    head = f"<p><strong>{_e(pick.subject)}</strong></p>" + _question_form(ticket, position, question[:MAX_QUESTION])
+    if not 1 <= len(question) <= MAX_QUESTION or not question.isprintable():
+        return _ask_page(head + _alert(f"Type a question of at most {MAX_QUESTION} characters on one line."))
+    if core_state(link) != "connected":
+        return ask_page(connect, link, picks, form)
+    reply = _core_answer(link, pick, question)
+    if not connected(connect):  # disconnected while the model was reading: show nothing of the message
+        return _ask_page(_alert(FAILED["mail_connection_unavailable"]))
+    return _ask_page(head + _answer_block(reply))
