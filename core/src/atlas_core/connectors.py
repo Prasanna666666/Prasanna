@@ -222,7 +222,7 @@ class ConnectorHub:
             data = json.loads(stored)
         except ValueError:
             return None
-        if not isinstance(data, dict) or "_revoked" in data:  # a tombstone left by a failed delete (CON-02)
+        if not isinstance(data, dict) or "_revoked" in data or "_account_changed" in data:  # a tombstone left by a failed delete (CON-02), or the UC-043 notice
             return None
         return ({name: str(data.get(name, "")) for name, _ in FIELDS}, str(data.get("_link", "")))
 
@@ -268,7 +268,7 @@ class ConnectorHub:
             "state": state,
             "problem": self._health.get(entry.id)
             if state == "needs_attention"
-            else ("identity_changed" if state == "not_connected" and entry.id in self._account_changed else None),
+            else ("identity_changed" if state == "not_connected" and self._account_changed_notice(entry.id) else None),
             "read_scopes": list(entry.read_scopes),
             "writes": [{"name": w["name"], "title": w["title"], "approval": self._approval(w["effect"])} for w in entry.writes],
             "offline": entry.offline,
@@ -459,7 +459,19 @@ class ConnectorHub:
         self.unlink(connector_id)
         if problem == "identity_changed":
             self._account_changed.add(connector_id)
+            with contextlib.suppress(Exception):  # kept in the store too, so the notice survives a restart until the next link or disconnect
+                self._secrets.set(f"connector-{connector_id}", json.dumps({"_account_changed": uuid.uuid4().hex}))
         return self._describe(entry) | {"state": "not_connected", "problem": problem}
+
+    def _account_changed_notice(self, connector_id: str) -> bool:
+        """UC-043: the owner has not yet linked again after a refused different account (kept in memory and in the store)."""
+        if connector_id in self._account_changed:
+            return True
+        try:
+            data = json.loads(self._secrets.get(f"connector-{connector_id}") or "null")
+        except ValueError:
+            return False
+        return isinstance(data, dict) and "_account_changed" in data
 
     def _entry(self, connector_id: str) -> Entry:
         entry = self._entries.get(connector_id)

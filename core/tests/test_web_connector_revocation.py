@@ -269,3 +269,35 @@ def test_uc027_the_owner_sees_enrolled_devices_and_revokes_one_from_the_page(web
         phone.get("/v1/index/status")
     assert "did not revoke that device" in web.page("/capabilities/revoke-device", {"device": "unknown-device-1"})
     assert "did not revoke that device" in web.page("/capabilities/revoke-device", {"device": "client-mac-0001"})  # the last owner stays
+
+
+def _restart(web):
+    """The Core stops and starts again on the same data folder and secrets; the website is pointed at the new Core."""
+    web.core.close()
+    web.core = web.world.build()
+    web.core.start()
+    web.client = web.world.client()
+    link = atlas_core_link.CoreLink(web.client)
+    web.site.core_link, web.site.core_fetch, web.site.core_post = link, link.fetch, link.post
+
+
+def test_uc032_the_capability_screen_shows_connected_then_changed_then_connected_again_across_a_restart(web):
+    web.connector("home", "connect")
+    shown = web.page("/capabilities")
+    assert "<li>home: <strong>Connected</strong></li>" in shown and "State: <strong>Connected</strong>" in shown
+    assert "The account changed:" not in shown
+    web.home.account_name = "synthetic-account-b"
+    refused = web.connector("home", "connect")
+    assert refused["state"] == "not_connected" and refused["problem"] == "identity_changed"
+    shown = web.page("/capabilities")
+    assert "<li>home: <strong>Not connected</strong></li>" in shown and "The account changed:" in shown
+    assert "State: <strong>Connected</strong>" not in shown and "synthetic-account" not in shown
+    _restart(web)
+    shown = web.page("/capabilities")
+    assert "<li>home: <strong>Not connected</strong></li>" in shown and "The account changed:" in shown  # still said after a restart
+    web.connector("home", "connect")  # the owner's explicit connect to the new account
+    shown = web.page("/capabilities")
+    assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in shown
+    _restart(web)
+    shown = web.page("/capabilities")
+    assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in shown

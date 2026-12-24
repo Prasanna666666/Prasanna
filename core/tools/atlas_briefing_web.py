@@ -690,7 +690,7 @@ def _summary(entries: list[Entry], today: date) -> str:
     return (
         f"<section class='glance' aria-label='At a glance'><div class='tiles3'>{tiles}</div>"
         f"<p class='strip-head'>Next 14 days</p><div class='strip'>{strip}</div>"
-        "<p class='muted hint'>Tap a number or a day to narrow the list.</p></section>"
+        "<p class='muted hint'>Choose a number or a day to narrow the list, with a mouse, touch or the keyboard.</p></section>"
     )
 
 

@@ -49,6 +49,42 @@ def _poll(world, core, kind):
             raise AssertionError("the watcher did not look")
 
 
+def test_a_new_invoice_during_quiet_hours_reaches_today_survives_restart_and_is_not_a_payment(tmp_path):
+    """Core to Today for a new synthetic invoice that arrives at 23:30 (quiet hours 22:00 to 07:00): Today lists it, a restart keeps it once, and no payment is claimed."""
+    finance = InMemoryRecords("finance", FINANCE)
+    world = OpsWorld(tmp_path, records={"finance": (finance, KEY + "fin")})
+    world.clock.now = datetime(2029, 12, 20, 23, 30, tzinfo=UTC)
+    kind = load_rules().document_index_source
+    core = world.build()
+    core.start()
+    try:
+        world.enable(core, kind)
+        world.enable(core, "finance")
+        core.source_watch.configure({"watcher_id": kind, "prepare_review": True})
+        _poll(world, core, kind)
+        _poll(world, core, kind)
+
+        def page() -> str:
+            return atlas_briefing_web.today_page(atlas_core_link.CoreLink(world.client()), world.clock().date()).decode()
+
+        (world.docs / "night.txt").write_text(INVOICE.replace("Energy", "Night Power"))
+        _poll(world, core, kind)
+        assert page().count("Synthetic Night Power: EUR 412.30 due 2030-01-05") == 1
+        assert "Source: night.txt" in page()
+        before = dict(finance.records)
+        core.close()
+        core = world.build()
+        core.start()
+        _poll(world, core, kind)
+        assert page().count("Synthetic Night Power: EUR 412.30") == 1  # still there after a restart, once
+        world.clock.now = datetime(2029, 12, 21, 8, 0, tzinfo=UTC)  # quiet hours over
+        assert page().count("Synthetic Night Power: EUR 412.30") == 1
+        assert dict(finance.records) == before and world.sent == []  # nothing paid, sent or written to the owner's records
+    finally:
+        core.close()
+        world.close()
+
+
 def test_a_new_invoice_reaches_today_once_survives_restart_and_leaves_when_paused_or_paid(tmp_path):
     finance = InMemoryRecords("finance", FINANCE)
     world = OpsWorld(tmp_path, records={"finance": (finance, KEY + "fin")})
