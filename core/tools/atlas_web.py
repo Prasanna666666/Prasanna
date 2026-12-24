@@ -469,6 +469,12 @@ class Handler(BaseHTTPRequestHandler):
         follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
         self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters, follow, temporary))
 
+    def _today_document(self, name: str) -> tuple[str, str]:
+        """A document named by a Today line: its text, read only while documents are allowed and the chosen folder is unchanged."""
+        if not chat_web._documents_allowed(self.site.core_link) or not self.site.folder_unchanged():
+            raise ValueError("Documents are not allowed now, so no file was read.")
+        return chat_web.document_text(self.site.docs, name)
+
     def _today(self) -> None:
         """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
         link = self.site.core_link
@@ -936,7 +942,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == atlas_briefing_web.TODAY_PATH:
             return self._today()
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
-            return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query))
+            return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document))
         if parts.path == "/mail":
             gmail = mail_gmail_web.connected(self.site.mail_connect)
             return self._send(200, mail_web.search_page(self.site.mail, query, gmail=gmail))  # MAIL-01: the search page with its operators

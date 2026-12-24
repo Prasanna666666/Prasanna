@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import sys
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, timedelta
 from html import escape
 from pathlib import Path
@@ -496,6 +497,8 @@ SOON_DAYS = 14
 UPCOMING_SHOWN = 4
 WEEK_DAYS, STRIP_DAYS = 7, 14
 _RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+CURRENCY_AND_AMOUNT = 2  # an invoice line's figure is its currency code and its amount
+CONFLICT_KEY = re.compile(r"conflict:([A-Za-z0-9._-]{1,128}):([A-Za-z0-9._-]{1,128})")  # the Core's key for an overlap: the first and second event
 _FLAGS = {
     "calendar_conflict": "Two events overlap",
     "possible_duplicate": "Possibly recorded twice",
@@ -519,8 +522,10 @@ def _fields(row: dict[str, Any]) -> dict[str, Any]:
     return fields if isinstance(fields, dict) else {}
 
 
-def _source_link(kind: str, ident: str) -> str:
-    return TODAY_SOURCE + "?" + urlencode({"kind": kind, "id": ident})
+def _source_link(kind: str, ident: str, other: str | None = None) -> str:
+    """The local page behind a Today line. `other` names the second event of a calendar conflict (the first of the pair)."""
+    fields = {"kind": kind, "id": ident} | ({"with": other} if other else {})
+    return TODAY_SOURCE + "?" + urlencode(fields)
 
 
 def _records(link: Any, kind: str, notes: list[str]) -> list[dict[str, Any]]:
@@ -610,6 +615,9 @@ def _from_core_notices(link: Any, today: date, notes: list[str]) -> list[Entry]:
     for row in _rows((attention or {}).get("items")):
         kind, ident = str(row.get("kind")), str(row.get("record_id"))
         href = "/settings" if kind == "storage_pressure" else _source_link(str(row.get("area") or "calendar"), ident)
+        pair = CONFLICT_KEY.fullmatch(str(row.get("key") or ""))
+        if kind == "calendar_conflict" and pair is not None and pair.group(2) == ident:  # the key names both events; the source page shows both
+            href = _source_link("calendar", ident, pair.group(1))
         if kind == "unpaid_invoice":  # the Core's line is the evidence: payee, amount, due date and source file; the day is the invoice's own due date
             why = str(row.get("title"))
             due = _day(row.get("due_on")) or date.min
@@ -771,29 +779,108 @@ def today_page(link: Any, today: date, extra: str = "") -> bytes:
     ).encode()
 
 
-def today_source(link: Any, query: dict[str, list[str]]) -> bytes:
-    """One record behind a Today line, read again now."""
+def _back() -> str:
+    return f"<p><a href='{TODAY_PATH}'>Back to Today</a></p>"
+
+
+def _not_there() -> bytes:
+    return _page("Source", "", f"<p role='status'>That record is not there, or is not allowed now.</p>{_back()}")
+
+
+def _unanswered() -> bytes:
+    return _page("Source", "", f"<p role='status'>The Core did not answer, so nothing was read for this line.</p>{_back()}")
+
+
+def _record_rows(link: Any, kind: str) -> list[dict[str, Any]]:
+    """The records of one kind, read again now: the newest pages only, as Today reads them."""
+    rows: list[dict[str, Any]] = []
+    path = f"{RECORDS}{kind}"
+    for _ in range(RECORD_PAGES):
+        reply = link.fetch(path)
+        if reply is None:
+            break
+        rows += _rows(reply.get("records"))
+        if not reply.get("next_cursor"):
+            break
+        path = f"{RECORDS}{kind}?cursor={reply['next_cursor']}"
+    return rows
+
+
+def _record_table(row: dict[str, Any]) -> str:
+    shown = [("Title", row.get("title")), ("Record date", row.get("date")), ("Version", row.get("version")), *_fields(row).items()]
+    return "<table><tbody>" + "".join(f"<tr><th scope='row'>{_e(name)}</th><td>{_e(value)}</td></tr>" for name, value in shown) + "</tbody></table>"
+
+
+def _invoice_figure(line: str) -> str:
+    """The amount the Core's line states (its last figure before the due date), or '' when the line has no such shape."""
+    head = line.split("; no recorded payment", 1)[0]
+    amount = head.rsplit(": ", 1)[-1].split(" due ")[0].split()
+    return amount[-1] if len(amount) == CURRENCY_AND_AMOUNT else ""
+
+
+def _invoice_source(link: Any, ident: str, document: Callable[[str], tuple[str, str]] | None) -> bytes:
+    """An unpaid invoice's line, with the document's own text when that document still states the same amount."""
+    reply = link.fetch(ATTENTION)
+    if reply is None:
+        return _unanswered()
+    row = next((r for r in _rows(reply.get("items")) if r.get("kind") == "unpaid_invoice" and str(r.get("record_id")) == ident), None)
+    if row is None:
+        return _page(
+            "Source", "", f"<p role='status'>This invoice is not on Today now: its document was removed, or it no longer shows as unpaid.</p>{_back()}"
+        )
+    line = str(row.get("title") or "")
+    name = line.rsplit("Source: ", 1)[-1] if "Source: " in line else ""
+    if document is None:
+        note, text = "Its document is not opened from here.", ""
+    elif not name:
+        note, text = "The document's name is not on this line, so its text is not shown.", ""
+    else:
+        try:
+            text = document(name)[0]
+        except (ValueError, OSError):
+            note, text = "The document is no longer in your documents folder, or cannot be read now, so its text is not shown.", ""
+        else:
+            figure = _invoice_figure(line)
+            if not figure or figure not in text:
+                note, text = "The document has changed since this line was made, so its text is not shown.", ""
+            else:
+                note = "Read just now from your document."
+    body = f"<p>Built from this line: {_e(line)}</p>" + (f"<pre style='white-space:pre-wrap'>{_e(text)}</pre>" if text else "")
+    return _page("Source", "", f"{body}<p role='status'>{_e(note)} Nothing was paid or sent.</p>{_back()}")
+
+
+def _conflict_source(link: Any, first: str, second: str) -> bytes:
+    """Two calendar events that overlap, each read again now, with the Core's line for the overlap. Nothing is shown when no overlap is reported now."""
+    reply = link.fetch(ATTENTION)
+    if reply is None:
+        return _unanswered()
+    key = f"conflict:{first}:{second}"
+    row = next((r for r in _rows(reply.get("items")) if r.get("kind") == "calendar_conflict" and r.get("key") == key), None)
+    if row is None:
+        return _page("Source", "", f"<p role='status'>No overlap between these two events is reported now, so nothing is shown from them.</p>{_back()}")
+    events = _record_rows(link, "calendar")
+    parts = [f"<p>Built from this line: {_e(row.get('title'))}</p>"]
+    for ident in (first, second):
+        record = next((r for r in events if str(r.get("id")) == ident), None)
+        parts.append(f"<h2>Event</h2>{_record_table(record)}" if record else "<p role='status'>This event is not in your calendar records now.</p>")
+    return _page("Source", "", "".join(parts) + _back())
+
+
+def today_source(link: Any, query: dict[str, list[str]], document: Callable[[str], tuple[str, str]] | None = None) -> bytes:
+    """One source behind a Today line, read again now: an unpaid invoice with its document's text, a calendar overlap with both events, or one record.
+
+    `document` reads a named file from the owner's documents folder (text and digest); a read that fails says so on the page."""
     kind, ident = (query.get("kind") or [""])[0], (query.get("id") or [""])[0]
-    if link is not None and kind == "documents" and _RECORD_ID.fullmatch(ident):
-        for row in _rows((link.fetch(ATTENTION) or {}).get("items")):
-            if row.get("kind") == "unpaid_invoice" and row.get("record_id") == ident:
-                back = f"<p><a href='{TODAY_PATH}'>Back to Today</a></p>"
-                return _page("Source", "", f"<p>Read just now from your document. Nothing was paid or sent.</p><p>{_e(row.get('title'))}</p>{back}")
-    if link is not None and (kind in COMMITMENTS or kind == "contacts") and _RECORD_ID.fullmatch(ident):
-        path = f"{RECORDS}{kind}"
-        for _ in range(RECORD_PAGES):
-            reply = link.fetch(path)
-            if reply is None:
-                break
-            for row in _rows(reply.get("records")):
-                if str(row.get("id")) != ident:
-                    continue
-                fields = _fields(row)
-                shown = [("Title", row.get("title")), ("Record date", row.get("date")), ("Version", row.get("version")), *fields.items()]
-                rows = "".join(f"<tr><th scope='row'>{_e(name)}</th><td>{_e(value)}</td></tr>" for name, value in shown)
-                back = f"<p><a href='{TODAY_PATH}'>Back to Today</a></p>"
-                return _page("Source", "", f"<p>Read just now from your records.</p><table><tbody>{rows}</tbody></table>{back}")
-            if not reply.get("next_cursor"):
-                break
-            path = f"{RECORDS}{kind}?cursor={reply['next_cursor']}"
-    return _page("Source", "", f"<p role='status'>That record is not there, or is not allowed now.</p><p><a href='{TODAY_PATH}'>Back to Today</a></p>")
+    other = (query.get("with") or [""])[0]
+    if link is None or not _RECORD_ID.fullmatch(ident):
+        return _not_there()
+    if kind == "documents":
+        return _invoice_source(link, ident, document)
+    if kind == "calendar" and _RECORD_ID.fullmatch(other):
+        return _conflict_source(link, other, ident)
+    if kind in COMMITMENTS or kind == "contacts":
+        row = next((r for r in _record_rows(link, kind) if str(r.get("id")) == ident), None)
+        if row is None:
+            return _not_there()
+        return _page("Source", "", f"<p>Read just now from your records.</p>{_record_table(row)}{_back()}")
+    return _not_there()

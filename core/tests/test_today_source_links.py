@@ -1,0 +1,169 @@
+"""Today lines open to their sources: an unpaid invoice (its document's text) and a calendar overlap (both events). Through the real Handler on a real socket over a real Core. Synthetic data only."""
+
+from __future__ import annotations
+
+import html
+import re
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_briefing_web
+import atlas_core_link
+from conftest import KEY
+from test_domains import FINANCE
+from test_invoice_attention_contract import INVOICE, _poll
+from test_operations_api import OpsWorld
+from test_web_compare_and_filters import Website
+
+from atlas_core.records import InMemoryRecords
+from atlas_core.rules import load_rules
+
+
+def _href(page: str, prefix: str) -> str:
+    """The one link on the page whose target starts with `prefix`, decoded from its HTML form."""
+    found = {html.unescape(h) for h in re.findall(r"href='([^']*)'", page) if h.startswith(prefix)}
+    assert len(found) == 1, found
+    return found.pop()
+
+
+@pytest.fixture
+def invoice(tmp_path):
+    finance = InMemoryRecords("finance", FINANCE)
+    world = OpsWorld(tmp_path, records={"finance": (finance, KEY + "fin")})
+    world.clock.now = datetime(2029, 12, 20, 11, tzinfo=UTC)
+    kind = load_rules().document_index_source
+    core = world.build()
+    core.start()
+    try:
+        world.enable(core, kind)
+        world.enable(core, "finance")
+        core.source_watch.configure({"watcher_id": kind, "prepare_review": True})
+        _poll(world, core, kind)
+        _poll(world, core, kind)  # the baseline: a file that arrives after it is the new invoice
+        (world.docs / "bill.txt").write_text(INVOICE)
+        _poll(world, core, kind)
+        yield world, core, kind
+    finally:
+        core.close()
+        world.close()
+
+
+def test_an_unpaid_invoice_on_today_opens_to_its_document_and_says_when_the_document_has_changed_or_gone(invoice):
+    world, core, kind = invoice
+    web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+    try:
+        page = web.call("GET", "/today")
+        assert "Synthetic Energy: EUR 412.30 due 2030-01-05" in page
+        href = _href(page, "/today/source?kind=documents")
+        source = web.call("GET", href)
+        assert "Built from this line: Synthetic Energy: EUR 412.30 due 2030-01-05" in source  # the evidence line the item was built from
+        assert "Amount due: EUR 412.30" in source and "Due date: 2030-01-05" in source  # the document's own text
+        assert "Read just now from your document." in source and "Nothing was paid or sent." in source
+
+        # The Core lists an invoice only for the document version it read, so an edited document leaves Today on the next read.
+        (world.docs / "bill.txt").write_text(INVOICE.replace("412.30", "999.99"), encoding="utf-8")
+        changed = web.call("GET", href)
+        assert "This invoice is not on Today now" in changed
+        assert "999.99" not in changed and "Amount due" not in changed  # no stale or different text is shown
+
+        (world.docs / "bill.txt").unlink()
+        _poll(world, core, kind)
+        assert "Synthetic Energy" not in web.call("GET", "/today")
+        gone = web.call("GET", href)
+        assert "This invoice is not on Today now" in gone
+        assert "Synthetic Energy" not in gone and "412.30" not in gone and "Amount due" not in gone
+    finally:
+        web.close()
+
+
+def test_an_invoice_line_whose_document_no_longer_states_its_amount_says_so_and_shows_no_text():
+    """Defence in depth: if the Core's line and the document's text ever disagree, the page says the document changed and shows no text."""
+    line = "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: bill.txt"
+    listing = {
+        "items": [
+            {
+                "kind": "unpaid_invoice",
+                "record_id": "doc-1",
+                "title": line,
+                "priority": "normal",
+                "key": "invoice:doc-1:x",
+                "due_on": "2030-01-05",
+                "area": "documents",
+            }
+        ]
+    }
+
+    class Core:
+        def fetch(self, path):
+            return listing if path == "/v1/attention" else None
+
+    shown = []
+
+    def document(name):
+        shown.append(name)
+        return (INVOICE.replace("412.30", "999.99"), "digest")
+
+    page = atlas_briefing_web.today_source(Core(), {"kind": ["documents"], "id": ["doc-1"]}, document).decode()
+    assert shown == ["bill.txt"]
+    assert "The document has changed since this line was made" in page and "Built from this line" in page
+    assert "999.99" not in page and "Amount due" not in page and "<pre" not in page
+    assert "Nothing was paid or sent." in page
+
+    def gone(name):
+        raise ValueError("That document is not in your documents folder.")
+
+    page = atlas_briefing_web.today_source(Core(), {"kind": ["documents"], "id": ["doc-1"]}, gone).decode()
+    assert "no longer in your documents folder" in page and "<pre" not in page
+
+
+@pytest.fixture
+def calendar(tmp_path):
+    world = OpsWorld(tmp_path, timezone=UTC)
+    world.clock.now = datetime(2026, 12, 14, 11, tzinfo=UTC)
+    core = world.build()
+    core.start()
+    try:
+        for record_id, title, start, end in (("ev-a", "Synthetic standup", "10:00", "11:00"), ("ev-b", "Synthetic dentist", "10:30", "11:30")):
+            reply = world.client().act(
+                "calendar.create",
+                {
+                    "id": record_id,
+                    "date": "2026-12-01",
+                    "title": title,
+                    "fields": {"starts": f"2026-12-15T{start}:00+00:00", "ends": f"2026-12-15T{end}:00+00:00"},
+                },
+            )
+            assert reply["status"] == "done", reply
+        yield world
+    finally:
+        core.close()
+        world.close()
+
+
+def test_a_calendar_overlap_on_today_opens_to_both_events_and_says_when_one_is_gone(calendar):
+    world = calendar
+    web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+    try:
+        page = web.call("GET", "/today")
+        line = "“Synthetic standup” overlaps “Synthetic dentist”"
+        assert line in page and "Two events overlap" in page
+        href = _href(page, "/today/source?kind=calendar")
+        assert "with=ev-a" in href and "id=ev-b" in href  # the key names both events of the pair
+        source = web.call("GET", href)
+        assert f"Built from this line: {line}" in source
+        assert "2026-12-15T10:00:00+00:00" in source and "2026-12-15T10:30:00+00:00" in source  # both events, as their records are now
+        assert source.count("<th scope='row'>Record date</th>") == 2
+
+        reply = world.client().act("calendar.archive", {"id": "ev-b", "expected_version": 1})
+        assert reply["status"] == "done", reply
+        assert "Synthetic dentist" not in web.call("GET", "/today")
+        gone = web.call("GET", href)
+        assert "No overlap between these two events is reported now" in gone
+        assert "Synthetic standup" not in gone and "Synthetic dentist" not in gone and "Built from this line" not in gone
+    finally:
+        web.close()
