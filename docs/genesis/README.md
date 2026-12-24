@@ -1,18 +1,18 @@
 # Project Genesis — Atlas canonical documentation
 
-> **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only).
+> **Status (24 Dec 2026, owner direction):** the [current acceptance register](CLOSURE_REGISTER.md) is the sole live count. The requirements are defined in [REQUIREMENTS.md](../REQUIREMENTS.md); native Mac/iPhone/iPad clients and the always-on private Mac Core are in scope. Historical handovers and review notes are not current status.
 
 **Purpose:** One authoritative product, UX, architecture and delivery specification for Atlas.  
-**Last reconciled:** 2026-11-25  
+**Last reconciled:** 2026-12-24
 **Working branch:** `genesis-stage2-foundation` · **Shared PR:** #8 (open, draft, unmerged)
 
 ## Product definition
 
 Atlas is one local-first personal AI operating system: a personal smart intranet and intelligent chief of staff. It unifies chat, voice, a calm contextual dashboard, connected knowledge, memory, domain capabilities, integrations, automation, notifications and action history. It is not a suite of mini-apps.
 
-The everyday UI must be neat, approachable and uncluttered. Persistent primary navigation is **Home, Ask Atlas, Explore and Library**. Specialist capabilities (for example Investments, Home energy, Sports/Stats, Travel, Fitness, News and Projects) open contextually and must not each become permanent navigation sections. Settings is a restrained utility.
+The everyday UI must be neat, approachable and uncluttered. Home is a full chat workspace, Today is a separate proactive dashboard, and useful visual domain workspaces are reached through My Life. Settings is a restrained utility. See the [purpose-led page contract](PURPOSE_LED_UI_AUDIT.md).
 
-The Mac app was dropped on 20 Dec 2026; the product is served by the local website (127.0.0.1). Secure iOS access is a later platform goal. Android is out of scope. Personal-data processing and inference remain local and owner-controlled. Public Internet research is a distinct, governed egress path; it does not authorise cloud inference or silent fallback.
+Native macOS/iOS/iPadOS applications and private enrolled-device access are in scope; the localhost website is an alternate/development surface. Android is out of scope. Personal-data processing and inference remain local and owner-controlled. Public Internet research is a distinct, governed egress path; it does not authorise cloud inference or silent fallback.
 
 ## Canonical authorities
 
@@ -29,7 +29,7 @@ The Mac app was dropped on 20 Dec 2026; the product is served by the local websi
 | Local intelligence, model routing and performance | [Intelligence and performance](INTELLIGENCE_AND_PERFORMANCE.md) | No cloud inference; benchmark claims require evidence |
 | Public Internet, network and egress controls | [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md) | Public research is not cloud inference |
 | Collaboration, change control and acceptance | [Delivery protocol](DELIVERY_PROTOCOL.md) | Sole process authority |
-| Current restart point and verified status | [Handover](HANDOVER.md) | Operational summary only |
+| Current independent acceptance and pending counts | [Closure register](CLOSURE_REGISTER.md) | Sole live approval status; no copied counts |
 | Branch/commit provenance | [Branch-history reconciliation](BRANCH_HISTORY_RECONCILIATION.md) | Historical inventory; not a substitute for current-head verification |
 
 ## Read order

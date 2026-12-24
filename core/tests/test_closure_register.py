@@ -47,14 +47,14 @@ def _signoff(tmp_path, root, doc):
 def test_no_signoff_means_not_accepted(tmp_path):
     doc = _repo(tmp_path)
     text = cr.build({}, tmp_path, doc)
-    assert "not accepted" in text and "Accepted: 0. Stale sign-offs: 0." in text
+    assert "not accepted" in text and "0 of 1 accepted; 1 pending." in text
 
 
 def test_an_accepted_row_survives_regeneration_and_check(tmp_path):
     doc = _repo(tmp_path)
     signoffs = _signoff(tmp_path, tmp_path, doc)
     text = cr.build(signoffs, tmp_path, doc)
-    assert "accepted by Synthetic Reviewer on 2026-12-22" in text and "Accepted: 1." in text
+    assert "accepted by Synthetic Reviewer on 2026-12-22" in text and "1 of 1 accepted; 0 pending." in text
     assert cr.build(signoffs, tmp_path, doc) == text  # regeneration is stable and does not erase the sign-off
 
 
@@ -63,7 +63,7 @@ def test_a_changed_cited_file_makes_the_signoff_stale_not_accepted(tmp_path):
     signoffs = _signoff(tmp_path, tmp_path, doc)
     (tmp_path / "core" / "src" / "atlas_core" / "x.py").write_text("X = 2\n", encoding="utf-8")
     text = cr.build(signoffs, tmp_path, doc)
-    assert "STALE" in text and "accepted by" not in text and "Accepted: 0. Stale sign-offs: 1." in text
+    assert "STALE" in text and "accepted by" not in text and "0 of 1 accepted; 1 pending." in text
 
 
 def test_a_changed_requirement_row_makes_the_signoff_stale(tmp_path):
@@ -133,7 +133,7 @@ def test_an_incomplete_signoff_is_invalid_and_not_counted(tmp_path, change, reas
     signoffs = _signoff(tmp_path, tmp_path, doc)
     signoffs["SYN-01"].update(change)
     text = cr.build(signoffs, tmp_path, doc)
-    assert f"INVALID sign-off ({reason})" in text and "accepted by" not in text and "Accepted: 0." in text
+    assert f"INVALID sign-off ({reason})" in text and "accepted by" not in text and "0 of 1 accepted; 1 pending." in text
 
 
 def test_a_blocked_row_cannot_be_accepted(tmp_path):
@@ -141,7 +141,7 @@ def test_a_blocked_row_cannot_be_accepted(tmp_path):
     signoffs = _signoff(tmp_path, tmp_path, doc)
     doc.write_text(doc.read_text(encoding="utf-8").replace("| Built |", "| Blocked |"), encoding="utf-8")
     text = cr.build(signoffs, tmp_path, doc)
-    assert "INVALID sign-off (row is not Built with evidence)" in text and "Accepted: 0." in text
+    assert "INVALID sign-off (row is not Built with evidence)" in text and "0 of 1 accepted; 1 pending." in text
 
 
 def test_a_pr_comment_link_is_an_accepted_receipt(tmp_path):
@@ -178,3 +178,15 @@ def test_a_relatively_imported_module_is_in_the_dependency_set(tmp_path):
     (package / "helper.py").write_text("H = 1\n", encoding="utf-8")
     (package / "x.py").write_text("from .helper import H\n", encoding="utf-8")
     assert "core/src/atlas_core/helper.py" in cr.dependencies("core/src/atlas_core/x.py", tmp_path)
+
+
+def test_live_view_excludes_retired_rows_and_counts_only_active_feature_scenarios(tmp_path):
+    doc = _repo(tmp_path)
+    doc.write_text(doc.read_text().replace("SYN-01", "UC-001") + "| UC-002 | Test | Retired. | Test | Dropped |  | Superseded. |\n")
+    scenarios = tmp_path / "docs/genesis/USE_CASE_REGISTER.md"
+    scenarios.parent.mkdir(parents=True)
+    scenarios.write_text("| UC-001 | Active | Example |\n| UC-002 | Retired | Example |\n")
+    text = cr.build({}, tmp_path, doc)
+    assert "**Requirements:** 0 of 1 accepted; 1 pending." in text
+    assert "**Features:** 0 of 1 accepted within their recorded scope; 1 pending." in text
+    assert "| UC-002 |" not in text

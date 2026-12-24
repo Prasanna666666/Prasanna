@@ -46,13 +46,8 @@
 - Tests/CI use synthetic data only; no real personal data in artifacts. Hosted macOS CI is not owner-Mac verification.
 - The current app is not owner-tryable. Owner visual/accessibility walkthrough, real TCC, real Apple Mail, signing/notarisation, self-contained installation, target-model performance and restore drill remain open.
 
-## Review gates as recorded on 2026-11-25 (historical; not refreshed)
-The figures below are the 25 November record. Current counts must come from the live PR and the status file, not from this list.
-- PR #8: 285 changed paths; 127 review threads, 120 resolved and 7 unresolved.
-- Three sandbox least-privilege threads remain open/release-blocking.
-- Four source/test findings have patches and regression coverage but await CI: exact decimal precision, API 1.1 open-object-map boundary, reversible connector prior-state/undo, and complete Keychain test inventory.
-- Additional open findings include ATLAS-CORE-092, ATLAS-CORE-083/084, ATLAS-SEC-016, ATLAS-ACT-019, ATLAS-CONN-025, egress residuals, app cancellation/undo integration, accessibility audit validation and mobile/relay security.
-- Exact-head CI run 45577911258 was queued for source/doc snapshot 35d41c800046ca3042991134f66bece7611191cc; refresh the live PR head and workflow state before resuming. No pass is claimed while queued.
+## Single shared review status
+The independent reviewer owns and regenerates `docs/genesis/CLOSURE_REGISTER.md`, the single live requirement and feature acceptance count. Claude reports that count from the exact current PR head only; do not copy old totals or present Built status as approval. Durable historical review evidence remains in Git history, not in competing active registers. Developer and reviewer coordinate exact-head batches; when the reviewer publishes documentation, pause concurrent documentation edits and resume source work from the resulting head.
 
 ## Standing working rules (owner, 19 Dec 2026)
 - **No waiting, no idle time.** Do not stop to wait for hosted builds or CI. Keep doing work that does not need the result: the next fix, the docs, the tests that can run locally. Check CI on a fixed schedule and act on what it reports.

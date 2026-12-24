@@ -1,6 +1,6 @@
 # Handover to GPT: audit completion (21 Dec 2026)
 
-Status: dated snapshot (21 Dec 2026). Its counts are superseded: the current counts are the Counts block in `docs/REQUIREMENTS.md` (22 Dec 2026: 225 rows; 177 Built; 0 Partly built; 0 Not built; 32 Blocked; 16 Dropped; 209 in scope). This file supersedes the audit-status statements in `docs/genesis/HANDOVER.md` for the audit, and it is the entry point for review.
+**Historical record (21 Dec 2026):** this dated handover is not the active review entry point. All current requirement and feature acceptance counts come exclusively from [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md). The previous aggregate snapshots remain recoverable in Git history.
 
 ## State
 - Branch `genesis-stage2-foundation`, PR #8 (draft, unmerged). Last source-affecting commit: `7ae1c410` (test-only nit fixes and redundant-import removals after it are test-only). Commits after this section was written are docs or test-only; check `git log` for the live head.
@@ -11,7 +11,7 @@ Status: dated snapshot (21 Dec 2026). Its counts are superseded: the current cou
 | Gate | Result |
 |---|---|
 | `python3 scripts/code_map.py --check` | exit 0 |
-| `python3 scripts/requirements_status.py --check` | exit 0; 219 rows: Built 176, Partly built 0, Not built 0, Blocked 37, Dropped 6; in scope 213, Built 176 |
+| `python3 scripts/requirements_status.py --check` | exit 0 at the historical checkpoint; current count is generated in the closure register. |
 | `core/tests/test_requirements.py` | 1 passed |
 | `python3 scripts/requirements_status.py --verify` (every Built row's evidence) | exit 0; no failed rows in the run output; in scope 214, Built 177 (the run started before `ef278f4`; no code changed after it) |
 | Nine test files read in this pass (`test_speech`, `test_browser_worker_env`, `test_recommendation`, `test_scale_lookups`, `test_start_launcher`, `test_undo_owner_loss`, `test_search_index`, `test_api`, `test_evidence_answer`) | 170 passed, exit 0 |

@@ -14,7 +14,7 @@ The evolved Atlas product and target are specified in [Project Genesis](genesis/
 - [Intelligence and performance](genesis/INTELLIGENCE_AND_PERFORMANCE.md)
 - [Internet and network policy](genesis/INTERNET_AND_NETWORK_POLICY.md)
 - [Delivery protocol](genesis/DELIVERY_PROTOCOL.md)
-- [Current handover](genesis/HANDOVER.md)
+- [Current acceptance register (sole live approval counts)](genesis/CLOSURE_REGISTER.md)
 - [Requirements (single source of truth)](REQUIREMENTS.md)
 - [Branch-history reconciliation](genesis/BRANCH_HISTORY_RECONCILIATION.md)
 
@@ -22,7 +22,7 @@ The evolved Atlas product and target are specified in [Project Genesis](genesis/
 
 Other files in this directory (including legacy requirements/design, review trackers, screenshots, test reports and deployment reviews) are historical evidence from earlier implementation/review phases. They are not competing current product specifications unless a canonical Genesis document explicitly incorporates them.
 
-Do not delete historical evidence merely to simplify navigation. Where a legacy record remains relevant, link it from the appropriate canonical document and state whether it is current, historical or superseded. Code and executable tests establish current implementation behaviour; Genesis documents establish intended product behaviour.
+Historical approval receipts are preserved in Git history, and only current matching receipts remain in the active sign-off file. Where a legacy record remains relevant, link it from the appropriate canonical document and state whether it is current, historical or superseded. Code and executable tests establish current implementation behaviour; Genesis documents establish intended product behaviour.
 
 ## Legacy records
 

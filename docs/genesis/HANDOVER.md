@@ -2,7 +2,7 @@
 
 > **Historical record (21 Dec 2026):** the requirement and defect IDs in this document (MAC-, S3-, STAGE-3, PRD-2-, NEW-, SEC-0nn, DOC-0nn) belong to the acceptance and defect registers that were deleted. They are kept as a record and are not current requirements. Current status: `docs/REQUIREMENTS.md`.
 
-> **Current handover for review: `docs/genesis/GPT_HANDOVER_2026-12-21.md` (21 Dec 2026). The rest of this file is the dated log.**
+> **Current review status: [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md). This handover and the older GPT handover are dated evidence only.**
 
 > **Owner decision (21 Dec 2026):** this is a dated record. Current status is in `docs/REQUIREMENTS.md`; the live PR is #8. Entries below the first section keep their dates and head SHAs as history, not as current state (audit A-28).
 

@@ -335,7 +335,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## SEC-06 status (21 Dec 2026)
 - SEC-06 moves from Built to Blocked. Its code and synthetic-key tests are Built here, but the one missing part, creating the Keychain item `atlas-website-cache` with the real `security` tool on the owner's Mac, needs the Mac. Per the blocker rule it is Blocked with that named input.
-- Counts after this change: 218 rows, 174 Built, 38 Blocked, 6 Dropped.
+- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
 
 ## Website typefaces are vendored, nothing loads from outside (21 Dec 2026)
 - Owner chose option 1 (professional typefaces) and then said "Don't send data". Decision: Inter (variable, latin) and Fraunces (variable, latin) are committed under `core/tools/static/fonts/` with their SIL Open Font License texts (`LICENSE-Inter.txt`, `LICENSE-Fraunces.txt`). The font files were taken from the `@fontsource-variable` npm packages on the build machine, not fetched at runtime.
@@ -618,13 +618,13 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Requirements register brought in line with the drops (22 Dec 2026)
 - Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: SCR-02 (home portal, now chat only), PRD-4-00 (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
-- Counts after this change: 225 total; 181 Built; 0 Partly built; 0 Not built; 32 Blocked; 12 Dropped; 213 in scope.
+- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
 - Not changed yet: rows for macOS-dependent features (APL-01 Reminders/Notes, CAL-01, DSK-02) and other rows the owner has not named. These need the owner's call before status changes.
 
 ## Mac-only rows marked Dropped (22 Dec 2026)
 - Owner direction (20 Dec 2026): the Mac app is dropped. Rows whose only evidence is Mac-only code are now Dropped: APL-01 (Apple Notes and Reminders), DSK-01 and DSK-02 (desktop bridge and control), PRD-4-21 (Mac speech recogniser).
 - Not changed, needing the owner's call because their evidence mixes Mac and non-Mac code: CAL-01 (native calendar block), CON-02 and PRD-4-08 (macos.py in the connector transport), SEC-03 (desktop bridge among other listeners), UC-013 (Mac speech alongside other tests), UC-015 (native calendar block among other tests).
-- Counts after the Mac-only drop (22 Dec 2026, same day): 225 total; 177 Built; 0 Partly built; 0 Not built; 32 Blocked; 16 Dropped; 209 in scope. Source: `python3 scripts/requirements_status.py --check`. The earlier 22 Dec line above (181 Built, 213 in scope) is the snapshot after the five earlier drops, before the four Mac-only rows.
+- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
 
 ## Count-check guard added to the doc gate (22 Dec 2026)
 - Owner: count drift across documents. `scripts/doc_gate.py` section 6 now fails when an undated count in a current document (`Built N`, `Blocked N`, `Dropped N`, `Partly built N`, `Not built N`, `in scope N`, `N rows`, `N requirements`) differs from the generated register counts.
@@ -763,7 +763,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Not built here (remaining UC-024): a durable draft link to the commitment, signed retrieval, edit and delete of drafts, and a structured reschedule or held-record repair.
 
 ## Closure register for the independent review (22 Dec 2026)
-- Added docs/genesis/CLOSURE_REGISTER.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every one of the 225 rows is listed with its register status, evidence, code links and acceptance `not accepted`.
+- Added docs/genesis/CLOSURE_REGISTER.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every requirement row was listed with its register status, evidence, code links and acceptance `not accepted`.
 - Acceptance is not set by any script or by this session. Under CLAUDE.md the owner and the independent reviewer hold the verdicts and sign-off. Accepted count: 0.
 - The reviewer's R5 split (132 gaps, 54 partial, 22 blocked, 0 accepted) is recorded as the reviewer's classification and is not used as a register status.
 
@@ -777,7 +777,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Sign-offs live in `docs/genesis/CLOSURE_SIGNOFFS.json`, keyed by requirement ID, each with reviewer, date and a fingerprint of the row and every file it cites. Regeneration keeps a sign-off only while its fingerprint matches; a changed row or file shows `STALE` and counts as not accepted. Reason: R6 found that regeneration erased sign-offs. Tests: core/tests/test_closure_register.py (10 passed).
 - The gate's item 7 checks that the register is current and that every sign-off names a real row. Notes are no longer truncated at 400 characters (R6 P2 part).
 - R6 P3 (a shorthand citation of the dropped Mac rows, CI kit job) is fixed by replacing the shorthand with the row ID `MAC-DROP-02` in the two notes (commit 25c0021b).
-- Still open (R6 P2): independent per-ID dispositions, exact gaps, fix SHAs, test receipts and reviewer decisions for each of the 208 in-scope rows are not in the repository. The 28 blank notes stay blank until the source notes exist. Not fabricated.
+- Still open (R6 P2): independent per-ID dispositions, exact gaps, fix SHAs, test receipts and reviewer decisions for each then-in-scope row are not in the repository. The 28 blank notes stay blank until the source notes exist. Not fabricated.
 
 ## Review R7 fixes (22 Dec 2026)
 - **Reschedule over a concurrent change (R7 UC-024 item 6):** the owner's reschedule now carries the version it read (`expected_version`). The store checks that version inside the same transaction that replaces the record; a different version is a `conflict` and nothing is replaced. Reason: an owner correction made after the owner read the listing must not be overwritten. Regression: test_occasions_routes.py (conflict test, two corrections to version 3).
@@ -1005,7 +1005,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## UC-024 status to Built (23 Dec 2026)
 - The reviewer's R19 (PR #8 comment 7998534211) ran the ordinary signed-website workflow end to end on a disposable synthetic store and accepted UC-024 against its written criterion. The developer row was still Partly built, which the reviewer flagged. Its two remaining notes are now met: held-record repair is on the page (R17), and the browser run was done by the independent reviewer. Acceptance remains the reviewer's decision, recorded only in their own register.
-- Tests: test_occasions.py, test_occasions_routes.py, test_occasions_web.py, test_batch16_occasions.py, test_r17_occasions_flow.py, test_contracts_v11.py: 301 passed. Built count is now 175 of 208 in scope (requirements_status.py).
+- Tests: test_occasions.py, test_occasions_routes.py, test_occasions_web.py, test_batch16_occasions.py, test_r17_occasions_flow.py, test_contracts_v11.py: 301 passed. The then-current implementation count was regenerated.
 
 ## UC-L05 no-match review link (23 Dec 2026, R22)
 - An Ask with no match shows a link to /attachments/review, with the question's words, because recognised text may not be confirmed yet. Reviewer R22 asked for this. Correction and the scan-status link remain open.
@@ -1277,8 +1277,12 @@ Owner made independent reviewer responsible for requirement definitions, amendme
 
 - Authoritative reviewer-authored wording and acceptance plans: PR #8 comments 8031931944 and 8031995140, baseline `903801b7621c2e87102eb76a2b460dbeefdc3d2c`. New UC-056–064: future decision simulator, life rewind, mental-load autopilot/radar, temporary conversation, local voice conversation, owner-controlled browser and desktop tasks, living dashboard, personal rehearsal. Synthetic examples are acceptance plans only. Existing requirements refined in REQUIREMENTS.md; no automatic signoff on a broadened row.
 - Latest owner requests real native Mac/iPhone/iPad apps, not website wrappers; always-on home Mac mini is the authoritative private Core. Restored DSK-01/02, PRD-4-21, PRD-3-02/04; revised PRD-3-03/05, UC-033, and updated trace for UC-L16/UC-040/PRD-3-06. This specifically supersedes earlier statements rejecting native app restoration. No silent reinstatement of unrelated Apple adapters or sports workspace. No live device access, signing credentials, network provisioning, paid operations or cloud inference authorized. Native target installation, voice, OS permissions, host boot/recovery and remote connectivity require actual qualification. Existing FileVault and owner-login limitations remain; report explicit unavailable until resolved under owner-approved secure architecture.
-- Initial 24 Dec 2026 amendment projected 234 total / 222 in-scope requirements and 94 total / 89 in-scope scenarios; superseded by subsequent unified owner expansion below. Reconcile from actual generated documents. Preserve unchanged historical sign-off records/scopes; do not approve changed requirements or native workflows from older component tests.
+- Initial amendment superseded by the single canonical owner baseline below. Preserve unchanged historical sign-off records/scopes; do not approve changed requirements or native workflows from older component tests.
 
 ## 24 Dec 2026 — Single current owner baseline, purpose-led pages and hybrid isolation
 
 This update is the single normative requirements baseline, prepared from exact c45302f and owner instructions. Previous detached handoffs are integrated; previous decisions superseded where explicitly stated. No new approval, source implementation, release or native qualification is implied. The owner approved full-chat Home, Today including Plans, direct visual domain pages (Photos, Documents, Health, Travel, Finance, Home and Energy), compact Activity and easy Settings, no duplicate Library search. Restore UC-026 as functional photo manager; add UC-065 and UC-066 for genuinely distinct nutrition/fitness and household workspace scope. Previously dropped sports-specific standalone statistics remains dropped; itinerary sports events and evidence-driven opportunities are covered by travel/proactive requirements. Preserve and explicitly reopen prior broadened scopes; historical independent receipts remain immutable. The local shared agent service starts after owner setup/host login, selects meaningful follow-ups and adaptive schedules automatically under owner-approved boundaries. User intervenes for material/consequential changes; no blanket actual external authority. Owner approved hybrid isolation and private-data invariant (PR #8 8037102059, 8037378431). Latest [purpose and domain contract](PURPOSE_LED_UI_AUDIT.md), [UX contract](UX_REVAMP_CONTRACT.md), [acceptance test matrix](ACCEPTANCE_TEST_MATRIX.md) and [hybrid isolation decision](ADR-HYBRID-ISOLATION.md) cross-reference REQUIREMENTS.md and USE_CASE_REGISTER.md. Implementation and actual test receipt remain required.
+
+## 24 Dec 2026 — One live status view
+
+Only [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md) reports live independent requirement and feature acceptance counts. Historical receipts are retained in the previous Git revision and linked from the current receipt file; retired rows and stale receipts do not appear in the live acceptance view. Claude does not maintain a parallel count.

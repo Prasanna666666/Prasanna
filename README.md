@@ -11,12 +11,7 @@ does not scan or index your files or inbox on startup. Ask uses sources you
 choose and cites the original material it actually checks. Optional connections
 and indexing are separate choices.
 
-Start with the [product and design documentation](docs/genesis/README.md), the
-[current handover](docs/genesis/HANDOVER.md), or the
-[software verification scope](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md).
-The repository includes development code and tests, not a verified installer.
-See the [current checkpoint](core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md#current-candidate-checkpoint-19-december-2026)
-for the distinction between local evidence and a downloadable Mac app.
+Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
 
 ## Run the website
 
