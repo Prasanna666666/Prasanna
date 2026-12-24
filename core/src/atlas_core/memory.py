@@ -47,6 +47,8 @@ CONFIDENCE = ("confirmed", "likely", "uncertain")
 MEMORY_CATEGORIES = ("preference", "goal", "priority", "commitment", "life_context")
 OWNER_KINDS = ("owner_statement", "owner_correction")
 BINDING_FIELD_COUNT = 2
+MAX_CHAT_FACTS = 5  # saved facts given to the local model with one chat question (PRD-P05)
+PERSON_TOPIC = "person|"  # occasions.PREFERENCE: a preference about a named person, not about the owner
 SourceBinding = tuple[str, str]  # exact source grant ID and source version digest; not part of the public record
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (memory_id TEXT PRIMARY KEY, text TEXT NOT NULL, provenance TEXT NOT NULL, confidence TEXT NOT NULL, version INTEGER NOT NULL,
@@ -383,6 +385,28 @@ class MemoryStore:
             now = self._clock()
             visible = [row for row in visible if row["expires_at"] is None or _when(row["expires_at"]) > now]
             return {"items": [self._public_view(item) for item in visible[:MAX_LISTED]], "truncated": len(visible) > MAX_LISTED}
+
+    def relevant_facts(self, text: str) -> list[dict[str, Any]]:
+        """PRD-P05: the current facts that bear on one chat question, for the local model. A topic whose every word is in the text comes first, then the
+        owner's own preferences (they apply to a question worded in any way). A preference about a named person is used only when the person is named.
+        Expired, deleted and withdrawn-source facts are never returned, only the current value of a corrected one, and no history."""
+        words = {word.rstrip("s") for word in re.findall(r"\w+", _topic_key(text))}
+        with self._lock:
+            self._sweep()
+            rows = self._conn.execute("SELECT * FROM memories ORDER BY updated_at DESC, memory_id").fetchall()
+            named: list[dict[str, Any]] = []
+            general: list[dict[str, Any]] = []
+            for row in rows:
+                topic = _topic_key(row["topic"])
+                person = topic.startswith(PERSON_TOPIC)
+                wanted = {word.rstrip("s") for word in re.findall(r"\w+", topic[len(PERSON_TOPIC) :] if person else topic)}
+                matched = bool(wanted) and wanted <= words
+                if not matched and (person or row["category"] != "preference"):
+                    continue
+                view = self._view(row, include_history=False)
+                if self._can_deliver(view, self._source_provenance(view, current_only=True)):
+                    (named if matched else general).append(self._public_view(view))
+            return [*named, *general][:MAX_CHAT_FACTS]
 
     def context_source_priority(self, question: str, eligible: frozenset[str]) -> tuple[str, ...]:
         """Source-backed relevance hints only. Never read or return a saved fact, topic, or historic text."""
@@ -759,6 +783,7 @@ class MemoryPort(Protocol):
     def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]: ...
     def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]: ...
     def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]: ...
+    def relevant_facts(self, text: str) -> list[dict[str, Any]]: ...
     def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
     def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
     def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...

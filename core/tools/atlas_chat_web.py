@@ -77,12 +77,21 @@ def _connected(link: Any) -> list[str]:
     return [source for source in SOURCES if source in allowed] or SOURCES
 
 
-def start(link: Any, question: str) -> str | None:
-    """Submit the question as a task. Returns the task id, or None when the question is empty or too long, or the Core refused or did not answer."""
+def start(link: Any, question: str, *, follow: str = "", temporary: bool = False) -> str | None:
+    """Submit the question as a task, continuing the conversation of `follow` when given (PRD-P04). Returns the task id, or None when the question is empty or too long, or the Core refused or did not answer."""
     text = question.strip()
     if not text or length_notice(text):
         return None
-    body = {"objective": text, "source_scope": _connected(link), "budget": {"max_seconds": 120, "max_retries": 1}, "idempotency_key": uuid.uuid4().hex}
+    body: dict[str, Any] = {
+        "objective": text,
+        "source_scope": _connected(link),
+        "budget": {"max_seconds": 120, "max_retries": 1},
+        "idempotency_key": uuid.uuid4().hex,
+    }
+    if TASK_ID.fullmatch(follow):
+        body["follow_up_of"] = follow
+    if temporary:  # PRD-P05 temporary chat: reads and saves no saved facts
+        body["temporary"] = True
     reply = link.post("/v1/tasks", body) if link is not None else None
     return str(reply["task_id"]) if reply and reply.get("task_id") else None
 
@@ -312,12 +321,35 @@ def _model_line(answer: dict[str, Any]) -> str:
     return f"<p><small>Answered by model {_e(model['model_id'])} (role: {_e(model['role'])}).</small></p>"
 
 
+def _why_used(link: Any, answer: dict[str, Any]) -> str:
+    """PRD-P05 "why used": the saved facts and earlier turns the Core gave the local model. A fact's words are read now; one that has since changed is not shown."""
+    used = answer.get("used_context")
+    if not isinstance(used, dict):
+        return ""
+    facts, turns = used.get("facts") or [], used.get("turns") or []
+    if not facts and not turns:
+        return ""
+    post = getattr(link, "post", None)
+    found = post(atlas_memory_web.SEARCH, {"query": ""}) if facts and post is not None else None
+    current = {(item.get("memory_id"), item.get("version")): item for item in (found or {}).get("items") or []}
+    rows = []
+    for fact in facts:
+        item = current.get((fact.get("memory_id"), fact.get("version")))
+        if item is None:
+            rows.append("<li>A saved fact used here has since been changed or removed. Ask again to use what is saved now.</li>")
+            continue
+        source = "from one of your sources" if (item.get("provenance") or {}).get("kind") == "source" else "your own statement"
+        rows.append(f"<li>Saved fact: {_e(item.get('text'))} <small>(version {_e(item.get('version'))}, {source})</small></li>")
+    rows += [f"<li><a href='/home?task={_e(turn)}'>Earlier question {number}</a> in this conversation</li>" for number, turn in enumerate(turns, 1)]
+    return f"<details open><summary>Why used: given to the local model</summary><ul>{''.join(rows)}</ul><p><a href='/memory'>Review or correct saved facts</a></p></details>"
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_citations(answer, task_id, link)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
+        return f"<div class='answer'><p>{_e(answer['answer'])}</p>{_model_line(answer)}{_why_used(link, answer)}{_citations(answer, task_id, link)}{_conflicts(answer)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{_missing(answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{uncited}</div>"  # UC-L26: the coverage the answer was made under, from its own record
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id)

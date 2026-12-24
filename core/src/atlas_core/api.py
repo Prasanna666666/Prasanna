@@ -926,6 +926,10 @@ class CoreApi:
             response.delivery_guard = recheck
         return self._deliver_active_read(response, client)
 
+    def _task_record(self, task_id: str, version: str) -> dict[str, Any]:
+        record = task_outcome_record(self._service.get(task_id), version)
+        return {**record, **self._service.conversation_marks(task_id)} if version == "1.1" else record
+
     def _route(self, request: Request, match: re.Match[str], query: dict[str, list[str]], correlation: str, version: str, client: str) -> Response:
         method, task_id, action = request.method, match.group(3), match.group(4)
         if match.group(5) is not None:
@@ -950,7 +954,7 @@ class CoreApi:
         service = self._service
         answer = service.answer_v11 if version == "1.1" else service.answer
         actions: dict[tuple[str | None, str], tuple[Callable[[str], dict[str, Any]], str]] = {
-            (None, "GET"): (lambda task: task_outcome_record(service.get(task), version), "TaskRecord"),
+            (None, "GET"): (lambda task: self._task_record(task, version), "TaskRecord"),
             ("cancel", "POST"): (lambda task: task_outcome_record(service.cancel(task), version), "TaskRecord"),
             ("answer", "GET"): (answer, "AnswerEnvelope"),
             ("receipt", "GET"): (service.receipt, "ExecutionReceipt"),
@@ -2494,7 +2498,7 @@ class CoreApi:
         task = body["task_id"]
         empty: dict[str, Any] = {"items": [], "truncated": False}
         objective = self._service.context_objective(task)
-        found = memory.context_preview(objective, accepted_task=True) if objective else empty
+        found = memory.context_preview(objective, accepted_task=True) if objective and not self._service.is_temporary(body["task_id"]) else empty
         # The task and the memory have independent authorization; do not retain or attach the lookup to the task.
         if objective is not None and objective != self._service.context_objective(task):
             found = empty

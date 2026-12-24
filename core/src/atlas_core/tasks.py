@@ -177,6 +177,7 @@ def _hash_request(request: dict[str, Any]) -> str:
     keys = {k: request[k] for k in ("objective", "source_scope", "budget")}
     if request.get("_specialist") is True:
         keys["workflow"] = "specialist"
+    keys.update({k: request[k] for k in ("follow_up_of", "temporary") if request.get(k)})
     return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
 
 

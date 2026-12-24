@@ -144,7 +144,22 @@ START_NOTE = (  # PRD-Q05: what runs when, said where the owner asks
 )
 
 
-def home_page(
+def _conversation_controls(follow: str, temporary: bool) -> str:
+    """PRD-P04, part of the one Ask form: the next question follows the shown one, and a temporary chat is an explicit choice with an explicit end."""
+    hidden = f"<input type='hidden' form='home-ask' name='follow' value='{_e(follow)}'>" if follow else ""
+    if temporary:
+        return (
+            f"{hidden}<input type='hidden' form='home-ask' name='temporary' value='1'><input type='hidden' form='home-ask' name='follow_temporary' value='1'>"
+            "<p role='status'>Temporary chat: no saved facts are read or saved. Your sources are read only as you have allowed. The questions and answers are "
+            "still kept in Past questions until you delete them. <a href='/home'>End temporary chat</a></p>"
+        )
+    new = "<p>Your next question follows this one. <a href='/home'>Start a new chat</a></p>" if follow else ""
+    return (
+        f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat (reads and saves no saved facts)</label></p>"
+    )
+
+
+def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
     site: Any,
     notice: str = "",
     core_html: str | None = None,
@@ -152,6 +167,8 @@ def home_page(
     panel: str = "",
     draft: str = "",
     filters: dict[str, str] | None = None,
+    follow: str = "",
+    temporary: bool = False,
 ) -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box."""
@@ -185,7 +202,7 @@ def home_page(
         "<form id='home-ask' class='bar rise d4' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question, for example: what did the boiler repair cost?'>"
         "<button type='submit'>Ask</button></form>"
-        f"{tools}{mail_controls(getattr(site, 'mail_connect', None))}{START_NOTE}"
+        f"{_conversation_controls(follow, temporary)}{tools}{mail_controls(getattr(site, 'mail_connect', None))}{START_NOTE}"
         f"<div class='controls'>{switch}{index_button}<a class='btn' href='/goal'>Plan a goal</a><a class='btn' href='/calendar'>Calendar</a><a class='btn' href='/purchases'>Purchases</a><a class='btn' href='/letters'>Read a letter</a>"
         "<a class='btn' href='/changes'>What changed?</a><a class='btn' href='/history'>Past questions</a>"
         "<a class='btn' href='/capabilities'>Help: what can Atlas do?</a><a class='btn' href='/capabilities#inventory'>Connected apps and devices</a></div>"

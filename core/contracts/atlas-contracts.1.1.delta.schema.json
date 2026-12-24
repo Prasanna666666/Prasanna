@@ -6,7 +6,8 @@
     "Limitation",
     "Locator",
     "SafeEvent",
-    "TaskRecord"
+    "TaskRecord",
+    "TaskRequest"
   ],
   "x-additions": [
     "AttachmentCloseRequest",
@@ -765,6 +766,45 @@
           "type": "integer",
           "minimum": 1,
           "description": "UC-010: conflict groups left out of conflicts[] after the contract limit of 20 groups. Present only with conflicts; never silent."
+        },
+        "used_context": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "facts",
+            "turns"
+          ],
+          "description": "PRD-P04/P05 why used: the saved facts (id and version) and the earlier turns given to the local model. No text.",
+          "properties": {
+            "facts": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "memory_id",
+                  "version"
+                ],
+                "properties": {
+                  "memory_id": {
+                    "$ref": "#/$defs/Opaque"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "turns": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/Opaque"
+              }
+            }
+          }
         }
       },
       "allOf": [
@@ -17106,6 +17146,12 @@
             "retry_or_report"
           ],
           "description": "UC-016: the closed next-step code for the owner's outcome; absent while the task is not finished"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "temporary": {
+          "type": "boolean"
         }
       }
     },
@@ -18479,6 +18525,50 @@
         "yearly": {
           "type": "boolean",
           "description": "Optional. true (the default) for a date that comes round each year; false for a one-off."
+        }
+      }
+    },
+    "TaskRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective",
+        "source_scope",
+        "budget",
+        "idempotency_key"
+      ],
+      "properties": {
+        "objective": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "The owner's question. Content: stored encrypted, never logged."
+        },
+        "source_scope": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "language_hint": {
+          "type": "string",
+          "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
+        },
+        "follow_up_of": {
+          "$ref": "#/$defs/Opaque",
+          "description": "PRD-P04: the earlier task of this conversation that this question follows. The same client's task only."
+        },
+        "temporary": {
+          "type": "boolean",
+          "description": "PRD-P05 temporary chat: a temporary conversation reads no saved facts and saves none. The task itself is still kept in history."
         }
       }
     }

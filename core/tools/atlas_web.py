@@ -452,7 +452,9 @@ class Handler(BaseHTTPRequestHandler):
         # UC-L07: an optional public lookup, beside (never instead of) the local answer
         panel = lookup + (home_web.lookup_controls(task_id) if internet else "") + panel
         draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
-        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters))
+        record = link.task(task_id, "") if link is not None and chat_web.TASK_ID.fullmatch(task_id) else None
+        follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
+        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters, follow, temporary))
 
     def _settings(self, query: dict) -> None:
         link = self.site.core_link
@@ -526,29 +528,34 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 block = chat_web.filtered_search(self.site.core_link, question, filters)
             return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
+        temporary = bool(form.get("temporary"))
+        follow = str(form.get("follow", ""))
+        if temporary and not form.get("follow_temporary"):
+            follow = ""  # PRD-P05 temporary chat: a temporary chat never continues an ordinary one
+        chat: dict[str, Any] = {"follow": follow, "temporary": temporary}
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
         ticked = bool(form.get("also_gmail"))
-        if self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked):
+        if self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked, chat=chat):
             return None
-        task_id = chat_web.start(self.site.core_link, question)
+        task_id = chat_web.start(self.site.core_link, question, **chat)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._look_in_documents(task_id, question)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
-    def _fixed_rules(self, question: str, *, ticked: bool) -> bool:
+    def _fixed_rules(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
         """The fallback without a model-chosen lookup. False when no fixed rule applies, so the usual Core task answers."""
         # MAIL-01 / MAIL-02: a clear mail request is answered from the connected mail by fixed rules, never by a model
         request = mail_search.parse_request(question)
         if request is not None and mail_gmail_web.connected(self.site.mail_connect):
-            self._mail_request(question, request, ticked=ticked)
+            self._mail_request(question, request, ticked=ticked, chat=chat)
             return True
         # the question's words go to the provider only with the owner's tick on this Ask
         if ticked and question.strip() and mail_gmail_web.connected(self.site.mail_connect):
             indexed = self._indexed_counts()
             if indexed is not None and not indexed[0]:
-                self._on_demand_ask(question, records=indexed[1] > 0)
+                self._on_demand_ask(question, records=indexed[1] > 0, chat=chat)
                 return True
         return False
 
@@ -585,11 +592,11 @@ class Handler(BaseHTTPRequestHandler):
         self._home({}, block, question)
         return True
 
-    def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool) -> None:
+    def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool, chat: dict[str, Any]) -> None:
         """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""
         block = FIXED_RULES + mail_gmail_web.request_block(self.site.mail_connect, request, ticked, self.site.mail_picks, question)
         indexed = None if ticked or request.problem or self.site.core_link is None else self._indexed_counts()
-        task_id = chat_web.start(self.site.core_link, question) if indexed and indexed[1] else None
+        task_id = chat_web.start(self.site.core_link, question, **chat) if indexed and indexed[1] else None
         if task_id is not None:
             block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
         self._home({}, block, question)
@@ -637,12 +644,12 @@ class Handler(BaseHTTPRequestHandler):
         own = sum(row.get("indexed") or 0 for row in rows if row.get("source_type") in chat_web.SOURCES)
         return own, status.get("indexed") or 0
 
-    def _on_demand_ask(self, question: str, *, records: bool) -> None:
+    def _on_demand_ask(self, question: str, *, records: bool, chat: dict[str, Any]) -> None:
         """PRD-Q05: no file or mail is indexed, so this Ask reads the documents folder and looks up the connected mail now. No index is made.
         Indexed records (finance, calendar and the like) are still answered by the usual task, linked from the page."""
         words = mail_gmail_web.question_words(question)
         block = FIXED_RULES + "<h2>Looked up just now</h2><p>No file or mail is indexed, so these are exact passages found for your question's words.</p>"
-        task_id = chat_web.start(self.site.core_link, question) if records else None
+        task_id = chat_web.start(self.site.core_link, question, **chat) if records else None
         if task_id is not None:
             block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
         block += chat_web.on_demand_documents(self.site.core_link, self.site, words, question)

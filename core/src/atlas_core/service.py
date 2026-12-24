@@ -72,7 +72,7 @@ from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
 from .legacy_vault import unlocked_legacy_vault
 from .mail_compose import ComposeError, DraftStore
-from .memory import MemoryPort
+from .memory import OWNER_KINDS, MemoryPort
 from .migration import MigrationError, legacy_packing_preview
 from .news_desk import briefing_payload
 from .news_file import imported_feed
@@ -622,6 +622,8 @@ class Deps:
     mode: Callable[[], str] | None = None  # the owner's selected model mode now; a task records it when it is asked and keeps it (UC-L09)
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
     owner_client_active: Callable[[str], bool] | None = None
+    memory_facts: Callable[[str], list[dict[str, Any]]] | None = None  # PRD-P05: current saved facts that bear on a chat question
+    memory_version: Callable[[str], int | None] | None = None  # the current version of one saved fact; None once it may no longer be used
     watch_current: Callable[[str, str, str], bool] | None = None
     watch_fingerprints: Callable[[str], Mapping[str, tuple[str, str | None]] | None] | None = None
     derived_read_versions: Mapping[str, Callable[[], str]] = field(default_factory=dict)
@@ -652,6 +654,16 @@ def _other_finance_currencies(txs: list[Any], others: list[str]) -> list[dict[st
     return totals
 
 
+MAX_TURNS, MAX_TURN_QUESTION, MAX_TURN_ANSWER, MAX_FACT_CHARS = 4, 500, 800, 500  # PRD-P04: bounded evidence, never the whole history
+
+
+def _fact_line(fact: dict[str, Any]) -> str:
+    topic = str(fact.get("topic") or "")
+    about = f"About {topic.partition('|')[2]}: " if topic.startswith("person|") else ""
+    unsure = "" if fact["confidence"] == "confirmed" else f" (the owner marked this {fact['confidence']})"
+    return f"{about}{fact['text'][:MAX_FACT_CHARS]}{unsure}"
+
+
 class TaskService:
     def __init__(self, deps: Deps) -> None:
         self._d = deps
@@ -680,6 +692,8 @@ class TaskService:
                 "specialist_grants": {kind: list(grant) for kind, grant in token.grants.items()},
                 "specialist_receipt": ask_workforce.planned_receipt(token.permitted),
             }
+        if marks := self._conversation_start(request, client):
+            initial = {**(initial or {}), "conversation": marks}
         record, created = d.store.create(request, decision, now, client, initial=initial)
         task_id = record["task_id"]
         if not created:
@@ -701,6 +715,128 @@ class TaskService:
         else:
             self._to(task_id, "queued")
         return d.store.record(task_id), True
+
+    # -- conversations (PRD-P04, PRD-P05) ----------------------------------------------------------------------------------------
+    def _conversation_start(self, request: dict[str, Any], client: str | None) -> dict[str, Any] | None:
+        """The conversation a new question belongs to. A follow-up names an earlier task of the same client; a temporary conversation and an ordinary one
+        never continue each other. A first, ordinary question carries no mark."""
+        previous, temporary = request.get("follow_up_of"), bool(request.get("temporary"))
+        if previous is None:
+            return {"temporary": True} if temporary else None
+        if self._d.store.creator(previous) != client:
+            raise CoreError("not_found")
+        earlier = self._conversation_of(previous)
+        if bool(earlier.get("temporary")) != temporary:
+            raise CoreError("invalid_request")
+        return {"id": earlier.get("id", previous), "previous": previous, "temporary": temporary}
+
+    def _conversation_of(self, task_id: str) -> dict[str, Any]:
+        return dict(self._d.store.checkpoint(task_id)[1].get("conversation") or {})
+
+    def conversation_marks(self, task_id: str) -> dict[str, Any]:
+        """API 1.1: the conversation identity and whether it is temporary, for a task that has either."""
+        marks = self._conversation_of(task_id)
+        out: dict[str, Any] = {"conversation_id": marks["id"]} if "id" in marks else {}
+        if marks.get("temporary"):
+            out["temporary"] = True
+        return out
+
+    def is_temporary(self, task_id: str) -> bool:
+        return bool(self._conversation_of(task_id).get("temporary"))
+
+    def _uses_memory(self, task_id: str) -> bool:
+        """Saved facts are for the active owner's own ordinary questions only: never a paired device, a watched review or a temporary conversation."""
+        d = self._d
+        creator = d.store.creator(task_id)
+        if not creator or d.owner_client_active is None or not d.owner_client_active(creator):
+            return False
+        return not self.is_temporary(task_id) and "watched_review" not in d.store.checkpoint(task_id)[1]
+
+    def _facts_current(self, used: list[list[Any]]) -> bool:
+        version = self._d.memory_version
+        return not used or (version is not None and all(version(memory_id) == number for memory_id, number in used))
+
+    def _turn_answer(self, task_id: str, token: PermitToken) -> str | None:
+        """An earlier answer, only if everything it was built from may still be used: the saved facts unchanged, the earlier turns it saw still
+        kept, and its sources unchanged and permitted to this question."""
+        d = self._d
+        saved = d.store.checkpoint(task_id)[1]
+        if d.store.record(task_id)["state"] not in ("completed", "partially_completed") or not self._facts_current(saved.get("context_facts", [])):
+            return None
+        try:
+            for ancestor in saved.get("context_turns", []):
+                if self.answer(ancestor)["answer"] != d.store.answer(ancestor)["answer"]:
+                    return None
+            envelope = self.answer(task_id)
+        except CoreError:
+            return None
+        if envelope["answer"] != d.store.answer(task_id)["answer"] or not self._used_types(task_id, envelope) <= token.permitted:
+            return None
+        return str(envelope["answer"])
+
+    def _earlier_turns(self, task_id: str, token: PermitToken) -> list[tuple[str, str, str]]:
+        """The bounded preceding turns, oldest first, as (task_id, question, answer). The answer is empty when it may not be reused."""
+        d = self._d
+        creator = d.store.creator(task_id)
+        out: list[tuple[str, str, str]] = []
+        previous = self._conversation_of(task_id).get("previous")
+        while previous is not None and len(out) < MAX_TURNS:
+            try:
+                question = d.store.objective(previous)
+            except CoreError:
+                break  # the owner deleted it: nothing older is carried forward either
+            if d.store.creator(previous) != creator:
+                break
+            answer = self._turn_answer(previous, token) or ""
+            out.append((previous, question[:MAX_TURN_QUESTION], answer[:MAX_TURN_ANSWER]))
+            previous = self._conversation_of(previous).get("previous")
+        return out[::-1]
+
+    def _chat_context(self, task_id: str, token: PermitToken, question: str) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...], dict[str, Any]]:
+        """What the local model is given besides passages, and what is recorded about it (ids and versions only, never the text)."""
+        d = self._d
+        turns = self._earlier_turns(task_id, token)
+        facts: list[dict[str, Any]] = []
+        if d.memory_facts is not None and self._uses_memory(task_id):
+            asked = " . ".join([question, *(earlier for _, earlier, _ in turns)])
+            # Only the owner's own statements and corrections. A fact citing a source only ranks that source's passages: the source itself is the evidence.
+            facts = [fact for fact in d.memory_facts(asked) if (fact.get("provenance") or {}).get("kind") in OWNER_KINDS]
+        used = [[fact["memory_id"], fact["version"]] for fact in facts]
+        answered = [turn for turn in turns if turn[2]]
+        inherited_facts, inherited_turns = list(used), []
+        for previous, _, _ in answered:
+            saved = d.store.checkpoint(previous)[1]
+            inherited_facts += [item for item in saved.get("context_facts", []) if item not in inherited_facts]
+            inherited_turns += [item for item in [*saved.get("context_turns", []), previous] if item not in inherited_turns]
+        record: dict[str, Any] = {}
+        if used or turns:
+            record = {
+                "used_facts": used,
+                "used_turns": [previous for previous, _, _ in turns],
+                "context_facts": inherited_facts,
+                "context_turns": inherited_turns,
+            }
+        return tuple(_fact_line(fact) for fact in facts), tuple((asked, answer) for _, asked, answer in turns), record
+
+    def _with_previous_question(self, task_id: str, token: PermitToken, result: Retrieved) -> Retrieved:
+        """A follow-up such as "what about the second one?" names nothing to search for: the previous question is searched too, under the same grants."""
+        d = self._d
+        previous = self._conversation_of(task_id).get("previous")
+        if previous is None:
+            return result
+        try:
+            earlier = d.store.objective(previous)
+        except CoreError:
+            return result
+        read = self._retrieval.fetch(token, d.retriever, earlier, d.clock(), d.policy, d.clock)
+        seen = {(p["evidence"]["source_id"], p["evidence"]["span"]["start"], p["evidence"]["span"]["end"]) for p in result.passages}
+        extra = [p for p in read.passages if (p["evidence"]["source_id"], p["evidence"]["span"]["start"], p["evidence"]["span"]["end"]) not in seen]
+        return Retrieved(
+            [*result.passages, *extra[: skill_calls.MAX_NEW_PASSAGES]],
+            max(result.excluded_sensitive, read.excluded_sensitive),
+            tuple(dict.fromkeys([*result.searched_types, *read.searched_types])),
+            tuple(dict.fromkeys([*result.capped_types, *read.capped_types])),
+        )
 
     def _deny(self, task_id: str, requested: list[str], denied: list[dict[str, str]]) -> None:
         """End a task whose sources are not permitted, saying what actually happened: before retrieval 'nothing was searched'; after retrieval but before a draft the task 'was
@@ -905,7 +1041,8 @@ class TaskService:
             result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
             result = self._step(
-                task_id, lambda: self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)
+                task_id,
+                lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
             )  # grants re-checked immediately before each source is read
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
         d.faults.hit("mid:retrieved")
@@ -1108,6 +1245,8 @@ class TaskService:
         creator = d.store.creator(task_id)
         if not creator or d.personal_source_priority is None or d.owner_client_active is None or not d.owner_client_active(creator):
             return passages
+        if self.is_temporary(task_id):  # PRD-P05 temporary chat: a temporary conversation reads no memory, not even to rank
+            return passages
         ids = frozenset(p["evidence"]["source_id"] for p in passages)
         order = d.personal_source_priority(question, ids)
         if not order or not d.owner_client_active(creator):
@@ -1119,10 +1258,11 @@ class TaskService:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:drafted")
-        if not passages:
+        facts, turns, chat_record = self._chat_context(task_id, token, question)
+        if not passages and not facts and not any(answer for _, answer in turns):
             return self._no_evidence(task_id)
         ranked = self._prioritize_personal_sources(task_id, question, passages)
-        context = self._builder.build(token, question, ranked, d.clock())
+        context = self._builder.build(token, question, ranked, d.clock(), facts=facts, turns=turns)
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
             mode = d.store.checkpoint(task_id)[1].get("model_mode")
@@ -1144,7 +1284,9 @@ class TaskService:
                     break
                 added += found
                 calls += 1
-                context = self._builder.build(token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock())
+                context = self._builder.build(
+                    token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns
+                )
                 answer = self._draft_step(task_id, token, context, mode, priority)
             if skill_calls.looks_like_call(answer.text):
                 answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
@@ -1152,7 +1294,7 @@ class TaskService:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
         d.faults.hit("mid:drafted")
-        payload = self._draft_payload(task_id, token, answer, context, added, calls, limits)
+        payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record}
         self._commit_restricted(
             {source: list(grant) for source, grant in token.grants.items()},
             {p["evidence"]["source_type"] for p in ranked},
@@ -1277,6 +1419,9 @@ class TaskService:
         if "watched_review" in saved and not self._watch_allowed(saved["watched_review"]):
             self._fail(task_id, "needs_attention")
             return self._d.store.record(task_id)
+        if not self._facts_current(saved.get("context_facts", [])):  # corrected, expired or deleted while answering: never published
+            self._fail(task_id, "needs_attention")
+            return d.store.record(task_id)
         if status == "failed":
             self._to(task_id, "failed", reason=FAIL_REASON[status], events=[{"type": "error", "error": user_error("citation_failed", task_id)}])
         else:
@@ -2153,6 +2298,8 @@ class TaskService:
         return {"evidence": evidence, "location": location(evidence, source), "text": text[:limit], "truncated": len(text) > limit}
 
     def memory_citation(self, task_id: str, index: int, expected_version: str) -> tuple[dict[str, Any], str]:
+        if self.is_temporary(task_id):  # PRD-P05 temporary chat: nothing is saved to memory from a temporary conversation
+            raise CoreError("conflict", task_id)
         passage = self.passage(task_id, index)
         evidence = passage["evidence"]
         if evidence["version_sha256"] != expected_version or not passage["why"]["checked"]:
@@ -2308,6 +2455,9 @@ class TaskService:
             out["conflicts"] = conflicts  # API 1.1: cited sources that state different figures for the same thing, each with its source and date
         if own and "model" in saved:
             out["model"] = saved["model"]
+        if own and "used_facts" in saved:  # "why used": ids and versions; the owner reads the fact text through the memory routes
+            facts = [{"memory_id": memory_id, "version": number} for memory_id, number in saved["used_facts"]]
+            out["used_context"] = {"facts": facts, "turns": saved["used_turns"]}
         return out
 
     def _coverage_for_delivery(self, task_id: str, saved: dict[str, Any]) -> dict[str, Any]:

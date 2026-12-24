@@ -140,6 +140,8 @@ class ModelContext:
     _lease: Callable[[], None] | None = field(repr=False, default=None)
     purpose: str = "answer"  # "answer" writes the cited answer; "plan" proposes lookups and sees no passages
     sources: tuple[str, ...] = ()  # plan only: the source names the owner allows, so the planner can name them
+    facts: tuple[str, ...] = ()  # PRD-P05: the owner's current saved facts that bear on the question
+    turns: tuple[tuple[str, str], ...] = ()  # PRD-P04: earlier (question, answer) pairs of this conversation, oldest first
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:
@@ -225,7 +227,17 @@ class ContextBuilder:
     def __init__(self, labels: SourceLabels, rules: Rules | None = None) -> None:
         self._labels, self._budget = labels, (rules or load_rules()).limit("context_chars")
 
-    def build(self, token: PermitToken, question: str, passages: Sequence[dict[str, Any]], now: datetime, purpose: str = "answer") -> ModelContext:
+    def build(
+        self,
+        token: PermitToken,
+        question: str,
+        passages: Sequence[dict[str, Any]],
+        now: datetime,
+        purpose: str = "answer",
+        *,
+        facts: tuple[str, ...] = (),
+        turns: tuple[tuple[str, str], ...] = (),
+    ) -> ModelContext:
         kept: list[dict[str, Any]] = []
         used = 0
         for passage in passages:
@@ -236,7 +248,9 @@ class ContextBuilder:
             kept.append(passage)
             used += len(passage["text"])
         names = tuple(sorted(token.permitted)) if purpose == "plan" else ()
-        return ModelContext(question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT, purpose=purpose, sources=names)
+        return ModelContext(
+            question, tuple(kept), len(kept) < len(passages), token.permit_id, _CONTEXT_MINT, purpose=purpose, sources=names, facts=facts, turns=turns
+        )
 
 
 class GatedModel:

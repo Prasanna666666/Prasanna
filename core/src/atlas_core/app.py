@@ -433,6 +433,8 @@ class Core:
                 mode=self.mode.get,
                 personal_source_priority=self._personal_source_priority,
                 owner_client_active=self._active_owner_client,
+                memory_facts=self._memory_facts,
+                memory_version=self._memory_version,
                 watch_current=self.source_watch.preparation_current,
                 watch_fingerprints=self._watch_fingerprints,
                 commit_with_grants=self.designation.commit_if_grants_current,
@@ -600,6 +602,17 @@ class Core:
 
     def _personal_source_priority(self, question: str, eligible: frozenset[str]) -> tuple[str, ...]:
         return self.memory.context_source_priority(question, eligible) if self.memory is not None else ()
+
+    def _memory_facts(self, text: str) -> list[dict[str, Any]]:
+        return self.memory.relevant_facts(text) if self.memory is not None else []
+
+    def _memory_version(self, memory_id: str) -> int | None:
+        if self.memory is None:
+            return None
+        try:
+            return int(self.memory.get(memory_id)["version"])
+        except CoreError:
+            return None
 
     def _memory_source_binding(self, source_id: str) -> tuple[str, str] | None:
         for source_type, index in self.indexes.items():
