@@ -699,6 +699,20 @@ def _fact_line(fact: dict[str, Any]) -> str:
     return f"{about}{fact['text'][:MAX_FACT_CHARS]}{unsure}"
 
 
+def _merged(reads: list[Retrieved]) -> Retrieved:
+    """Several gated reads as one: each passage once, in read order; every searched and capped source stays named."""
+    unique: dict[str, dict[str, Any]] = {}
+    for found in reads:
+        for passage in found.passages:
+            unique.setdefault(json.dumps(passage["evidence"], sort_keys=True), passage)
+    return Retrieved(
+        list(unique.values()),
+        max(found.excluded_sensitive for found in reads),
+        tuple(dict.fromkeys(kind for found in reads for kind in found.searched_types)),
+        tuple(dict.fromkeys(kind for found in reads for kind in found.capped_types)),
+    )
+
+
 class TaskService:
     def __init__(self, deps: Deps) -> None:
         self._d = deps
@@ -1077,10 +1091,7 @@ class TaskService:
         elif "specialist_grants" in prior:
             result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
-            result = self._step(
-                task_id,
-                lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
-            )  # grants re-checked immediately before each source is read
+            result = self._ordinary_retrieve(task_id, token, question)
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
         d.faults.hit("mid:retrieved")
         binding = {
@@ -1180,6 +1191,27 @@ class TaskService:
         confirmed = [p for p in passages if final.get(p["evidence"]["source_id"], ("", None))[0] == refs[p["evidence"]["source_id"]]]
         return Retrieved(confirmed, searched_types=(source,))
 
+    def _ordinary_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
+        """An ordinary question from the owner: the question's own words are searched first; when that finds something, the local model plans one
+        read-only lookup per permitted source (never an action) and what those lookups find comes first. With nothing found no model is called.
+        Without a model, or with a rejected plan, only the fixed search stands. A paired device's question is never planned."""
+        d = self._d
+
+        def read(query: str, only: str | None = None) -> Retrieved:
+            # grants re-checked immediately before each source is read
+            return self._step(task_id, lambda: self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=only))
+
+        direct = self._step(
+            task_id,
+            lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
+        )
+        creator = d.store.creator(task_id)
+        if not direct.passages or not creator or d.owner_client_active is None or not d.owner_client_active(creator):
+            return direct
+        queries = self._plan(task_id, token, question)
+        planned = [read(query, source) for source, query in sorted(queries.items()) if query != question]
+        return _merged([*planned, direct]) if planned else direct
+
     def _plan(self, task_id: str, token: PermitToken, question: str) -> dict[str, str]:
         """The per-source queries for the chat. The model proposes them through the gate, with no passages; chat_plan checks them. A plan is stored once, so a retry reads the same queries. Without a model, or with a rejected plan, every permitted source is read with the owner's question."""
         d = self._d
@@ -1189,17 +1221,20 @@ class TaskService:
         text = ""
         try:
             context = self._builder.build(token, question, [], d.clock(), purpose="plan")
-            text = self._step(task_id, lambda: self._plan_call(token, context)).text
+            text = self._step(task_id, lambda: self._plan_call(task_id, token, context)).text
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no model, or the model failed: the plan is optional, so the reads still run with the owner's question
+            d.store.note(task_id, {"plan_refused": True}, d.clock())
         plan = chat_plan.validate(text, token.permitted, question)
         d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason}}, d.clock())
         return plan.queries
 
-    def _plan_call(self, token: PermitToken, context: ModelContext) -> Any:
+    def _plan_call(self, task_id: str, token: PermitToken, context: ModelContext) -> Any:
         """The planning model call. A runtime failure is an unavailable model for the plan (ModelUnavailable is a step outcome; a RuntimeFailure would be read as a crash and retried)."""
+        mode = self._d.store.checkpoint(task_id)[1].get("model_mode")  # UC-L09: the mode the task was asked under plans it too
         try:
-            return self._model.plan(token, context, self._d.clock())
+            with task_mode(mode):
+                return self._model.plan(token, context, self._d.clock())
         except RuntimeFailure:
             raise ModelUnavailable("plan_runtime_failure") from None
 
@@ -1242,7 +1277,7 @@ class TaskService:
         text = ""
         try:
             context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan")
-            text = self._step(task_id, lambda: self._plan_call(token, context)).text
+            text = self._step(task_id, lambda: self._plan_call(task_id, token, context)).text
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no plan: only the permitted sources are read
         actions = d.agent_actions() if d.agent_actions is not None else {}
@@ -1384,7 +1419,10 @@ class TaskService:
         context = self._builder.build(token, question, ranked, d.clock(), facts=facts, turns=turns)
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
-            mode = d.store.checkpoint(task_id)[1].get("model_mode")
+            saved = d.store.checkpoint(task_id)[1]
+            if saved.get("plan_refused") and "specialist_grants" not in saved:
+                raise ModelUnavailable("plan_refused")  # an ordinary question the model just refused to plan is not put to it again
+            mode = saved.get("model_mode")
             priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
 
             answer = self._draft_step(task_id, token, context, mode, priority)
