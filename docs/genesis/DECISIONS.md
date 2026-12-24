@@ -1255,3 +1255,7 @@ Plain https is held to port 443 unless a port is named (tighten only). The chat 
 ## 24 Dec 2026 — Answer about one picked email
 
 Uses the Core's existing provider-mail path with its own read-only sign-in; no new scope or contract field. Real use needs a Google desktop client ID and a working local model.
+
+## 24 Dec 2026 — Model-made step plans and conversation memory
+
+Per the reviewer's direction the owner confirmed: the local model may propose a plan of closed step types; reversible steps run without a prompt (PRD 4.4), sends wait for exact approval. Saved preference facts always apply; other facts need their topic in the question. New 1.1 fields are ids, a flag, versions and closed step values only.
