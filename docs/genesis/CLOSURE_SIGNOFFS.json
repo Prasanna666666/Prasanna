@@ -623,6 +623,94 @@
       "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8041263694",
       "fingerprint": "cb3f0b4a9ebcfdc0cbb9b57306684b8f63578c36abab2f6ebf3d755dbdd896f0",
       "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R73 renewed prior narrow scope: prior scoped permitted input/watch summary, not broad dynamic dashboard or new live coverage. #8041263694. No broader approval."
+    },
+    "UC-038": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "c276c0d6d95856dcb8816889e887af0c010351226a87964d1925089d03ebae4b",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R74 renewed prior narrow scope: prior scoped watcher cadence/budget/dedupe/pause/disconnect/linked invoice; prior green signed workflow; current typed invoice validator and renderer pass; fresh signed typed workflow pending. #8042043491. No broader approval."
+    },
+    "UC-L25": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "64d33e4000ad6391d90ed0a8490f672359bc58b1ad6532a7ed7e119c6dcbcbde",
+      "scope": "Scoped independent requirement acceptance per linked receipt; not release acceptance. R74 renewed prior narrow scope: prior synthetic calendar conflict held during quiet hours, content-free once-only delivery afterward; exact prior green CI, not all-category/native/live. #8042043491. No broader approval."
+    },
+    "UC-L02": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "bf74747be47492034331f1c13ed0e72dc7548d7516190a28c147624168a1cf64",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: first Ask before source grants, no scan or connector; prior green signed case. #8042043491. No broader approval."
+    },
+    "UC-L08": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "5a070507ab3a2f8cabafb149b18cd1af06cb88b91c33b6942a7757d7cdb677d9",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: ordinary unavailable local model/search-only permitted fallback, no answer invention. #8042043491. No broader approval."
+    },
+    "UC-L07": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "8091c4aa13847ff4ee5c8ece1e493d55e487f7b8a95143f62ebab67a84b1caf0",
+      "scope": "Local citation survives synthetic optional public lookup outage and recovery. Original receipt #8023743440.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: ordinary synthetic explicit public lookup outage preserves local citation; no live browsing qualification; previous exact green test, local signed socket unavailable. #8042043491. No broader approval."
+    },
+    "UC-010": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "6f4e1e7f0bba49988d6b58a9728e8b4ab34a2fcf59625f7492f956e1a2919f70",
+      "scope": "ordinary signed Home conflicting figures, dates, unresolved authority, no silent choice Original receipt #8003363871; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: prior signed conflicting figures/date/unresolved authority; no generalized planned conflicts. #8042043491. No broader approval."
+    },
+    "UC-L26": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "45275da2197bbc6da590c0e9ee3499cdce98e5bb152f828010a7ea69080bc18c",
+      "scope": "Ordinary incomplete/no-match answer historical source coverage; stored counts remain unchanged after live index updates.; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: stored historical incomplete/no-match coverage unaffected by later live index; no all-route completeness. #8042043491. No broader approval."
+    },
+    "UC-008": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "7c461d43e49298b0954321fe3990dc7e3db846554bedc28960cf0ba9229bb320",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8004350571; unchanged prior scoped evidence renewed, no broadened feature acceptance. R74 renewed prior narrow scope: post-draft/verified recovery and action receipt replay; no pre/during-planning restart. #8042043491. No broader approval."
+    },
+    "PRD-4-02": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "05366c20258e977e520689b689ba96cdaaf88cec1a9a85fcd0f615981433c5c1",
+      "scope": "Retained exact previously issued scoped requirement evidence; not release acceptance. Original receipt #8001574408 R74 renewed prior narrow scope: prior explicit permitted document/finance comparison with coverage; no general planner. #8042043491. No broader approval."
+    },
+    "PRD-Q06": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "5ea93821c7b833f383eeefd8c3511c29eeab13d284e0540d53e3b422ab63c22d",
+      "scope": "Scoped populated portable website keyboard/label/focus/width checks; no native screen reader or universal audit. R74 renewed prior narrow scope: populated portable website keyboard/label/focus/width checks in prior exact green Chromium CI; no native, visual, or broad accessibility acceptance. #8042043491. No broader approval."
+    },
+    "PRD-Q13": {
+      "reviewer": "Independent reviewer (R74 incremental scoped, PR #8)",
+      "date": "2026-12-24",
+      "reviewed_sha": "76f4adc785f4bb1ecd6495fc56c0b0cb1e9015e4",
+      "test_receipt": "https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-8042043491",
+      "fingerprint": "887f330c05856d97d83168faa76d63c7d88160f84216805993ed71f099c68df1",
+      "scope": "Ordinary partial document processing, explicit counts and excerpt cut, originals intact. Not release acceptance. Original receipt #8015521514 R74 renewed prior narrow scope: prior partial document counts, explicit excerpt cut, originals maintained; per-file pending coverage checks; no general source-coverage claim. #8042043491. No broader approval."
     }
   },
   "historical_evidence": "https://github.com/Prasanna666666/Prasanna/blob/7a20fa430f535b4ecfb62caaddf4c24d0bb3dc15/docs/genesis/HISTORICAL_REOPENED_SIGNOFFS_2026-12-24.json",
