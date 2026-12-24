@@ -217,38 +217,55 @@ def follow(link, docs, href):
         site.close()
 
 
-def review_link(page, category):
-    (row,) = [row for row in re.findall(r"<li>(.*?)</li>", page) if row.startswith(f"<strong>{category}</strong>")]
-    return re.search(r"<a href='([^']+)'>Open review</a>", row).group(1)
+def review_links(page, category):
+    rows = [row for row in re.findall(r"<li>(.*?)</li>", page) if row.startswith(f"<strong>{category}</strong>")]
+    return [re.search(r"<a href='([^']+)'>Open review</a>", row).group(1) for row in rows]
 
 
-def test_storage_and_duplicate_notices_each_link_to_a_review_page_that_changes_nothing(tmp_path):
+def test_storage_and_duplicate_notices_each_link_to_a_review_that_shows_the_problem_and_changes_nothing(tmp_path):
     low_disk = lambda path: (1000 << 30, 950 << 30, 50 << 30)  # noqa: E731  (synthetic: low on space, not critical)
     world = world_at(tmp_path, disk_usage=low_disk)
     try:
         core, link = start(world)
-        for record_id in ("ev-one", "ev-two"):
-            create(world, "calendar", record_id, "Dentist", {"starts": f"{TOMORROW}T10:00:00+00:00"})
+        for record_id, title in (("ev-one", "Dentist"), ("ev-two", "DENTIST")):
+            create(world, "calendar", record_id, title, {"starts": f"{TOMORROW}T10:00:00+00:00"})
+        for record_id, title in (("c-one", "Synthetic Alex"), ("c-two", "A. Example")):
+            create(world, "contacts", record_id, title, {"name": title, "email": "alex@example.invalid"})
         core.watch()
 
         def state():
             return (
                 link.fetch(web.NOTIFICATIONS)["notifications"],
                 link.receipts_page()["receipts"],
-                [(s.record.record_id, s.version) for s in core.edits.in_domain("calendar")],
+                [(s.record.record_id, s.version) for domain in ("calendar", "contacts") for s in core.edits.in_domain(domain)],
             )
 
         page = web.notifications_page(link).decode()
-        assert page.count("Open review</a>") == 2
+        assert page.count("Open review</a>") == 3
         kept = {n["kind"]: n for n in link.fetch(web.NOTIFICATIONS)["notifications"]}
         assert kept["storage_pressure"]["priority"] == "normal"  # an ordinary (low, not critical) storage notice
-        assert kept["possible_duplicate"]["suggested_action"] is None  # the watcher round names no action: the link is the fallback
         before = state()
-        for category, href, heading in (("Storage space", "/settings", "<h1>Settings</h1>"), ("Possible duplicate", "/finance", "<h1>Finance</h1>")):
-            assert review_link(page, category) == href
+
+        (storage,) = review_links(page, "Storage space")
+        status, opened = follow(link, world.docs, storage)
+        assert status == 200
+        card = opened.split("<h2>Storage</h2>", 1)[1].split("</section>", 1)[0]
+        assert "The disk is low on space" in card and "50.0 GiB free of 1000.0 GiB" in card and "Your own records:" in card
+        assert "<button" not in card and "<form" not in card
+
+        shown = []
+        for href in review_links(page, "Possible duplicate"):
             status, opened = follow(link, world.docs, href)
-            assert status == 200 and heading in opened
-        assert state() == before  # opening a review runs no action and leaves both events
+            assert status == 200 and "<h1>Possible duplicate</h1>" in opened and "method='post'" not in opened.split("<h1>", 1)[1]
+            shown.append(opened)
+        (events,) = [p for p in shown if "Calendar events that may be" in p]
+        assert all(text in events for text in ("<h2>Dentist</h2>", "<h2>DENTIST</h2>", "Record ev-one.", "Record ev-two.", "href='/calendar'"))
+        (people,) = [p for p in shown if "Contacts that may be" in p]
+        assert all(text in people for text in ("<h2>Synthetic Alex</h2>", "<h2>A. Example</h2>", "Record c-one.", "Record c-two."))
+        assert state() == before  # opening a review runs no action and keeps every record
+
+        gone = follow(link, world.docs, "/notifications/duplicate?id=n" + "0" * 31)[1]
+        assert "not on the current attention list" in gone
     finally:
         world.close()
 

@@ -72,7 +72,51 @@ def _backup_card(backup: dict[str, Any] | None) -> str:
     return "<p>There is <strong>no verified backup</strong> yet.</p>"
 
 
-def settings_page(site: Any, notice: str = "", internet: bool | None = None, backup: dict[str, Any] | None = None) -> bytes:
+_PRESSURE = {"ok": "There is enough free space", "low": "The disk is low on space", "critical": "The disk is critically low on space"}
+_STORAGE_CODES = {
+    "tasks": "Tasks",
+    "designation": "Sign-in and device records",
+    "owner_edits": "Your own records",
+    "sensitive_records": "Finance and health records",
+    "action_audit": "Action history",
+    "indexes": "Search indexes",
+    "tell_owner": "telling you",
+    "defer_index_growth": "putting off index growth",
+    "pause_index_growth": "pausing index growth",
+    "defer_new_backups_to_other_volume": "putting off new backups until another disk is used",
+    "refuse_new_backups_here": "refusing new backups on this disk",
+}
+
+
+def _size(value: object) -> str:
+    if not isinstance(value, int):
+        return "unknown"
+    for unit, scale in (("GiB", 1 << 30), ("MiB", 1 << 20), ("KiB", 1 << 10)):
+        if value >= scale:
+            return f"{value / scale:.1f} {unit}"
+    return f"{value} bytes"
+
+
+def _code(value: object) -> str:
+    return _e(_STORAGE_CODES.get(str(value), str(value).replace("_", " ").capitalize()))
+
+
+def _storage_card(storage: dict[str, Any] | None) -> str:
+    """UC-L24, UC-L25: the Core's storage view as it is now. Read only: there is nothing to press."""
+    if storage is None or storage.get("pressure") not in _PRESSURE:
+        return "<p class='muted'>Storage status is unavailable: the Core is not connected or does not report it.</p>"
+    held = "".join(f"<li>{_code(row.get('category'))}: {_size(row.get('bytes'))}</li>" for row in storage.get("categories", []))
+    doing = ", ".join(_code(code) for code in storage.get("doing", []))
+    return (
+        f"<p><strong>{_PRESSURE[storage['pressure']]}.</strong> {_size(storage.get('free_bytes'))} free of {_size(storage.get('total_bytes'))}.</p>"
+        + (f"<p>Atlas is: {doing}.</p>" if doing else "")
+        + f"<p>What Atlas holds:</p><ul>{held}</ul><p class='muted'>Atlas never deletes your originals, tasks, permissions or backups to make room.</p>"
+    )
+
+
+def settings_page(
+    site: Any, notice: str = "", internet: bool | None = None, backup: dict[str, Any] | None = None, storage: dict[str, Any] | None = None
+) -> bytes:
     """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     photos_value = "" if site.photos == site.docs else _e(site.photos)
@@ -108,6 +152,7 @@ def settings_page(site: Any, notice: str = "", internet: bool | None = None, bac
         "<p><button class='btn' type='submit'>Add to documents</button></p></form></section>"
         f"<section class='card'><h2>Internet</h2>{internet_card}</section>"
         f"<section class='card'><h2>Backups</h2>{_backup_card(backup)}</section>"
+        f"<section class='card'><h2>Storage</h2>{_storage_card(storage)}</section>"
         "<section class='card'><h2>Privacy and sources</h2>"
         "<p class='muted'>See what Atlas may read and turn sources on or off.</p>"
         "<p><a class='btn ghost' href='/consent'>Open privacy and sources</a></p></section>"

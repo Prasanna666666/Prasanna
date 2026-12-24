@@ -1,23 +1,32 @@
 """The website's daily briefing panel (UC-014, UC-029, EXP-01), notifications (UC-L25) and watched sources (UC-038).
 
-Every page reads and changes state only through the Core's signed owner routes; nothing is computed or read here. A notification's suggested action
+Every page reads and changes state only through the Core's signed owner routes; no source is read and no figure is computed here. A notification's suggested action
 is shown as a link to a local page for the owner to look at: nothing on these pages runs an action. Everything shown is escaped.
 """
 
 from __future__ import annotations
 
 import re
+import sys
 from html import escape
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
 
+from atlas_core.watchers import notification_id
+
 BRIEFING = "/v1/briefing"
 NOTIFICATIONS = "/v1/notifications"
 WATCHERS = "/v1/watchers"
+ATTENTION = "/v1/attention"
+RECORDS = "/v1/records/"
+PAIR_AREAS = {"calendar": "Calendar events", "contacts": "Contacts"}  # the kinds of record the Core reports as possibly recorded twice
 LIBRARY_SEARCH = "/v1/library/search"
-GET_PAGES = ("/briefing/source", "/notifications", "/watchers")
+GET_PAGES = ("/briefing/source", "/notifications", "/notifications/duplicate", "/watchers")
 POST_PATHS = frozenset(
     {
         "/briefing/schedule",
@@ -74,7 +83,7 @@ CATEGORY_NAMES = {
     "storage_pressure": "Storage space",
 }
 # A page to look at, never a run: by the suggested action's area, else by the notification's kind (the watcher round keeps no action name).
-# Storage and possible duplicates fall back to the local Settings and Finance review pages.
+# Storage opens the storage card on Settings; a possible duplicate opens a page of its own that shows the two records.
 _REVIEW_PAGES = {"calendar": "/calendar", "finance": "/finance"}
 _REVIEW_KINDS = {
     "briefing_ready": "/home",
@@ -82,7 +91,6 @@ _REVIEW_KINDS = {
     "calendar_conflict": "/calendar",
     "unusual_transaction": "/finance",
     "bill_due": "/finance",
-    "possible_duplicate": "/finance",
     "storage_pressure": "/settings",
 }
 _STOPPED = {"source_revoked": "disconnected", "not_permitted": "not allowed", "schedule_finished": "its watch period ended"}
@@ -273,7 +281,10 @@ def _mark_mail(form: dict[str, str], link: Any) -> str:
 # ---- notifications -----------------------------------------------------------------------------------------------------------------------------------
 def _notification_row(item: dict[str, Any]) -> str:
     kind, key = str(item.get("kind")), item.get("id")
-    page = _REVIEW_PAGES.get(str(item.get("suggested_action") or "").split(".", 1)[0]) or _REVIEW_KINDS.get(kind)
+    if kind == "possible_duplicate":
+        page = f"/notifications/duplicate?id={_e(key)}"
+    else:
+        page = _REVIEW_PAGES.get(str(item.get("suggested_action") or "").split(".", 1)[0]) or _REVIEW_KINDS.get(kind)
     review = f" <a href='{page}'>Open review</a>" if page else ""
     read = _button("/notifications/read", "Mark read", notification_id=key) if item.get("state") == "unread" else ""
     urgent = " Urgent." if item.get("priority") == "urgent" else ""
@@ -300,6 +311,53 @@ def notifications_page(link: Any, notice: str = "") -> bytes:
         notice,
         f"<p>Normal notifications wait during quiet hours, 22:00 to 07:00. Opening a review changes nothing.</p>{listed}<h2>Categories</h2><ul>{switches}</ul>",
     )
+
+
+def _pair_records(link: Any, area: str, wanted: set[str]) -> dict[str, dict[str, Any]]:
+    """The wanted records, read page by page through the Core's records read until both are found or there is no next page."""
+    found: dict[str, dict[str, Any]] = {}
+    path, seen = f"{RECORDS}{area}", set()
+    while path not in seen:
+        seen.add(path)
+        reply = link.fetch(path)
+        if reply is None:
+            break
+        found.update({str(row.get("id")): row for row in _rows(reply.get("records")) if row.get("id") in wanted})
+        if len(found) == len(wanted) or not reply.get("next_cursor"):
+            break
+        path = f"{RECORDS}{area}?cursor={reply['next_cursor']}"
+    return found
+
+
+def _record_card(record: dict[str, Any] | None, record_id: str) -> str:
+    if record is None:
+        return f"<section class='card'><h2>Record {_e(record_id)}</h2><p>This record could not be read now.</p></section>"
+    fields = record.get("fields")
+    listed = "".join(f"<li>{_e(name)}: {_e(value)}</li>" for name, value in sorted(fields.items())) if isinstance(fields, dict) else ""
+    return f"<section class='card'><h2>{_e(record.get('title') or 'No title')}</h2><p>Record {_e(record_id)}.</p><ul>{listed}</ul></section>"
+
+
+def duplicate_page(link: Any, item_id: str) -> bytes:
+    """UC-L25, UC-L23: the two records one possible-duplicate notice is about, read again now. Nothing here merges, edits or removes."""
+    title = "Possible duplicate"
+    reply = link.fetch(ATTENTION) if link is not None else None
+    if reply is None:
+        return _page(title, "", "<p>The pair cannot be read now: the Core did not answer.</p>")
+    scope = (
+        "<p><small>These notices are about calendar events and contacts. Repeated money entries are not shown here: "
+        "see the <a href='/finance'>Finance page</a>.</small></p><p><a href='/notifications'>Back to notifications</a></p>"
+    )
+    for item in _rows(reply.get("items")):
+        key, area = str(item.get("key")), str(item.get("area"))
+        parts = key.split(":")
+        if item.get("kind") != "possible_duplicate" or notification_id(key) != item_id or area not in PAIR_AREAS or len(parts) != 3:  # noqa: PLR2004
+            continue
+        records = _pair_records(link, area, set(parts[1:]))
+        cards = "".join(_record_card(records.get(record_id), record_id) for record_id in parts[1:])
+        calendar = "<p><a href='/calendar'>Open the calendar page</a></p>" if area == "calendar" else ""
+        return _page(title, "", f"<p>{_e(PAIR_AREAS[area])} that may be one thing recorded twice.</p>{cards}{calendar}{scope}")
+    gone = "<p>This pair is not on the current attention list. It may have been changed or removed, or the list is too long to show it.</p>"
+    return _page(title, "", gone + scope)
 
 
 def _change_notification(path: str, form: dict[str, str], link: Any) -> str:
@@ -378,6 +436,8 @@ def _change_watcher(form: dict[str, str], link: Any) -> str:
 def get(path: str, query: dict[str, list[str]], link: Any) -> bytes:
     if path == "/notifications":
         return notifications_page(link)
+    if path == "/notifications/duplicate":
+        return duplicate_page(link, query.get("id", [""])[0][:64])
     if path == "/watchers":
         return watchers_page(link)
     return source_page(link, query.get("id", [""])[0][:64])
