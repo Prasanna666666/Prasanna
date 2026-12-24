@@ -1107,3 +1107,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - UC-001: the reviewed-domain reply now carries per-source counts (records total and searched, complete; the one reviewed document). The page shows them and states that authority is not established; the earlier authority wording was website text and was removed.
 - SRC-08: a "Search only" button runs the same search without filters and lists every source with its status and counts.
 - UC-051: the Memory page has "Older facts" (the Core's signed next cursor), and delete and history lookups read every page.
+
+## Batch 3 track C: letters and project status on the website (24 Dec 2026, UC-025, WRK-01)
+- UC-025: a Read a letter page reuses the Core's official-letter parser; the only write is the signed `admin.create`, after the owner confirms. Nothing is sent. Pasted text only.
+- WRK-01: Home shows the signed project snapshot; no new Core route.
