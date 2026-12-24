@@ -113,3 +113,15 @@ def test_a_tick_changes_only_its_own_item_and_an_unknown_or_checked_item_changes
     assert _change(fields, "pack:0") == ({"packing_checklist": "1\tDocuments\tpass\n1\tcoat"}, "pass")
     assert _change(fields, "pack:1") is None and _change(fields, "pack:7") is None and _change(fields, "pack:x") is None
     assert _change(fields, "pack:0 ") is None and _change(fields, "delete:route_checked") is None
+
+
+def test_a_calendar_list_cut_at_its_page_limit_says_more_exist_and_a_short_one_says_nothing():
+    fields = {"starts": "2027-03-01T09:00:00+01:00", "ends": "2027-03-01T18:00:00+01:00"}
+    listing = {"records": [{"id": "trip-x", "version": 1, "title": "Synthetic", "fields": fields}]}
+    event = {"title": "Synthetic meeting", "fields": {"starts": "2027-03-01T10:00:00+01:00"}}
+    capped = trips_section(listing, {"records": [event], "next_cursor": "50:7"}, "trip-x")
+    assert "Showing the first calendar events only; more events exist" in capped
+    assert "Synthetic meeting" in capped
+    under = trips_section(listing, {"records": [event], "next_cursor": None}, "trip-x")
+    assert "more events exist" not in under and "Synthetic meeting" in under
+    assert "more events exist" not in trips_section(listing, None, "trip-x")  # no calendar read at all: the missing notice is shown instead

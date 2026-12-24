@@ -191,7 +191,7 @@ def _checklist(fields: dict[str, Any], trip_id: str = "", version: str = "") -> 
     )
 
 
-def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None) -> str:
+def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None, events_more: bool = False) -> str:
     first = _day(fields.get("starts"))
     if first is None:
         return "<h3>Itinerary</h3><p>This trip has no readable start date.</p>"
@@ -214,7 +214,8 @@ def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None) -> st
         days.append(f"<li><strong>Day {number + 1}, {day.strftime('%a')} {day.isoformat()}</strong><ul>{body}</ul></li>")
     more = f"<p>{total - MAX_DAYS} later day(s) not shown.</p>" if total > MAX_DAYS else ""
     missing = "<p role='status'>Calendar records were not returned, so calendar events are not included.</p>" if events is None else ""
-    return f"<h3>Itinerary</h3>{missing}<ol class='itinerary'>{''.join(days)}</ol>{more}"
+    capped = "<p role='status'>Showing the first calendar events only; more events exist and are not shown here.</p>" if events_more else ""
+    return f"<h3>Itinerary</h3>{missing}{capped}<ol class='itinerary'>{''.join(days)}</ol>{more}"
 
 
 def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None = None, selected: str = "") -> str:
@@ -241,7 +242,11 @@ def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None 
     more = "<p><small>Only the first page of trip records is shown.</small></p>" if listing.get("next_cursor") else ""
     return (
         f"{head}<div class='stats'>{cards}</div>{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
-        + _timeline(data, None if events is None else list(events.get("records") or []))
+        + _timeline(
+            data,
+            None if events is None else list(events.get("records") or []),
+            events is not None and bool(events.get("next_cursor")),  # the Core's next page exists: the list was cut at its page limit
+        )
         + _checklist(data, str(chosen.get("id") or ""), str(chosen.get("version", "")))
         + "</section>"
     )
