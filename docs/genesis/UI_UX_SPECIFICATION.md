@@ -1,6 +1,6 @@
 # Atlas — UI/UX Product and Design Specification
 
-> **24 Dec 2026 — superseding owner design decision:** the existing visual shell was rejected. The binding [UX revamp implementation contract](UX_REVAMP_CONTRACT.md) takes precedence over conflicting legacy navigation, Home/chat, visual styling, and dropped-native notes below. Preserve verified backend capabilities, not the rejected shell. Owner visual acceptance remains OPEN.
+> **Current owner contract (24 Dec 2026):** [REQUIREMENTS.md](../REQUIREMENTS.md) is the sole normative register. [Purpose-led UI and agent flows](PURPOSE_LED_UI_AUDIT.md), [UX contract](UX_REVAMP_CONTRACT.md), [acceptance matrix](ACCEPTANCE_TEST_MATRIX.md), and [hybrid isolation ADR](ADR-HYBRID-ISOLATION.md) provide the current detailed design and test intent; any earlier contradictory layout, dropped native scope, fixed follow-up, or old count is historical. Implementation is not assumed.
 
 > **Status (24 Dec 2026, owner direction):** Native Mac/iPhone/iPad applications, the always-on home Mac mini Core, owner-authorized desktop sessions and on-device voice are restored; the web surface is a development/alternate interface, not native acceptance evidence. The 20 Dec drop is superseded only for these explicit requirements. Unrelated previously dropped adapters/features remain dropped. Current normative requirements and acceptance are reviewer-owned in REQUIREMENTS.md; see DECISIONS.md and PR #8 amendments 8031931944 and 8031995140.
 
@@ -455,7 +455,7 @@ The design must not assume a single screenshot-sized window.
 
 ### Photo archive search
 
-> Note (20 Dec 2026): this subsection describes the Mac Photos library, which is dropped with the Mac app. It is kept as the design record; the current photo search is the local website's file-name search (REQUIREMENTS PHO-01 to PHO-03).
+> Updated 24 Dec 2026: owner restored native clients and a functional visual Photos manager; UC-026 and the purpose-led audit are current target scope. Existing filename search is not full product acceptance.
 
 The metadata browser keeps its disclosed bounded recent snapshot. To search wider, enter visual topic words and explicitly use **Scan all available local photos**. The scan covers matching still images visible under the current Photos permission and does not download items from iCloud. It shows progress and separate checked/matched counts, can be stopped, and clears results when permission or the monitored library changes. Opening a result rechecks the exact opaque item and UTC second rather than falling back to a recently listed photo.
 
@@ -600,4 +600,4 @@ For every material UX requirement, keep a trace from the specification section t
 
 ## 24 December owner-directed interactive dashboard and native-client trace
 
-UC-063 governs a living interactive dashboard: decisions, opportunities, progress, meaningful changes and what can be safely ignored; purposeful controls for UC-056 scenario adjustments, UC-057 timeline/evidence and UC-058 review/pause/stop. Chat stays coherent; no gratuitous charts or decorative clutter. Existing styling/navigation is retained unless owner approves a redesign; visual approval remains open. PRD-3-02/03/04/05, DSK-01/02 and UC-061/062 govern native clients and visible owner-authorized control with return/stop and review. UC-059/060 specify temporary memory and local voice in the same chat. No live or native acceptance from concept video or portable fixtures.
+UC-063 governs a living interactive dashboard: decisions, opportunities, progress, meaningful changes and what can be safely ignored; purposeful controls for UC-056 scenario adjustments, UC-057 timeline/evidence and UC-058 review/pause/stop. Chat stays coherent; no gratuitous charts or decorative clutter. Owner approved redesign direction, not actual implementation. Latest purpose-led hierarchy and controls supersede older page lists. Visual approval remains open. PRD-3-02/03/04/05, DSK-01/02 and UC-061/062 govern native clients and visible owner-authorized control with return/stop and review. UC-059/060 specify temporary memory and local voice in the same chat. No live or native acceptance from concept video or portable fixtures.

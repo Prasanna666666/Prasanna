@@ -1,5 +1,7 @@
 # Atlas — Detailed Low-Level Technical Design
 
+> **Current owner contract (24 Dec 2026):** [REQUIREMENTS.md](../REQUIREMENTS.md) is the sole normative register. [Purpose-led UI and agent flows](PURPOSE_LED_UI_AUDIT.md), [UX contract](UX_REVAMP_CONTRACT.md), [acceptance matrix](ACCEPTANCE_TEST_MATRIX.md), and [hybrid isolation ADR](ADR-HYBRID-ISOLATION.md) provide the current detailed design and test intent; any earlier contradictory layout, dropped native scope, fixed follow-up, or old count is historical. Implementation is not assumed.
+
 > **Status (20 Dec 2026, owner direction):** the Mac app is dropped. The product is the finalized feature set in `docs/REQUIREMENTS.md`, not the Mac app; `core/tools/atlas_web.py` is one local surface (127.0.0.1 only). Mac app, Mac build, signing, notarisation and Mac UI items in this document are superseded and no longer gate the product. They remain here as a record.
 
 **Document:** LLD-001  

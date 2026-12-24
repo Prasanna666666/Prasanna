@@ -1,5 +1,7 @@
 # Atlas — Intelligence, Response Quality and Performance
 
+> **Current owner contract (24 Dec 2026):** [REQUIREMENTS.md](../REQUIREMENTS.md) is the sole normative register. [Purpose-led UI and agent flows](PURPOSE_LED_UI_AUDIT.md), [UX contract](UX_REVAMP_CONTRACT.md), [acceptance matrix](ACCEPTANCE_TEST_MATRIX.md), and [hybrid isolation ADR](ADR-HYBRID-ISOLATION.md) provide the current detailed design and test intent; any earlier contradictory layout, dropped native scope, fixed follow-up, or old count is historical. Implementation is not assumed.
+
 > **Owner decision (21 Dec 2026):** this document keeps Mac-era wording as a record of its date. The Mac app is dropped (20 Dec 2026); current scope is in `docs/REQUIREMENTS.md` (audit A-29).
 
 **Status:** Target requirements and measurement plan

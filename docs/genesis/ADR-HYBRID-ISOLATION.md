@@ -1,4 +1,27 @@
-# ADR: hybrid privacy isolation
+# ADR — Owner-approved hybrid isolation for private Atlas (24 Dec 2026)
+
+**Status: accepted design direction, not implemented or independently qualified.** Owner explicitly approved the hybrid privacy architecture, original Docker/Ollama stack removed in Genesis; present Mac worker confinement is not sufficient without actual qualification. No source changes, credentials, real owner Mac access or live external operation authorized by this decision. See [REQUIREMENTS.md](../REQUIREMENTS.md), [purpose and agent contract](PURPOSE_LED_UI_AUDIT.md), [network policy](INTERNET_AND_NETWORK_POLICY.md), [test matrix](ACCEPTANCE_TEST_MATRIX.md).
+
+## Decision and boundary
+
+- Native Mac private Core owns encrypted personal stores, owner grants and durable task/action/receipt state; FileVault is host baseline, app-level encrypted sensitive stores and OS-protected keys remain separate from workers. External original documents/photos remain in authorized storage; no silent copying or migration.
+- Native isolated local MLX / qualified inference worker uses selected local model with explicit scoped evidence supplied by Core; no hardcoded agent-per-phrase, no unrestricted file/network or connector credential access. Shared service is independent of page; background and interactive tasks use the same permissioned gateway, foreground priority.
+- Internet-facing/untrusted research/browser/parser workers use a separate container/VM or equivalent verified boundary appropriate for platform; private datastore not broadly available to them, no unrestricted access. Typed, narrowly scoped gateway validates approved operation and necessary fields, treats external content as untrusted evidence. Sensitive prompts/files/records stay in private Core; owner-authorized account/action sends only necessary fields. Public official/reputable sources preferred; never conflate reputation with authority. No hidden hosted model/analytics.
+- Native clients connect only via designated private authenticated encrypted enrolled-device channel, revoke/stop and actual receipts. Data/model/internal interfaces not public. Normal host startup after login, FileVault/manual unlock and offline limitations explicitly disclosed. No assumption of continuous access while host unavailable.
+- Routine low-risk reversible operations governed by owner-selected scope; material/irreversible/external acts require approved exact effect, no silent destruction or broad disclosure. Owner can inspect source/what was searched or sent, stop/pause/revoke, restore where supported. No perfect-security promise.
+
+## Why hybrid
+
+Docker Desktop normally runs Linux containers on Mac; Docker Model Runner itself uses native isolated inference on macOS. Native MLX benefits from Apple Silicon unified memory and GPU access. A separated VM/container for internet-facing work can add a boundary, but container alone is neither encryption nor proof of least privilege. Native private storage and worker isolation must be qualified on the actual target rather than silently abandoning original safeguards. Select an implementable container/VM or genuinely equivalent verified boundary without unapproved paid dependency; document deployment, key/credential custody, Apple runtime permissions, memory/resource load and startup/restore implications. References: [Docker Mac platform](https://docs.docker.com/faqs/platform/), [Docker Model Runner](https://docs.docker.com/ai/model-runner/), [Apple App Sandbox](https://developer.apple.com/documentation/security/app-sandbox), [MLX unified memory](https://ml-explore.github.io/mlx/build/html/usage/unified_memory.html).
+
+## Evidence required
+
+Test normal benign permitted synthetic worker tasks, typed minimal public query plus private local synthesis, actual scopes, state/receipts and recovery; qualify exact target Mac worker boundaries, encrypted store/key access and actual native local model, signed/reliable update and restore, private remote-client enrollment/normal allowed path/revocation. Distinguish fixture evidence from physical platform/application qualification. No adversarial/exploit reproduction or real owner data in reviewer workflow. Design acceptance does not constitute implementation security or release acceptance.
+
+
+## Current developer evidence and limitations (e8ca1b1, not accepted target qualification)
+
+# Implementation snapshot: hybrid privacy isolation
 
 **Date:** 24 December 2026 · **Status:** decided by the owner (hybrid, [purpose-led audit](PURPOSE_LED_UI_AUDIT.md), "Owner-approved hybrid Mac isolation architecture"; PR #8 comments 8037102059 and 8037161271). Only the first boundary (section 5) is built. **This is not an accepted isolation guarantee.** Stage 3 F-11 stays release-blocking.
 

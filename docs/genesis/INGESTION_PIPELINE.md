@@ -1,5 +1,7 @@
 # Atlas — Ingestion and Durable Processing
 
+> **Current owner contract (24 Dec 2026):** [REQUIREMENTS.md](../REQUIREMENTS.md) is the sole normative register. [Purpose-led UI and agent flows](PURPOSE_LED_UI_AUDIT.md), [UX contract](UX_REVAMP_CONTRACT.md), [acceptance matrix](ACCEPTANCE_TEST_MATRIX.md), and [hybrid isolation ADR](ADR-HYBRID-ISOLATION.md) provide the current detailed design and test intent; any earlier contradictory layout, dropped native scope, fixed follow-up, or old count is historical. Implementation is not assumed.
+
 > **Owner decision (21 Dec 2026):** this document keeps Mac-era wording as a record of its date. The Mac app is dropped (20 Dec 2026); current scope is in `docs/REQUIREMENTS.md` (audit A-29).
 
 > **Current default (18 December 2026):** The owner directed Atlas to avoid a new Documents or Mail index. Launch uses no upfront scan. Use scoped Spotlight or a selected local file, and explicit on-demand provider lookup for connected accounts. The indexing design below is preserved as opt-in compatibility/developer evidence, not the default workflow or a silent fallback. See [PRD §§4.3a and 4.9](PRD.md#43a-initial-approved-read-only-workflow).
