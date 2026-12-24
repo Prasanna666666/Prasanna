@@ -46,8 +46,9 @@ def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str
             "<p>Atlas reads only what you turn on here. Your files and records are processed on this computer.</p>"
             "<p>Public lookups on the internet stay off until you turn them on in <a href='/settings'>Settings</a>. "
             "A mail provider you connect receives your search words.</p>"
-            "<p>Turning a source on does not index it. Files and photos are indexed only after you press Index now on "
-            "<a href='/home'>Home</a>, or save a watcher for that source.</p>"
+            "<p>Files, mail and photos: Turning a source on does not index it. They are indexed only after you press Index now on "
+            "<a href='/home'>Home</a>, or save a watcher for that source that is not paused.</p>"
+            "<p>Finance and health records are different: once you turn them on, Atlas indexes them on its own, without Index now.</p>"
             f"<h2>On</h2><ul>{listed}</ul>{forms}"
         )
     return (
