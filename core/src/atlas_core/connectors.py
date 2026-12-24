@@ -187,6 +187,7 @@ class ConnectorHub:
         self._authority_lock = threading.RLock()
         self._link_revision: dict[str, int] = {}
         self._revoked: set[str] = set()  # CON-02: connectors whose revocation holds in memory even if the stored delete fails
+        self._account_changed: set[str] = set()  # UC-043: refused because the provider named a different account; shown until the next link or disconnect
         self._entries = catalogue()
         default = RestProfileAdapter()
         self._adapters: dict[str, Adapter] = dict.fromkeys(self._entries, default) | {"github_work": GitHubIssuesAdapter()} | dict(adapters or {})
@@ -265,7 +266,9 @@ class ConnectorHub:
             "category": entry.category,
             "summary": entry.summary,
             "state": state,
-            "problem": self._health.get(entry.id) if state == "needs_attention" else None,
+            "problem": self._health.get(entry.id)
+            if state == "needs_attention"
+            else ("identity_changed" if state == "not_connected" and entry.id in self._account_changed else None),
             "read_scopes": list(entry.read_scopes),
             "writes": [{"name": w["name"], "title": w["title"], "approval": self._approval(w["effect"])} for w in entry.writes],
             "offline": entry.offline,
@@ -319,6 +322,7 @@ class ConnectorHub:
             record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {})
             self._secrets.set(f"connector-{connector_id}", json.dumps(record))
             self._revoked.discard(connector_id)
+            self._account_changed.discard(connector_id)
             self._apply(connector_id, verdict)
             return self._describe(entry)
 
@@ -446,12 +450,15 @@ class ConnectorHub:
             finally:
                 self._invalidate_reads(connector_id)
             self._health.pop(connector_id, None)
+            self._account_changed.discard(connector_id)
             return self._describe(entry)
 
     def _revoke_refused_relink(self, connector_id: str, entry: Entry, problem: str) -> dict[str, Any]:
         """CON-02: a refused relink revokes the earlier link's authority at once, by the unlink path (same lock, held by the caller). The earlier
         credential is deleted, so a later check or verify_all cannot restore it, and the owner must connect again."""
         self.unlink(connector_id)
+        if problem == "identity_changed":
+            self._account_changed.add(connector_id)
         return self._describe(entry) | {"state": "not_connected", "problem": problem}
 
     def _entry(self, connector_id: str) -> Entry:

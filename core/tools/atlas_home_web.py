@@ -994,6 +994,12 @@ def _connected_apps(link: Any, gmail: str) -> str:
                 + (f"<p>Can change:</p><ul>{writes}</ul>" if writes else "<p>Cannot change anything.</p>")
                 + _revoke_button("/capabilities/disconnect", "connector", app["id"], f"Disconnect {app['title']}")
             )
+        items += [
+            f"<h3>{_e(a['title'])}</h3><p role='alert'>State: <strong>Not connected</strong>. The account changed: the last sign-in named a different "
+            "account, so Atlas did not connect it and removed the earlier sign-in. Connect again to use this app.</p>"
+            for a in listed
+            if a.get("state") == "not_connected" and a.get("problem") == "identity_changed"
+        ]
     return "<h2>Connected apps</h2>" + ("".join(items) or "<p>No app is connected.</p>")
 
 

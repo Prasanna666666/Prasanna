@@ -4279,7 +4279,8 @@
               "enum": [
                 "unauthorised",
                 "unreachable",
-                "unverified"
+                "unverified",
+                "identity_changed"
               ]
             },
             {

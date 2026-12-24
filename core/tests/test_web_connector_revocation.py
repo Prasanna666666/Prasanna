@@ -199,12 +199,15 @@ def test_uc043_a_changed_account_is_not_bound_and_nothing_made_for_the_old_one_r
     refused = web.connector("home", "connect")
 
     assert refused["state"] == "not_connected" and refused["problem"] == "identity_changed"
-    assert "<li>home: <strong>Not connected</strong></li>" in web.page("/capabilities")
+    shown = web.page("/capabilities")
+    assert "<li>home: <strong>Not connected</strong></li>" in shown
+    assert "<h3>Home and devices</h3>" in shown and "The account changed:" in shown and "synthetic-account" not in shown
     assert "No home bridge is connected." in web.page("/house")
     assert "Not changed: connector revoked." in web.page("/house/set", held)
     web.slot_arrives()
     assert web.home.applied == 0
     web.connector("home", "connect")  # the owner's explicit second connect
+    assert "The account changed:" not in web.page("/capabilities")
     assert HELD in web.page("/house")  # the old account's schedule does not pass to the new one
     web.slot_arrives()
     assert web.home.applied == 0
