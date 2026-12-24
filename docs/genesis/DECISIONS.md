@@ -1243,3 +1243,7 @@ The import from commit 533ba7ad is removed (recommended option: the guard on dat
 ## 24 Dec 2026 — Model tool request built, not wired
 
 The planning route needs new free-text contract fields, which were not added (recommended option: the contract guard is unchanged until reviewed).
+
+## 24 Dec 2026 — Drafts connected to the website
+
+MAIL-05 is Built again: the normally launched website saves, lists, opens and deletes encrypted drafts. Sending stays unconnected: the Gmail permission is read only.
