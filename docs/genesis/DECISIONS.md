@@ -1144,3 +1144,6 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - An Ask that hits the passage limit now reports that source as partial with no total, and the answer is marked partial work. The first-use test expects this stricter value.
 - An over-long voice transcript is refused and shown in full; none of it is used.
 - Storage notices open a read-only storage card and duplicate notices open a read-only page with both records. Neither page changes anything.
+
+## PRD-Q09: the reviewed-domain Ask states its search limit (24 Dec 2026)
+- API 1.1 replies gain an optional `search_limit_reached`; Finance coverage is then not complete and the compare page says other matching records may exist. API 1.0 is unchanged.
