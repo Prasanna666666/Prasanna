@@ -553,6 +553,37 @@ def test_a_bounded_look_stops_listing_the_folder_at_its_entry_limit_and_says_so(
     assert none.state == "partial_no_results"
 
 
+def test_a_folder_that_cannot_be_listed_makes_the_search_partial(tmp_path, monkeypatch):
+    """PRD-Q05: a directory listing failure is never reported as a complete search."""
+    import os
+
+    import atlas_search
+
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "boiler.txt").write_text("boiler service", encoding="utf-8")
+    real = os.scandir
+
+    def scandir(path):
+        if str(path).endswith("locked"):
+            raise PermissionError("synthetic")
+        return real(path)
+
+    monkeypatch.setattr(atlas_search.os, "scandir", scandir)
+    found = atlas_search.search(tmp_path, "boiler")
+    assert found.state == "partial" and found.unlisted == ["locked"] and "could not be listed" in found.notice
+    assert atlas_search.search(tmp_path, "absentword").state == "partial_no_results"
+
+
+def test_a_look_reads_its_first_batch_whatever_the_time_and_further_files_only_within_it(tmp_path):
+    """PRD-Q05: the time budget stops further batches, and the files left are counted."""
+    for n in range(5):
+        (tmp_path / f"boiler{n}.txt").write_text("boiler service", encoding="utf-8")
+    spent = atlas_chat_web.direct_search(tmp_path, "boiler", max_seconds=-1.0, first=(2, 10**6))
+    assert (spent.read, spent.over_bound, spent.state) == (2, 3, "partial")
+    ample = atlas_chat_web.direct_search(tmp_path, "boiler", max_seconds=60.0, first=(2, 10**6))
+    assert (ample.read, ample.over_bound, ample.state) == (5, 0, "results")
+
+
 def test_the_unticked_ask_page_says_when_the_listing_stopped_early(tmp_path, monkeypatch):
     for n in range(3):
         (tmp_path / f"boiler{n}.txt").write_text("boiler service", encoding="utf-8")

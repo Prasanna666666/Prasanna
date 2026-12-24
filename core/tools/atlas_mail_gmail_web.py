@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from html import escape
 from typing import Any, NamedTuple
 from urllib.parse import quote
@@ -45,6 +47,12 @@ FALLBACK = "Gmail could not complete that. Try again."
 
 MAX_QUESTION = 400  # the Core's own limit for a question about one message
 MAX_PICKS = 50
+# PRD-Q05: the bounds of one lookup. The provider port returns one page of 8 and never follows its next page, so more is found only by more
+# searches. 5 searches are at most 40 originals fetched (within MAX_PICKS) and 5 search tickets (the session keeps 12, so a second lookup of the
+# same Ask does not drop the first one's). The time budget keeps a slow provider from holding the page through all of them.
+MAIL_SEARCHES = 5
+MAIL_SECONDS = 12.0  # checked between requests: one request already sent is waited for
+MAX_QUERY_BYTES = 160  # the provider search's own limit for the whole query
 SIGN_IN = "https://accounts.google.com/"
 
 
@@ -122,7 +130,7 @@ def read_page(connect: object, params: dict[str, list[str]]) -> bytes:
 
 
 # ---- Home: provider mail search and the on-demand lookup of an Ask ------------------------------------------------------------------------------
-MAX_PHRASE_BYTES = 160  # the provider search's own limit
+MAX_PHRASE_BYTES = MAX_QUERY_BYTES  # the words of a first search
 MAX_QUESTION_WORDS = 8
 EXCERPT = 300
 _QUESTION_WORDS = STOP_WORDS | frozenset(
@@ -172,6 +180,8 @@ def home_controls(connect: object) -> str:
         "<p><label><input form='home-ask' type='checkbox' name='also_gmail' value='1'> Also look in my Gmail</label><br>"
         "<small>When ticked, the main words of your question are sent to Gmail if no file or mail is indexed. "
         "For a mail request, the words it requires (or else the sender name) are sent to Gmail. "
+        "When Gmail has more matches than one search returns, Atlas searches a few more times, adding any sender and dates, "
+        "all the words together, or an older-than time. "
         "When not ticked, Ask sends nothing to Gmail. "
         "When the local model chooses the lookup, it picks the search words, and the page shows what was sent.<br>"
         "A mail request looks like: emails from Amy about the boiler, not deposit, with attachments, newest first. "
@@ -190,26 +200,119 @@ def _fitting(words: tuple[str, ...] | list[str], joiner: str) -> tuple[str, list
     return joiner.join(kept), kept
 
 
-def _lookup(connect: Any, phrase: str) -> tuple[list[dict[str, Any]], str, bool, int, Callable[[], bool]]:
-    """One provider search and the originals of what it returned (never the mailbox): (messages, ticket, partial, unread, delivery fence)."""
-    ticket, count, partial = connect.find(OWNER, PROVIDER, phrase, owner_current=lambda: True)
-    messages: list[dict[str, Any]] = []
-    unread = 0
+@dataclass
+class Lookup:
+    """What one bounded lookup read. Each message carries the ticket, position and query that found it."""
 
-    def fence() -> bool:  # replaced by the selection's own fence with the first message read
-        return connected(connect)
+    messages: list[dict[str, Any]]
+    queries: list[str]  # every search sent, in order
+    partial: bool  # Gmail has or may have matches that were not read
+    unread: int
+    stopped: str  # why further searching ended while more may remain; empty when it did not
+    current: Callable[[], bool]  # the delivery fence of everything read
 
+
+def _narrowed(phrase: str, extra: str) -> str:
+    """The phrase with a further condition; alternatives are bracketed so the condition applies to all of them."""
+    return f"({phrase}) {extra}" if " OR " in phrase else f"{phrase} {extra}"
+
+
+def _operators(sender: str | None, since: str | None, until: str | None) -> str:
+    """The typed sender and dates as Gmail conditions, a day wider on each side for time zones. The exact rules still filter here."""
+    found = []
+    words = re.findall(r"[\w@.+-]+", sender or "")
+    if words:
+        found.append(f"from:({' '.join(words)})" if len(words) > 1 else f"from:{words[0]}")
+    if since:
+        found.append(f"after:{date.fromisoformat(since) - timedelta(days=1):%Y/%m/%d}")
+    if until:
+        found.append(f"before:{date.fromisoformat(until) + timedelta(days=2):%Y/%m/%d}")
+    return " ".join(found)
+
+
+@dataclass
+class _Reading:
+    """What the searches of one lookup have read so far."""
+
+    seen: dict[str, dict[str, Any]] = field(default_factory=dict)  # by message id: a message found twice is kept once
+    fences: list[Callable[[], bool]] = field(default_factory=list)
+    queries: list[str] = field(default_factory=list)
+    unread: int = 0
+    stopped: str = ""
+
+
+def _too_long() -> str:
+    return f"Atlas stopped at its {MAIL_SECONDS:g}-second limit."
+
+
+def _search(connect: Any, query: str, state: _Reading, deadline: float | None) -> tuple[list[float], bool] | None:
+    """One provider search and the originals it returned: (their dates, whether Gmail has more). The first search (no deadline) fails as a
+    whole; a later one that fails only ends the lookup (None). Losing the connection always raises."""
+    try:
+        ticket, count, more = connect.find(OWNER, PROVIDER, query, owner_current=lambda: True)
+    except (OSError, ValueError) as error:
+        if deadline is None or str(error) in _EXPIRED:
+            raise
+        state.stopped = "A further search failed."
+        return None
+    state.queries.append(query)
+    dates: list[float] = []
     for position in range(1, min(count, MAX_RESULTS) + 1):
+        if deadline is not None and time.monotonic() > deadline:
+            state.stopped = _too_long()
+            return dates, True
         try:
             identity, raw, fence = connect.original(OWNER, PROVIDER, ticket, position, owner_current=lambda: True)
-            messages.append(ms.from_original(identity, raw) | {"position": position})
+            message = ms.from_original(identity, raw)
         except ms.MailSearchError:
-            unread += 1
+            state.unread += 1
+            continue
         except OSError as error:
             if str(error) in _EXPIRED:
                 raise
-            unread += 1
-    return messages, ticket, partial, unread, fence
+            state.unread += 1
+            continue
+        state.fences.append(fence)
+        if message["date"]:
+            dates.append(datetime.fromisoformat(message["date"]).timestamp())
+        state.seen.setdefault(identity, message | {"ticket": ticket, "position": position, "query": query})
+    return dates, more
+
+
+def _lookup(connect: Any, phrase: str, narrower: str = "") -> Lookup:
+    """Bounded provider searches and the originals of what they returned (never the mailbox). The first search is the phrase. Only when Gmail
+    says there are more: the narrower search, then the same search for messages older than the oldest one read, until Gmail has no more, the
+    search or time limit is reached, or no older cut-off can be made."""
+    deadline = time.monotonic() + MAIL_SECONDS
+    state = _Reading()
+    waiting: list[tuple[str, str, int | None]] = [(phrase, phrase, None)]  # (query to send, what it continues, older than this time)
+    partial = False
+    while waiting:
+        query, base, before = waiting.pop(0)
+        first = not state.queries
+        if not first and (len(state.queries) >= MAIL_SEARCHES or time.monotonic() > deadline):
+            state.stopped = f"Atlas stops after {MAIL_SEARCHES} searches." if len(state.queries) >= MAIL_SEARCHES else _too_long()
+            break
+        result = _search(connect, query, state, None if first else deadline)
+        if result is None:
+            break
+        dates, more = result
+        if base == phrase:  # the widest search decides whether everything Gmail matched was returned
+            partial = more
+            if not more:
+                break
+        if first and narrower and narrower != phrase and len(narrower.encode()) <= MAX_QUERY_BYTES:
+            waiting.append((narrower, narrower, None))
+        oldest = int(min(dates)) + 1 if dates else None  # + 1: messages of the same second are asked for again, and kept once
+        if more and oldest is not None and (before is None or oldest < before):
+            older = _narrowed(base, f"before:{oldest}")
+            if len(older.encode()) <= MAX_QUERY_BYTES:
+                waiting.append((older, base, oldest))
+
+    def current() -> bool:  # every selection read from still stands (or, with nothing read, the connection)
+        return all(fence() for fence in state.fences) if state.fences else connected(connect)
+
+    return Lookup(list(state.seen.values()), state.queries, partial, state.unread, state.stopped if partial else "", current)
 
 
 def _excerpt(text: str, patterns: list[re.Pattern[str]]) -> str:
@@ -219,9 +322,9 @@ def _excerpt(text: str, patterns: list[re.Pattern[str]]) -> str:
     return text[start : start + EXCERPT]
 
 
-def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ticket: str, ask: bool = False) -> str:
+def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ask: bool = False) -> str:
     """One result: the stored From header, then exact text, with a quoted or forwarded earlier email kept apart. No author is inferred for it."""
-    body = message["body"]
+    body, ticket = message["body"], message["ticket"]
     runs = body_runs(body)
     shown = [run for run in runs if any(p.search(body[run[0] : run[1]]) for p in patterns)] or [run for run in runs if not run[2]][:1]
     passages = "".join(
@@ -241,13 +344,23 @@ def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ticket: str
     )
 
 
-def _coverage(read: int, partial: bool, unread: int) -> str:
-    more = " Gmail has or may have more matches than it returned; use more specific words." if partial else ""
-    lost = f" {unread} returned message(s) could not be read and were not searched." if unread else ""
-    return (
-        f"<p><small>{read} message(s) read, only those Gmail returned for this search; attachment text was not searched and nothing was indexed."
-        f"{more}{lost}</small></p>"
+def _coverage(found: Lookup) -> str:
+    more = " Gmail has or may have more matches than were read; use more specific words." if found.partial else ""
+    stopped = f" {found.stopped}" if found.stopped else ""
+    older = (
+        " Older messages were asked for by date, so a message whose Date header is far from when it arrived can be missed."
+        if any("before:" in query for query in found.queries[1:])
+        else ""
     )
+    lost = f" {found.unread} time(s) a returned message could not be read, so it was not searched." if found.unread else ""
+    return (
+        f"<p><small>{len(found.messages)} message(s) read, only those Gmail returned for {len(found.queries)} search(es), at most 8 messages each; "
+        f"attachment text was not searched and nothing was indexed.{more}{stopped}{older}{lost}</small></p>"
+    )
+
+
+def _sent(found: Lookup) -> str:
+    return f"<p>Sent to Gmail: {'; then '.join(_e(query) for query in found.queries)}</p>"
 
 
 def _alert(text: str) -> str:
@@ -278,12 +391,14 @@ def _understood(request: ms.MailRequest) -> str:
     return "<p>Atlas understood this as:</p><ul>" + "".join(f"<li>{_e(k)}: {_e(v)}</li>" for k, v in rows) + "</ul>"
 
 
-def _keep(picks: Picks | None, ticket: str, messages: list[dict[str, Any]], phrase: str, question: str) -> None:
+def _keep(picks: Picks | None, messages: list[dict[str, Any]], question: str) -> None:
     """What a later pick needs, in memory only: the words that found the message, a digest of its original bytes, its subject and the question."""
     if picks is None:
         return
     for message in messages:
-        picks[(ticket, message["position"])] = Pick(phrase, hashlib.sha256(message["raw"]).hexdigest(), message["subject"], question[:MAX_QUESTION])
+        picks[(message["ticket"], message["position"])] = Pick(
+            message["query"], hashlib.sha256(message["raw"]).hexdigest(), message["subject"], question[:MAX_QUESTION]
+        )
     while len(picks) > MAX_PICKS:
         del picks[next(iter(picks))]
 
@@ -300,9 +415,10 @@ def request_block(connect: object, request: ms.MailRequest, ticked: bool, picks:
     if not phrase:
         return heading + _alert("There is no word that can be sent to Gmail. Nothing was searched.")
     try:
-        messages, ticket, partial, unread, current = _lookup(connect, phrase)
+        operators = _operators(request.sender, request.since, request.until)
+        found = _lookup(connect, phrase, _narrowed(phrase, operators) if operators else "")
         result = ms.run(
-            messages,
+            found.messages,
             ms.Query(request.words, request.excluded),
             sort=request.sort,
             descending=request.descending,
@@ -312,18 +428,17 @@ def request_block(connect: object, request: ms.MailRequest, ticked: bool, picks:
         return heading + _alert(f"Search not run: {error.code.replace('_', ' ')}.")
     except (OSError, ValueError) as error:
         return heading + _alert(_notice_for(error))
-    by_id = {message["id"]: message for message in messages}
+    by_id = {message["id"]: message for message in found.messages}
     patterns = ms.Query((), ()).patterns(request.words)
-    _keep(picks, ticket, [by_id[hit["id"]] for hit in result["hits"]], phrase, question)
-    rows = "".join(_cited(by_id[hit["id"]], patterns, ticket, picks is not None) for hit in result["hits"])
+    _keep(picks, [by_id[hit["id"]] for hit in result["hits"]], question)
+    rows = "".join(_cited(by_id[hit["id"]], patterns, picks is not None) for hit in result["hits"])
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
-    if not current():  # the connection was withdrawn while the messages were read: show nothing of them
+    if not found.current():  # the connection was withdrawn while the messages were read: show nothing of them
         return heading + _alert(FAILED["mail_connection_unavailable"])
     return (
-        f"{heading}<p>Sent to Gmail: {_e(phrase)}</p>"
-        f"<p>{result['total']} match(es) among {len(messages)} message(s) read. No answer was written by a model.</p>{listing}"
-        f"<p><small>Gmail returns at most 8 messages for one search; the rules were applied only to those.</small></p>"
-        f"{_coverage(len(messages), partial, unread)}"
+        f"{heading}{_sent(found)}"
+        f"<p>{result['total']} match(es) among {len(found.messages)} message(s) read. No answer was written by a model.</p>{listing}"
+        f"<p><small>The rules were applied only to the messages read.</small></p>{_coverage(found)}"
     )
 
 
@@ -340,19 +455,19 @@ def on_demand(connect: object, words: list[str]) -> str:
         return heading + "<p role='status'>The question has no word to look up, so nothing was sent to Gmail.</p>"
     sent = " OR ".join(words)
     try:
-        messages, ticket, partial, unread, current = _lookup(connect, sent)
-        found = {hit["id"] for word in words for hit in ms.run(messages, f'"{word}"')["hits"]}
+        found = _lookup(connect, sent, " ".join(words))  # narrower: messages holding all the words
+        held = {hit["id"] for word in words for hit in ms.run(found.messages, f'"{word}"')["hits"]}
     except ms.MailSearchError as error:
         return heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}.")
     except (OSError, ValueError) as error:
         return heading + _alert(_notice_for(error))
     patterns = ms.Query((), ()).patterns(words)
-    ordered = sorted((m for m in messages if m["id"] in found), key=lambda m: m["date"], reverse=True)
-    rows = "".join(_cited(message, patterns, ticket) for message in ordered)
+    ordered = sorted((m for m in found.messages if m["id"] in held), key=lambda m: m["date"], reverse=True)
+    rows = "".join(_cited(message, patterns) for message in ordered)
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned holds these words.</p>"
-    if not current():
+    if not found.current():
         return heading + _alert(FAILED["mail_connection_unavailable"])
-    return f"{heading}<p>Sent to Gmail: {_e(sent)}</p>{listing}{_coverage(len(messages), partial, unread)}"
+    return f"{heading}{_sent(found)}{listing}{_coverage(found)}"
 
 
 @dataclass(frozen=True)
@@ -389,26 +504,27 @@ def tool_lookup(connect: object, request: ToolRequest, link: object, question: s
     sent = " OR ".join(words)
     filters = ms.Filters(since=request.since, until=request.until, sender=request.sender)
     try:
-        messages, ticket, partial, unread, current = _lookup(connect, sent)
-        found = {hit["id"] for word in words for hit in ms.run(messages, f'"{word}"', filters=filters)["hits"]}
+        operators = _operators(request.sender, request.since, request.until)
+        found = _lookup(connect, sent, _narrowed(sent, operators) if operators else " ".join(words))
+        held = {hit["id"] for word in words for hit in ms.run(found.messages, f'"{word}"', filters=filters)["hits"]}
     except ms.MailSearchError as error:
         return heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}.")
     except (OSError, ValueError) as error:
         return heading + _alert(_notice_for(error))
     patterns = ms.Query((), ()).patterns(words)
-    ordered = sorted((m for m in messages if m["id"] in found), key=lambda m: m["date"], reverse=True)
-    rows = "".join(_cited(message, patterns, ticket) for message in ordered)
+    ordered = sorted((m for m in found.messages if m["id"] in held), key=lambda m: m["date"], reverse=True)
+    rows = "".join(_cited(message, patterns) for message in ordered)
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
     lines = [line for message in ordered for line in _lines(message, patterns)]
-    if not current():  # withdrawn before anything goes to the model
+    if not found.current():  # withdrawn before anything goes to the model
         return heading + _alert(FAILED["mail_connection_unavailable"])
     answer = chat_web._model_answer(link, question.strip(), words, lines, of="mail")
-    if not current():  # withdrawn while the model worked: nothing from the mail is shown
+    if not found.current():  # withdrawn while the model worked: nothing from the mail is shown
         return heading + _alert(FAILED["mail_connection_unavailable"])
     narrowed = "".join(
         f" {label}: {_e(value)}." for label, value in (("Sender contains", request.sender), ("From", request.since), ("Up to", request.until)) if value
     )
-    return f"{heading}<p>Sent to Gmail: {_e(sent)}{'.' if narrowed else ''}{narrowed}</p>{answer}{listing}{_coverage(len(messages), partial, unread)}"
+    return f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{answer}{listing}{_coverage(found)}"
 
 
 # ---- one picked message, answered by the Core's local model ---------------------------------------------------------------------------------

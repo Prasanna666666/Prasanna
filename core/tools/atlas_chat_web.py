@@ -807,8 +807,14 @@ def _listing(result: Any) -> str:
     return notice + listing + note
 
 
-SHORTLIST_FILES = 200  # PRD-Q05: the bounds of one Ask's look through the folder
+# PRD-Q05: the bounds of one Ask's look through the folder. The first batch is always read. Further batches are read only while the time budget
+# lasts, so an Ask stays interactive, and never past a hard cap: 2,000 files covers the 1,400-document design size (PRD-Q14) with room, and
+# 200 MB (five first batches) bounds how much one question can pull from disk and hold as matching lines.
+SHORTLIST_FILES = 200
 SHORTLIST_BYTES = 40 * 1024 * 1024
+SHORTLIST_MAX_FILES = 2_000
+SHORTLIST_MAX_BYTES = 200 * 1024 * 1024
+SHORTLIST_SECONDS = 5.0  # checked between files: one large file already being read is finished
 SHORTLIST_ENTRIES = 10_000  # files and folders one look lists
 EVIDENCE_LINES = 40
 
@@ -829,13 +835,26 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
     if not site.folder_unchanged():
         return f"{heading}<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>"
     words = [word.casefold() for word in words]
-    result = direct_search(site.docs, " OR ".join(words), prefer=words, max_files=SHORTLIST_FILES, max_bytes=SHORTLIST_BYTES, max_entries=SHORTLIST_ENTRIES)
+    result = direct_search(
+        site.docs,
+        " OR ".join(words),
+        prefer=words,
+        max_files=SHORTLIST_MAX_FILES,
+        max_bytes=SHORTLIST_MAX_BYTES,
+        max_entries=SHORTLIST_ENTRIES,
+        max_seconds=SHORTLIST_SECONDS,
+        first=(SHORTLIST_FILES, SHORTLIST_BYTES),
+    )
+    tests = [compile_query(word) for word in words]
+    result.hits.sort(key=lambda hit: -sum(test(hit.excerpt) for test in tests))  # lines holding more of the words are shown first
     answer = _model_answer(link, question.strip(), words, result.hits)
     if not _documents_allowed(link) or not site.folder_unchanged():  # withdrawn or replaced while reading or answering: show nothing
         return off
     bounds = (
-        f"<p><small>One look lists at most {SHORTLIST_ENTRIES} files and folders and reads at most {SHORTLIST_FILES} files and "
-        f"{SHORTLIST_BYTES // (1024 * 1024)} MB, files named like your question first, then the newest. "
+        f"<p><small>One look lists at most {SHORTLIST_ENTRIES} files and folders, files named like your question first, then the newest. "
+        f"A first batch reads at most {SHORTLIST_FILES} files and {SHORTLIST_BYTES // (1024 * 1024)} MB; further files are read for up to "
+        f"{SHORTLIST_SECONDS:g} seconds of reading in all, "
+        f"never past {SHORTLIST_MAX_FILES} files or {SHORTLIST_MAX_BYTES // (1024 * 1024)} MB. "
         f"Not supported here and not read: {result.unsupported} file(s) in other formats{' among those listed' if result.listing_limit else ''}. "
         "To ask about a particular file, use Ask about one file.</small></p>"
     )

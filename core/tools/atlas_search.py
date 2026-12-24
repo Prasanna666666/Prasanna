@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -37,19 +38,21 @@ class Result:
     over_bound: int = 0  # files not read because a bounded look reached its file or byte limit
     listing_limit: int = 0  # the entry limit, set only when the listing of the folder stopped there with more left
     unsupported: int = 0  # visible files listed that are in a format the search cannot read
+    unlisted: list[str] = field(default_factory=list)  # folders that could not be listed: nothing in them was looked at
 
 
-def _list(folder: Path, max_entries: int | None) -> tuple[list[Path], int, bool]:
+def _list(folder: Path, max_entries: int | None, unlisted: list[str]) -> tuple[list[Path], int, bool]:
     """One walk of the folder: (files to search, visible files in other formats, stopped early). Names only, nothing is opened.
     Every entry listed, hidden ones and folders included, counts towards `max_entries`, and no directory is listed past it.
-    Folders nearest the top are listed first. Links are never followed or counted, and a folder that cannot be listed is passed over."""
+    Folders nearest the top are listed first. Links are never followed or counted. A folder that cannot be listed, wholly or part way, is named in `unlisted`."""
     found: list[Path] = []
     other = listed = 0
     pending = deque([folder])
     while pending:
         below: list[Path] = []
+        current = pending.popleft()
         try:
-            with os.scandir(pending.popleft()) as entries:
+            with os.scandir(current) as entries:
                 for entry in entries:
                     if max_entries is not None and listed >= max_entries:
                         return _in_order(folder, found), other, True
@@ -63,7 +66,7 @@ def _list(folder: Path, max_entries: int | None) -> tuple[list[Path], int, bool]
                     else:
                         other += 1
         except OSError:
-            pass
+            unlisted.append(current.relative_to(folder).as_posix() if current != folder else "the chosen folder")
         pending.extend(sorted(below))
     return _in_order(folder, found), other, False
 
@@ -146,9 +149,13 @@ def _ranked(files: list[Path], prefer: list[str]) -> list[Path]:
     return sorted(files, key=key)
 
 
-def _within_bounds(folder: Path, files: list[Path], result: Result, max_files: int | None, max_bytes: int | None) -> Iterator[tuple[Path, str]]:
-    """The files to read, in order. A file that is too large, past a bound of this look or gone is counted in `result`, never silently left out."""
+def _within_bounds(
+    folder: Path, files: list[Path], result: Result, max_files: int | None, max_bytes: int | None, max_seconds: float | None, first: tuple[int, int]
+) -> Iterator[tuple[Path, str]]:
+    """The files to read, in order. A file that is too large, past a bound of this look or gone is counted in `result`, never silently left out.
+    The `first` (files, bytes) are read however long they take; further files only within `max_seconds` of starting to read."""
     opened = used = 0
+    deadline = None if max_seconds is None else time.monotonic() + max_seconds
     for path in files:
         rel = path.relative_to(folder).as_posix()
         try:
@@ -158,14 +165,18 @@ def _within_bounds(folder: Path, files: list[Path], result: Result, max_files: i
             continue
         if size > MAX_FILE_BYTES:
             result.skipped.append(rel)
-        elif (max_files is not None and opened >= max_files) or (max_bytes is not None and used + size > max_bytes):
+        elif (
+            (max_files is not None and opened >= max_files)
+            or (max_bytes is not None and used + size > max_bytes)
+            or (deadline is not None and (opened >= first[0] or used + size > first[1]) and time.monotonic() > deadline)
+        ):
             result.over_bound += 1
         else:
             opened, used = opened + 1, used + size
             yield path, rel
 
 
-def search(
+def search(  # noqa: PLR0913 - one keyword per bound of a look
     folder: Path,
     query: str,
     *,
@@ -173,6 +184,8 @@ def search(
     max_files: int | None = None,
     max_bytes: int | None = None,
     max_entries: int | None = None,
+    max_seconds: float | None = None,
+    first: tuple[int, int] = (0, 0),
 ) -> Result:
     """Lines matching the query (atlas_query syntax: words, OR, groups, -exclude, "phrases", prefix*). Whole words."""
     if not query.strip():
@@ -184,12 +197,12 @@ def search(
     except QueryError as error:
         return Result("refused", reason=str(error))
     result = Result("no_results")
-    files, result.unsupported, cut = _list(folder, max_entries)
+    files, result.unsupported, cut = _list(folder, max_entries, result.unlisted)
     if cut and max_entries is not None:
         result.listing_limit = max_entries
     if prefer is not None:
         files = _ranked(files, prefer)
-    for path, rel in _within_bounds(folder, files, result, max_files, max_bytes):
+    for path, rel in _within_bounds(folder, files, result, max_files, max_bytes, max_seconds, first):
         read = _text_units(path)
         if read is None:
             result.unreadable.append(rel)
@@ -207,20 +220,22 @@ def search(
 
 def _finish(result: Result) -> Result:
     """Set the state: a search that left files unread or unlisted is never reported as a complete search."""
-    if result.unreadable or result.skipped or result.over_bound or result.listing_limit:
+    if result.unreadable or result.skipped or result.over_bound or result.listing_limit or result.unlisted:
         result.state = "partial" if result.hits else "partial_no_results"
-        result.notice = _notice(result.skipped, result.unreadable, result.over_bound, result.listing_limit)
+        result.notice = _notice(result.skipped, result.unreadable, result.over_bound, result.listing_limit, result.unlisted)
     elif result.hits:
         result.state = "results"
     return result
 
 
-def _notice(skipped: list[str], unreadable: list[str], over_bound: int = 0, listing_limit: int = 0) -> str:
+def _notice(skipped: list[str], unreadable: list[str], over_bound: int = 0, listing_limit: int = 0, unlisted: list[str] | None = None) -> str:
     parts = []
+    if unlisted:
+        parts.append(f"{len(unlisted)} folder(s) could not be listed, so their files were not looked at: {', '.join(unlisted)}. These results are partial.")
     if listing_limit:
         parts.append(f"The listing of the folder stopped after {listing_limit} files and folders. The rest were not looked at, so these results are partial.")
     if over_bound:
-        parts.append(f"{over_bound} file(s) were not read: this look reached its limit of files or bytes.")
+        parts.append(f"{over_bound} file(s) were not read: this look reached its limit of files, bytes or time.")
     if skipped:
         parts.append(f"{len(skipped)} file(s) over the size limit were not searched: {', '.join(skipped)}.")
     if unreadable:

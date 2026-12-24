@@ -6,15 +6,17 @@ import re
 import sys
 import threading
 from email.message import EmailMessage
+from email.utils import formatdate
 from http.client import HTTPConnection
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import atlas_chat_web
 import atlas_core_link
+import atlas_mail_gmail_web
 import atlas_web
 import pytest
 from atlas_mail_gmail_web import question_words, read_page, search_page
@@ -359,6 +361,70 @@ def test_disconnecting_while_messages_are_read_shows_none_of_them(tmp_path):
     try:
         page = web.call("/chat", {"q": "emails about service", "also_gmail": "1"})
         assert "Gmail is not connected on this computer" in page and ids(page) == [] and "boiler" not in page.split("<form")[0]
+    finally:
+        web.close()
+
+
+def many(tmp_path, queries: list[str], fail_after: int | None = None) -> Home:
+    """Thirty messages, newest first, one page of 8 per search; reads `before:` as the provider does and matches every other word."""
+    start = 1_700_000_000
+    mailbox = {f"id{n:02d}": original("Amy <amy@example.invalid>", formatdate(start + n * 3600), f"Boiler {n}", "Boiler note.") for n in range(30)}
+
+    def transport(method, path, headers, body, *, require_public, before_send):
+        if "/messages?" in path:
+            query = parse_qs(urlsplit(path).query)["q"][0]
+            queries.append(query)
+            if fail_after is not None and len(queries) > fail_after:
+                return 503, b""
+            older = re.search(r"before:([0-9]+)$", query)
+            found = [i for i in sorted(mailbox, reverse=True) if not older or start + int(i[2:]) * 3600 < int(older[1])]
+            return 200, json.dumps({"messages": [{"id": i} for i in found[:8]]} | ({"nextPageToken": "n"} if len(found) > 8 else {})).encode()
+        identity = path.split("/messages/")[1].split("?")[0]
+        return 200, json.dumps({"id": identity, "raw": mailbox[identity]}).encode()
+
+    sessions = ProviderMailSession(ProviderMailSearch(transport=transport))
+    sessions.install("owner", MailCredentials("gmail", SCOPE, 10**12, "syntheticToken", None), owner_current=ALWAYS)
+    docs = tmp_path / "docs"
+    docs.mkdir(exist_ok=True)
+    return Home(docs, ProviderMailConnect(sessions))
+
+
+def test_older_matches_are_found_by_further_bounded_searches_until_none_are_left(tmp_path):
+    queries: list[str] = []
+    web = many(tmp_path, queries)
+    try:
+        page = web.call("/chat", {"q": "emails about boiler", "also_gmail": "1"})
+        assert queries[0] == "boiler" and all(re.fullmatch(r"boiler before:[0-9]+", q) for q in queries[1:]) and len(queries) == 5
+        assert len(ids(page)) == 30 and "30 message(s) read" in page and "may have more matches" not in page
+    finally:
+        web.close()
+
+
+def test_the_search_limit_the_time_limit_and_a_failed_further_search_are_said(tmp_path, monkeypatch):
+    queries: list[str] = []
+    web = many(tmp_path, queries, fail_after=2)
+    try:
+        page = web.call("/chat", {"q": "emails about boiler", "also_gmail": "1"})
+        assert len(ids(page)) == 15 and "A further search failed." in page and "may have more matches" in page
+        queries.clear()
+        monkeypatch.setattr(atlas_mail_gmail_web, "MAIL_SECONDS", -1.0)
+        page = web.call("/chat", {"q": "emails about boiler", "also_gmail": "1"})
+        assert len(queries) == 1 and len(ids(page)) == 8 and "second limit" in page
+        queries.clear()
+        monkeypatch.setattr(atlas_mail_gmail_web, "MAIL_SECONDS", 60.0)
+        monkeypatch.setattr(atlas_mail_gmail_web, "MAIL_SEARCHES", 2)
+        page = web.call("/chat", {"q": "emails about boiler", "also_gmail": "1"})
+        assert len(queries) == 2 and "Atlas stops after 2 searches." in page
+    finally:
+        web.close()
+
+
+def test_a_typed_sender_and_dates_narrow_the_further_searches(tmp_path):
+    queries: list[str] = []
+    web = many(tmp_path, queries)
+    try:
+        web.call("/chat", {"q": "emails from Amy about boiler since 2023-11-01", "also_gmail": "1"})
+        assert queries[:2] == ["boiler", "boiler from:Amy after:2023/10/31"]
     finally:
         web.close()
 
