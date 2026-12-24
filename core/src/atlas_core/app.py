@@ -74,6 +74,7 @@ from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
 from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
 from .heating_schedule import HeatingSchedule
+from .household import Household, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, Router, Signals
 from .location_triggers import LocationTriggers
@@ -713,6 +714,9 @@ class Core:
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
             heating_schedule=self.heating_schedule,
+            household=None
+            if self.edits is None
+            else Household(self.edits, lambda: self.clock().astimezone(c.timezone).date(), lambda: owner_preferences(self.memory)),
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
             x_timeline=c.x_timeline,

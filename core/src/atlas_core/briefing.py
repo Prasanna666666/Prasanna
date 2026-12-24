@@ -141,7 +141,7 @@ def _dated_record_deadlines(domain: str, record_id: str, title: str, fields: Map
         "admin": (("due_on", "Administrative deadline"), ("renewal_on", "Renewal due")),
         "projects": (("due_on", "Application follow-up" if fields.get("application_stage") else "Project deadline"),),
         "commitments": (("due_on", "Personal commitment"),),
-        "inventory": (("return_by", "Return by"), ("warranty_until", "Warranty ends")),
+        "inventory": (("return_by", "Return by"), ("warranty_until", "Warranty ends"), ("maintenance_due", "Maintenance due")),
     }[domain]
     if domain == "inventory" and fields.get("repair_status") == "in_progress":
         kinds = (*kinds, ("repair_due", "Repair follow-up"))

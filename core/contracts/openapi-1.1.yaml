@@ -588,6 +588,112 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/household/week:
+    get:
+      operationId: readWeekPlan
+      x-atlas-status: served by the Core to the owner only (API 1.1 additive)
+      summary: Read the owner's weekly meal and activity plan; owner only.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Weekly meal and activity plan
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/WeekPlan
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: changeWeekPlan
+      x-atlas-status: served by the Core to the owner only (API 1.1 additive)
+      summary: Apply one owner change to the named revision; local only, nothing is bought, booked or sent.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/WeekPlanChange
+      responses:
+        '200':
+          description: Weekly meal and activity plan
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/WeekPlan
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/household/projects:
+    get:
+      operationId: readHouseholdProjects
+      x-atlas-status: served by the Core to the owner only (API 1.1 additive)
+      summary: Read the owner's household projects and quotes; owner only.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Household projects and quotes
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/HouseholdProjects
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: changeHouseholdProjects
+      x-atlas-status: served by the Core to the owner only (API 1.1 additive)
+      summary: Apply one owner change to the named revision; local only, nothing is bought, booked or sent.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/HouseholdProjectsChange
+      responses:
+        '200':
+          description: Household projects and quotes
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/HouseholdProjects
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/spaces/items:
     get:
       operationId: listSpaceItems

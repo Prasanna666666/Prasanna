@@ -10,6 +10,10 @@
     "TaskRequest"
   ],
   "x-additions": [
+    "WeekPlanChange",
+    "WeekPlan",
+    "HouseholdProjectsChange",
+    "HouseholdProjects",
     "LocationTriggerSettings",
     "LocationFix",
     "LocationTriggerList",
@@ -310,6 +314,1926 @@
     "OccasionHeldRepairRequest"
   ],
   "$defs": {
+    "WeekPlanChange": {
+      "description": "UC-065: one owner change to the weekly plan, made from the named revision. Owner client only; never logged. Activity is stored only with the owner's explicit approval.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "week_start",
+            "servings"
+          ],
+          "properties": {
+            "op": {
+              "const": "propose"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "week_start": {
+              "type": "string",
+              "format": "date"
+            },
+            "servings": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "groups"
+          ],
+          "properties": {
+            "op": {
+              "const": "avoid"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "groups": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "dairy",
+                  "eggs",
+                  "fish",
+                  "meat",
+                  "mushrooms"
+                ]
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "day",
+            "slot",
+            "recipe"
+          ],
+          "properties": {
+            "op": {
+              "const": "meal"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "day": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "breakfast",
+                "lunch",
+                "dinner"
+              ]
+            },
+            "recipe": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+            },
+            "servings": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "day",
+            "slot",
+            "servings"
+          ],
+          "properties": {
+            "op": {
+              "const": "servings"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "day": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "breakfast",
+                "lunch",
+                "dinner"
+              ]
+            },
+            "servings": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "day",
+            "slot",
+            "eaten"
+          ],
+          "properties": {
+            "op": {
+              "const": "eaten"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "day": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "breakfast",
+                "lunch",
+                "dinner"
+              ]
+            },
+            "eaten": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "day",
+            "slot",
+            "food",
+            "with_food"
+          ],
+          "properties": {
+            "op": {
+              "const": "swap"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "day": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "breakfast",
+                "lunch",
+                "dinner"
+              ]
+            },
+            "food": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            "with_food": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "food",
+            "text",
+            "source"
+          ],
+          "properties": {
+            "op": {
+              "const": "label"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "food": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,2000}$"
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "food"
+          ],
+          "properties": {
+            "op": {
+              "const": "unlabel"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "food": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "name",
+            "slot",
+            "ingredients"
+          ],
+          "properties": {
+            "op": {
+              "const": "recipe"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "breakfast",
+                "lunch",
+                "dinner"
+              ]
+            },
+            "ingredients": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "food",
+                  "unit",
+                  "amount"
+                ],
+                "properties": {
+                  "food": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "g",
+                      "ml",
+                      "piece"
+                    ]
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+                  }
+                }
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "food",
+            "unit",
+            "amount"
+          ],
+          "properties": {
+            "op": {
+              "const": "pantry"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "food": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "g",
+                "ml",
+                "piece"
+              ]
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "food",
+            "unit",
+            "bought"
+          ],
+          "properties": {
+            "op": {
+              "const": "bought"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "food": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "g",
+                "ml",
+                "piece"
+              ]
+            },
+            "bought": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "weekday",
+            "name",
+            "minutes",
+            "approved_by",
+            "approved"
+          ],
+          "properties": {
+            "op": {
+              "const": "activity"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "weekday": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600
+            },
+            "approved_by": {
+              "type": "string",
+              "enum": [
+                "owner",
+                "practitioner"
+              ]
+            },
+            "approved": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "activity_id"
+          ],
+          "properties": {
+            "op": {
+              "const": "remove_activity"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "activity_id": {
+              "type": "string",
+              "pattern": "^act-[1-9][0-9]{0,8}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "activity_id",
+            "on",
+            "done"
+          ],
+          "properties": {
+            "op": {
+              "const": "record"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "activity_id": {
+              "type": "string",
+              "pattern": "^act-[1-9][0-9]{0,8}$"
+            },
+            "on": {
+              "type": "string",
+              "format": "date"
+            },
+            "done": {
+              "type": "boolean"
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600
+            }
+          }
+        }
+      ]
+    },
+    "WeekPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "revision",
+        "week_start",
+        "constraints",
+        "avoid",
+        "days",
+        "empty_meals",
+        "shopping",
+        "unknown_labels",
+        "conflicts",
+        "suitability_confirmed",
+        "labels",
+        "pantry",
+        "recipes",
+        "routine",
+        "progress"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "planned"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "week_start": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "constraints": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "group",
+              "from",
+              "words"
+            ],
+            "properties": {
+              "group": {
+                "type": "string",
+                "enum": [
+                  "dairy",
+                  "eggs",
+                  "fish",
+                  "meat",
+                  "mushrooms"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "enum": [
+                  "saved_preference",
+                  "chosen"
+                ]
+              },
+              "words": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+              }
+            }
+          }
+        },
+        "avoid": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "enum": [
+              "dairy",
+              "eggs",
+              "fish",
+              "meat",
+              "mushrooms"
+            ]
+          }
+        },
+        "days": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "day",
+              "date",
+              "meals",
+              "activities"
+            ],
+            "properties": {
+              "day": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "meals": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "slot",
+                    "recipe",
+                    "servings",
+                    "why",
+                    "eaten",
+                    "ingredients"
+                  ],
+                  "properties": {
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "breakfast",
+                        "lunch",
+                        "dinner"
+                      ]
+                    },
+                    "recipe": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+                    },
+                    "servings": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "why": {
+                      "type": "string",
+                      "enum": [
+                        "own_recipe",
+                        "uses_food_at_home",
+                        "fits_your_preferences",
+                        "variety",
+                        "you_chose_it"
+                      ]
+                    },
+                    "eaten": {
+                      "type": "boolean"
+                    },
+                    "ingredients": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "food",
+                          "unit",
+                          "per_serving",
+                          "amount",
+                          "instead_of",
+                          "check",
+                          "swaps"
+                        ],
+                        "properties": {
+                          "food": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": [
+                              "g",
+                              "ml",
+                              "piece"
+                            ]
+                          },
+                          "per_serving": {
+                            "type": "string",
+                            "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+                          },
+                          "instead_of": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "check": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "state",
+                              "basis",
+                              "terms"
+                            ],
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "not_checked",
+                                  "no_match",
+                                  "unknown",
+                                  "conflict"
+                                ]
+                              },
+                              "basis": {
+                                "type": "string",
+                                "enum": [
+                                  "none",
+                                  "food_type",
+                                  "food_name",
+                                  "label",
+                                  "no_label"
+                                ]
+                              },
+                              "terms": {
+                                "type": "array",
+                                "maxItems": 100,
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+                                }
+                              }
+                            }
+                          },
+                          "swaps": {
+                            "type": "array",
+                            "maxItems": 12,
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "activities": {
+                "type": "array",
+                "maxItems": 21,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "name",
+                    "minutes",
+                    "approved_by",
+                    "approved_on",
+                    "recorded"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^act-[1-9][0-9]{0,8}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 600
+                    },
+                    "approved_by": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "practitioner"
+                      ]
+                    },
+                    "approved_on": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "recorded": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "done",
+                            "minutes"
+                          ],
+                          "properties": {
+                            "done": {
+                              "type": "boolean"
+                            },
+                            "minutes": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 600
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "empty_meals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 21
+        },
+        "shopping": {
+          "type": "array",
+          "maxItems": 420,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "food",
+              "unit",
+              "meals",
+              "planned",
+              "at_home",
+              "needed",
+              "bought",
+              "remaining"
+            ],
+            "properties": {
+              "food": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "g",
+                  "ml",
+                  "piece"
+                ]
+              },
+              "meals": {
+                "type": "array",
+                "maxItems": 21,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+                }
+              },
+              "planned": {
+                "type": "string",
+                "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+              },
+              "at_home": {
+                "type": "string",
+                "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+              },
+              "needed": {
+                "type": "string",
+                "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+              },
+              "bought": {
+                "type": "string",
+                "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+              },
+              "remaining": {
+                "type": "string",
+                "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+              }
+            }
+          }
+        },
+        "unknown_labels": {
+          "type": "array",
+          "maxItems": 420,
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "maxItems": 420,
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+          }
+        },
+        "suitability_confirmed": {
+          "const": false
+        },
+        "labels": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "food",
+              "source",
+              "added_on"
+            ],
+            "properties": {
+              "food": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+              },
+              "added_on": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        },
+        "pantry": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "food",
+              "unit",
+              "amount",
+              "counted_on"
+            ],
+            "properties": {
+              "food": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "g",
+                  "ml",
+                  "piece"
+                ]
+              },
+              "amount": {
+                "type": "string",
+                "pattern": "^[0-9]{1,9}(\\.[0-9]{1,3})?$"
+              },
+              "counted_on": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        },
+        "recipes": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "slot",
+              "origin",
+              "fits"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+              },
+              "slot": {
+                "type": "string",
+                "enum": [
+                  "breakfast",
+                  "lunch",
+                  "dinner"
+                ]
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "starter",
+                  "own"
+                ]
+              },
+              "fits": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "routine": {
+          "type": "array",
+          "maxItems": 21,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "weekday",
+              "name",
+              "minutes",
+              "approved_by",
+              "approved_on"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^act-[1-9][0-9]{0,8}$"
+              },
+              "weekday": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600
+              },
+              "approved_by": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "practitioner"
+                ]
+              },
+              "approved_on": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        },
+        "progress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "planned",
+            "done",
+            "not_done",
+            "unrecorded",
+            "planned_minutes",
+            "done_minutes",
+            "meals_planned",
+            "meals_eaten",
+            "weeks"
+          ],
+          "properties": {
+            "planned": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21
+            },
+            "not_done": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21
+            },
+            "unrecorded": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21
+            },
+            "planned_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12600
+            },
+            "done_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12600
+            },
+            "meals_planned": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21
+            },
+            "meals_eaten": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 21
+            },
+            "weeks": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "week_of",
+                  "done",
+                  "not_done",
+                  "minutes"
+                ],
+                "properties": {
+                  "week_of": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "done": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "not_done": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600000
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-065: the owner's week: meals, exact shopping amounts, unknown labels, the owner-approved activity and what the owner recorded. Owner client only; it makes no suitability or clinical claim."
+    },
+    "HouseholdProjectsChange": {
+      "description": "UC-066: one owner change to household projects and their quotes, made from the named revision. Owner client only; never logged. Choosing a quote records a decision and contacts nobody.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "title"
+          ],
+          "properties": {
+            "op": {
+              "const": "project"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "project_id",
+            "stage"
+          ],
+          "properties": {
+            "op": {
+              "const": "stage"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "project_id": {
+              "type": "string",
+              "pattern": "^project-[1-9][0-9]{0,8}$"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "idea",
+                "collecting_quotes",
+                "chosen",
+                "under_way",
+                "done"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "project_id",
+            "supplier",
+            "source",
+            "source_date",
+            "currency",
+            "total_minor",
+            "labour_minor",
+            "materials_minor",
+            "other_minor",
+            "tax_minor",
+            "tax_included",
+            "start_on",
+            "duration_days",
+            "warranty_months",
+            "valid_until",
+            "includes",
+            "excludes"
+          ],
+          "properties": {
+            "op": {
+              "const": "quote"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "project_id": {
+              "type": "string",
+              "pattern": "^project-[1-9][0-9]{0,8}$"
+            },
+            "supplier": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+            },
+            "source_date": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "total_minor": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "labour_minor": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "materials_minor": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "other_minor": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tax_minor": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tax_included": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "start_on": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "duration_days": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3650
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "warranty_months": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 600
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "valid_until": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "includes": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+              }
+            },
+            "excludes": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "project_id",
+            "quote_id"
+          ],
+          "properties": {
+            "op": {
+              "const": "choose"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "project_id": {
+              "type": "string",
+              "pattern": "^project-[1-9][0-9]{0,8}$"
+            },
+            "quote_id": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^quote-[1-9][0-9]{0,8}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "project_id",
+            "quote_id"
+          ],
+          "properties": {
+            "op": {
+              "const": "remove_quote"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "project_id": {
+              "type": "string",
+              "pattern": "^project-[1-9][0-9]{0,8}$"
+            },
+            "quote_id": {
+              "type": "string",
+              "pattern": "^quote-[1-9][0-9]{0,8}$"
+            }
+          }
+        }
+      ]
+    },
+    "HouseholdProjects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "projects"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "projects": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "stage",
+              "chosen",
+              "quotes",
+              "comparison"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^project-[1-9][0-9]{0,8}$"
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+              },
+              "stage": {
+                "type": "string",
+                "enum": [
+                  "idea",
+                  "collecting_quotes",
+                  "chosen",
+                  "under_way",
+                  "done"
+                ]
+              },
+              "chosen": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^quote-[1-9][0-9]{0,8}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "quotes": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "supplier",
+                    "source",
+                    "source_date",
+                    "currency",
+                    "total_minor",
+                    "labour_minor",
+                    "materials_minor",
+                    "other_minor",
+                    "tax_minor",
+                    "tax_included",
+                    "start_on",
+                    "duration_days",
+                    "warranty_months",
+                    "valid_until",
+                    "includes",
+                    "excludes",
+                    "comparable_total_minor",
+                    "adds_up",
+                    "unknown"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^quote-[1-9][0-9]{0,8}$"
+                    },
+                    "supplier": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+                    },
+                    "source": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000-\\u001f]{1,200}$"
+                    },
+                    "source_date": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "total_minor": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "labour_minor": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "materials_minor": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "other_minor": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tax_minor": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tax_included": {
+                      "oneOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "start_on": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "duration_days": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 3650
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "warranty_months": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 600
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "valid_until": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "includes": {
+                      "type": "array",
+                      "maxItems": 30,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+                      }
+                    },
+                    "excludes": {
+                      "type": "array",
+                      "maxItems": 30,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+                      }
+                    },
+                    "comparable_total_minor": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20000000000000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adds_up": {
+                      "oneOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unknown": {
+                      "type": "array",
+                      "maxItems": 10,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "total_minor",
+                          "labour_minor",
+                          "materials_minor",
+                          "other_minor",
+                          "tax_minor",
+                          "tax_included",
+                          "start_on",
+                          "duration_days",
+                          "warranty_months",
+                          "valid_until"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "comparison": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "lowest",
+                      "difference_minor",
+                      "not_ranked",
+                      "not_established",
+                      "scope",
+                      "same_scope"
+                    ],
+                    "properties": {
+                      "lowest": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^quote-[1-9][0-9]{0,8}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "difference_minor": {
+                        "oneOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 20000000000000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "not_ranked": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "different_currencies",
+                              "total_not_established"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "not_established": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^quote-[1-9][0-9]{0,8}$"
+                        }
+                      },
+                      "scope": {
+                        "type": "array",
+                        "maxItems": 480,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "item",
+                            "quotes"
+                          ],
+                          "properties": {
+                            "item": {
+                              "type": "string",
+                              "pattern": "^[^\\u0000-\\u001f]{1,120}$"
+                            },
+                            "quotes": {
+                              "type": "array",
+                              "maxItems": 8,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "quote_id",
+                                  "stance"
+                                ],
+                                "properties": {
+                                  "quote_id": {
+                                    "type": "string",
+                                    "pattern": "^quote-[1-9][0-9]{0,8}$"
+                                  },
+                                  "stance": {
+                                    "type": "string",
+                                    "enum": [
+                                      "included",
+                                      "excluded",
+                                      "not_stated"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "same_scope": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-066: household projects with their sourced quotes. A figure that was not given is null and listed as unknown; a total that is not established is never ranked. Owner client only."
+    },
     "LocationTriggerSettings": {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {"action": {"enum": ["add", "enable", "disable", "turn_off"]}, "id": {"type": "string", "pattern": "^place[0-9]{1,9}$"}, "on": {"enum": ["arrive", "leave"]}, "lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}, "radius_m": {"type": "number", "minimum": 100, "maximum": 5000}, "acknowledged_version": {"type": "integer", "minimum": 1}}, "allOf": [{"if": {"properties": {"action": {"const": "add"}}}, "then": {"required": ["lat", "lon", "radius_m", "on"]}}, {"if": {"properties": {"action": {"const": "enable"}}}, "then": {"required": ["id", "acknowledged_version"]}}, {"if": {"properties": {"action": {"const": "disable"}}}, "then": {"required": ["id"]}}], "description": "UC-037: add a place (the Core names it), enable it after the disclosure, disable it, or turn all off. Owner client only."},
     "LocationFix": {"type": "object", "additionalProperties": false, "required": ["lat", "lon", "accuracy_m"], "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}, "accuracy_m": {"type": "number", "minimum": 0, "maximum": 10000000}}, "description": "One position from the owner's browser; it is not kept."},
     "LocationTriggerList": {"type": "object", "additionalProperties": false, "required": ["disclosure_version", "wants_location", "triggers"], "properties": {"disclosure_version": {"type": "integer", "minimum": 1}, "wants_location": {"type": "boolean"}, "triggers": {"type": "array", "maxItems": 20, "items": {"type": "object", "additionalProperties": false, "required": ["id", "on", "radius_m", "enabled"], "properties": {"id": {"type": "string", "pattern": "^place[0-9]{1,9}$"}, "on": {"enum": ["arrive", "leave"]}, "radius_m": {"type": "number", "minimum": 100, "maximum": 5000}, "enabled": {"type": "boolean"}}}}}, "description": "The owner's place reminders, without coordinates. Owner client only."},

@@ -29,7 +29,7 @@ ADMIN_PAGE = re.compile(r"/v1/records/admin\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-
 DUPLICATE_PAGE = re.compile(r"/v1/records/(?:calendar|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-L25: a later page of a pair's records
 TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
 # Today: later pages of the owner's own commitment records, as the Core issues the cursor
-RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
+RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts|inventory|groceries)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
 FETCH_PATHS = frozenset(
     {
         "/v1/health/summary",
@@ -54,6 +54,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/projects",
         "/v1/records/commitments",
         "/v1/records/inventory",  # Home & Energy: warranty, return and repair dates, first page, read only
+        "/v1/records/groceries",  # UC-066: the owner's own shopping items
         "/v1/records/contacts",  # UC-L25: the two contacts of a possible-duplicate notice
         "/v1/attention",  # UC-L25: which two records a possible-duplicate notice is about
         "/v1/storage",  # UC-L24, UC-L25: the storage view, read only
@@ -171,6 +172,10 @@ APPLE_ACTIONS = frozenset(
     {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}
 )  # APL-01: the only gateway actions the website may run
 ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
+HOUSEHOLD_PATHS = frozenset({"/v1/household/week", "/v1/household/projects"})  # UC-065, UC-066
+# UC-066: the only record changes the household page may run (local, reversible)
+HOUSEHOLD_ACTIONS = frozenset({"inventory.create", "inventory.edit", "groceries.create", "groceries.edit"})
+HOUSEHOLD_KEY = re.compile(r"household-[0-9a-f]{24}")
 HEATING_FIELDS = frozenset({"id", "version", "expected_tenths_c", "target_tenths_c"})
 HEATING_KEY = re.compile(r"web-heat-[A-Za-z0-9_-]{16,64}")
 SEED_BYTES = 32
@@ -255,6 +260,26 @@ class CoreLink:
         except ClientError as error:
             return {"code": error.code}
         return {"result": value} if isinstance(value, dict) else {"code": "connection"}
+
+    def household(self, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        """UC-065 / UC-066: read (`body` None) or change one household workspace. Returns {"result": ...} or {"code": the Core's error code}."""
+        if path not in HOUSEHOLD_PATHS:
+            return {"code": "connection"}
+        try:
+            value = self._client.get(path) if body is None else self._client.post_json(path, body)
+        except ClientError as error:
+            return {"code": error.code}
+        return {"result": value} if isinstance(value, dict) else {"code": "connection"}
+
+    def household_act(self, name: str, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """UC-066: one item or grocery change through the Core's Action Gateway. Only HOUSEHOLD_ACTIONS are sent."""
+        if name not in HOUSEHOLD_ACTIONS or not HOUSEHOLD_KEY.fullmatch(idempotency_key):
+            return None
+        try:
+            value = self._client.post_json("/v1/actions", {"action": name, "payload": dict(payload), "idempotency_key": idempotency_key})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
 
     def fetch(self, path: str) -> dict[str, Any] | None:
         if path not in FETCH_PATHS and not any(

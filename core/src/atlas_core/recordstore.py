@@ -26,6 +26,7 @@ from typing import Any
 
 from kit.db import connect
 
+from .errors import CoreError
 from .finance_calc import DUPLICATE_OF, MONEY_DOMAIN, CalcError, all_transactions, planned_bills, transactions
 from .health_calc import HEALTH_DOMAIN
 from .mail import Listed, ListPage
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS briefing_priority_mail (source_id TEXT PRIMARY KEY, g
 CREATE TABLE IF NOT EXISTS approval_queue (approval_id TEXT PRIMARY KEY, expires_utc TEXT NOT NULL, action TEXT NOT NULL, body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS approval_queue_expiry ON approval_queue (expires_utc);
 CREATE TABLE IF NOT EXISTS heating_program (slot INTEGER PRIMARY KEY CHECK(slot=1), program TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS household_workspace (name TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL);
 
 
 """
@@ -673,6 +675,31 @@ class RecordStore:
                 self._conn.execute("DELETE FROM heating_program WHERE slot=1")
             else:
                 self._conn.execute("INSERT OR REPLACE INTO heating_program (slot, program) VALUES (1,?)", (json.dumps(program),))
+
+    def household(self, name: str) -> tuple[int, dict[str, Any] | None]:
+        """UC-065 / UC-066: one owner workspace document and the revision a change must name."""
+        with self._lock:
+            row = self._conn.execute("SELECT revision, state FROM household_workspace WHERE name=?", (name,)).fetchone()
+            return (row["revision"], json.loads(row["state"])) if row else (0, None)
+
+    def save_household(self, name: str, expected: int, state: dict[str, Any], owner_active: Callable[[], bool]) -> int | None:
+        """Replace the document in one transaction. None when it changed since it was read; the owner is checked again before the commit."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._conn.execute("SELECT revision FROM household_workspace WHERE name=?", (name,)).fetchone()
+                if (row["revision"] if row else 0) != expected:
+                    self._conn.execute("ROLLBACK")
+                    return None
+                self._conn.execute("INSERT OR REPLACE INTO household_workspace (name, revision, state) VALUES (?,?,?)", (name, expected + 1, json.dumps(state)))
+                if not owner_active():
+                    raise CoreError("forbidden")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+            return expected + 1
 
     def saved_portfolio(self) -> tuple[int, bytes | None]:
         with self._lock:

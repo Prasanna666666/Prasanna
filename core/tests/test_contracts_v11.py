@@ -795,6 +795,8 @@ NEW_PATHS = {
     "/v1/index/unreadable/scan-input",
     "/v1/library/scan-drafts",
     "/v1/library/scan-drafts/review",
+    "/v1/household/week",  # UC-065
+    "/v1/household/projects",  # UC-066
     "/v1/goals/preview",
     "/v1/calendar/windows/preview",
     "/v1/evidence/reveal-file",

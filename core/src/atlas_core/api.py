@@ -41,6 +41,7 @@ from .service import (
     DevicesPort,
     DirectMailPort,
     HeatingSchedulePort,
+    HouseholdPort,
     LocationPort,
     MemoryPort,
     ModePort,
@@ -89,6 +90,7 @@ H_NONCE_NAME = "x-atlas-nonce"
 NEWS_FILE = "/v1/interests/news-file"
 NEWS_BRIEFING = "/v1/interests/news"
 WELLNESS_PLAN = "/v1/health/wellness-plan"
+HOUSEHOLD = {"/v1/household/week": ("week", "WeekPlan"), "/v1/household/projects": ("projects", "HouseholdProjects")}  # UC-065, UC-066
 MEDICATION_LOG = "/v1/health/medication-log"
 MEDICATION_REMOVE = "/v1/health/medication-log/remove"
 HEALTH_IMPORT = "/v1/health/import-csv"
@@ -382,6 +384,7 @@ class _ApiPorts(TypedDict, total=False):
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     heating_schedule: HeatingSchedulePort | None
+    household: HouseholdPort | None
     x_timeline: XTimelinePort | None
     calendar_plan: Callable[[dict[str, Any]], dict[str, Any]] | None
     native_calendar_targets: Callable[[Callable[[], bool]], dict[str, object]] | None
@@ -443,6 +446,7 @@ class CoreApi:
         self._restricted_domain_answer = ports.get("restricted_domain_answer")
         self._connected_portfolio_port = ports.get("connected_portfolio")
         self._heating_schedule = ports.get("heating_schedule")
+        self._household_port = ports.get("household")
         self._calendar_plan = ports.get("calendar_plan")
         self._native_calendar_targets = ports.get("native_calendar_targets")
         self._reveal_source = ports.get("reveal_source")
@@ -528,6 +532,7 @@ class CoreApi:
         if path in ATTACHMENT_REVIEW:
             return self._attachment_review(request, path, client)
         handlers.update({p: lambda: self._memory_route(request, path, client) for p in MEMORY_PATHS})
+        handlers.update({p: lambda: self._household(request, path, client) for p in HOUSEHOLD})
         handlers.update({p: lambda: self._occasion_route(request, path, client) for p in OCCASION_PATHS})
         handlers.update({p: lambda: self._web_route(request, path, client) for p in WEB_PATHS})
         handler = handlers.get(path)
@@ -1228,6 +1233,21 @@ class CoreApi:
         schema = "OwnerHealthCSV" if csv_import else "OwnerHealthReading"
         validate(schema, body, "1.1")
         return self._health_entry_reply(client, body, schema + "Receipt")
+
+    def _household(self, request: Request, path: str, client: str) -> Response:
+        """UC-065 / UC-066: read or change one owner workspace. Owner only; nothing is sent, bought or booked from here."""
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        port, (name, contract) = self._household_port, HOUSEHOLD[path]
+        if port is None:
+            raise CoreError("not_found")
+        if request.method not in {"GET", "POST"} or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if request.method == "GET":
+            return self._owner_reply(client, port.read(name), contract)
+        body = self._json_body(request)
+        validate(contract + "Change", body, "1.1")
+        return self._owner_reply(client, port.change(name, body, lambda: self._active_local_owner(client)), contract)
 
     def _wellness_plan(self, request: Request, client: str) -> Response:
         if not self._registry.is_owner(client):

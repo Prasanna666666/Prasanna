@@ -273,9 +273,10 @@
       "not_indexed": ["packing_checklist"]
     },
     "inventory": {
-      "fields": ["category", "location", "warranty_until", "return_by", "note", "receipt_ref", "serial_ref", "ownership_status", "repair_status", "repair_due", "repair_note"],
+      "fields": ["category", "location", "warranty_until", "return_by", "note", "receipt_ref", "serial_ref", "ownership_status", "repair_status", "repair_due", "repair_note", "manual_ref", "maintenance_due", "maintenance_every_months", "maintenance_last"],
       "required": [],
-      "dates": ["warranty_until", "return_by", "repair_due"],
+      "dates": ["warranty_until", "return_by", "repair_due", "maintenance_due", "maintenance_last"],
+      "text_patterns": {"maintenance_every_months": "|[1-9]|[1-9][0-9]|1[01][0-9]|120"},
       "kinds": {"ownership_status": ["owned", "returned", "sold"], "repair_status": ["none", "in_progress", "finished"]}
     },
     "admin": {

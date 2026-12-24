@@ -34,6 +34,8 @@ PALETTE_ITEMS = (
     *((label, path) for _key, label, path, _icon in (*MY_LIFE, *TOP, *QUIET, *OTHERS)),
     ("Search", "/"),
     ("Past chats", "/history"),
+    ("Meals and activity", "/week"),
+    ("Household", "/household"),
     ("Signed-in sites", "/sites"),
 )
 

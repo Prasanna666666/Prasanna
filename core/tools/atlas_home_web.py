@@ -1523,7 +1523,9 @@ def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "", c
     energy = _energy_section(link.fetch(ENERGY_PATH), tariff, compare_tariff)
     rest = (_device_section(devices), _schedule_section(link.fetch(SCHEDULE_PATH), devices), _inventory_section(link.fetch(INVENTORY_PATH)))
     cards = "".join(f"<section class='card'>{part}</section>" for part in rest)
-    return _house_html(title, f"{_status(notice)}{extra}<div class='panels'>{energy}{cards}</div>")
+    return _house_html(
+        title, f"{_status(notice)}{extra}<p class='pill-row'><a href='/household'>Rooms, shopping and projects</a></p><div class='panels'>{energy}{cards}</div>"
+    )
 
 
 def _house_html(title: str, body: str) -> bytes:

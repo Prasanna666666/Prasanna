@@ -28,6 +28,8 @@ LAYER = {
     "home_devices": 2,
     "heating_schedule": 2,
     "work_projects": 1,
+    "meal_week": 2,  # UC-065: pure week, constraint and grocery rules; no storage or model
+    "household": 5,  # UC-065 / UC-066: the owner's week and quote workspaces over the encrypted record store
     "goal_workflow": 5,
     "ask_workforce": 5,
     "ingredient_check": 1,

@@ -18,7 +18,7 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from email.policy import default as email_default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,6 +44,7 @@ import atlas_finance_web as finance_web  # noqa: E402
 import atlas_goal_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
+import atlas_household_web  # noqa: E402
 import atlas_letter_web  # noqa: E402
 import atlas_library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
@@ -58,6 +59,7 @@ import atlas_source_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
+import atlas_week_web  # noqa: E402
 from atlas_index import (  # noqa: E402
     LabelError,
     ScanJob,
@@ -215,6 +217,10 @@ def label_text(photo, labels: dict) -> str:
 def _all_photos(site) -> list:
     with site.lock:
         return atlas_photos.catalogued(site.photos).photos  # the saved catalogue first: only new and changed files are read
+
+
+def _today() -> date:
+    return datetime.now().astimezone().date()
 
 
 def read_form(handler, limit: int = MAX_FORM_BYTES) -> dict:
@@ -1027,7 +1033,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.capabilities_page(self.site.core_link, self._gmail_state()))
         if parts.path in atlas_briefing_web.GET_PAGES:
             return self._send(200, atlas_briefing_web.get(parts.path, query, self.site.core_link))
-        if self._wired_get(parts.path, query):
+        if self._household_get(parts.path, query) or self._wired_get(parts.path, query):
             return None
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
@@ -1319,6 +1325,8 @@ class Handler(BaseHTTPRequestHandler):
             self._domain_ask_post(path)
         elif path in home_web.PURCHASE_PATHS:
             self._purchase_post(path)
+        elif path in atlas_household_web.POSTS or path.removeprefix(atlas_week_web.ROUTE + "/") in atlas_week_web.OPS:
+            self._household_post(path)
         elif path in HEALTH_CORE_PATHS:
             self._health_post(path)
         elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS | finance_web.MONTH_PATHS:
@@ -1336,6 +1344,34 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return False
         return True
+
+    def _household_get(self, path: str, query: dict[str, list[str]]) -> bool:
+        """UC-065 / UC-066: the week and the household page. False for any other path."""
+        if path == atlas_week_web.ROUTE:
+            said = atlas_week_web.DONE.get(query.get("done", [""])[0], "")
+            self._send(200, atlas_week_web.page(self.site.core_link, _today(), said, query.get("open", [""])[0][:20]))
+        elif path == atlas_household_web.ROUTE:
+            self._send(200, atlas_household_web.page(self.site.core_link, self._document_names(), _today()))
+        else:
+            return False
+        return True
+
+    def _document_names(self) -> list[str]:
+        """The names in the documents folder, to link a receipt, a manual or a quote. No file is opened."""
+        return self.site.files() if self.site.docs is not None and self.site.folder_unchanged() else []
+
+    def _household_post(self, path: str) -> None:
+        """UC-065 / UC-066: one owner change to the week, an item, the shopping list or a project."""
+        try:
+            form = {key: str(value) for key, value in read_form(self, atlas_household_web.MAX_FORM).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if path in atlas_household_web.POSTS:
+            return self._send(200, atlas_household_web.handle(path, form, self.site.core_link, self._document_names(), _today()))
+        body, target = atlas_week_web.handle(path, form, self.site.core_link, _today())
+        if target:
+            return self._send(303, b"", "text/plain", {"Location": target})
+        self._send(200, body)
 
     def _domain_ask_post(self, path: str) -> None:
         """PRD-O02: one Finance or Health question over the owner's reviewed lines; the page shows the Core's answer."""

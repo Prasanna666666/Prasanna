@@ -174,6 +174,13 @@ class HeatingSchedulePort(Protocol):
     def stop(self, expected: str, *, owner: str) -> dict[str, Any]: ...
 
 
+class HouseholdPort(Protocol):
+    """UC-065 / UC-066: the owner's week and household projects (implemented by `household.Household`)."""
+
+    def read(self, name: str) -> dict[str, Any]: ...
+    def change(self, name: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+
+
 class OpsPort(Protocol):
     """What the API needs for the owner's actions and a device's sync (implemented by `operations.Operations`)."""
 
