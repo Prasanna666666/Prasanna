@@ -140,11 +140,11 @@ def _core_month(txs, calls):
     return post
 
 
-def _bar_fields(page, kind, index=None):
+def _bar_fields(page, kind, category=None):
     """The hidden fields of the page's bar of this kind (as the browser would post them)."""
     for form in re.findall(r"<form method='post' action='/finance/bar-evidence'>(.*?)</form>", page):
         fields = dict(re.findall(r"name='(\w+)' value='([^']*)'", form))
-        if fields.get("kind") == kind and (index is None or fields.get("index") == str(index)):
+        if fields.get("kind") == kind and (category is None or fields.get("category") == category):
             return fields
     raise AssertionError(f"no {kind} bar on the page")
 
@@ -175,9 +175,9 @@ def test_the_spending_bar_lists_every_record_of_its_month_across_pages_and_they_
 
 def test_the_category_and_money_bars_list_their_own_records_and_add_to_their_bar():
     page = finance_page(BARS_SUMMARY, can_write=True).decode()
-    ids, total = _listed(_open(_bar_fields(page, "category", index=0)))
+    ids, total = _listed(_open(_bar_fields(page, "category", category="groceries")))
     assert len(ids) == 25 and total == Decimal("27.50") and "d26" not in ids
-    ids, total = _listed(_open(_bar_fields(page, "category", index=1)))
+    ids, total = _listed(_open(_bar_fields(page, "category", category="transport")))
     assert ids == ["d26"] and total == Decimal("5.00")
     ids, total = _listed(_open(_bar_fields(page, "money_in")))
     assert ids == ["i1"] and total == Decimal("100.00")
@@ -199,12 +199,67 @@ def test_a_bar_whose_records_do_not_add_up_to_it_lists_nothing():
     assert "add up to 32.50 EUR, not the 33.00 EUR the bar shows. Nothing is listed." in page and "<td>d01</td>" not in page
 
 
+def test_a_selected_category_keeps_its_identity_when_the_figures_refresh():
+    """R75: a category bar is keyed on the Core's category name. After a refresh that reorders the list, the drilldown still shows the
+    selected category only; a refresh that changes its amount, or removes it and moves another category into its old position,
+    gives an honest notice and lists nothing. It never shows a different category."""
+    picked = _bar_fields(finance_page(BARS_SUMMARY, can_write=True).decode(), "category", category="transport")
+    assert picked["category"] == "transport" and "index" not in picked
+
+    reordered = {
+        **BARS_SUMMARY,
+        "latest": {
+            "month": "2026-12",
+            "total": "32.50",
+            "categories": [{"category": "transport", "total": "5.00"}, {"category": "groceries", "total": "27.50"}],
+        },
+    }
+    page = _open(picked, summary=reordered)
+    ids, total = _listed(page)
+    assert ids == ["d26"] and total == Decimal("5.00") and "Where it went, 2026-12: transport" in page
+    assert "<td>d01</td>" not in page and "<td>b01</td>" not in page
+
+    changed_amount = {
+        **BARS_SUMMARY,
+        "latest": {
+            "month": "2026-12",
+            "total": "33.50",
+            "categories": [{"category": "groceries", "total": "27.50"}, {"category": "transport", "total": "6.00"}],
+        },
+    }
+    page = _open(picked, summary=changed_amount)
+    assert "not in the current Finance figures" in page and "<section><h2>Records behind" not in page
+    assert "<td>d26</td>" not in page and "<td>d01</td>" not in page
+
+    moved_into_old_position = {
+        **BARS_SUMMARY,
+        "latest": {"month": "2026-12", "total": "27.50", "categories": [{"category": "groceries", "total": "27.50"}]},
+    }
+    page = _open(picked, summary=moved_into_old_position)
+    assert "not in the current Finance figures" in page and "<section><h2>Records behind" not in page
+    assert "<td>d01</td>" not in page and "<td>d26</td>" not in page
+
+    stale_groceries = _bar_fields(finance_page(BARS_SUMMARY, can_write=True).decode(), "category", category="groceries")
+    groceries_changed = {
+        **BARS_SUMMARY,
+        "latest": {
+            "month": "2026-12",
+            "total": "33.00",
+            "categories": [{"category": "groceries", "total": "28.00"}, {"category": "transport", "total": "5.00"}],
+        },
+    }
+    page = _open(stale_groceries, summary=groceries_changed)
+    assert "not in the current Finance figures" in page and "<section><h2>Records behind" not in page and "<td>d01</td>" not in page
+
+
 @pytest.mark.parametrize(
     ("fields", "notice"),
     [
         ({"kind": "spending", "month": "2026-09", "currency": "EUR", "amount": "0.00"}, "not in the current Finance figures"),
         ({"kind": "spending", "month": "2026-12", "currency": "EUR", "amount": "33.00"}, "not in the current Finance figures"),
-        ({"kind": "category", "month": "2026-12", "currency": "EUR", "amount": "27.50", "index": "9"}, "not in the current Finance figures"),
+        ({"kind": "category", "month": "2026-12", "currency": "EUR", "amount": "27.50", "category": "fitness"}, "not in the current Finance figures"),
+        ({"kind": "category", "month": "2026-12", "currency": "EUR", "amount": "27.50"}, "not in the current Finance figures"),
+        ({"kind": "category", "month": "2026-12", "currency": "EUR", "amount": "27.50", "category": ""}, "not in the current Finance figures"),
         ({"kind": "rent", "month": "2026-12", "currency": "EUR", "amount": "1.00"}, "Choose a bar from the chart"),
         ({"kind": "spending", "month": "December", "currency": "EUR", "amount": "32.50"}, "Choose a bar from the chart"),
     ],
@@ -273,7 +328,7 @@ def test_through_the_real_core_each_chart_bar_opens_the_records_it_sums_and_they
             assert sum((Decimal(amount) for _id, _date, amount, _kind in rows), Decimal("0")) == total == Decimal(fields["amount"])
             assert f"Their exact sum is {fields['amount']} EUR" in body
         categories = [f for f in forms if f["kind"] == "category"]
-        groceries = next(f for f in categories if f["index"] == "0")
+        groceries = next(f for f in categories if f["category"] == "groceries")
         body = web.call("POST", "/finance/bar-evidence", groceries)
         assert "Records: 25. Their exact sum is 27.50 EUR" in body and "<td>b-bus</td>" not in body
         forged = {**groceries, "amount": "28.00"}  # a bar the page does not show: nothing is read

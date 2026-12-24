@@ -94,7 +94,6 @@ _ONE_PLACE = re.compile(r"^[0-9]{1,12}\.[0-9]$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 _RECORD_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 _MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
-_INDEX = re.compile(r"^[0-9]{1,3}$")  # a bar's position in the Core's category list, from the page's hidden field
 BAR_LABEL_LIMIT = 120  # the Core cuts a payee or category label to this many characters (finance_calc EVIDENCE_LABEL_LIMIT)
 _CURSOR = re.compile(r"^(0|[1-9][0-9]{0,8}):[a-f0-9]{64}$")
 _TEXT_CONTROL = re.compile(r"[\x00-\x1f]")
@@ -647,10 +646,11 @@ def _cards(summary: dict[str, Any]) -> str:
     return f"<div class='fin-cards'>{''.join(cards)}</div>" if cards else ""
 
 
-def _bar_fields(kind: str, month: object, currency: object, amount: object, index: int | None = None) -> dict[str, str]:
-    """The hidden fields of one bar's drilldown: its kind, month, currency and the exact amount it shows (and the category index)."""
+def _bar_fields(kind: str, month: object, currency: object, amount: object, category: str | None = None) -> dict[str, str]:
+    """The hidden fields of one bar's drilldown: its kind, month, currency and the exact amount it shows. A category bar also names
+    its category, by the Core's category name (its stable identity), never by its position in the list."""
     fields = {"kind": kind, "month": str(month), "currency": str(currency), "amount": str(amount)}
-    return fields if index is None else {**fields, "index": str(index)}
+    return fields if category is None else {**fields, "category": category}
 
 
 def _charts(summary: dict[str, Any], can_write: bool = False) -> str:
@@ -669,12 +669,14 @@ def _charts(summary: dict[str, Any], can_write: bool = False) -> str:
     latest = summary.get("latest")
     month_of_latest = latest.get("month") if isinstance(latest, dict) else None
     categories = [
-        (str(c.get("category")), f"{c.get('total')} {currency}", amount, "one", index, c.get("total"))
-        for index, c in enumerate(_dicts(latest.get("categories") if isinstance(latest, dict) else None))
+        (str(c.get("category")), f"{c.get('total')} {currency}", amount, "one", c.get("category"), c.get("total"))
+        for c in _dicts(latest.get("categories") if isinstance(latest, dict) else None)
         if (amount := _number(c.get("total"))) is not None
     ]
     if categories:
-        category_drill = [_bar_fields("category", month_of_latest, currency, text, index) if can_write else None for *_, index, text in categories]
+        category_drill = [
+            _bar_fields("category", month_of_latest, currency, text, name) if can_write and isinstance(name, str) else None for *_, name, text in categories
+        ]
         panels.append(f"<h2>Where it went, {_text(month_of_latest)}</h2>" + _bars([row[:4] for row in categories], category_drill))
     flows = []
     for row in _dicts(summary.get("cash_flow")):
@@ -1009,11 +1011,13 @@ def _bar_source(form: dict[str, str], summary: dict[str, Any]) -> tuple[str, Dec
         label = f"Spending by month, {month} ({currency})"
     elif kind == "category" and currency == summary.get("currency") and isinstance(summary.get("latest"), dict):
         latest = summary["latest"]
-        cats = _dicts(latest.get("categories"))
-        index = form.get("index", "")
-        if latest.get("month") == month and _INDEX.match(index) and int(index) < len(cats):
-            category = str(cats[int(index)].get("category"))
-            amount = _number(cats[int(index)].get("total"))
+        wanted = form.get("category", "")
+        # The category is found by its name in the current figures, wherever it now sits in the list. A name that is absent, or
+        # appears more than once, names no single bar, so nothing is read for it.
+        named = [c for c in _dicts(latest.get("categories")) if wanted and c.get("category") == wanted]
+        if latest.get("month") == month and len(named) == 1:
+            category = wanted
+            amount = _number(named[0].get("total"))
             label = f"Where it went, {month}: {category}"
     elif kind in ("money_in", "money_out"):
         for row in _dicts(summary.get("cash_flow")):
