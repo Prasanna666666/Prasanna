@@ -93,6 +93,16 @@ def audit(page, where: str) -> list[str]:
     return sorted(set(found))
 
 
+def _submit_button(page, form, form_action: str):
+    """The form's own submit button, or the accessible Ask control that the redesign links to it with the form attribute."""
+    form_id = form.get_attribute("id")
+    if form_id:
+        ask = page.locator(f"button[form='{form_id}'].send")
+        if ask.count():
+            return ask.first
+    return form.locator("button[type=submit], button:not([type])").first
+
+
 def send(page, form_action: str, values: dict[str, str]) -> None:
     """Fill one form's fields and send it from the keyboard: focus its submit button and press Enter."""
     form = page.locator(f"form[action='{form_action}']").first
@@ -102,7 +112,7 @@ def send(page, form_action: str, values: dict[str, str]) -> None:
             field.select_option(value)
         else:
             field.fill(value)
-    button = form.locator("button[type=submit], button:not([type])").first
+    button = _submit_button(page, form, form_action)
     button.focus()
     with page.expect_navigation():
         page.keyboard.press("Enter")
