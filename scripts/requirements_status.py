@@ -45,6 +45,18 @@ def rows(text: str) -> list[dict]:
     return found
 
 
+ID_ROW = re.compile(r"^\|\s*[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\s*\|")
+
+
+def unparsed(text: str) -> list[str]:
+    """Requirement rows ROW cannot read (a wrong number of cells); without this they silently drop out of every count."""
+    return [
+        f"{line.split('|')[1].strip()}: malformed row, not seven cells"
+        for line in text.split("\n")
+        if ID_ROW.match(line) and not ROW.match(line)
+    ]
+
+
 def counts_block(found: list[dict]) -> str:
     categories = sorted({r["category"] for r in found})
     lines = [
@@ -163,7 +175,7 @@ def main(argv: list[str]) -> int:
         DOC.write_text(link(DOC.read_text()))
     text = DOC.read_text()
     found = rows(text.split("## Appendix A")[0])  # Appendix A is listed, not counted
-    bad = problems(found)
+    bad = problems(found) + unparsed(text.split("## Appendix A")[0])
     block = f"{START}\n{counts_block(found)}\n{END}"
     current = re.search(re.escape(START) + r".*?" + re.escape(END), text, re.S)
     if "--update" in argv:
