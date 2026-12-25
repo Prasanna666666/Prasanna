@@ -3116,6 +3116,35 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/health/history:
+    post:
+      operationId: healthHistory
+      summary: Owner-only page of one measure's dated readings with exact values and source records. No records are written.
+      x-atlas-status: served by the Core when it has a Health record source and the owner has a current Health grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/HealthHistoryRequest
+      responses:
+        '200':
+          description: A page of readings, or a content-free refusal.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/HealthHistoryPage
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/review:
     get:
       operationId: review

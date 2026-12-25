@@ -138,6 +138,7 @@ POST_PATHS = frozenset(
         "/v1/actions/decisions",  # PRD-4-01: the searchable approval decision history
         "/v1/actions/approve",  # UC-024: owner grants the approval a one-off close asked for, then the close is retried
         "/v1/occasions/draft/edit",
+        "/v1/health/history",  # UC-018 / SCR-03: one measure's dated readings, read only
         "/v1/health/import-csv",  # HLT-02: owner CSV import
         "/v1/health/import/apple-export",  # HLT-02: owner Apple Health export import
         "/v1/health/readings",  # HLT-02: owner-entered measurement

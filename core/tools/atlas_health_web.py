@@ -5,18 +5,22 @@ the Core applies the owner's grant and returns only counts, exact values and dat
 With no Core connection the page says so and nothing else happens.
 
 The summary names at most two dated readings per measure (the first and the latest), so a chart joins only those two and says so; nothing in between is drawn
-as if it were known. The page uses no script of its own: selecting a reading is a native disclosure.
+as if it were known. With the readings themselves (`history`, from `atlas_health_history_web`), the page shows every reading of the chosen measure instead.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal
 from html import escape
 from typing import Any
 
 from atlas_finance_web import ask_form, stored_picker
+from atlas_health_history_web import CSS as _HISTORY_CSS
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
+
+from atlas_core.health_history import limits_for, quality_mark
 
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 
@@ -86,6 +90,9 @@ def _trend(item: dict[str, Any]) -> str:
     state = trend.get("state")
     if state == "recorded_change":
         first = trend["first"]
+        known = limits_for(str(item["measure"]), str(item["unit"]))
+        if any(quality_mark(known, Decimal(str(end["value"])), None) for end in (first, item["latest"])):
+            return "Not compared: the first or latest reading is not a possible value and needs checking."
         from_source = f", from {_text(first['source'])}" if first.get("source") else ""
         return (
             f"Change since {_text(first['date'])} ({_text(first['basis'])}{from_source}): "
@@ -178,12 +185,15 @@ def _measures(measures: list[dict[str, Any]]) -> str:
     if not measures:
         return ""
     cards = "".join(_card(item, index) for index, item in enumerate(measures))
+    return f"<div class='metrics'>{cards}</div>{_figures(measures)}"
+
+
+def _figures(measures: list[dict[str, Any]]) -> str:
+    if not measures:
+        return ""
     rows = "".join(_measure_row(item) for item in measures)
     heads = "".join(f"<th>{head}</th>" for head in _HEADS)
-    return (
-        f"<div class='metrics'>{cards}</div>"
-        f"<details class='fold'><summary>All figures as a table</summary><table class='figures'><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table></details>"
-    )
+    return f"<details class='fold'><summary>All figures as a table</summary><table class='figures'><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table></details>"
 
 
 def _medications(log: dict[str, Any], writable: bool) -> str:
@@ -269,6 +279,7 @@ def health_page(
     receipt: dict[str, Any] | None = None,
     writable: bool = False,
     asked: str = "",
+    history: str = "",
 ) -> bytes:
     if summary is None:
         body = NOT_CONNECTED
@@ -278,7 +289,8 @@ def health_page(
         parts = [f"<p class='status'>{_text(state)}. Readings: {_text(summary.get('reading_count', 0))}. Figures are computed by code on this computer.</p>"]
         if granted and receipt is not None:
             parts.append(_receipt(receipt))
-        parts.append(_measures(summary.get("measures", [])))
+        # UC-018: the chosen measure's own readings replace the first-and-latest cards when the Core gave them
+        parts.append(history + _figures(summary["measures"]) if granted and history else _measures(summary.get("measures", [])))
         if granted:
             if medications is not None:
                 parts.append(_medications(medications, writable))
@@ -289,7 +301,7 @@ def health_page(
         body = asked + "".join(parts)
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Health</title><style>" + _CSS + _HEALTH_CSS + "</style></head>"
+        "<title>Health</title><style>" + _CSS + _HEALTH_CSS + _HISTORY_CSS + "</style></head>"
         f"<body>{open_shell('health')}<div class='health'><h1>Health</h1><p class='pill-row'><a href='/week'>Meals and activity</a></p>{body}</div>{close_shell()}</body></html>"
     )
     return html.encode("utf-8")

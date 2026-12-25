@@ -848,6 +848,7 @@ NEW_PATHS = {
     "/v1/finance/entry",
     "/v1/finance/entry/remove",
     "/v1/health/summary",
+    "/v1/health/history",  # UC-018: one measure's dated readings
     "/v1/review",
     "/v1/connectors",
     "/v1/connectors/protect",

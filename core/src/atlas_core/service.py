@@ -79,6 +79,7 @@ from .gate import (
 from .goal_workflow import prepare_goal, reviewed_line_refs
 from .goals import GoalPort  # noqa: F401 - re-exported for the API edge
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
+from .health_history import history_page
 from .ingredient_check import check_label
 from .intelligence import RuntimeFailure
 from .investment_preview import SnapshotError
@@ -2355,6 +2356,17 @@ class TaskService:
         if len(grouped) > limit:
             result["omitted_groups"] = len(grouped) - limit
         return result
+
+    def health_history(self, request: dict[str, Any]) -> dict[str, Any]:
+        """UC-018 / SCR-03: one page of one measure's readings, under a current grant for exactly the Health domain. The grant is checked before the read and again immediately before delivery."""
+        d = self._d
+        if d.health_records is None:
+            raise CoreError("not_found")
+        token = self._summary_permit(HEALTH_DOMAIN, None)
+        if token is None:
+            return {"state": "denied"}
+        page = history_page(d.health_records(), request, token.grants[HEALTH_DOMAIN][0])
+        return page if HEALTH_DOMAIN in d.policy.revalidate(token, d.clock())[0] else {"state": "denied"}
 
     def _summary_permit(self, source: str, original: PermitToken | None) -> PermitToken | None:
         d = self._d

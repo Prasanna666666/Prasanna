@@ -18,7 +18,7 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from email.policy import default as email_default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,6 +44,8 @@ import atlas_finance_review_web as finance_review_web  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_goal_web  # noqa: E402
 import atlas_goals_web  # noqa: E402
+import atlas_health_dossier_web as health_dossier_web  # noqa: E402
+import atlas_health_history_web as health_history_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
 import atlas_household_web  # noqa: E402
@@ -575,9 +577,9 @@ class Handler(BaseHTTPRequestHandler):
         notice = {"ok": "Turned on.", "refused": "The Core did not turn that on."}.get(query.get("notice", [""])[0], "")
         self._send(200, consent_web.page(state, link is not None, notice).encode())
 
-    def _domain_page(self, path: str, trip: str = "") -> bytes:
+    def _domain_page(self, path: str, trip: str = "", query: dict | None = None) -> bytes:
         if path == "/health":
-            return self._health_page()
+            return self._health_page(query=query)
         if path == "/travel":
             return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip)
         if path == finance_review_web.ROUTE:  # SCR-04: exceptions, sources and scenarios
@@ -588,16 +590,22 @@ class Handler(BaseHTTPRequestHandler):
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
         return self.site.core_fetch or (lambda _path: None)
 
-    def _health_page(self, receipt: dict | None = None, asked: str = "") -> bytes:
+    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None) -> bytes:
         """HLT-02 / UC-018: the Health page. Forms are shown only when the website is signed in to the Core (writes need it)."""
+        fetch, post = self._fetch(), self.site.core_post
+        summary, log, history = health_web.health_summary(fetch), fetch(health_history_web.MEDICATIONS), ""
+        if summary is not None and summary.get("state") == "ready" and post is not None:
+            choice = health_history_web.choose(query or {}, summary["measures"], datetime.now(UTC).date())
+            read = health_history_web.read(post, choice) if choice is not None else None
+            if choice is not None and read is not None:
+                history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch))
+        return health_web.health_page(summary, medications=log, receipt=receipt, writable=self.site.core_link is not None, asked=asked, history=history)
+
+    def _health_dossier(self, path: str, form: dict[str, str]) -> None:
+        """UC-018 / SCR-03: the appointment dossier, reviewed by the owner before the browser saves it. Atlas keeps and sends nothing."""
         fetch = self._fetch()
-        return health_web.health_page(
-            health_web.health_summary(fetch),
-            medications=fetch("/v1/health/medication-log"),
-            receipt=receipt,
-            writable=self.site.core_link is not None,
-            asked=asked,
-        )
+        body, headers = health_dossier_web.respond(path, form, health_web.health_summary(fetch), fetch, self.site.core_post, datetime.now(UTC).date())
+        self._send(200, body, extra=headers)
 
     def _agent_post(self, question: str, chat: dict[str, Any]) -> None:
         """UC-030: the owner asks Atlas to work through the request in steps."""
@@ -991,7 +999,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/purchases":  # UC-023
             return self._send(200, home_web.purchases_page())
         if parts.path in ("/health", "/finance", "/travel", finance_review_web.ROUTE):
-            return self._send(200, self._domain_page(parts.path, query.get("trip", [""])[0][:120]))
+            return self._send(200, self._domain_page(parts.path, query.get("trip", [""])[0][:120], query))
         if parts.path == "/home":
             return self._home(query)
         if parts.path == atlas_briefing_web.TODAY_PATH:
@@ -1355,6 +1363,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if path in WORKSPACE_PAGES:
             self._workspace_get(path, query)
+        elif path == health_dossier_web.ROUTE:
+            self._health_dossier(path, health_dossier_web.from_query(query))
         elif path == "/calendar":
             flat = {key: values[0] for key, values in query.items() if values}
             self._send(200, calendar_web.view(flat, self._fetch(), datetime.now().astimezone()))
@@ -1380,7 +1390,7 @@ class Handler(BaseHTTPRequestHandler):
             self._purchase_post(path)
         elif path in atlas_household_web.POSTS or path.removeprefix(atlas_week_web.ROUTE + "/") in atlas_week_web.OPS:
             self._household_post(path)
-        elif path in HEALTH_CORE_PATHS:
+        elif path in HEALTH_CORE_PATHS or path in health_dossier_web.PATHS:
             self._health_post(path)
         elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS | finance_web.MONTH_PATHS:
             self._finance_post(path)
@@ -1453,13 +1463,16 @@ class Handler(BaseHTTPRequestHandler):
             form = self._health_form(path)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if path in health_dossier_web.PATHS:
+            return self._health_dossier(path, form)
         body = _health_body(path, form)
         answer = self.site.core_post(HEALTH_CORE_PATHS[path], body) if body is not None and self.site.core_post is not None else None
         self._send(200, self._health_page({"status": "not_confirmed"} if answer is None else answer))
 
     def _health_form(self, path: str) -> dict[str, str]:
         if path != "/health/import-csv":
-            return {key: str(value) for key, value in read_form(self).items()}
+            limit = health_dossier_web.MAX_FORM if path in health_dossier_web.PATHS else MAX_FORM_BYTES
+            return {key: str(value) for key, value in read_form(self, limit).items()}
         return {"csv": _upload_field(self, "file", CSV_UPLOAD_LIMIT)}
 
     def _finance_post(self, path: str) -> None:

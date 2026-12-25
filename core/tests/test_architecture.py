@@ -102,6 +102,7 @@ LAYER = {
     "records": 4,
     "finance_calc": 4,
     "health_calc": 4,
+    "health_history": 5,  # UC-018: one measure's dated readings, page by page
     "health_export": 4,
     "photo_timeline": 4,
     "photo_folder": 4,  # metadata reader for the photos folder; uses the records layer

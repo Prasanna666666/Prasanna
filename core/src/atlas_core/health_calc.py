@@ -44,7 +44,7 @@ def _reported_reading(row: Reading) -> dict[str, str]:
     return {"date": date[:10], "value": _plain(value), "basis": basis, **({"source": source} if source is not None else {})}
 
 
-def _boundaries(rows: list[Reading]) -> dict[str, Any]:
+def boundaries(rows: list[Reading]) -> dict[str, Any]:
     first, last = rows[0], rows[-1]
     if first[0][:10] == last[0][:10]:
         return {"state": "insufficient_dates"}
@@ -89,7 +89,7 @@ def summarise(records: Iterable[Record]) -> list[dict[str, Any]]:
                 "count": len(rows),
                 "latest": _reported_reading(rows[-1]),
                 "latest_record_id": newest[(measure, unit)][1],
-                "trend": _boundaries(rows),
+                "trend": boundaries(rows),
                 "minimum": _plain(min(values)),
                 "maximum": _plain(max(values)),
                 "average": _plain(mean),

@@ -147,6 +147,7 @@ CONVERSATIONS_SEARCH = "/v1/conversations/search"  # API 1.1 only, an enrolled O
 CONVERSATIONS_CHANGE = "/v1/conversations/change"  # API 1.1 only, an enrolled OWNER client only: pin, unpin, archive, unarchive or delete one
 INGREDIENT_CHECK = "/v1/health/ingredient-check"  # API 1.1, owner-input-only, no persistence
 HEALTH_SUMMARY = "/v1/health/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Health source
+HEALTH_HISTORY = "/v1/health/history"  # API 1.1, owner only: one measure\'s dated readings, page by page (UC-018)
 PORTFOLIO_SAVED = "/v1/finance/portfolio/saved"
 PORTFOLIO_CLEAR = "/v1/finance/portfolio/saved/clear"
 PORTFOLIO_PREVIEW = "/v1/finance/portfolio/preview"  # API 1.1, owner-input-only, no persistence
@@ -605,6 +606,7 @@ class CoreApi:
             PORTFOLIO_CLEAR: lambda: self._portfolio_saved(request, client, clear=True),
             STATEMENT_RECONCILE: lambda: self._reconcile_statement(request, client),
             HEALTH_SUMMARY: lambda: self._health(request, client),
+            HEALTH_HISTORY: lambda: self._health_history(request, client),
             INGREDIENT_CHECK: lambda: self._ingredient_check(request, client),
             REVIEW: lambda: self._review(request, client),
         }
@@ -1456,6 +1458,15 @@ class CoreApi:
         if query not in periods:
             raise CoreError("invalid_request")
         return self._restricted_summary(client, HEALTH_DOMAIN, "HealthSummary", lambda: self._service.health_summary(periods[query]))
+
+    def _health_history(self, request: Request, client: str) -> Response:
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("HealthHistoryRequest", body, "1.1")
+        return self._restricted_summary(client, HEALTH_DOMAIN, "HealthHistoryPage", lambda: self._service.health_history(body))
 
     def _restricted_summary(self, client: str, domain: str, contract: str, load: Callable[[], dict[str, Any]]) -> Response:
         if not self._active_local_owner(client):
