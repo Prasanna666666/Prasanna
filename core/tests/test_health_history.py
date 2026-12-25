@@ -215,6 +215,20 @@ def test_the_page_plots_every_reading_and_each_point_opens_its_evidence(health):
     assert "<dd>715 kg</dd>" in marked and "The reading was not changed." in marked
 
 
+def test_a_marked_reading_gets_a_next_step_bound_to_its_own_source_and_an_unmarked_one_none():
+    marked = {"record_id": "w4", "display": "715", "value": "715", "display_is_rounded": False, "observed_at": "2026-08-18 07:00:00", "basis": "measured"}
+    choice = history_web.Choice("Body weight", "kg", reading="w4")
+    for source, words in (
+        ("apple_health_export", "Check it in your Apple Health export, the file you imported"),
+        ("owner_csv", "Check the row for this record in the CSV you imported"),
+        ("owner_entry", "Check the value you entered"),
+    ):
+        evidence = history_web._evidence([{**marked, "source": source, "quality": "outside_possible_range"}], choice)
+        assert f"Next step: {words} before you rely on it. Record w4." in evidence, source
+    plain = history_web._evidence([{**marked, "source": "owner_entry"}], choice)
+    assert "Next step" not in plain
+
+
 def test_the_owner_chooses_the_measure_and_the_dates(health):
     world, core, web, _source = health
     world.enable(core, "health")

@@ -44,6 +44,13 @@ MARKS = {
     ),
 }
 SOURCES = {"apple_health_export": "Apple Health export", "owner_csv": "a CSV you imported", "owner_entry": "your own entry"}
+# A marked reading's next step names where to check it. Atlas never changes the original, so the step points the owner back to it.
+NEXT_STEPS = {
+    "apple_health_export": "Check it in your Apple Health export, the file you imported",
+    "owner_csv": "Check the row for this record in the CSV you imported",
+    "owner_entry": "Check the value you entered",
+    "": "Check the value against its original record",
+}
 CSS = """
 .health .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:12px;margin:16px 0}
 .health .tiles a.card{padding:14px 16px;display:block}
@@ -522,6 +529,11 @@ def _evidence(readings: list[dict[str, Any]], choice: Choice) -> str:
         else ""
     )
     rounded = f" (shown as {text(row['display'])})" if row["display_is_rounded"] else ""
+    step = (
+        f"<p class='next'>Next step: {text(NEXT_STEPS.get(row.get('source', ''), NEXT_STEPS['']))} before you rely on it. Record {text(row['record_id'])}.</p>"
+        if "quality" in row
+        else ""
+    )
     beside = [(at - 1, "Earlier reading"), (at + 1, "Later reading")]
     steps = "".join(
         f"<a href='{text(choice.href('evidence', reading=readings[index]['record_id']))}'>{label}</a>" for index, label in beside if 0 <= index < len(readings)
@@ -530,7 +542,7 @@ def _evidence(readings: list[dict[str, Any]], choice: Choice) -> str:
         f"<div class='evidence' id='evidence'><h3>{text(row['display'])} {text(choice.unit)} on {row['observed_at'][:10]}</h3><dl>"
         f"<dt>Exact value</dt><dd>{text(row['value'])} {text(choice.unit)}{rounded}</dd><dt>Recorded</dt><dd>{moment(row['observed_at'])}</dd>"
         f"<dt>Basis</dt><dd>{text(row['basis'])}</dd><dt>Source</dt><dd>{text(SOURCES.get(row.get('source', ''), 'not named'))}</dd>"
-        f"<dt>Record</dt><dd>{text(row['record_id'])}</dd>{mark}</dl><nav aria-label='Readings beside this one'>{steps}</nav></div>"
+        f"<dt>Record</dt><dd>{text(row['record_id'])}</dd>{mark}</dl>{step}<nav aria-label='Readings beside this one'>{steps}</nav></div>"
     )
 
 
