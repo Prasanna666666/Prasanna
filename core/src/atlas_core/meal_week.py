@@ -63,6 +63,7 @@ def empty() -> dict[str, Any]:
         "bought": {},
         "routine": [],
         "log": {},
+        "archive": [],
         "next": 1,
     }
 
@@ -157,6 +158,8 @@ def propose(state: dict[str, Any], start: date, servings: int, exclusions: list[
     for name, recipe in book.items():
         if all(check_food(i["food"], exclusions, state["labels"])["state"] != "conflict" for i in recipe["ingredients"]):
             fits[recipe["slot"]].append(name)
+    if state["week_start"] is not None:  # UC-065 item 18: the plan being replaced is kept, meals, eaten marks and shopping, not dropped
+        state.setdefault("archive", []).append({"week_start": state["week_start"], "meals": state["meals"], "bought": state["bought"]})
     if state["week_start"] != start.isoformat():
         state["bought"] = {}  # last week's shopping is not assumed to be still at home
     eaten = sum(meal["eaten"] for meal in state["meals"].values())
@@ -322,6 +325,22 @@ def _choose(state: dict[str, Any], body: dict[str, Any], exclusions: list[str]) 
     state["meals"][key] = _meal(body["recipe"], recipe, servings, "you_chose_it")
 
 
+def _reopen(state: dict[str, Any], body: dict[str, Any]) -> None:
+    """UC-065 item 18: a kept prior week becomes the current plan with its meals, eaten marks and shopping; the plan it replaces is kept in its place,
+    so each week's plan exists exactly once. Its records are by date, so its adherence comes back with it."""
+    target = _day(body["week_start"]).isoformat()
+    if target == state["week_start"]:
+        raise _bad()
+    archive = state.setdefault("archive", [])
+    found = next((i for i in reversed(range(len(archive))) if archive[i]["week_start"] == target), None)
+    if found is None:
+        raise CoreError("not_found")
+    kept = archive.pop(found)
+    if state["week_start"] is not None:
+        archive.append({"week_start": state["week_start"], "meals": state["meals"], "bought": state["bought"]})
+    state.update(week_start=kept["week_start"], meals=kept["meals"], bought=kept["bought"])
+
+
 def _prepare(state: dict[str, Any], body: dict[str, Any], today: date, exclusions: list[str]) -> None:
     start = _day(body["week_start"])
     if abs((start - today).days) > PLAN_REACH_DAYS:
@@ -334,6 +353,7 @@ def change(state: dict[str, Any], body: dict[str, Any], today: date, preferences
     exclusions = [row["group"] for row in constraints(state, preferences)]
     rules: dict[str, Callable[[], None]] = {
         "propose": lambda: _prepare(state, body, today, exclusions),
+        "reopen": lambda: _reopen(state, body),
         "avoid": lambda: state.update(avoid=sorted(set(body["groups"]))),
         "meal": lambda: _choose(state, body, exclusions),
         "servings": lambda: _meal_at(state, body).update(servings=body["servings"]),

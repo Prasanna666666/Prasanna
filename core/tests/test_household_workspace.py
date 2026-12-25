@@ -423,3 +423,37 @@ def test_the_progress_card_shows_dropped_replaced_and_hidden_counts_in_the_norma
     assert "Activity records dropped past the 1,000-record log: 0" in card
     assert "Eaten meals replaced by a new plan: 0" in card
     assert "Older weeks not shown in the history table: 0" in card
+
+
+def test_a_replaced_week_is_kept_with_its_adherence_and_can_be_reopened_without_loss():
+    """UC-065 item 18: week 1 is planned, week 2 replaces it as the current plan, and week 1 is reopened with its meals and its records."""
+    today = date(2026, 12, 25)
+    week1, week2 = date(2026, 12, 21), date(2026, 12, 28)
+    state = meal_week.empty()
+    change = lambda **body: meal_week.change(state, body, today, [])  # noqa: E731
+    change(op="propose", week_start=week1.isoformat(), servings=2)
+    change(op="eaten", day=0, slot="dinner", eaten=True)
+    eaten_meal = state["meals"]["0:dinner"]["recipe"]
+    change(op="activity", weekday=0, name="Walk", minutes=30, approved_by="owner", approved=True)
+    change(op="record", activity_id="act-1", on=week1.isoformat(), done=True, minutes=25)
+    first = meal_week.view(state, 1, [])
+
+    change(op="propose", week_start=week2.isoformat(), servings=1)  # week 1 is replaced as the current plan
+    assert meal_week.view(state, 2, [])["week_start"] == week2.isoformat()
+    assert "0:dinner" in state["meals"] and state["meals"]["0:dinner"]["eaten"] is False  # the new plan has no eaten meal yet
+
+    change(op="reopen", week_start=week1.isoformat())  # the prior week comes back with its meals and its records
+    again = meal_week.view(state, 3, [])
+    assert again["week_start"] == week1.isoformat() and again["days"] == first["days"]
+    assert again["days"][0]["meals"][-1]["recipe"] == eaten_meal and again["days"][0]["meals"][-1]["eaten"] is True
+    assert again["progress"]["done"] == 1 and again["progress"]["done_minutes"] == 25 and again["progress"]["meals_eaten"] == 1
+
+    change(op="reopen", week_start=week2.isoformat())  # and the next week is retrievable from the prior-week view
+    assert meal_week.view(state, 4, [])["week_start"] == week2.isoformat()
+    assert [p["week_start"] for p in state["archive"]] == [week1.isoformat()]  # exactly one copy of each plan
+
+    with pytest.raises(CoreError) as missing:
+        change(op="reopen", week_start=(week1 - timedelta(days=7)).isoformat())
+    assert missing.value.code == "not_found" and meal_week.view(state, 5, [])["week_start"] == week2.isoformat()
+    with pytest.raises(CoreError):
+        change(op="reopen", week_start=week2.isoformat())  # already the current plan
