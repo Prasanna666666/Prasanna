@@ -116,6 +116,10 @@ class ProviderMailConnect:
         identity, raw, _ = self._sessions.original(owner, provider, ticket, position, owner_current=owner_current)
         return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
 
+    def forget_history(self, owner: str, provider: str) -> None:
+        """UC-027: clear the stored last-check time while no sign-in is connected (a connected sign-in is not changed)."""
+        self._sessions.forget_history(owner, provider)
+
     def disconnect(self, owner: str, provider: str) -> None:
         with self._lock:
             pending = self._active

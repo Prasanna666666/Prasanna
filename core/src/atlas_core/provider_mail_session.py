@@ -147,6 +147,28 @@ class ProviderMailSession:
                 return None, False
             return stored[1], provider in self._loaded
 
+    def forget_history(self, owner: str, provider: str) -> None:
+        """UC-027: the owner clears the stored last-check time while no sign-in is connected. With a current sign-in nothing changes."""
+        with self._lock:
+            link = self._links.get(provider)
+            if link is not None and link.owner == owner:
+                return
+            stored = self._stored.get(provider)
+            if stored is not None and stored[0] == owner:
+                del self._stored[provider]
+                self._loaded.discard(provider)
+                self._save()
+
+    def _answered(self, link: _Link) -> None:
+        """UC-027: a selected read the provider answered moves this sign-in's last successful check. Only the current link counts."""
+        provider = link.credentials.provider
+        with self._lock:
+            if self._links.get(provider) is not link:
+                return  # disconnected or replaced while the read was in flight: no check is recorded for it
+            stamp = self._wall()
+            self._last_ok[provider] = stamp
+            self._remember(link.owner, provider, stamp)
+
     def disconnect(self, owner: str, provider: str) -> None:
         with self._lock:
             link = self._links.get(provider)
@@ -235,6 +257,7 @@ class ProviderMailSession:
         )
         if not current():
             raise OSError("mail_connection_unavailable")
+        self._answered(link)
         # Caller must recheck the same fence before transmitting the selected source.
         return verified, current
 
@@ -252,6 +275,7 @@ class ProviderMailSession:
         link = chosen.link
         identity = chosen.selection.choices[position - 1]
         raw = self._mail.original(chosen.selection, identity, link.credentials.access_token, link.credentials.scope, link.generation, current=current)
+        self._answered(link)
         return identity, raw, current
 
     def attachments(  # noqa: PLR0913 - explicit ticket, original, part, scan selection and owner fence
@@ -279,6 +303,7 @@ class ProviderMailSession:
             current=current,
             scan_page=scan_page,
         )
+        self._answered(link)
         return result, current
 
     def _authorize_pick(

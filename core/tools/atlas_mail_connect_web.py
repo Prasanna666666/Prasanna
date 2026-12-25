@@ -66,6 +66,14 @@ def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
     return url, ""
 
 
+def forget_history(connect: object) -> str:
+    """UC-027: clear the stored last-check time while Gmail is not connected. Returns the notice for the connections page."""
+    if connect is None:
+        return "Gmail sign-in is not available right now."
+    connect.forget_history(OWNER, "gmail")  # type: ignore[attr-defined]
+    return "Cleared the last successful check for Gmail."
+
+
 def disconnect(connect: object) -> str:
     """Drop the Gmail sign-in, and any sign-in still waiting. Returns the notice for the connect page."""
     if connect is None:

@@ -19,8 +19,9 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 ROUTE = "/connections"
 CONNECT, CHECK, DISCONNECT = "/connections/connect", "/connections/check", "/connections/disconnect"
-GMAIL_DISCONNECT, REVOKE_DEVICE, PAIR = "/connections/gmail-disconnect", "/connections/revoke-device", "/connections/pair"
-POST_PATHS = frozenset({CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, REVOKE_DEVICE, PAIR})
+GMAIL_DISCONNECT, GMAIL_FORGET = "/connections/gmail-disconnect", "/connections/gmail-forget"
+REVOKE_DEVICE, PAIR = "/connections/revoke-device", "/connections/pair"
+POST_PATHS = frozenset({CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, GMAIL_FORGET, REVOKE_DEVICE, PAIR})
 MAX_FORM_BYTES = 8192  # an address, a token (each percent-encoded) and the ticked scopes
 CONNECTORS_PATH, DEVICES_PATH = "/v1/connectors", "/v1/devices"
 STATES = {"connected": ("Connected", "ok"), "needs_attention": ("Needs attention", "warn"), "not_connected": ("Not connected", "")}
@@ -166,7 +167,7 @@ def _service_card(app: Mapping[str, Any]) -> str:
 
 
 def _gmail_history(last_check: tuple[datetime | None, bool]) -> str:
-    """UC-027: the last successful check while no Gmail sign-in is connected. It is history only, never a connection."""
+    """UC-027: the website sign-in's last successful check while it is not connected. It is history only, never a connection."""
     value, before_restart = last_check
     if value is None:
         return "<p>Last successful check: none recorded for Gmail.</p>"
@@ -175,25 +176,53 @@ def _gmail_history(last_check: tuple[datetime | None, bool]) -> str:
     return f"<p>Last successful check: {_e(_when(value))}. Not connected now.</p>"
 
 
+_GMAIL_STATES = {
+    "connected": ("Connected", "ok"),
+    "waiting": ("Waiting for Google", "warn"),
+    "core_connected": ("Core sign-in only", "ok"),
+    "core_waiting": ("Core sign-in waiting for Google", "warn"),
+    "not_connected": ("Not connected", ""),
+}
+_SITE_WORDS = {"connected": "connected", "waiting": "waiting for Google", "not_connected": "not connected"}
+_CORE_WORDS = {"connected": "connected", "waiting": "waiting for Google", "not_connected": "not connected", "not_configured": "not set up"}
+
+
 def _gmail_card(gmail: Gmail) -> str:
-    both = (gmail.site, gmail.core)
-    state = "connected" if "connected" in both else "waiting" if "waiting" in both else gmail.site
-    word, tone = STATES.get(state, ("Waiting for Google", "warn") if state == "waiting" else ("Not available", ""))
+    """UC-027: two separate sign-ins. The website's (its account, its last successful check, its history) and the Core's (answers only, no
+    time shown for it). A Core-only sign-in never takes the website's label, account or check time."""
+    site, core = gmail.site, gmail.core
+    signed_in = site in ("connected", "waiting") or core in ("connected", "waiting")
+    state = site if site in ("connected", "waiting") else f"core_{core}" if core in ("connected", "waiting") else site
+    word, tone = _GMAIL_STATES.get(state, ("Not available", ""))
     parts = "<p>Search your mail when you ask, and answer from one message you pick. No copy of your mailbox is made.</p>"
-    if state in ("connected", "waiting"):
+    if signed_in:
         sending = "Send a draft you approved: asks you each time" if gmail.can_send else "Nothing: Atlas cannot send, change or delete mail"
         attachments = "Attachment text (kept encrypted here)" if gmail.attachment_text else "Attachment text (off until its separate safety check has passed)"
         parts += _scopes(["Your mail, read only", attachments], [sending])
-        names = {"connected": "connected", "waiting": "waiting for Google", "not_connected": "not connected", "not_configured": "not set up"}
-        parts += f"<p><small>Search on this website: {names.get(gmail.site, 'not available')}. Answers through the Core: {names.get(gmail.core, 'not available')}.</small></p>"
-        who = f"<strong>{_e(gmail.account)}</strong>" if gmail.account else "not named by Google for this sign-in"
-        parts += f"<p><small>Account: {who}</small></p>"
-        relink = "<a href='/mail/connect'>Relink Gmail</a>" if state == "connected" else "<a href='/connections'>Check again</a>"
-        parts += _checked(gmail.last_check[0]) + f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail')}{relink}</div>"
-    elif state == "not_connected":
+        parts += f"<p><small>Website sign-in: {_e(_SITE_WORDS.get(site, 'not available right now'))}.</small></p>"
+        if site == "connected":
+            who = f"<strong>{_e(gmail.account)}</strong>" if gmail.account else "not named by Google for this sign-in"
+            parts += f"<p><small>Account: {who}</small></p>" + _checked(gmail.last_check[0])
+            relink = "<a href='/mail/connect'>Relink Gmail</a>"
+        elif site == "waiting":
+            parts += "<p>Waiting for Google to finish the website sign-in. No check is recorded until it does.</p>"
+            relink = "<a href='/connections'>Check again</a>"
+        else:
+            parts += _gmail_history(gmail.last_check) if gmail.last_check[0] is not None else ""
+            relink = "<a href='/mail/connect'>Connect Gmail on this website</a>"
+        parts += (
+            f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}. "
+            + ("The Core makes its own checks, and this page does not record them, so no time is shown for it." if core in ("connected", "waiting") else "")
+            + "</small></p>"
+        )
+        parts += f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail (website and Core)')}{relink}</div>"
+    elif site == "not_connected":
+        clear = _button(GMAIL_FORGET, {}, "Clear last check history", quiet=True) if gmail.last_check[0] is not None else ""
         parts += (
             _gmail_history(gmail.last_check)
-            + "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p><p><a class='btn' href='/mail/connect'>Connect Gmail</a></p>"
+            + f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}.</small></p>"
+            + "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p>"
+            + f"<div class='conn-acts'><a class='btn' href='/mail/connect'>Connect Gmail</a>{clear}</div>"
         )
     else:
         parts += "<p>Gmail sign-in is not available right now.</p>"

@@ -1244,6 +1244,8 @@ class Handler(BaseHTTPRequestHandler):
         form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         if path == connections_web.GMAIL_DISCONNECT:
             receipt = connections_web.gmail_receipt(self._drop_gmail())
+        elif path == connections_web.GMAIL_FORGET:  # UC-027: clears the stored website check time; a connected sign-in is not changed
+            receipt = connections_web.gmail_receipt(mail_connect_web.forget_history(self.site.mail_connect))
         else:
             receipt = connections_web.handle(path, form, self.site.core_link)
         self._send(200, connections_web.page(self.site.core_link, self._gmail_view(), receipt))

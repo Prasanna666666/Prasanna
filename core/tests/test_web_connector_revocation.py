@@ -486,3 +486,55 @@ def test_uc027_gmail_names_the_address_google_gave_or_says_it_did_not(web, tmp_p
         sessions.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
         assert shown in web.card("gmail")
         sessions.close()
+
+
+def _gmail_credentials():
+    return MailCredentials("gmail", "https://www.googleapis.com/auth/gmail.readonly", 10**12, "fixtureToken", None)
+
+
+def test_uc027_a_selected_gmail_read_on_the_page_moves_the_card_last_check(web, tmp_path):
+    """UC-027 (e): reading one selected message through the website is a successful check, so the card shows that time, not the sign-in time."""
+    from atlas_connections_web import _when
+    from test_gmail_last_check_history import Mailbox
+
+    clock = [REFERENCE]
+    session = ProviderMailSession(ProviderMailSearch(transport=Mailbox()), history=tmp_path / "checks.json", wall=lambda: clock[0])
+    web.site.mail_connect = ProviderMailConnect(session)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+    clock[0] = REFERENCE + timedelta(hours=1)
+    ticket, count, _ = session.search(GMAIL_OWNER, "gmail", "papers", owner_current=lambda: True)
+    assert count == 1
+    read_at = REFERENCE + timedelta(hours=2)
+    clock[0] = read_at
+    assert "Papers" in web.page(f"/mail/gmail/read?ticket={ticket}&n=1")
+
+    card = web.card("gmail")
+    assert f"Last successful check: {_when(read_at)}." in card and f"Last successful check: {_when(REFERENCE)}" not in card
+
+
+def test_uc027_clear_history_on_the_page_removes_the_stored_gmail_check_while_disconnected(web, tmp_path):
+    history = tmp_path / "checks.json"
+    ProviderMailSession(ProviderMailSearch(), history=history, wall=lambda: REFERENCE - timedelta(days=1)).install(
+        GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True
+    )
+    web.site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=history))
+    before = web.card("gmail")
+    assert "before restart; not connected since restart" in before and "Clear last check history" in before
+
+    web.page("/connections/gmail-forget", {})
+
+    after = web.card("gmail")
+    assert "before restart" not in after and "Last successful check: none recorded for Gmail." in after
+    assert "Clear last check history" not in after
+    assert ProviderMailSession(ProviderMailSearch(), history=history).last_check(GMAIL_OWNER, "gmail") == (None, False)
+
+
+def test_uc027_a_core_only_gmail_sign_in_on_the_page_takes_no_website_label_check_or_account(web, tmp_path, monkeypatch):
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_state", lambda link: "connected")
+    web.site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=tmp_path / "none.json"))
+
+    card = web.card("gmail")
+
+    assert "<strong>Core sign-in only</strong>" in card and "<strong>Connected</strong>" not in card
+    assert "Website sign-in: not connected." in card and "Core sign-in for answers: connected" in card
+    assert "Last successful check" not in card and "Account:" not in card
