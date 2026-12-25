@@ -568,6 +568,8 @@ def test_an_accepted_feedback_fact_stops_shaping_answers_once_it_is_deleted_with
     assert world.link.post("/v1/memory/delete", {**body, "approval_id": held["approval_id"]}) is not None
     world.ask("Any more ideas for supper?")
     assert world.seen[-1].facts == () and world.facts() == []
+
+
 # ---- UC-051 goal workspace, package 3: stale proof, prepared steps, source opening and restart ----------------------------------------------------
 def _prepare_and_link(world):
     """Prepare the first milestone's next step from the deposit source, then link the passage the answer cites as its evidence. Returns the answer's task."""
