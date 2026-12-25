@@ -76,6 +76,7 @@ COLLECTIONS_FILE = (".atlas-cache", "collections.json")  # collection name -> do
 MAX_NAME = 40
 MAX_SELECTION_BYTES = 256 * 1024  # a multi-select form names many files
 MAX_FACTS = 12
+FACTS_KINDS = ("Date", "Amount", "Email address")
 FACTS = (
     ("Date", re.compile(r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4})\b")),
     ("Amount", re.compile(r"(?:EUR|USD|GBP|INR|€|£|\$|₹) ?\d[\d.,]*\d|(?:EUR|USD|GBP|INR|€|£|\$|₹) ?\d")),
@@ -151,12 +152,19 @@ def collection_post(site: Any, form: dict[str, list[str]]) -> str:
 
 def key_facts(text: str) -> list[tuple[str, str, int]]:
     """(kind, the exact text found, line number). Found by fixed patterns, never written by a model and never converted."""
+    return _fact_hits(text)[0]
+
+
+def _fact_hits(text: str) -> tuple[list[tuple[str, str, int]], set[str]]:
+    """The facts found (at most MAX_FACTS of each kind) and the kinds that had more than that: those are only partly checked."""
     found: list[tuple[str, str, int]] = []
+    capped: set[str] = set()
     lines = text.splitlines()
     for kind, pattern in FACTS:
         hits = [(kind, match.group(0), number) for number, line in enumerate(lines, 1) for match in pattern.finditer(line)]
+        capped |= {kind} if len(hits) > MAX_FACTS else set()
         found.extend(hits[:MAX_FACTS])
-    return found
+    return found, capped
 
 
 def _read(site: Any, name: str) -> tuple[attach_web.Attached | None, str]:
@@ -196,7 +204,7 @@ def _record(site: Any, name: str, saved: dict[str, list[str]]) -> str:
         f"<h2>{_e(name)}</h2><p><a class='btn' href='/home?{_e(urlencode({'file': name}))}'>Ask about this</a></p><div class='doc-record'>{seen}"
         f"<section class='card'><h3>{'Words read in the picture' if item.picture else 'Original text'}</h3>{_shown_text(item)}</section>"
         "<section class='card'><h3>Key facts</h3>"
-        f"<p>Type: {_e(Path(name).suffix.lower())}<br>Size: {len(item.data)} bytes<br>Modified: {modified}<br>"
+        f"<p>Location: {_e(name)}<br>Type: {_e(Path(name).suffix.lower())}<br>Size: {len(item.data)} bytes<br>Modified: {modified}<br>"
         f"Version: {hashlib.sha256(item.data).hexdigest()[:12]}</p>"
         f"<ul class='facts'>{facts or '<li>No date, amount or email address was found in the text.</li>'}</ul>"
         f"<p>In collections: {_e(', '.join(inside) or 'none')}</p>"
@@ -206,10 +214,16 @@ def _record(site: Any, name: str, saved: dict[str, list[str]]) -> str:
     )
 
 
-def _only(mine: list[tuple[str, str, int]], other: list[tuple[str, str, int]]) -> str:
+def _only(mine: list[tuple[str, str, int]], other: list[tuple[str, str, int]], other_name: str, other_capped: set[str]) -> str:
+    """The facts of one file that the other does not have. A kind the other file was only partly checked for is never claimed unmatched."""
     known = {(kind, value) for kind, value, _ in other}
-    rows = "".join(f"<li><strong>{_e(k)}:</strong> {_e(v)} <small>(line {n})</small></li>" for k, v, n in mine if (k, v) not in known)
-    return f"<ul class='facts'>{rows or '<li>None.</li>'}</ul>"
+    rows = "".join(f"<li><strong>{_e(k)}:</strong> {_e(v)} <small>(line {n})</small></li>" for k, v, n in mine if (k, v) not in known and k not in other_capped)
+    skipped = "".join(
+        f"<li><small>{_e(kind)}: not checked against {_e(other_name)}, which has more than {MAX_FACTS} of these, so no difference is claimed.</small></li>"
+        for kind in FACTS_KINDS
+        if kind in other_capped
+    )
+    return f"<ul class='facts'>{rows or '<li>None.</li>'}{skipped}</ul>"
 
 
 def _differences(left: list[str], right: list[str]) -> str:
@@ -248,15 +262,20 @@ def compare_two(site: Any, names: list[str]) -> str:
     left, right = (item.text.splitlines() for item in items)
     cut = max(len(left), len(right)) > COMPARED_LINES
     left, right = left[:COMPARED_LINES], right[:COMPARED_LINES]
-    facts = [key_facts(item.text) for item in items]
+    hits = [_fact_hits(item.text) for item in items]  # the facts are found in the whole text of each file, never in the lines cut off for the diff
+    facts, capped = [h[0] for h in hits], [h[1] for h in hits]
     notes = "".join(f"<p role='status'>{_e(item.name)}: {_e(item.reading.note)}</p>" for item in items if item.reading.note)
-    notes += f"<p role='status'>Only the first {COMPARED_LINES} lines of each were compared.</p>" if cut else ""
+    notes += f"<p role='status'>Only the first {COMPARED_LINES} lines of each were compared line by line.</p>" if cut else ""
+    for item, kinds in zip(items, capped, strict=True):
+        notes += "".join(
+            f"<p role='status'>{_e(item.name)}: only the first {MAX_FACTS} {_e(kind)} values were checked.</p>" for kind in FACTS_KINDS if kind in kinds
+        )
     same = "<p role='status'>The text that was read is the same in both.</p>" if left == right and not cut else ""
     one, two = (_e(item.name) for item in items)
     return (
         f"<section class='compared'><h2>{one} and {two}</h2>{notes}{same}<div class='doc-record'>"
-        f"<section class='card'><h3>Only in {one}</h3>{_only(facts[0], facts[1])}</section>"
-        f"<section class='card'><h3>Only in {two}</h3>{_only(facts[1], facts[0])}</section></div>"
+        f"<section class='card'><h3>Only in {one}</h3>{_only(facts[0], facts[1], items[1].name, capped[1])}</section>"
+        f"<section class='card'><h3>Only in {two}</h3>{_only(facts[1], facts[0], items[0].name, capped[0])}</section></div>"
         f"<div class='diff' tabindex='0' role='region' aria-label='Line by line comparison'><table><colgroup><col class='n'><col><col class='n'><col></colgroup><thead><tr><th colspan='2'>{one}</th><th colspan='2'>{two}</th></tr></thead>"
         f"<tbody>{_differences(left, right)}</tbody></table></div><p><small>Compared line by line on this computer. Neither file was changed.</small></p></section>"
     )

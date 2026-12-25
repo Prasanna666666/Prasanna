@@ -613,11 +613,11 @@ class Handler(BaseHTTPRequestHandler):
             item.draft = question
         self._home(query, block, "" if answered else question)
 
-    def _today_document(self, path: str, content_sha256: str) -> str:
+    def _today_document(self, path: str, content_sha256: str) -> attach_web.Reading:
         """The exact original the Core named for a Today line, read only while documents are allowed and the chosen folder is unchanged."""
         if not chat_web._documents_allowed(self.site.core_link):
             raise ValueError("Documents are not allowed now, so no file was read.")
-        return attach_web.original_text(self.site, path, content_sha256)
+        return attach_web.original_reading(self.site, path, content_sha256)
 
     def _today(self) -> None:
         """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
@@ -1113,7 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == atlas_briefing_web.TODAY_PATH:
             return self._today()
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
-            return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document))
+            return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
         if parts.path == "/mail":
             if mail_gmail_web.connected(self.site.mail_connect):  # MAIL-01, MAIL-03: the connected Gmail, searched when the owner presses Search
                 return self._send(200, mail_gmail_web.mail_page(self.site.mail_connect, query, self.site.mail_picks, self._attachment_index()))

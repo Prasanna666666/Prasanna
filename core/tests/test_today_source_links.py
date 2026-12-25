@@ -334,6 +334,7 @@ def test_two_nested_files_with_one_name_each_open_to_their_own_exact_text(same_n
     for folder, mark, other in (("home", "HOME-1", "OFFICE-2"), ("office", "OFFICE-2", "HOME-1")):
         page = pages[source_id_for(f"{folder}/bill.txt")]
         assert mark in page and other not in page and "Read just now from your document." in page
+        assert f"Original: {folder}/bill.txt, version " in page  # the nested original is shown by its place, not only by its name
 
 
 def test_the_core_names_an_original_only_for_the_listed_version_the_owner_and_a_current_grant(same_names):
@@ -360,3 +361,34 @@ def test_the_core_names_an_original_only_for_the_listed_version_the_owner_and_a_
     original.write_bytes(raw)
     core.designation.withdraw(kind, "withdraw-for-attention-source")
     assert refused(body) == "source_denied"
+
+
+# ---- R85 item 8 / DOC-04: Today shows the original's visible location, its version, and what the extraction did not read ----
+
+
+def test_today_shows_the_original_location_inside_the_documents_folder_and_its_version(tmp_path):
+    core = _Core(_invoice_listing(), path=str(tmp_path / "home" / "bill.txt"))
+    read, _ = _document(INVOICE)
+    page = atlas_briefing_web.today_source(core, {"kind": ["documents"], "id": ["doc-1"]}, read, tmp_path).decode()
+    assert "Original: home/bill.txt, version aaaaaaaaaaaa" in page
+    assert "Amount due: EUR 412.30" in page
+
+
+def test_a_partly_read_original_says_what_was_not_read_and_still_shows_the_text_that_was(tmp_path):
+    from atlas_attach_web import Reading
+
+    partial = Reading(text=INVOICE, note="Partly read: page 2 has parts that are only a picture and were not read.")
+    core = _Core(_invoice_listing(), path=str(tmp_path / "bill.txt"))
+    page = atlas_briefing_web.today_source(core, {"kind": ["documents"], "id": ["doc-1"]}, lambda p, s: partial, tmp_path).decode()
+    assert "Partly read: page 2 has parts that are only a picture and were not read." in page
+    assert "Amount due: EUR 412.30" in page and "<pre" in page
+
+
+def test_an_unreadable_original_says_why_and_is_not_reported_as_changed(tmp_path):
+    from atlas_attach_web import Reading
+
+    unreadable = Reading(note="This file is damaged or cannot be read.")
+    core = _Core(_invoice_listing(), path=str(tmp_path / "bill.txt"))
+    page = atlas_briefing_web.today_source(core, {"kind": ["documents"], "id": ["doc-1"]}, lambda p, s: unreadable, tmp_path).decode()
+    assert "This file is damaged or cannot be read." in page and "its text is not shown" in page
+    assert "has changed" not in page and "<pre" not in page and "Original: bill.txt, version aaaaaaaaaaaa" in page

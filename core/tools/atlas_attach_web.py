@@ -254,12 +254,17 @@ def folder_bytes(site: Any, parts: tuple[str, ...]) -> bytes:
         os.close(held)
 
 
-def original_text(site: Any, path: str, content_sha256: str) -> str:
-    """The text of exactly the original the Core named by path and content hash. ValueError when it is elsewhere or its bytes differ."""
+def original_reading(site: Any, path: str, content_sha256: str) -> Reading:
+    """What was read from exactly the original the Core named by path and content hash, with what was not read. ValueError when it is elsewhere or its bytes differ."""
     data = folder_bytes(site, Path(path).relative_to(Path(site.docs).resolve()).parts)
     if hashlib.sha256(data).hexdigest() != content_sha256:
         raise ValueError("The document has changed.")
-    return read_document(path, data).text
+    return read_document(path, data)
+
+
+def original_text(site: Any, path: str, content_sha256: str) -> str:
+    """The text of exactly the original the Core named by path and content hash. ValueError when it is elsewhere or its bytes differ."""
+    return original_reading(site, path, content_sha256).text
 
 
 def from_folder(site: Any, name: str) -> Attached:

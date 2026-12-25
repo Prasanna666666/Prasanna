@@ -833,30 +833,52 @@ def _same_invoice(line: re.Match[str], found: Obligation) -> bool:
     )
 
 
-def _invoice_text(link: Any, row: dict[str, Any], document: Callable[[str, str], str] | None) -> tuple[str, str]:
-    """(note, text) of the document behind one listed line. The Core names the original by its source id and version, never by its file name,
-    so nested and same-named files resolve exactly; the text is shown only when that version still states the line's payee, date and amount."""
+def _locator(path: object, root: Path | None) -> str:
+    """The original's place as the owner sees it: its path inside the documents folder when the folder is known, else the path the Core gave."""
+    text = str(path or "")
+    if root is None:
+        return text
+    try:
+        return Path(text).relative_to(root).as_posix()
+    except ValueError:
+        return text
+
+
+def _checked_text(link: Any, match: re.Match[str], ident: str, key: str, read: Any) -> tuple[str, str]:
+    """(text, note): the text to show, or "" with why not. The text must still state the line's payee, date and amount, and the Core must still list
+    the record under the same version. What the reader did not read is said in the note."""
+    text, partial = (read, "") if isinstance(read, str) else (read.text, read.note)
+    if not text:
+        return "", f"The document cannot be read, so its text is not shown. {partial}".rstrip()
+    found = extract(text)
+    if found is None or not _same_invoice(match, found):
+        return "", "The document has changed since this line was made, so its text is not shown."
+    current = _invoice_row(link.fetch(ATTENTION) or {}, ident)  # the Core must still list this record under the same version after the read
+    if current is None or str(current.get("key") or "") != key:
+        return "", "The record has changed since this line was made, so its text is not shown."
+    return text, f"Read just now from your document. {partial}".rstrip()
+
+
+def _invoice_text(link: Any, row: dict[str, Any], document: Callable[[str, str], Any] | None, root: Path | None = None) -> tuple[str, str, str]:
+    """(where the original is and its version, note, text) of the document behind one listed line. The Core names the original by its source id and
+    version, never by its file name, so nested and same-named files resolve exactly. A document that cannot be read or verified says why."""
     line, ident, key = str(row.get("title") or ""), str(row.get("record_id")), str(row.get("key") or "")
     match = _INVOICE_LINE.fullmatch(line)
     if match is None or document is None:
-        return "The line is not in the form Atlas reads, so its document is not opened from here.", ""
+        return "", "The line is not in the form Atlas reads, so its document is not opened from here.", ""
     source = link.post(SOURCE_FILE, {"record_id": ident, "key": key})
     if source is None or source.get("record_id") != ident:
-        return "The source is unavailable: the Core could not confirm the exact document and version behind this line, so its text is not shown.", ""
+        return "", "The source is unavailable: the Core could not confirm the exact document and version behind this line, so its text is not shown.", ""
+    where = f"Original: {_locator(source.get('path'), root)}, version {str(source.get('content_sha256'))[:12]}."
     try:
         read = document(str(source.get("path")), str(source.get("content_sha256")))
     except (ValueError, OSError):
-        return "The document is no longer in your documents folder, or cannot be read now, so its text is not shown.", ""
-    found = extract(read)
-    if found is None or not _same_invoice(match, found):
-        return "The document has changed since this line was made, so its text is not shown.", ""
-    current = _invoice_row(link.fetch(ATTENTION) or {}, ident)  # the Core must still list this record under the same version after the read
-    if current is None or str(current.get("key") or "") != key:
-        return "The record has changed since this line was made, so its text is not shown.", ""
-    return f"Read just now from your document. Version {str(source.get('content_sha256'))[:12]}.", read
+        return where, "The document is no longer in your documents folder, or cannot be read now, so its text is not shown.", ""
+    text, note = _checked_text(link, match, ident, key, read)
+    return where, note, text
 
 
-def _invoice_source(link: Any, ident: str, document: Callable[[str, str], str] | None) -> bytes:
+def _invoice_source(link: Any, ident: str, document: Callable[[str, str], Any] | None, root: Path | None = None) -> bytes:
     """An unpaid invoice's line, with the text of the exact document version the Core made it from. Anything else shows the line and no text."""
     reply = link.fetch(ATTENTION)
     if reply is None:
@@ -866,8 +888,9 @@ def _invoice_source(link: Any, ident: str, document: Callable[[str, str], str] |
         return _page(
             "Source", "", f"<p role='status'>This invoice is not on Today now: its document was removed, or it no longer shows as unpaid.</p>{_back()}"
         )
-    note, text = _invoice_text(link, row, document)
-    body = f"<p>Built from this line: {_e(row.get('title'))}</p>" + (f"<pre style='white-space:pre-wrap'>{_e(text)}</pre>" if text else "")
+    where, note, text = _invoice_text(link, row, document, root)
+    body = f"<p>Built from this line: {_e(row.get('title'))}</p>" + (f"<p>{_e(where)}</p>" if where else "")
+    body += f"<pre style='white-space:pre-wrap'>{_e(text)}</pre>" if text else ""
     return _page("Source", "", f"{body}<p role='status'>{_e(note)} Nothing was paid or sent.</p>{_back()}")
 
 
@@ -888,16 +911,17 @@ def _conflict_source(link: Any, first: str, second: str) -> bytes:
     return _page("Source", "", "".join(parts) + _back())
 
 
-def today_source(link: Any, query: dict[str, list[str]], document: Callable[[str, str], str] | None = None) -> bytes:
+def today_source(link: Any, query: dict[str, list[str]], document: Callable[[str, str], Any] | None = None, root: Path | None = None) -> bytes:
     """One source behind a Today line, read again now: an unpaid invoice with its document's text, a calendar overlap with both events, or one record.
 
-    `document` reads one original by the path and content hash the Core gave for it; a read that fails says so on the page."""
+    `document` reads one original by the path and content hash the Core gave for it (its text, or its reading with what was not read); a read that
+    fails says so on the page. `root` is the documents folder, so the original is shown by its place inside it."""
     kind, ident = (query.get("kind") or [""])[0], (query.get("id") or [""])[0]
     other = (query.get("with") or [""])[0]
     if link is None or not _RECORD_ID.fullmatch(ident):
         return _not_there()
     if kind == "documents":
-        return _invoice_source(link, ident, document)
+        return _invoice_source(link, ident, document, root)
     if kind == "calendar" and _RECORD_ID.fullmatch(other):
         return _conflict_source(link, other, ident)
     if kind in COMMITMENTS or kind == "contacts":

@@ -1,5 +1,6 @@
 """Document search through the Core's library route (API 1.1). Synthetic only: a fake Core reply, no real documents or Core."""
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -69,3 +70,82 @@ def test_the_run_passes_the_website_documents_folder_to_the_core(tmp_path, monke
 
 def test_a_denied_core_search_falls_back_to_the_folder_search():
     assert library_web.search(fake_post({"state": "denied", "results": [], "coverage": []})[0], "x") is None
+
+
+# ---- R85 item 9 / DOC-04: a comparison discloses its fact and line limits and never calls a limited fact unmatched ----
+
+
+def _two_files(monkeypatch, left: str, right: str):
+    from atlas_attach_web import Attached, Reading
+
+    texts = {"left.txt": left, "right.txt": right}
+
+    def read(site, name):
+        return Attached(name=name, data=texts[name].encode(), reading=Reading(text=texts[name])), ""
+
+    monkeypatch.setattr(library_web, "_read", read)
+    return library_web.compare_two(None, ["left.txt", "right.txt"])
+
+
+def _only_in(page: str, name: str) -> str:
+    start = page.index(f"<h3>Only in {name}</h3>")
+    return page[start : page.index("</section>", start)]
+
+
+def test_an_ordinary_comparison_of_two_versions_lists_the_changed_lines_and_the_facts_only_in_one(monkeypatch):
+    left = "Lease\nRent due 2030-03-01\nDeposit EUR 900.00\nTerms the same"
+    right = "Lease\nRent due 2030-04-01\nDeposit EUR 900.00\nTerms the same"
+    page = _two_files(monkeypatch, left, right)
+    assert "2030-03-01" in _only_in(page, "left.txt") and "2030-04-01" in _only_in(page, "right.txt")
+    assert "EUR 900.00" not in _only_in(page, "left.txt") and "<tr class=changed>" in page
+    assert "Only the first" not in page and "were not checked" not in page
+
+
+def test_a_fact_beyond_the_fact_limit_of_the_other_file_is_not_claimed_unmatched(monkeypatch):
+    """The right file's 13th date is past the 12 shown for it; the left file's date may be that one, so no 'only in left' claim is made."""
+    left = "Pay 2030-03-01"
+    right = "\n".join(f"Visit 2030-01-{day:02d}" for day in range(1, 13)) + "\nPay 2030-03-01"
+    page = _two_files(monkeypatch, left, right)
+    assert "2030-03-01" not in _only_in(page, "left.txt")
+    assert "Date: not checked against right.txt" in page and "more than 12" in page
+    assert "2030-01-01" in _only_in(page, "right.txt")  # the first dates are checked and really are not in the left file
+
+
+def test_a_file_with_more_facts_than_the_limit_says_how_many_were_checked(monkeypatch):
+    left = "\n".join(f"Pay EUR {n}.00" for n in range(1, 16))
+    right = "Pay EUR 1.00"
+    page = _two_files(monkeypatch, left, right)
+    assert "left.txt: only the first 12 amount values were checked" in page.lower()
+    assert "Amount: not checked against left.txt" in _only_in(page, "right.txt")  # left is over its limit, so right's amount is not claimed unmatched
+    assert "not checked against right.txt" not in page  # right is not over its limit
+    assert "EUR 1.00" not in _only_in(page, "left.txt")  # it is in both, so it is not claimed unmatched
+    assert "EUR 13.00" not in _only_in(page, "left.txt")  # past the limit on the left: not listed as unmatched either
+
+
+# ---- R85 item 8 / DOC-04: a document page shows its location and the version of the exact text it shows, and what was not read ----
+
+
+def test_a_document_page_shows_its_location_its_version_and_what_was_not_read(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from atlas_attach_web import Attached, Reading
+
+    texts = {
+        "letter.txt": Reading(text="Rent EUR 900.00"),
+        "letter (2).txt": Reading(text="Rent EUR 950.00", note="Partly read: page 2 has parts that are only a picture and were not read."),
+    }
+    for name, reading in texts.items():
+        (tmp_path / name).write_text(reading.text, encoding="utf-8")
+
+    def read(site, name):
+        return Attached(name=name, data=(tmp_path / name).read_bytes(), reading=texts[name]), ""
+
+    monkeypatch.setattr(library_web, "_read", read)
+    site = SimpleNamespace(docs=tmp_path)
+    first = library_web._record(site, "letter.txt", {})
+    second = library_web._record(site, "letter (2).txt", {})
+    assert "Location: letter.txt" in first and "Location: letter (2).txt" in second
+    version = lambda name: hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()[:12]  # noqa: E731 - a one-line helper
+    assert f"Version: {version('letter.txt')}" in first and f"Version: {version('letter (2).txt')}" in second
+    assert version("letter.txt") != version("letter (2).txt")
+    assert "Partly read: page 2 has parts that are only a picture and were not read." in second and "Partly read" not in first
