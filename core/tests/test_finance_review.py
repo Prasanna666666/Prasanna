@@ -272,6 +272,15 @@ def test_one_payment_for_two_receipts_is_the_owners_choice_and_a_statement_gives
     assert early["currencies"][0]["balance"] == {"state": "unknown"}  # a later balance is not claimed for an earlier day
 
 
+def test_a_receipt_dated_another_day_is_a_candidate_for_review_and_never_an_exact_match():
+    receipt = PAPERS["desk.txt"]
+    dated = receipt.replace("2026-11-20", "2026-11-25")
+    view = workspace(ledger(money("desk", "2026-11-20", "987.65", "Synthetic Desks")), papers(dated), {}, "g", TODAY)
+    (found,) = view["exceptions"]
+    assert found["reason"] == "no_payment_recorded"  # not "matched_exactly": the dates differ
+    assert found["candidates"] and found["candidates"][0]["record_id"] == "desk"  # offered for the owner to review
+
+
 def test_only_whole_finished_months_give_a_starting_figure():
     rows = [money(f"m{n}", f"2026-{n}-10", f"{n}.00", "Shop") for n in ("09", "10", "11", "12")]
     base = lambda **dates: workspace(ledger(*rows), Papers(), dates, "g", TODAY)["baselines"][0]  # noqa: E731

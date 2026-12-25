@@ -391,7 +391,8 @@ def _exact(paper: Paper, txs: Iterable[Tx]) -> list[Tx]:
     key = _payee_key(paper.payee)
     if not key:
         return []
-    return [t for t in txs if t.amount == paper.amount and _payee_key(t.merchant) == key and abs(_days(paper.day, t.day)) <= MATCH_DAYS]
+    # Exact means the same day. A payment on another date is only a candidate, which the owner reviews.
+    return [t for t in txs if t.amount == paper.amount and _payee_key(t.merchant) == key and _days(paper.day, t.day) == 0]
 
 
 def _candidates(paper: Paper, txs: Iterable[Tx]) -> list[dict[str, Any]]:
