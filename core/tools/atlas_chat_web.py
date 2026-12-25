@@ -485,6 +485,14 @@ def _total_duration(record: Mapping[str, Any]) -> str:
     return f"{seconds:.1f} s" if 0 <= seconds < _ONE_DAY and record.get("state") == "completed" else "unavailable"
 
 
+def _answer_duration(activity: Mapping[str, Any], record: Mapping[str, Any]) -> str:
+    """The span the Core measured for this answer (a file question has no task record), else the task record's, else unavailable. Never estimated."""
+    measured = activity.get("total_ms")
+    if type(measured) is int and 0 <= measured <= _ONE_DAY * 1000:
+        return f"{measured / 1000:.1f} s"
+    return _total_duration(record)
+
+
 def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "") -> str:
     """The model that ran, the numbers the runtime reported, and what was and was not searched. Counts only: no prompt, query or model reasoning."""
     activity = answer.get("activity")
@@ -520,7 +528,7 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
         ("Input tokens", _count(activity.get("input_tokens"))),
         ("Output tokens", _count(activity.get("output_tokens"))),
         ("Time to first token", _count(activity.get("first_token_ms"), " ms")),
-        ("Total duration", _total_duration(record)),
+        ("Total duration", _answer_duration(activity, record)),
         ("Model generation time", _count(activity.get("generation_ms"), " ms")),
         ("Generation speed", _count(activity.get("tokens_per_second"), " tokens per second")),
     ]

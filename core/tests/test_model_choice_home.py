@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import atlas_chat_web
@@ -262,3 +263,44 @@ def test_the_task_activity_names_the_owner_choice_apart_from_the_model_that_ran(
     _task, answer = _ask(world, core)
     assert answer["activity"]["selected_model"] == answer["model"]["model_id"] == "primary-1"  # the choice, and the model that ran
     contracts.validate("AnswerEnvelope", answer, "1.1")  # the 1.1 contract names both, and nothing else new
+
+
+def test_a_cleared_ocr_correction_stays_cleared_through_a_model_switch(home, monkeypatch):
+    """An earlier corrected word is cleared in the ordinary form (the words put back to what was read): a model switch must not bring it back."""
+    _, _, web = home
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    token, _ = attached(web, "letter.png", drawn("Repair invoice"))
+    status, _where, _ = raw(
+        web, "POST", "/model-choice", urlencode({"choice": "auto", "attached": token, "draft": "", "attached_text": TOTAL}), "application/x-www-form-urlencoded"
+    )
+    assert status == 303
+    status, where, _ = raw(
+        web,
+        "POST",
+        "/model-choice",
+        urlencode({"choice": "auto", "attached": token, "draft": "", "attached_text": "Repair invoice tota1: EUR 120.00"}),
+        "application/x-www-form-urlencoded",
+    )
+    assert status == 303
+    page = web.call("GET", where)
+    assert f">{TOTAL}</textarea>" not in page  # the correction is gone
+    assert "tota1" in page  # the words read from the picture are back
+
+
+def test_an_attachment_answer_reports_the_measured_total_duration_not_unavailable(home):
+    _, _, web = home
+    token, _ = attached(web, "repair.txt", LETTER_TEXT.encode())
+    answer = web.call("POST", "/chat", {"q": QUESTION, "attached": token})
+    assert re.search(r"<dt>Total duration</dt><dd>\d+\.\d s</dd>", answer), answer  # measured by the Core for this answer
+    assert "<dt>Total duration</dt><dd>unavailable</dd>" not in answer
+
+
+def test_the_total_duration_is_measured_or_unavailable_and_never_invented():
+    from atlas_core.attachment_answer import _elapsed_ms
+
+    start = datetime(2026, 12, 25, 10, 0, 0, tzinfo=UTC)
+    assert _elapsed_ms(start, start + timedelta(milliseconds=1234)) == 1234
+    assert _elapsed_ms(start + timedelta(seconds=1), start) is None  # a clock that went backwards measures nothing
+    assert atlas_chat_web._answer_duration({"total_ms": 2500}, {}) == "2.5 s"
+    for bad in ({}, {"total_ms": True}, {"total_ms": -1}, {"total_ms": "2500"}, {"total_ms": 1.5}):
+        assert atlas_chat_web._answer_duration(bad, {}) == "unavailable"

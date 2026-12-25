@@ -209,8 +209,18 @@ def answer_picked_text(
 _ROUTE_REASONS = ("primary_model", "deep_model", "fallback_model", "memory_fallback")  # the closed gateway reasons the Details may name
 
 
-def _model_details(draft: Any, sources: list[dict[str, Any]]) -> dict[str, Any]:
-    """PRD-4-06: the model that wrote the answer (id, role, runtime, routing reason), its measured counts and the owner's choice. Counts and names only."""
+_MAX_TOTAL_MS = 24 * 60 * 60 * 1000
+
+
+def _elapsed_ms(started: datetime, ended: datetime) -> int | None:
+    """The Core clock's span for one answer, or None when the clock did not move forward (then the Details say unavailable)."""
+    ms = int((ended - started).total_seconds() * 1000)
+    return ms if 0 <= ms <= _MAX_TOTAL_MS else None
+
+
+def _model_details(draft: Any, sources: list[dict[str, Any]], total_ms: int | None = None) -> dict[str, Any]:
+    """PRD-4-06: the model that wrote the answer (id, role, runtime, routing reason), its measured counts and the owner's choice. Counts and names only.
+    `total_ms` is the question-to-answer span the Core measured; it is absent when not measured."""
     if getattr(draft, "identity", None) is None:
         return {}
     model = dict(zip(("model_id", "role", "runtime"), draft.identity, strict=True))
@@ -218,6 +228,8 @@ def _model_details(draft: Any, sources: list[dict[str, Any]]) -> dict[str, Any]:
         model["route_reason"] = draft.route_reason
     activity: dict[str, Any] = {"model_calls": 1, "model_searches": 0, "sources": sources}
     activity.update(usage_numbers(draft.metrics or {}))
+    if total_ms is not None:
+        activity["total_ms"] = total_ms
     choice = pinned_model_choice()
     if isinstance(choice, str) and choice:
         activity["model_selection"] = "auto" if choice == "auto" else "owner"
@@ -276,6 +288,7 @@ def _snapshot_quotes(
     blocks = tuple((start, min(len(text), start + _MAX_BLOCK_CHARACTERS)) for start in range(0, len(text), _MAX_BLOCK_CHARACTERS))
     source = StoredSource("snapshot-" + original_sha256[:32], kind, text, blocks=blocks, sensitivity=rules.sensitivity_of(kind))
     private = _PrivateAttachment(source, authority, uuid.uuid4().hex)
+    started = clock()
     try:
         draft, context = answer_ephemeral_source(
             model,
@@ -309,12 +322,14 @@ def _snapshot_quotes(
         raise CoreError("model_unavailable") from None
     if not authority():
         raise CoreError("source_denied")
+    total_ms = _elapsed_ms(started, clock())  # PRD-4-06: the question-to-answer span, measured here; never estimated
+    # The source was searched whether or not the answer verified, so its passage count is reported on both paths.
+    sources = [{"source_type": kind, "passages": len(context.passages), "cited": len(envelope["citations"])}]
     quotes = list(dict.fromkeys(cite["quote"] for cite in envelope["citations"] if cite.get("quote", "").strip()))
     if envelope["verification"]["status"] != "verified" or not quotes:
-        return {"status": "not_verified", "original_sha256": original_sha256, "quotes": [], **({} if provider else _model_details(draft, []))}
+        return {"status": "not_verified", "original_sha256": original_sha256, "quotes": [], **({} if provider else _model_details(draft, sources, total_ms))}
     # Return only source-exact extracts. A generated paraphrase is not evidence that the underlying message says it.
-    sources = [{"source_type": kind, "passages": len(context.passages), "cited": len(envelope["citations"])}]
-    details = {} if provider else _model_details(draft, sources)  # the owner's own file question only; the provider reply keeps its contract
+    details = {} if provider else _model_details(draft, sources, total_ms)  # the owner's own file question only; the provider reply keeps its contract
     return {"status": "verified_quotes", "original_sha256": original_sha256, "quotes": quotes[:MAX_SECTIONS], **details}
 
 
