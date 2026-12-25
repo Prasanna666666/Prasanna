@@ -23561,7 +23561,7 @@
             "duplicates": {
               "type": "integer",
               "minimum": 0,
-              "description": "How many other rows of the same export carry this same reading; the row shown is the first of them."
+              "description": "How many other rows of the same export carry this same reading; the row shown is the first of them. Absent for a locator kept before repeats were counted: the number is then unknown."
             }
           },
           "description": "The owner's own file still matches what was imported: this is the Record element it came from, as its own attributes."

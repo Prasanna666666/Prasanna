@@ -258,7 +258,7 @@ def _opened(row: dict[str, Any], choice: Choice, standalone: bool = False) -> st
     if row.get("source") == "owner_entry":
         return "Entered by you"
     if standalone:
-        return "Original kept in Atlas only"
+        return "Open in Atlas to see the original"
     return f"<a href='{text(choice.href('evidence', reading=row['record_id']))}'>Open original</a>"
 
 

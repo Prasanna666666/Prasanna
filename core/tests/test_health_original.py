@@ -211,3 +211,47 @@ def test_a_reading_repeated_in_other_rows_opens_the_first_row_and_says_how_many_
 
     assert status == 200 and original["state"] == "ready" and original["row"] == 2
     assert original["duplicates"] == 2 and original["attributes"] == SHOWN
+
+
+GLUCOSE_OTHER = (
+    '<Record type="HKQuantityTypeIdentifierBloodGlucose" value="5.25" unit="mmol/L" startDate="2026-10-13 01:30:00 +0000" sourceName="Other meter" />'
+)
+
+
+def test_equal_observations_with_different_source_attributes_are_one_reading_and_open_the_first_row(health, tmp_path):  # noqa: F811
+    """UC-018 (R102): the same instant and value written with another offset and another source name is one reading. The original shown is
+    the first row exactly as the file holds it, and the other row is counted, not shown."""
+    world, core, source, _store_path, _store_key = health
+    target = tmp_path / "export.xml"
+    target.write_text(XML.replace(GLUCOSE, f"{GLUCOSE}\n  {GLUCOSE_OTHER}"), encoding="utf-8")
+    world.enable(core, "health")
+    status, result = medication(world, core, PATH, {"path": str(target), "first": DAY.isoformat(), "last": "2026-10-13"})
+    assert (status, result["imported"]) == (200, 2)  # the pulse and one glucose reading
+    record_id = _reading_id(source, "Blood glucose")
+
+    status, original = _original(world, core, record_id)
+
+    assert status == 200 and original["state"] == "ready" and original["row"] == 2 and original["duplicates"] == 1
+    assert original["attributes"] == SHOWN and "Other meter" not in json.dumps(original)
+
+
+def test_a_locator_kept_before_repeats_were_counted_reports_no_count_rather_than_zero(tmp_path):
+    """UC-018 (R102): a locator stored before the count existed has no duplicates field. The response then omits it, so the count is unknown."""
+    import hashlib
+
+    from atlas_core import health_export as export
+
+    target = tmp_path / "export.xml"
+    target.write_text(XML, encoding="utf-8")
+    origin = {"kind": "apple_health_export", "member": None, "row": 1, "sha256": hashlib.sha256(target.read_bytes()).hexdigest(), "digest": ""}
+    with open(target, "rb") as handle:
+        origin["digest"] = _row_digest(export._imported_row(handle, origin, lambda: True))
+
+    class Store:
+        def owner_record_origin(self, record_id):
+            return True, json.dumps({**origin, "path": str(target)}), "Apple Health export"
+
+    result = export.health_original(Store(), "apple-legacy", lambda: True)
+
+    assert result["state"] == "ready" and result["attributes"] == SHOWN
+    assert "duplicates" not in result

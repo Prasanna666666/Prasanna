@@ -112,3 +112,13 @@ def test_the_page_says_when_the_same_reading_is_in_other_rows_of_the_export():
     assert "The same reading also appears in 2 other rows of this export; the row shown is the first of them." in repeated
     assert "The same reading also appears in 1 other row of this export" in once
     assert "also appears" not in single
+
+
+def test_the_page_does_not_claim_zero_for_a_locator_kept_before_repeats_were_counted():
+    """UC-018 (R102): with no count on the response the page says the number is not known, never that there are none."""
+    import atlas_health_history_web as web
+
+    legacy = web._original({"state": "ready", "file": "export.xml", "row": 2, "attributes": {"value": "5.25"}})
+
+    assert "imported before Atlas counted repeated rows" in legacy and "how many there are is not known" in legacy
+    assert "appears in" not in legacy
