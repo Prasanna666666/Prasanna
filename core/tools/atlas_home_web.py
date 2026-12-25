@@ -305,6 +305,22 @@ def _group(title: str, body: str) -> str:
     return f"<h2>{title}</h2>{body}" if body else ""
 
 
+def model_picker(state: dict[str, Any] | None) -> str:
+    """PRD-4-06: the model for the next question: Auto, or one eligible local model the Core reports. Only what the Core lists is offered; with no Core, nothing is offered."""
+    if not isinstance(state, dict) or not isinstance(state.get("eligible"), list):
+        return "<p class='lede'>Model: the Core is not connected.</p>"
+    current = state.get("choice") if isinstance(state.get("choice"), str) else "auto"
+    options = [("auto", "Auto: Atlas chooses")]
+    for item in state["eligible"]:
+        if isinstance(item, dict) and isinstance(item.get("model_id"), str) and isinstance(item.get("role"), str):
+            options.append((item["model_id"], f"{item['model_id']} (role: {item['role']})"))
+    rows = "".join(f"<option value='{_e(value)}'{' selected' if value == current else ''}>{_e(label)}</option>" for value, label in options)
+    return (
+        "<form method='post' action='/model-choice' class='model-picker'>"
+        f"<label>Model for the next question <select name='choice'>{rows}</select></label> <button type='submit'>Use this model</button></form>"
+    )
+
+
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
     site: Any,
     notice: str = "",
@@ -317,6 +333,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     temporary: bool = False,
     attached: str = "",
     tick_temporary: bool = False,
+    model_choice: dict[str, Any] | None = None,
 ) -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box.
@@ -329,6 +346,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         if getattr(site, "core_link", None) is not None
         else ""
     )  # one indexing action for the whole app: only when the Core is connected
+    picker = model_picker(model_choice)
     if internet is None:
         switch = "<p class='lede'>Internet: the Core is not connected.</p>"
     elif internet:
@@ -363,7 +381,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected and not attached else ""
     page = (
         f"<div class='home{'' if core_html or attached else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
-        f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav>{switch}</header>"
+        f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav>{switch}{picker}</header>"
         f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'></form>"

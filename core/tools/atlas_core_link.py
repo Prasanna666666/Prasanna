@@ -32,6 +32,7 @@ TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[
 RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts|inventory|groceries)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
 FETCH_PATHS = frozenset(
     {
+        "/v1/model-choice",  # PRD-4-06: the owner's model choice and the eligible local models
         "/v1/health/summary",
         "/v1/finance/summary",
         "/v1/finance/portfolio/saved",  # FIN-05: the saved portfolio snapshot
@@ -83,6 +84,7 @@ ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
+        "/v1/model-choice",  # PRD-4-06: choose Auto or one eligible local model for the next question
         "/v1/travel/compare",
         "/v1/home/heating-schedule",  # UC-019: arm the program the owner filled in
         "/v1/home/heating-schedule/stop",  # UC-019: stop it

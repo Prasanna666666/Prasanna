@@ -504,6 +504,8 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
         of = "" if total.get("total") is None else f" of {_e(total['total'])}"
         items = f", {_e(total.get('searched'))}{of} items checked" if total else ""
         searched.append(f"{_e(entry.get('source_type'))}: {_e(entry.get('passages'))} passages retrieved, {_e(entry.get('cited'))} cited{items}")
+    if activity.get("model_selection") in ("auto", "owner"):
+        rows.insert(1, ("Model choice", "Auto: Atlas chose this model" if activity["model_selection"] == "auto" else "You chose this model"))  # PRD-4-06
     rows.append(("Searched", "; ".join(searched) or "no source record is available"))
     rows.append(("Extra searches the model asked for", _count(activity.get("model_searches"))))
     failed = sum(item.get("count", 0) for item in (answer.get("coverage") or {}).get("failed") or [])

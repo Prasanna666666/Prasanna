@@ -405,6 +405,14 @@ class AtlasClient:
         """Select `default` or `research` (the deep model tier). Owner client only."""
         return str(self._json("POST", "/v1/mode", {"mode": mode})["mode"])
 
+    def model_choice(self) -> dict[str, Any]:
+        """The owner's model choice (`auto` or one eligible local model) and the eligible local models. Owner client only (PRD-4-06)."""
+        return self._json("GET", "/v1/model-choice")
+
+    def set_model_choice(self, choice: str) -> dict[str, Any]:
+        """Choose `auto` or one eligible local model id, for the next task. Owner client only; an ineligible model is refused."""
+        return self._json("POST", "/v1/model-choice", {"choice": choice})
+
     def consent(self) -> dict[str, Any]:
         """The owner's grants and, per source, whether macOS access is granted (an enrolled owner client only)."""
         return self._json("GET", "/v1/consent")

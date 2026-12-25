@@ -783,6 +783,14 @@
               "type": "integer",
               "minimum": 0
             },
+            "model_selection": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "owner"
+              ],
+              "description": "PRD-4-06: `auto` when the Core chose the model for this answer, `owner` when the owner chose one eligible model explicitly. Present only when a model wrote the answer."
+            },
             "input_tokens": {
               "type": "integer",
               "minimum": 0
@@ -13736,6 +13744,53 @@
         }
       },
       "description": "The owner's selected model mode. `research` allows the deep model tier (the primary is unloaded first); it is chosen only by the owner, never inferred from a question, and resets to `default` when the Core starts."
+    },
+    "ModelChoiceState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "choice"
+      ],
+      "properties": {
+        "choice": {
+          "type": "string",
+          "pattern": "^(auto|[A-Za-z0-9._:-]{1,64})$",
+          "description": "`auto`, or the id of one eligible local model that the owner chose."
+        },
+        "eligible": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "model_id",
+              "role",
+              "runtime"
+            ],
+            "properties": {
+              "model_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+              },
+              "role": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{1,31}$"
+              },
+              "runtime": {
+                "type": "string",
+                "enum": [
+                  "mlx",
+                  "llama_cpp",
+                  "stub"
+                ]
+              }
+            }
+          },
+          "description": "The local models that may be chosen now: imported, verified against the signed manifest, able to write text, and (for the deep tier) only in Research mode."
+        }
+      },
+      "description": "The owner's model choice for the next task: Auto, or one eligible local model. A task keeps the choice it was asked under; an explicit model is never replaced by another one in silence."
     },
     "ModelDescriptor": {
       "type": "object",

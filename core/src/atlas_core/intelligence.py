@@ -18,7 +18,7 @@ from time import monotonic
 from typing import Protocol
 
 from .events import SafeLog, new_id
-from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode, pinned_priority
+from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode, pinned_model_choice, pinned_priority
 from .models import EVERYDAY_ROLES, ManifestEntry, ModelRejected, ModelStore, VerifiedModel
 
 ROUTE_POLICY_VERSION = "1"
@@ -51,6 +51,7 @@ class Signals:
     mode: str = "default"
     priority: str = "interactive"  # or "background"
     needs: frozenset[str] = frozenset({"text"})  # capabilities required by the request's attachments, from their declared types
+    choice: str = "auto"  # "auto", or the owner's explicit model id (UC-L09 / PRD-4-06): used alone, never substituted
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,8 @@ class Router:
         if signals.mode not in MODES or signals.priority not in ("interactive", "background"):
             raise ModelUnavailable("unknown_mode")
         need = set(signals.needs)
+        if signals.choice != "auto":
+            return self._explicit(signals, need)
         by_role: dict[str, list[ManifestEntry]] = {}
         for entry in sorted(self._entries.values(), key=lambda e: e.model_id):
             if need <= set(entry.capabilities):
@@ -80,6 +83,13 @@ class Router:
             raise ModelUnavailable("capability_required")
         first = self._entries[chain[0]]
         return Route(chain, "research_deep" if first.role == "deep" else ("primary" if first.role == "primary" else "fallback_unavailable"))
+
+    def _explicit(self, signals: Signals, need: set[str]) -> Route:
+        """The owner chose one model. It is the whole chain: no other model answers in its place. A model that is missing, unverified here, lacks a needed capability, or is the deep tier outside Research mode is refused (`model_not_selectable`), never swapped for another."""
+        entry = self._entries.get(signals.choice)
+        if entry is None or not need <= set(entry.capabilities) or (entry.role == "deep" and signals.mode != "research"):
+            raise ModelUnavailable("model_not_selectable")
+        return Route((entry.model_id,), "research_deep" if entry.role == "deep" else "primary" if entry.role == "primary" else "fallback_unavailable")
 
 
 class MemoryProbe(Protocol):
@@ -276,6 +286,11 @@ class Gateway:
         pinned = pinned_mode()
         if pinned is not None and pinned != signals.mode:
             signals = replace(signals, mode=pinned)  # UC-L09: the task keeps the mode it was asked under; the owner's switch applies to the next task
+        pinned_choice = pinned_model_choice()
+        if pinned_choice is not None and pinned_choice != signals.choice:
+            signals = replace(
+                signals, choice=pinned_choice
+            )  # UC-L09: the model choice the task was asked under is kept too; a later choice applies to the next task
         ordering = pinned_priority()
         if ordering is not None:
             signals = replace(signals, priority=ordering)

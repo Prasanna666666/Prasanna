@@ -510,6 +510,7 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
+        model = link.fetch("/v1/model-choice") if link is not None else None  # PRD-4-06: Auto or the owner's eligible model
         # UC-L07: an optional public lookup, beside (never instead of) the local answer
         panel = lookup + (home_web.lookup_controls(task_id) if internet else "")
         panel += _fold("Index and sources", self._index_panel())  # UC-039: index progress
@@ -518,7 +519,9 @@ class Handler(BaseHTTPRequestHandler):
         follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
         notice = " ".join(part for part in (query.get("notice", [""])[0][:200], trouble) if part)
         ticked = ticked or bool(query.get("temporary"))
-        self._send(200, home_web.home_page(self.site, notice, core_html, internet, panel, draft, filters, follow, temporary, attached, ticked))
+        self._send(
+            200, home_web.home_page(self.site, notice, core_html, internet, panel, draft, filters, follow, temporary, attached, ticked, model_choice=model)
+        )
 
     def _attachment(self, token: str, name: str) -> tuple[str, bool, str, str]:
         """DOC-02: the file on the question as (its place in the composer, its kept Temporary tick, its kept draft, a problem to show)."""
@@ -942,6 +945,20 @@ class Handler(BaseHTTPRequestHandler):
             text = "Internet connected: public searches can now run." if connect else "Internet disconnected: no public searches run."
         self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
 
+    def _model_choice_post(self) -> None:
+        """PRD-4-06: the owner chooses Auto or one eligible local model for the next question. The Core checks eligibility; a refused choice changes nothing."""
+        try:
+            choice = str(read_form(self).get("choice", ""))
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        reply = link.post("/v1/model-choice", {"choice": choice}) if link is not None and re.fullmatch(r"auto|[A-Za-z0-9._:-]{1,64}", choice) else None
+        if reply is None:
+            text = "The Core did not change the model. Only a model it lists as available can be chosen."
+        else:
+            text = f"The next question will use {'Auto' if choice == 'auto' else 'model ' + choice}."
+        self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
+
     def _index_run_post(self) -> None:
         link = self.site.core_link
         reply = link.post("/v1/index/run", {}) if link is not None else None
@@ -1219,7 +1236,7 @@ class Handler(BaseHTTPRequestHandler):
             receipt = connections_web.handle(path, form, self.site.core_link)
         self._send(200, connections_web.page(self.site.core_link, self._gmail_view(), receipt))
 
-    def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
+    def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912, PLR0915  (one return per route; each is a refusal or a page)
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
@@ -1297,6 +1314,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._documents_upload()
         if parts.path == "/index/run":
             return self._index_run_post()
+        if parts.path == "/model-choice":
+            return self._model_choice_post()
         if parts.path in ("/internet/connect", "/internet/disconnect"):
             return self._internet_post(parts.path == "/internet/connect")
         if parts.path == "/chat":

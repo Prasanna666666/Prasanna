@@ -489,6 +489,14 @@ class ModePort(Protocol):
     def set(self, mode: str) -> None: ...
 
 
+class ModelChoicePort(Protocol):
+    """The owner's model choice: `auto`, or one eligible local model id. Eligible means imported, verified and usable now (PRD-4-06)."""
+
+    def get(self) -> str: ...
+    def set(self, choice: str) -> None: ...
+    def eligible(self) -> list[dict[str, str]]: ...
+
+
 FINANCE_BUDGET_LIMIT = 50
 FINANCE_STATEMENT_LIMIT = 24
 FINANCE_UNUSUAL_LIMIT = 20
@@ -669,6 +677,7 @@ class Deps:
     finance_for_review: Callable[[], tuple[list[Record], dict[str, tuple[str | None, int]]]] | None = None
     finance_records: Callable[[], list[Record]] | None = None  # the Finance records, when this Core has a Finance source (read only under a current grant)
     mode: Callable[[], str] | None = None  # the owner's selected model mode now; a task records it when it is asked and keeps it (UC-L09)
+    model_choice: Callable[[], str] | None = None  # the owner's model choice now ("auto" or one eligible model id); recorded and kept the same way (PRD-4-06)
     # CHAT-01: whether a local model the given mode may use is imported and verifies now, before a question whose own words found nothing is planned
     model_eligible: Callable[[str | None], bool] | None = None
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
@@ -777,8 +786,8 @@ class TaskService:
             count=len(decision["permitted_source_types"]),
         )
         self._to(
-            task_id, "policy_checked", step="policy_checked", data={"model_mode": d.mode()} if d.mode is not None else None
-        )  # UC-L09: the model mode selected when the task was asked; it is kept for every model call of this task, retries and recovery included
+            task_id, "policy_checked", step="policy_checked", data=self._model_selection(d) or None
+        )  # UC-L09: the model mode and choice selected when the task was asked; they are kept for every model call of this task, retries and recovery included
         if token is None:
             self._deny(task_id, request["source_scope"], decision["denied"])
         else:
@@ -1235,6 +1244,16 @@ class TaskService:
         planned = [read(query, source) for source, query in sorted(queries.items()) if query != question]
         return _merged([*planned, direct]) if planned else direct
 
+    @staticmethod
+    def _model_selection(d: Any) -> dict[str, str]:
+        """What the owner selected when a task is asked: the model mode and the model choice, each only when this Core reports it."""
+        out: dict[str, str] = {}
+        if d.mode is not None:
+            out["model_mode"] = d.mode()
+        if d.model_choice is not None:
+            out["model_choice"] = d.model_choice()
+        return out
+
     def _can_plan(self, task_id: str) -> bool:
         eligible = self._d.model_eligible
         return eligible is None or eligible(self._d.store.checkpoint(task_id)[1].get("model_mode"))
@@ -1261,9 +1280,10 @@ class TaskService:
 
     def _plan_call(self, task_id: str, token: PermitToken, context: ModelContext) -> Any:
         """The planning model call. A runtime failure is an unavailable model for the plan (ModelUnavailable is a step outcome; a RuntimeFailure would be read as a crash and retried)."""
-        mode = self._d.store.checkpoint(task_id)[1].get("model_mode")  # UC-L09: the mode the task was asked under plans it too
+        saved = self._d.store.checkpoint(task_id)[1]
+        mode = saved.get("model_mode")  # UC-L09: the mode the task was asked under plans it too
         try:
-            with task_mode(mode):
+            with task_mode(mode, choice=saved.get("model_choice")):
                 return self._model.plan(token, context, self._d.clock())
         except RuntimeFailure:
             raise ModelUnavailable("plan_runtime_failure") from None
@@ -1453,9 +1473,10 @@ class TaskService:
             if saved.get("plan_refused") and "specialist_grants" not in saved:
                 raise ModelUnavailable("plan_refused")  # an ordinary question the model just refused to plan is not put to it again
             mode = saved.get("model_mode")
+            choice = saved.get("model_choice")
             priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
 
-            answer = self._draft_step(task_id, token, context, mode, priority)
+            answer = self._draft_step(task_id, token, context, mode, priority, choice)
             measured = [dict(answer.metrics or {})]  # one entry per answer-writing model call, numbers only
             added: list[dict[str, Any]] = []
             calls = 0
@@ -1475,7 +1496,7 @@ class TaskService:
                 context = self._builder.build(
                     token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns
                 )
-                answer = self._draft_step(task_id, token, context, mode, priority)
+                answer = self._draft_step(task_id, token, context, mode, priority, choice)
                 measured.append(dict(answer.metrics or {}))
             if skill_calls.looks_like_call(answer.text):
                 answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
@@ -1516,12 +1537,12 @@ class TaskService:
                 payload["model"]["route_reason"] = answer.route_reason
         return payload
 
-    def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None) -> Any:
-        """One model call for the draft, supervised as an agent step. UC-L09: the task's own mode is set inside the step's thread."""
+    def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None, choice: str | None = None) -> Any:
+        """One model call for the draft, supervised as an agent step. UC-L09: the task's own mode and model choice are set inside the step's thread."""
         d = self._d
 
         def draft() -> Any:
-            with task_mode(mode, priority=priority):
+            with task_mode(mode, priority=priority, choice=choice):
                 return self._model.generate(token, context, d.clock())
 
         return self._step(task_id, draft)
@@ -2771,6 +2792,9 @@ def _activity(saved: Mapping[str, Any], envelope: Mapping[str, Any], *, with_sou
         out["first_token_ms"] = int(calls[0]["first_token_ms"])
     if len(calls) == 1 and "tokens_per_second" in calls[0]:
         out["tokens_per_second"] = calls[0]["tokens_per_second"]
+    choice = saved.get("model_choice")
+    if calls and isinstance(choice, str) and choice:
+        out["model_selection"] = "auto" if choice == "auto" else "owner"  # PRD-4-06: Auto, or the one model the owner chose
     if with_sources:
         found: dict[str, set[str]] = {kind: set() for kind in saved.get("coverage_types", [])}
         for passage in [*saved.get("passages", []), *saved.get("skill_passages", [])]:

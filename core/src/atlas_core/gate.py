@@ -117,17 +117,20 @@ class ModelGateway(Protocol):
 
 _TASK_MODE: ContextVar[str | None] = ContextVar("atlas_task_mode", default=None)
 _TASK_PRIORITY: ContextVar[str | None] = ContextVar("atlas_task_priority", default=None)
+_TASK_CHOICE: ContextVar[str | None] = ContextVar("atlas_task_model_choice", default=None)
 
 
 @contextmanager
-def task_mode(mode: str | None, *, priority: str | None = None) -> Iterator[None]:
-    """UC-L09: the model mode a task was asked under, for the model calls made inside this block. A task keeps the mode that was selected when it was asked, so a switch by
-    the owner applies to the next task only; a task asked before modes were recorded (None) follows the mode selected now."""
+def task_mode(mode: str | None, *, priority: str | None = None, choice: str | None = None) -> Iterator[None]:
+    """UC-L09: the model mode and model choice a task was asked under, for the model calls made inside this block. A task keeps what was selected when it was asked, so a
+    switch by the owner applies to the next task only; a task asked before they were recorded (None) follows the selection made now."""
     token = _TASK_MODE.set(mode)
     ordering = _TASK_PRIORITY.set(priority)
+    selected = _TASK_CHOICE.set(choice)
     try:
         yield
     finally:
+        _TASK_CHOICE.reset(selected)
         _TASK_PRIORITY.reset(ordering)
         _TASK_MODE.reset(token)
 
@@ -139,6 +142,11 @@ def pinned_mode() -> str | None:
 
 def pinned_priority() -> str | None:
     return _TASK_PRIORITY.get()
+
+
+def pinned_model_choice() -> str | None:
+    """The model choice ("auto" or a model id) the task being answered was asked under, or None outside a task (or for a task that recorded none)."""
+    return _TASK_CHOICE.get()
 
 
 @dataclass

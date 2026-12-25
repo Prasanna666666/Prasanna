@@ -292,6 +292,27 @@ class _Mode:
             self._mode = mode
 
 
+class _ModelChoice:
+    """The owner's model choice for the next task: `auto`, or one local model that is eligible now (PRD-4-06). In memory only: it starts as `auto` every time the Core starts."""
+
+    def __init__(self, eligible: Callable[[], list[dict[str, str]]]) -> None:
+        self._choice, self._lock, self._eligible_now = "auto", threading.Lock(), eligible
+
+    def get(self) -> str:
+        with self._lock:
+            return self._choice
+
+    def eligible(self) -> list[dict[str, str]]:
+        return self._eligible_now()
+
+    def set(self, choice: str) -> None:
+        """Choose for the NEXT task (a task already asked keeps its own). A model that is not eligible now is refused and nothing changes; nothing is substituted."""
+        if choice != "auto" and choice not in {item["model_id"] for item in self._eligible_now()}:
+            raise CoreError("conflict")
+        with self._lock:
+            self._choice = choice
+
+
 class Core:
     def __init__(self, config: CoreConfig) -> None:
         c = config
@@ -392,6 +413,7 @@ class Core:
 
     def _build_local_sources(self, c: CoreConfig) -> None:
         self.mode = _Mode(self._mode_ready)
+        self.model_choice = _ModelChoice(self._eligible_choices)
         self.egress = c.egress
         self.config, self.clock = c, c.clock
         self.designation = DesignationStore(c.data_dir / "designation.db", c.designation_key, c.clock, anchor=c.anchor)
@@ -439,7 +461,7 @@ class Core:
             models,
             Router(c.manifest.entries()),
             c.runtime,
-            signals=lambda: Signals(mode=self.mode.get()),
+            signals=lambda: Signals(mode=self.mode.get(), choice=self.model_choice.get()),
             log=c.log,
             foreground_waiting=self._foreground_requested,
             warm_background_only=True,
@@ -466,6 +488,7 @@ class Core:
                 health_records=self._domain_records(c, HEALTH_DOMAIN),
                 scope=self._open_scope,
                 mode=self.mode.get,
+                model_choice=self.model_choice.get,
                 model_eligible=self._model_eligible,
                 personal_source_priority=self._personal_source_priority,
                 owner_client_active=self._active_owner_client,
@@ -736,6 +759,7 @@ class Core:
             consent=self.consent,
             bootstrap=self._bootstrap_gate(c),
             mode=self.mode,
+            model_choice=self.model_choice,
             ops=self.operations,
             devices=self.device_operations,
             updates=c.updates,
@@ -1316,6 +1340,21 @@ class Core:
                 continue
             return True
         return False
+
+    def _eligible_choices(self) -> list[dict[str, str]]:
+        """PRD-4-06: the local models the owner may choose now: imported, verified against the signed manifest right now, able to write text; the deep tier only in Research mode.
+        Nothing else is listed, so an unverified or cloud model cannot be selected."""
+        research = self.mode.get() == "research"
+        out: list[dict[str, str]] = []
+        for entry in sorted(self.config.manifest.entries(), key=lambda e: e.model_id):
+            if "text" not in entry.capabilities or (entry.role == "deep" and not research):
+                continue
+            try:
+                self.models.verify_for_load(entry.model_id)
+            except (ModelRejected, OSError):
+                continue
+            out.append({"model_id": entry.model_id, "role": entry.role, "runtime": entry.runtime})
+        return out
 
     def _mode_ready(self, mode: str) -> bool:
         """Whether `mode` can be selected now (UC-L09): `default` always can (it is the primary and its fallbacks, checked again at every load); `research` only while a deep-tier model

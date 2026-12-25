@@ -45,6 +45,7 @@ from .service import (
     HouseholdPort,
     LocationPort,
     MemoryPort,
+    ModelChoicePort,
     ModePort,
     NotificationsPort,
     OccasionPort,
@@ -86,7 +87,7 @@ FOLLOW_POLL = 0.05
 HTTP_ERROR = 400  # a code whose status is below this is a task outcome, reported on the stream; as a direct reply it is a conflict
 ROUTE = re.compile(r"^/v1/(?:(version)|(tasks)|tasks/([A-Za-z0-9_-]{8,64})(?:/(cancel|answer|receipt|events)|/citations/([0-9]{1,4}))?)$")
 CONSENT = re.compile(
-    r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/(?:status|run))|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?|(fetch))$"
+    r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/(?:status|run))|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?|(fetch)|(model-choice))$"
 )  # API 1.1 only, and only when the Core was given a consent service
 H_NONCE_NAME = "x-atlas-nonce"
 NEWS_FILE = "/v1/interests/news-file"
@@ -356,6 +357,7 @@ class _ApiPorts(TypedDict, total=False):
     memory_erase_fault: Callable[[], str | None] | None
     bootstrap: BootstrapGate | None
     mode: ModePort | None
+    model_choice: ModelChoicePort | None
     occasions: OccasionPort | None
     ops: OpsPort | None
     devices: DevicesPort | None
@@ -424,6 +426,7 @@ class CoreApi:
         self._connect_optional_ports(ports)
         self._service, self._registry, self._log = service, registry, log
         self._consent, self._bootstrap, self._mode = ports.get("consent"), ports.get("bootstrap"), ports.get("mode")
+        self._model_choice = ports.get("model_choice")
         self._ops, self._devices = ports.get("ops"), ports.get("devices")
         self._clock = clock or (lambda: datetime.now(UTC))
         self._closing = threading.Event()
@@ -727,7 +730,7 @@ class CoreApi:
             raise CoreError("unsupported_version")
         return self._route(request, match, parse_qs(parts.query), correlation, version, client)
 
-    def _consent_route(self, request: Request, match: re.Match[str], client: str, nonce: str) -> Response:  # noqa: PLR0911 - one return per owner route
+    def _consent_route(self, request: Request, match: re.Match[str], client: str, nonce: str) -> Response:  # noqa: PLR0911, PLR0912 - one return per owner route
         """The consent routes require the owner; a paired device can use the index-status path as a content-free signature probe."""
         port, method = self._consent, request.method
         if port is None:
@@ -754,6 +757,8 @@ class CoreApi:
             )  # a source's grant changing before delivery withholds the whole answer
         if match.group(4):
             return self._mode_route(request)
+        if match.group(8):
+            return self._model_choice_route(request)
         request_id = f"n-{client}-{nonce}"[-64:] if nonce else ""
         if match.group(1) and method == "GET":
             return self._reply(200, port.state(), "ConsentState", "1.1")
@@ -921,6 +926,25 @@ class CoreApi:
         validate("ModeState", body, "1.1")
         self._mode.set(body["mode"])
         return self._reply(200, {"mode": self._mode.get()}, "ModeState", "1.1")
+
+    def _model_choice_route(self, request: Request) -> Response:
+        """PRD-4-06: the owner's model choice (Auto, or one eligible local model) and the eligible list. Owner-only (checked by the caller). A choice applies to the next
+        task; a task already asked keeps the choice it was asked under. An ineligible model is refused and nothing changes."""
+        if self._model_choice is None:
+            raise CoreError("not_found")
+        if request.method == "GET":
+            return self._reply(200, {"choice": self._model_choice.get(), "eligible": self._model_choice.eligible()}, "ModelChoiceState", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        try:
+            body = json.loads(request.body)
+        except ValueError:
+            raise CoreError("invalid_request") from None
+        validate("ModelChoiceState", body, "1.1")
+        if set(body) != {"choice"}:
+            raise CoreError("invalid_request")
+        self._model_choice.set(body["choice"])
+        return self._reply(200, {"choice": self._model_choice.get(), "eligible": self._model_choice.eligible()}, "ModelChoiceState", "1.1")
 
     def _version(self, request: Request) -> Response:
         if request.method != "GET":
