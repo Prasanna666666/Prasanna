@@ -38,6 +38,7 @@ from atlas_core.sandbox import SandboxUnavailable
 
 MAX_FILE = 20 * 1024 * 1024  # the same limit as an upload to the documents folder
 MAX_FORM = 128 * 1024  # a question with the reviewed words of one picture, URL-encoded
+MAX_BODY = 2 * MAX_FILE  # a whole upload read so its question is kept; a larger body cannot be read and its question is not kept
 DOCUMENTS = frozenset({".txt", ".md", ".pdf", ".docx"})  # the documents folder's own types
 PICTURES = {"JPEG": (".jpg", ".jpeg"), "PNG": (".png",), "GIF": (".gif",), "WEBP": (".webp",)}
 PICTURE_SUFFIXES = frozenset(suffix for group in PICTURES.values() for suffix in group)
@@ -46,6 +47,7 @@ MAX_PIXELS = 60_000_000
 PREVIEW_SIDE = 900
 EXCERPT = 180
 KEPT, KEPT_SECONDS = 3, 30 * 60  # at most three files held, each for half an hour at most
+RETENTION = "Atlas keeps at most 3 attached files, each for up to 30 minutes, and only for the question being written."
 SENT_BYTES = chat_web.COMPARE_BYTES
 LOW_CONFIDENCE = 0.8
 PATHS = frozenset({"/attach", "/attach/document", "/attach/remove", "/attach/save"})
@@ -96,6 +98,7 @@ class Attached:
     saved: str = ""
     corrected: str | None = None
     from_folder: bool = False  # picked from the documents folder: its permission is checked again before and after the answer
+    displaced: tuple[str, ...] = ()  # the names of the files let go when this one was held and the limit was reached
     at: float = field(default_factory=time.monotonic)
 
     @property
@@ -120,7 +123,9 @@ class Staged:
         with self._lock:
             self._expire()
             self._held[token] = item
-            for old in list(self._held)[:-KEPT]:
+            gone = list(self._held)[:-KEPT]
+            item.displaced = tuple(self._held[old].name for old in gone)  # said on this file's chip: the limit is never silent
+            for old in gone:
                 del self._held[old]
         return token
 
@@ -218,10 +223,14 @@ def read_picture(picture: Image.Image) -> Reading:
 
 def attach(name: str, data: bytes) -> Attached:
     """Read one chosen file for the question. ValueError, in the owner's words, when it cannot be used at all."""
+    if not name.strip():
+        raise ValueError("Choose a file first. Nothing was attached.")
     name = "".join(c if c.isprintable() else " " for c in Path(name.replace("\\", "/")).name).strip()[-120:] or "file"
     suffix = Path(name).suffix.lower()
     if not data:
         raise ValueError(f"{name} is empty.")
+    if len(data) > MAX_FILE:  # upload_form keeps at most one byte over the limit, so the size is still refused
+        raise ValueError("That file is larger than 20 MB, so it was not attached.")
     if suffix in PICTURE_SUFFIXES:
         _, picture = open_picture(data)
         return Attached(name, data, read_picture(picture), jpeg(picture))
@@ -313,6 +322,9 @@ def chip(token: str, item: Attached, can_save: bool) -> str:
     words = " ".join(item.text.split())
     excerpt = f"<p class='excerpt'>{_e(words[:EXCERPT])}{'&hellip;' if len(words) > EXCERPT else ''}</p>" if words and not item.picture else ""
     note = f"<p role='status'>{_e(item.reading.note)}</p>" if item.reading.note else ""
+    if item.displaced:
+        note += f"<p role='status'>Attaching this file let Atlas drop {_e(', '.join(item.displaced))}. {_e(RETENTION)}</p>"
+    note += f"<p><small>{_e(RETENTION)}</small></p>"
     save = (
         "<button type='submit' form='home-ask' formaction='/attach/save'>Save to Documents</button>"
         if can_save and not item.saved and not item.from_folder
@@ -354,10 +366,16 @@ def picker(files: list[str]) -> str:
 
 
 def upload_form(headers: Any, stream: Any) -> tuple[dict[str, str], str, bytes]:
-    """(the question form's own fields, the chosen file's name, its bytes) of one multipart form. ValueError when empty, cut short or too large."""
+    """(the question form's own fields, the chosen file's name, its bytes) of one multipart form.
+
+    An empty, unchosen or oversize file is returned as it is, so that attach() says why and the typed question and the file already on it
+    are kept. Only a body above MAX_BODY, or one that did not arrive in full, is refused here: its question cannot be read at all.
+    """
     length = int(headers.get("Content-Length", "0") or 0)
-    if length <= 0 or length > MAX_FILE + MAX_FORM:
-        raise ValueError("That file is larger than 20 MB, so it was not attached.")
+    if length <= 0:
+        raise ValueError("Choose a file first. Nothing was attached.")
+    if length > MAX_BODY:
+        raise ValueError("That upload is too large to be read, so it was not attached. Type the question again.")
     raw = stream.read(length)
     if len(raw) != length:
         raise ValueError("The file did not arrive in full, so it was not attached.")
@@ -371,11 +389,7 @@ def upload_form(headers: Any, stream: Any) -> tuple[dict[str, str], str, bytes]:
             name, data = str(part.get_filename() or ""), payload
         elif isinstance(key, str):
             fields[key] = payload.decode("utf-8", "replace")
-    if len(data) > MAX_FILE:
-        raise ValueError("That file is larger than 20 MB, so it was not attached.")
-    if not name:
-        raise ValueError("Choose a file first. Nothing was attached.")
-    return fields, name, data
+    return fields, name, data[: MAX_FILE + 1]
 
 
 def save(site: Any, item: Attached, safe_name: Callable[[str], str | None]) -> str:

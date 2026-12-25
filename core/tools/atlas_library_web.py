@@ -214,8 +214,14 @@ def _record(site: Any, name: str, saved: dict[str, list[str]]) -> str:
     )
 
 
-def _only(mine: list[tuple[str, str, int]], other: list[tuple[str, str, int]], other_name: str, other_capped: set[str]) -> str:
-    """The facts of one file that the other does not have. A kind the other file was only partly checked for is never claimed unmatched."""
+def _only(mine: list[tuple[str, str, int]], other: list[tuple[str, str, int]], other_name: str, other_capped: set[str], other_partly_read: bool = False) -> str:
+    """The facts of one file that the other does not have. A kind the other file was only partly checked for is never claimed unmatched,
+    and nothing is claimed unmatched while the other file was only partly read: the fact may be in the part that was not read."""
+    if other_partly_read:
+        return (
+            f"<ul class='facts'><li><small>{_e(other_name)} was only partly read, so a fact that is not in the part read may be in the part "
+            "that was not. No difference is claimed.</small></li></ul>"
+        )
     known = {(kind, value) for kind, value, _ in other}
     rows = "".join(f"<li><strong>{_e(k)}:</strong> {_e(v)} <small>(line {n})</small></li>" for k, v, n in mine if (k, v) not in known and k not in other_capped)
     skipped = "".join(
@@ -272,10 +278,11 @@ def compare_two(site: Any, names: list[str]) -> str:
         )
     same = "<p role='status'>The text that was read is the same in both.</p>" if left == right and not cut else ""
     one, two = (_e(item.name) for item in items)
+    partly = [bool(item.reading.note) for item in items]
     return (
         f"<section class='compared'><h2>{one} and {two}</h2>{notes}{same}<div class='doc-record'>"
-        f"<section class='card'><h3>Only in {one}</h3>{_only(facts[0], facts[1], items[1].name, capped[1])}</section>"
-        f"<section class='card'><h3>Only in {two}</h3>{_only(facts[1], facts[0], items[0].name, capped[0])}</section></div>"
+        f"<section class='card'><h3>Only in {one}</h3>{_only(facts[0], facts[1], items[1].name, capped[1], partly[1])}</section>"
+        f"<section class='card'><h3>Only in {two}</h3>{_only(facts[1], facts[0], items[0].name, capped[0], partly[0])}</section></div>"
         f"<div class='diff' tabindex='0' role='region' aria-label='Line by line comparison'><table><colgroup><col class='n'><col><col class='n'><col></colgroup><thead><tr><th colspan='2'>{one}</th><th colspan='2'>{two}</th></tr></thead>"
         f"<tbody>{_differences(left, right)}</tbody></table></div><p><small>Compared line by line on this computer. Neither file was changed.</small></p></section>"
     )

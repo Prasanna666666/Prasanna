@@ -233,3 +233,39 @@ def test_choosing_dropping_and_pasting_a_picture_attach_it_in_a_real_browser(hom
         page.wait_for_selector("ul.citations")
         assert TOTAL in page.locator("ul.citations").inner_text()
         browser.close()
+
+
+# ---- R91 lane B / DOC-02: a refused upload keeps the typed question and the file already on it; the limit of three files is shown ----
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "why"),
+    [
+        ("", b"", "Choose a file first"),
+        ("empty.txt", b"", "is empty"),
+        ("big.txt", b"x" * (atlas_attach_web.MAX_FILE + 1), "larger than 20 MB"),
+    ],
+)
+def test_an_empty_no_file_or_oversize_upload_keeps_the_typed_question_and_the_file_on_it(home, name, data, why):
+    world, _, web = home
+    token, _ = attached(web, "repair.txt", LETTER.encode())
+    draft = "a question I was still typing"
+    before = set(world.docs.iterdir())
+    status, _, page = send(web, "/attach", {"q": draft, "attached": token}, name, data)
+    assert status == 200 and why in page, page
+    assert f"value='{draft}'" in page and f"name='attached' value='{token}'" in page and "repair.txt" in page
+    assert web.site.staged.get(token) is not None and set(world.docs.iterdir()) == before
+
+
+def test_a_file_on_the_question_says_the_limit_of_three_files_and_thirty_minutes(home):
+    _, _, web = home
+    _, page = attached(web, "repair.txt", LETTER.encode())
+    assert "at most 3 attached files" in page and "30 minutes" in page
+
+
+def test_staging_a_fourth_file_says_which_one_was_let_go(home):
+    _, _, web = home
+    tokens = [attached(web, f"file{n}.txt", LETTER.encode())[0] for n in range(4)]
+    assert web.site.staged.get(tokens[0]) is None  # the oldest is let go, as the limit says
+    page = web.call("GET", f"/home?attached={tokens[3]}")
+    assert "let Atlas drop file0.txt" in page and "at most 3 attached files" in page

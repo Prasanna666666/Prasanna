@@ -149,3 +149,26 @@ def test_a_document_page_shows_its_location_its_version_and_what_was_not_read(tm
     assert f"Version: {version('letter.txt')}" in first and f"Version: {version('letter (2).txt')}" in second
     assert version("letter.txt") != version("letter (2).txt")
     assert "Partly read: page 2 has parts that are only a picture and were not read." in second and "Partly read" not in first
+
+
+# ---- R91 lane B / DOC-04: a comparison with a partly read file never says 'Only in' for a fact that may be in the unread part ----
+
+
+def _partial_pair(monkeypatch, left: str, right: str, note: str):
+    from atlas_attach_web import Attached, Reading
+
+    readings = {"left.txt": Reading(text=left, note=note), "right.txt": Reading(text=right)}
+
+    def read(site, name):
+        return Attached(name=name, data=readings[name].text.encode(), reading=readings[name]), ""
+
+    monkeypatch.setattr(library_web, "_read", read)
+    return library_web.compare_two(None, ["left.txt", "right.txt"])
+
+
+def test_a_partly_read_file_is_disclosed_and_its_missing_facts_are_not_claimed_unmatched(monkeypatch):
+    note = "Partly read: page 2 has parts that are only a picture and were not read."
+    page = _partial_pair(monkeypatch, "Rent due 2030-03-01", "Rent due 2030-04-01\nDeposit EUR 900.00", note)
+    assert note in page and "2030-03-01" in _only_in(page, "left.txt")  # read in full on the left, absent from the whole of the right
+    assert "2030-04-01" not in _only_in(page, "right.txt") and "EUR 900.00" not in _only_in(page, "right.txt")  # may be in left's unread part
+    assert "left.txt was only partly read" in page
