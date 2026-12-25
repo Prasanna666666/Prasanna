@@ -404,3 +404,76 @@ def test_a_long_history_names_the_source_and_the_gaps_of_its_comparison_beyond_t
     assert f"Readings run from {days[0]} to {days[-1]}, on 1500 days." in body
     part = dossier_web._measure_part(newest, choice, set())
     assert "when it was 80.0 kg (Apple Health export)" in part and f"{days[200]} to {days[201]} (61 days)" in part
+
+
+# ---- R85 item 10: the dossier states what it includes, and never drops a selection silently -------------------------------------------------------------
+
+MORE = [
+    reading("g1", "2026-09-01T07:00:00+00:00", "96", measure="Glucose", unit="mg/dl"),
+    reading("s1", "2026-09-02T07:00:00+00:00", "118", measure="Systolic", unit="mmHg"),
+    reading("d1", "2026-09-02T07:00:00+00:00", "76", measure="Diastolic", unit="mmHg"),
+    reading("st1", "2026-09-03T07:00:00+00:00", "8200", measure="Steps", unit="count"),
+    reading("sl1", "2026-09-04T07:00:00+00:00", "7.5", measure="Sleep", unit="h"),
+]
+
+
+def test_seven_selected_measures_show_which_six_are_included_and_which_is_left_out(health):
+    """Only six measures fit in a dossier. The seventh is named as not included and why; it is never dropped without a word."""
+    world, core, web, source = health
+    world.enable(core, "health")
+    assert source.import_owner_health(MORE, lambda commit: (commit(), True)[1]) == 5
+    picked = [
+        ["Body weight", "kg"],
+        ["Resting heart rate", "bpm"],
+        ["Glucose", "mg/dl"],
+        ["Systolic", "mmHg"],
+        ["Diastolic", "mmHg"],
+        ["Steps", "count"],
+        ["Sleep", "h"],
+    ]
+    form = {f"metric{index}": json.dumps(pair) for index, pair in enumerate(picked)}
+    review = web.call("POST", "/health/dossier", form)
+    document = review.split("<article class='dossier'")[1].split("</article>")[0]
+    assert document.count("<table>") == 6 and "<h2>Sleep</h2>" not in document
+    assert "Measures included: 6 of 7 selected." in document
+    assert "Not included: Sleep, h (the dossier takes up to 6 measures)." in document
+    assert "<th>Record</th>" in document and "<td>w5</td></tr>" in document
+    assert "<td>71.625 kg</td><td>estimated</td>" in document  # the stored value as it was written, not rounded
+    assert "<td>715 kg</td>" in document and "Not a possible value" in document  # a marked reading stays in, unchanged
+
+
+def test_an_unreadable_source_or_measure_is_named_in_the_dossier_and_nothing_is_saved(health):
+    """When the medication log, the calendar or one measure cannot be read, the dossier says so for each selection; it is not left out silently."""
+    summary = {
+        "state": "ready",
+        "measures": [
+            {"measure": "Body weight", "unit": "kg", "latest": {"value": "71.2", "date": "2026-08-24"}, "count": 6},
+            {"measure": "Resting heart rate", "unit": "bpm", "latest": {"value": "61", "date": "2026-10-12"}, "count": 1},
+        ],
+    }
+    form = {
+        "metric0": json.dumps(["Body weight", "kg"]),
+        "metric1": json.dumps(["Resting heart rate", "bpm"]),
+        "med_0": "med-note-0001",
+        "cal_0": "cal-1",
+    }
+
+    def post(path, body):
+        if body["measure"] == "Resting heart rate":
+            return None  # the Core did not answer for this measure
+        return history_page(WEIGHTS, body, "grant-1")
+
+    def fetch(path):
+        return None  # the medication log and the calendar cannot be read
+
+    body, headers = dossier_web.respond("/health/dossier", form, summary, fetch, post, date(2026, 12, 25))
+    html_out = body.decode()
+    document = html_out.split("<article class='dossier'")[1].split("</article>")[0]
+    assert headers == {}
+    assert "Measures included: 1 of 2 selected." in document
+    assert "Not included: Resting heart rate, bpm (could not be read)." in document
+    assert "Medication entries included: 0 of 1 selected." in document and "Your medication log could not be read" in document
+    assert "Appointments included: 0 of 1 selected." in document and "Your calendar could not be read" in document
+    assert "Medication entries, as I wrote them" not in document and "<h2>Appointments</h2>" not in document
+    assert "Something you chose could not be read, so the dossier cannot be saved yet." in html_out
+    assert "name='digest'" not in html_out

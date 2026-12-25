@@ -40,13 +40,70 @@ def _picked(form: dict[str, str], prefix: str) -> list[str]:
     return list(dict.fromkeys(value for key, value in form.items() if key.startswith(prefix)))
 
 
-def _choices(form: dict[str, str], measures: list[dict[str, Any]], today: date) -> list[Choice]:
-    """One view per ticked measure, all with the same period."""
+def _name(metric: str) -> str:
+    """A ticked measure as its owner reads it, escaped for the page."""
+    try:
+        measure, unit = json.loads(metric)
+    except (ValueError, TypeError):
+        return text(metric)
+    return text(f"{measure}, {unit}")
+
+
+def _choices(form: dict[str, str], measures: list[dict[str, Any]], today: date) -> tuple[list[tuple[str, Choice]], list[str], list[str]]:
+    """One view per ticked measure, all with the same period, up to MAX_MEASURES. Also the ticked measures left out for that limit, and the ticked
+    ones the Core no longer has. Nothing ticked is dropped without being named."""
     period = {"range": [form.get("range", "all")], "first": [form.get("first", "")], "last": [form.get("last", "")]}
     known = {json.dumps([str(item["measure"]), str(item["unit"])]) for item in measures}
-    wanted = [metric for metric in _picked(form, "metric") if metric in known][:MAX_MEASURES]
-    views = [history_web.choose({**period, "metric": [metric]}, measures, today) for metric in wanted]
-    return [view for view in views if view is not None]
+    ticked = _picked(form, "metric")
+    present = [metric for metric in ticked if metric in known]
+    views = [(metric, history_web.choose({**period, "metric": [metric]}, measures, today)) for metric in present[:MAX_MEASURES]]
+    return [(metric, view) for metric, view in views if view is not None], present[MAX_MEASURES:], [metric for metric in ticked if metric not in known]
+
+
+def _tally(name: str, included: int, selected: int, note: str) -> str:
+    """One coverage line: how many of the ticked items are in the dossier, and why the rest are not."""
+    if not selected:
+        return f"<li>{name} included: none selected.</li>"
+    return f"<li>{name} included: {included} of {selected} selected.{' ' + note if included < selected else ''}</li>"
+
+
+def _coverage(
+    parts: list[tuple[Choice, dict[str, Any]]],
+    unread: list[str],
+    over: list[str],
+    missing: list[str],
+    medicines: tuple[int, int, bool],
+    events: tuple[int, int, bool],
+) -> str:
+    """What the dossier includes, measure by measure, appointment by appointment and medication entry by entry. The counts are (selected, included,
+    source readable) for the medication log and the calendar."""
+    left = (
+        [(_name(metric), "could not be read") for metric in unread]
+        + [(_name(metric), "no longer in your records") for metric in missing]
+        + [(_name(metric), "the dossier takes up to 6 measures") for metric in over]
+    )
+    total = len(parts) + len(left)
+    out = _tally("Measures", len(parts), total, "The others are listed below.")
+    out += "".join(f"<li>Not included: {name} ({reason}).</li>" for name, reason in left)
+    selected, included, readable = medicines
+    out += _tally(
+        "Medication entries",
+        included,
+        selected,
+        "Your medication log could not be read, so the others are not in this dossier."
+        if not readable
+        else "The others could not be found in your medication log, so they are not in this dossier.",
+    )
+    selected, included, readable = events
+    out += _tally(
+        "Appointments",
+        included,
+        selected,
+        "Your calendar could not be read, so the others are not in this dossier."
+        if not readable
+        else "The others could not be found in your calendar, so they are not in this dossier.",
+    )
+    return out
 
 
 def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -> str:
@@ -59,7 +116,7 @@ def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -
     dropped = len(newest) - len(kept)
     facts = f"{history['total']} {'reading' if history['total'] == 1 else 'readings'} in this period."
     if history["total"] > len(newest):
-        facts += f" The newest {len(newest)} are considered here."
+        facts += f" Only the newest {len(newest)} are listed here; the other {history['total'] - len(newest)} are not in this dossier."
     if dropped:
         facts += f" {dropped} left out by me."
     if history_web.coverage_words(history):
@@ -70,36 +127,42 @@ def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -
     compared = "" if ends & left_out else f"<p>{text(comparison)}</p>"  # a comparison never rests on a reading the owner left out
     rows = "".join(
         f"<tr><td>{moment(row['observed_at'])}</td><td>{text(row['value'])} {text(choice.unit)}</td><td>{text(row['basis'])}</td>"
-        f"<td>{text(SOURCES.get(row.get('source', ''), 'not named'))}</td><td>{text(MARKS[row['quality']][0]) if 'quality' in row else ''}</td></tr>"
+        f"<td>{text(SOURCES.get(row.get('source', ''), 'not named'))}</td><td>{text(MARKS[row['quality']][0]) if 'quality' in row else ''}</td>"
+        f"<td>{text(row['record_id'])}</td></tr>"
         for row in kept
     )
     table = (
-        f"<table><thead><tr><th>Recorded</th><th>Exact value</th><th>Basis</th><th>Source</th><th>Check</th></tr></thead><tbody>{rows}</tbody></table>"
+        f"<table><thead><tr><th>Recorded</th><th>Exact value</th><th>Basis</th><th>Source</th><th>Check</th><th>Record</th></tr></thead><tbody>{rows}</tbody></table>"
         if kept
         else ""
     )
     return f"{title}<p>{facts}</p>{compared}{table}"
 
 
-def _document(parts: list[tuple[Choice, dict[str, Any]]], form: dict[str, str], medicines: list[dict[str, Any]], events: list[dict[str, Any]]) -> str:
+def _document(
+    parts: list[tuple[Choice, dict[str, Any]]], form: dict[str, str], medicines: list[dict[str, Any]], events: list[dict[str, Any]], coverage: str
+) -> str:
     """The dossier itself: the same text in the review and in the file."""
     view = parts[0][0] if parts else None
     period = f"{view.first or 'the first record'} to {view.last or 'the latest record'}" if view and (view.first or view.last) else "all recorded dates"
     left_out = set(_picked(form, "leave_"))
     out = f"<p>Prepared from my own records in Atlas. Period: {text(period)}. These are recorded facts, not a diagnosis or advice.</p>"
+    out += f"<h2>What this dossier includes</h2><ul>{coverage}</ul>"
     questions = form.get("questions", "").strip()[:MAX_QUESTIONS]
     if questions:
         out += "<h2>What I want to ask</h2>" + "".join(f"<p>{text(line)}</p>" for line in questions.splitlines() if line.strip())
     if events:
         lines = "".join(
-            f"<li>{text(event_day(row))}: {text(row.get('title') or 'Untitled')}{', ' + text(place) if (place := (row.get('fields') or {}).get('location')) else ''}</li>"
+            f"<li>{text(event_day(row))}: {text(row.get('title') or 'Untitled')}{', ' + text(place) if (place := (row.get('fields') or {}).get('location')) else ''}"
+            f" (record {text(row['id'])})</li>"
             for row in events
         )
         out += f"<h2>Appointments</h2><ul>{lines}</ul>"
     out += "".join(_measure_part(history, choice, left_out) for choice, history in parts)
     if medicines:
         lines = "".join(
-            f"<li>{text(row['recorded_at'][:10])}: {text(row['name'])}{', ' + text(row['note']) if row.get('note') else ''}</li>" for row in medicines
+            f"<li>{text(row['recorded_at'][:10])}: {text(row['name'])}{', ' + text(row['note']) if row.get('note') else ''} (record {text(row['id'])})</li>"
+            for row in medicines
         )
         out += f"<h2>Medication entries, as I wrote them</h2><ul>{lines}</ul>"
     return out
@@ -116,6 +179,7 @@ def _form(
     entries: list[dict[str, Any]],
     calendar: tuple[list[dict[str, Any]], bool] | None,
     digest: str,
+    log_read: bool,
 ) -> str:
     chosen = set(_picked(form, "metric"))
     pairs = [(json.dumps([str(item["measure"]), str(item["unit"])]), f"{text(item['measure'])}, {text(item['unit'])}") for item in measures]
@@ -161,7 +225,7 @@ def _form(
         f"<form class='choices' method='post' action='{ROUTE}'><h2>What goes in</h2><fieldset><legend>Measures, up to {MAX_MEASURES}</legend>{boxes}</fieldset>"
         f"<label>Period <select name='range'>{spans}</select></label> <label>From <input type='date' name='first' value='{text(form.get('first', ''))}'></label> "
         f"<label>To <input type='date' name='last' value='{text(form.get('last', ''))}'></label>{readings}"
-        f"<fieldset><legend>Medication entries</legend>{medicines or '<p>None recorded.</p>'}</fieldset>"
+        f"<fieldset><legend>Medication entries</legend>{medicines or ('<p>None recorded.</p>' if log_read else '<p>Your medication log could not be read.</p>')}</fieldset>"
         f"<fieldset><legend>Appointments from your calendar</legend><label>Search your calendar <input name='find' maxlength='80' value='{text(form.get('find', ''))}'></label>"
         f"{events or '<p>No calendar records match, or your calendar could not be read.</p>'}{more}</fieldset>"
         f"<label>What you want to ask <textarea name='questions' rows='4' maxlength='{MAX_QUESTIONS}'>{text(form.get('questions', ''))}</textarea></label>"
@@ -195,11 +259,12 @@ def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fet
             )
         ), {}
     measures = summary["measures"]
-    parts, unread = [], False
-    for choice in _choices(form, measures, today):
+    choices, over, missing = _choices(form, measures, today)
+    parts, unread_metrics = [], []
+    for metric, choice in choices:
         history = history_web.read(post, choice, pages=1)
         if history is None or history["state"] not in {"ready", "empty"}:
-            unread = True
+            unread_metrics.append(metric)
         else:
             parts.append((choice, history))
     log = fetch(history_web.MEDICATIONS)
@@ -208,9 +273,17 @@ def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fet
     wanted_medicines, wanted_events = set(_picked(form, "med_")), set(_picked(form, "cal_"))
     medicines = [row for row in entries if row["id"] in wanted_medicines]
     events = [row for row in (calendar or ([], True))[0] if str(row["id"]) in wanted_events]
-    unread = unread or len(medicines) < len(wanted_medicines) or len(events) < len(wanted_events)
-    chosen = bool(parts or medicines or events)
-    document = _document(parts, form, medicines, events) if chosen else ""
+    unread = bool(unread_metrics) or len(medicines) < len(wanted_medicines) or len(events) < len(wanted_events)
+    chosen = bool(choices or over or missing or wanted_medicines or wanted_events)
+    coverage = _coverage(
+        parts,
+        unread_metrics,
+        over,
+        missing,
+        (len(wanted_medicines), len(medicines), log is not None),
+        (len(wanted_events), len(events), calendar is not None),
+    )
+    document = _document(parts, form, medicines, events, coverage) if chosen else ""
     digest = hashlib.sha256(document.encode()).hexdigest() if chosen and not unread else ""
     notice = "Something you chose could not be read, so the dossier cannot be saved yet. Update the review." if unread else ""
     if not notice and parts and parts[0][0].notice:
@@ -233,5 +306,5 @@ def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fet
         else "<p>Choose what to take to your appointment, then read it through before you save it.</p>"
     )
     return _page(
-        f"{shown}{review}{_form(form, measures, parts, entries, calendar, digest)}<p class='note'>Atlas does not keep or send the dossier. The file is saved by your browser.</p>"
+        f"{shown}{review}{_form(form, measures, parts, entries, calendar, digest, log is not None)}<p class='note'>Atlas does not keep or send the dossier. The file is saved by your browser.</p>"
     ), {}
