@@ -147,3 +147,43 @@ def test_a_missing_permission_is_reported_and_nothing_is_typed(monkeypatch):
     with pytest.raises(DesktopError) as caught:
         MacDriver().type("Notes", "Shopping", "x")
     assert caught.value.code == "permission_needed"
+
+
+# DSK-02: a step runs only inside the owner's bounded desktop session (DSK-01): on, and on a window the owner chose.
+
+
+def _session_world(chosen, enabled=True):
+    from atlas_core.desktop_bridge import DesktopSession
+
+    driver = FakeDriver()
+    clock = {"now": 0.0}
+    session = DesktopSession(lambda: list(WINDOWS), clock=lambda: clock["now"])
+    if enabled:
+        session.enable(chosen, ttl=300)
+    gateway = ActionGateway()
+    register_desktop_actions(gateway, driver, lister=lambda: list(WINDOWS), session=session)
+    return gateway, driver
+
+
+def test_a_click_on_a_window_the_owner_did_not_choose_is_not_run():
+    gateway, driver = _session_world([{"app": "Notes", "window": "Shopping"}])
+    payload = {"app": "Calculator", "window": "Calculator", "button": "7"}
+    approval = approved(gateway, "desktop.click", payload, "s1")
+    outcome = gateway.propose("desktop.click", payload, origin="owner_request", idempotency_key="s1", approval_id=approval)
+    assert outcome.status != "done" and driver.calls == []
+
+
+def test_no_step_runs_when_the_desktop_session_is_off():
+    gateway, driver = _session_world([{"app": "Notes", "window": "Shopping"}], enabled=False)
+    payload = {"app": "Notes", "window": "Shopping", "text": "milk"}
+    approval = approved(gateway, "desktop.type", payload, "s2")
+    outcome = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="s2", approval_id=approval)
+    assert outcome.status != "done" and driver.calls == []
+
+
+def test_a_chosen_window_in_an_enabled_session_still_needs_approval_and_runs_once():
+    gateway, driver = _session_world([{"app": "Notes", "window": "Shopping"}])
+    payload = {"app": "Notes", "window": "Shopping", "text": "milk"}
+    approval = approved(gateway, "desktop.type", payload, "s3")
+    done = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="s3", approval_id=approval)
+    assert done.status == "done" and driver.calls == [("type", "Notes", "Shopping", "milk")]
