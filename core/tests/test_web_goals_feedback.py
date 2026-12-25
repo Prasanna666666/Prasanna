@@ -37,6 +37,8 @@ class Cited(Chat):
         index.run()
 
     def _complete(self, model_id, context, max_context, should_stop=lambda: False):
+        if "candidate id" in context.question:  # the focus choice: this scripted model does not choose one, so the fixed rule applies
+            raise ModelUnavailable("no_model")
         if context.question == QUESTION:
             self.seen.append(context)
             if self.points_at is None:
@@ -189,7 +191,7 @@ def test_correcting_a_completed_milestone_reopens_it_and_drops_its_old_proof_and
     world.post("/goals/evidence", evidence | {"change": "complete"})
     done = world.goal()
     assert done["progress"] == {"done": 1, "total": 2, "with_evidence": 1} and done["milestones"][0]["proof"] == "evidence"
-    assert done["prepared"]["milestone_id"] == done["milestones"][0]["milestone_id"]
+    assert "prepared" not in done  # completing the milestone its step was built for makes that step stale (UC-051)
 
     corrected = "Pay the Fernhill course deposit in full"
     assert "Saved." in world.change("edit_milestone", PAID, title=corrected, due=(today + timedelta(days=1)).isoformat())
@@ -226,7 +228,7 @@ def test_correcting_an_open_milestone_drops_its_linked_proof_and_prepared_step_a
     world.post("/goals/evidence", evidence | {"change": "link_evidence"})
     linked = world.goal()
     assert linked["milestones"][0]["state"] == "open" and len(linked["milestones"][0]["evidence"]) == 1
-    assert linked["prepared"]["milestone_id"] == linked["milestones"][0]["milestone_id"]
+    assert "prepared" not in linked  # a link made after the step changes what it was built from, so it is stale
 
     corrected = "Pay the Fernhill course deposit in full"
     assert "Saved." in world.change("edit_milestone", PAID, title=corrected, due=(today + timedelta(days=1)).isoformat())
@@ -259,7 +261,12 @@ def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world
     assert [goal["text"] for goal in found["goals"]] == ["Learn the ukulele", GOAL] and found["focus"]["reasons"] == ["priority_medium", "next_in_plan"]
     low = found["goals"][1]
     world.post("/goals/change", {"goal_id": low["goal_id"], "version": low["plan_version"], "change": "priority", "priority": "high"})
-    assert world.goals()["focus"] == {"goal_id": low["goal_id"], "reasons": ["priority_high", "no_milestones"]}
+    assert world.goals()["focus"] == {
+        "goal_id": low["goal_id"],
+        "reasons": ["priority_high", "no_milestones"],
+        "selected_by": "fixed_rule",
+        "fallback": "model_unavailable",
+    }
     world.change("add_milestone", title=ENROL, due=(today - timedelta(days=1)).isoformat())
     world.change("add_milestone", title=PAID, due=(today + timedelta(days=3)).isoformat())
     assert world.goals()["focus"]["reasons"] == ["priority_high", "overdue"]
@@ -572,20 +579,22 @@ def test_an_accepted_feedback_fact_stops_shaping_answers_once_it_is_deleted_with
 
 # ---- UC-051 goal workspace, package 3: stale proof, prepared steps, source opening and restart ----------------------------------------------------
 def _prepare_and_link(world):
-    """Prepare the first milestone's next step from the deposit source, then link the passage the answer cites as its evidence. Returns the answer's task."""
-    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
-    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    """Link the passage an ordinary answer cites as the first milestone's evidence, then prepare that milestone's next step from the same deposit source. The link
+    comes first: a link made after the step would make it stale (UC-051). Returns the cited answer's task."""
+    world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    cited, _ = world.ask("When was the Fernhill deposit paid?")
+    goal = world.goal()
+    evidence = form_of(world.page(f"/goals?task={cited}"), "/goals/evidence") | {
+        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
+    }
+    assert "Evidence linked." in world.post("/goals/evidence", evidence | {"change": "link_evidence"})
+    world.post("/goals/prepare", form_of(world.page("/goals"), "/goals/prepare"))
     task = world.goal()["prepared"]["task_id"]
     for _ in range(400):
         if world.link.task(task, "")["state"] == "completed":
             break
         time.sleep(0.02)
-    goal = world.goal()
-    evidence = form_of(world.page("/goals"), "/goals/evidence") | {
-        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
-    }
-    assert "Evidence linked." in world.post("/goals/evidence", evidence | {"change": "link_evidence"})
-    return task
+    return cited
 
 
 def _source_changed(world):

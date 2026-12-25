@@ -716,6 +716,7 @@ class Core:
             own_task=self._own_ordinary_task,
             clock=self.clock,
             today=lambda: self.clock().astimezone(c.timezone).date(),
+            focus_quotes=lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
         )
 
     def _fact_proposals(self) -> FactProposals | None:

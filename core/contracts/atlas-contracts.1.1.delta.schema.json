@@ -22474,9 +22474,10 @@
           "additionalProperties": false,
           "required": [
             "task_id",
-            "prepared_at"
+            "prepared_at",
+            "basis"
           ],
-          "description": "The ordinary question whose answer is the prepared next step. The answer stays with that question.",
+          "description": "The ordinary question whose answer is the prepared next step. The answer stays with that question. It is shown only while its basis still matches the goal: the goal text version, the plan revision and every linked evidence version of its milestone.",
           "properties": {
             "task_id": {
               "$ref": "#/$defs/Opaque"
@@ -22487,6 +22488,47 @@
             "milestone_id": {
               "type": "string",
               "pattern": "^ms-[a-f0-9]{16}$"
+            },
+            "basis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text_version",
+                "plan_revision",
+                "evidence"
+              ],
+              "description": "What the prepared step was built from. Any change to the goal text, the plan or a linked evidence version makes it stale.",
+              "properties": {
+                "text_version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "plan_revision": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "evidence": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "source_id",
+                      "version_sha256"
+                    ],
+                    "properties": {
+                      "source_id": {
+                        "$ref": "#/$defs/Opaque"
+                      },
+                      "version_sha256": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -22522,9 +22564,32 @@
           "additionalProperties": false,
           "required": [
             "goal_id",
-            "reasons"
+            "reasons",
+            "selected_by"
           ],
-          "description": "The one place to act next, chosen by fixed rules: the owner's priority, then the date, then the plan's order.",
+          "description": "The one place to act next. The local model chooses it from the owner's evidence when it can; otherwise the fixed rule chooses it (the owner's priority, then the date, then the plan's order) and says why the model did not.",
+          "if": {
+            "properties": {
+              "selected_by": {
+                "const": "fixed_rule"
+              }
+            },
+            "required": [
+              "selected_by"
+            ]
+          },
+          "then": {
+            "required": [
+              "fallback"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "fallback"
+              ]
+            }
+          },
           "properties": {
             "goal_id": {
               "$ref": "#/$defs/Opaque"
@@ -22545,9 +22610,27 @@
                   "overdue",
                   "due_soon",
                   "next_in_plan",
-                  "no_milestones"
+                  "no_milestones",
+                  "model_chosen"
                 ]
               }
+            },
+            "selected_by": {
+              "type": "string",
+              "enum": [
+                "local_model",
+                "fixed_rule"
+              ]
+            },
+            "fallback": {
+              "type": "string",
+              "description": "Why the fixed rule chose instead of the local model. Present only when selected_by is fixed_rule.",
+              "enum": [
+                "model_unavailable",
+                "invalid_choice",
+                "too_many_candidates",
+                "too_long"
+              ]
             }
           }
         }

@@ -1,6 +1,6 @@
 """The Goals page (UC-051): the owner's goals, the milestones of each, what proves them, and the one step to take next.
 
-Everything shown is read from the Core on each visit. The Core picks what matters most by fixed rules (the owner's priority, then the date) and counts progress.
+Everything shown is read from the Core on each visit. The Core picks what matters most: the local model from the owner's evidence, or else the fixed rules (the owner's priority, then the date), and says which; it counts progress.
 "Prepare the next step" asks one ordinary question of the local model over the sources the owner allowed; the answer changes nothing until the owner links a source
 from it or adds a milestone. Goal words travel in POST bodies, never in the address bar.
 """
@@ -28,6 +28,13 @@ REASONS = {
     "due_soon": "it is due within 7 days",
     "next_in_plan": "it is the next open milestone in your plan",
     "no_milestones": "it has no milestone yet",
+    "model_chosen": "the local model chose it from your evidence",
+}
+FALLBACK_NOTES = {
+    "model_unavailable": "the local model is not available",
+    "invalid_choice": "the local model did not name exactly one of the steps it was given",
+    "too_many_candidates": "there are too many open steps for the local model to compare",
+    "too_long": "the open steps are too long for the local model to compare",
 }
 PROOF = {
     "none": "",
@@ -159,7 +166,8 @@ def _focus(found: dict[str, Any]) -> str:
     title = item["title"] if item else "Add the first milestone"
     return (
         f"<section class='card'><h2>Next: {_e(title)}</h2><p>For your goal: {_e(goal['text'])}</p><p class='muted'>Chosen because {_e(why)}.</p>"
-        f"{_prepare_form(goal, item['milestone_id'] if item else None, 'Prepare the next step')}</section>"
+        + (f"<p class='muted'>Atlas's fixed rule chose this because {_e(FALLBACK_NOTES[focus['fallback']])}.</p>" if "fallback" in focus else "")
+        + f"{_prepare_form(goal, item['milestone_id'] if item else None, 'Prepare the next step')}</section>"
     )
 
 
