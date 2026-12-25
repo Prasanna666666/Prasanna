@@ -316,18 +316,32 @@ def feedback_form(task_id: str) -> str:
     )
 
 
+WHY_OWN_WORDS = {
+    "model_unavailable": "the local model is not available right now",
+    "no_quote_in_feedback": "the local model pointed at no words of your feedback",
+    "quote_over_limit": "the words it pointed at are too long to offer whole",
+}
+
+
 def _proposal(made: dict[str, Any], task_id: str) -> str:
     """The proposed fact, editable, with the two owner decisions. Correcting a fact that the answer used keeps its history."""
     hidden = _hidden(proposal_id=made["proposal_id"], task=task_id)
     how = (
         "The local model chose these words from your feedback."
         if made["chosen_by"] == "local_model"
-        else "These are your own words. Shorten them to the lasting fact."
+        else f"These are your own words, because {WHY_OWN_WORDS.get(made.get('reason'), 'no words were pointed at')}. Shorten them to the lasting fact."
+    )
+    dropped = made.get("earlier_dropped") or 0
+    cap = (
+        f"<p role='status'>Atlas keeps at most {_e(made.get('waiting_limit'))} proposals waiting. {dropped} earlier proposal"
+        f"{'' if dropped == 1 else 's'} {'was' if dropped == 1 else 'were'} dropped to make room; {'it' if dropped == 1 else 'they'} can no longer be saved.</p>"
+        if dropped
+        else ""
     )
     choices = "".join(f"<option value='{_e(fact['memory_id'])}'>Correct: {_e(fact['text'])}</option>" for fact in made["may_correct"])
     save_as = f"<label>Save as <select name='corrects'><option value=''>A new fact</option>{choices}</select></label> " if choices else ""
     return (
-        f"<section class='card'><h2>Remember this?</h2><p>{how} Nothing is saved yet. It is held in this Core's memory until {_e(made['expires_at'])} "
+        f"<section class='card'><h2>Remember this?</h2>{cap}<p>{how} Nothing is saved yet. It is held in this Core's memory until {_e(made['expires_at'])} "
         "and is used for no answer.</p>"
         f"<form method='post' action='/memory/feedback/save'>{hidden}<label>Fact <input name='text' size='48' maxlength='{TEXT_LIMIT}' required value='{_e(made['text'])}'></label> "
         f"{save_as}<label>Category <select name='category'>{_options(CATEGORIES, 'preference', 'none')}</select></label> "

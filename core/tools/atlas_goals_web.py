@@ -95,6 +95,9 @@ def _milestone(goal: dict[str, Any], item: dict[str, Any]) -> str:
         if (change == "reopen") != (item["state"] == "open")
     )
     earlier = "".join(f"<li>{_e(old['title'])} <small>(replaced {_e(old['replaced_at'][:10])})</small></li>" for old in item["earlier"])
+    hidden = item.get("earlier_hidden", 0)
+    if hidden:
+        earlier += f"<li class='muted'>{hidden} older {'entry is' if hidden == 1 else 'entries are'} not shown.</li>"
     return (
         f"<li><strong>{_e(item['title'])}</strong> <small>{_e(' '.join(part for part in (due, PROOF[item['proof']]) if part))}</small>"
         f"{_evidence(goal, item)}<div class='one-by-one'>{buttons}</div>"

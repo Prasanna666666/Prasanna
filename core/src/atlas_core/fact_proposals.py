@@ -49,6 +49,8 @@ class _Waiting:
     client: str
     until: datetime
     facts: dict[str, int]  # the saved facts that answer used, at the version offered for correction
+    answer: str  # the finished answer the feedback was about (its provenance)
+    reason: str  # why the offered text is what it is
 
 
 class FactProposals:
@@ -64,16 +66,21 @@ class FactProposals:
         self._waiting: dict[str, _Waiting] = {}
         self._lock = threading.Lock()
 
-    def _pointed_at(self, feedback: str, owner_active: Callable[[], bool]) -> str:
-        """The words of the feedback the local model points at, exactly as the owner wrote them; empty when there is no usable reply."""
+    def _pointed_at(self, feedback: str, owner_active: Callable[[], bool]) -> tuple[str, str]:
+        """The words of the feedback the local model points at, exactly as the owner wrote them (whitespace included); with the reason it is empty."""
         try:
             reply = self._quotes(feedback, hashlib.sha256(feedback.encode()).hexdigest(), QUESTION, owner_active)
         except CoreError as refused:
             if refused.code != "model_unavailable":
                 raise
-            return ""
-        pointed = "; ".join(dict.fromkeys(" ".join(quote.split()) for quote in reply["quotes"] if quote in feedback))
-        return pointed if len(pointed) <= MAX_TEXT else ""  # too long to offer whole: the owner's own words are offered instead, not a cut-off part
+            return "", "model_unavailable"
+        quotes = [quote for quote in reply["quotes"] if quote.strip() and quote in feedback]
+        if not quotes:
+            return "", "no_quote_in_feedback"
+        pointed = "; ".join(dict.fromkeys(quotes))
+        if len(pointed) > MAX_TEXT:  # too long to offer whole: the owner's own words are offered instead, not a cut-off part
+            return "", "quote_over_limit"
+        return pointed, "model_pointed_at_words"
 
     def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
         feedback = body["feedback"].strip()
@@ -89,19 +96,27 @@ class FactProposals:
             if current["version"] != answered:
                 raise CoreError("conflict", body["task_id"])  # the answer is stale: a fact it used was corrected since; ask again to re-review it
             facts.append(current)
-        pointed = self._pointed_at(feedback, owner_active)
+        pointed, reason = self._pointed_at(feedback, owner_active)
         now = self._clock()
         proposal_id = "fact-" + secrets.token_hex(16)
         with self._lock:
-            kept = [(key, item) for key, item in self._waiting.items() if item.until > now][-(MAX_WAITING - 1) :]
+            live = [(key, item) for key, item in self._waiting.items() if item.until > now]
+            kept = live[-(MAX_WAITING - 1) :]
+            dropped = len(live) - len(kept)  # the cap: the oldest waiting proposal makes room, and the owner is told
             self._waiting = dict(kept)
-            self._waiting[proposal_id] = _Waiting(client, now + WAIT, {fact["memory_id"]: fact["version"] for fact in facts})  # the version the answer used
+            self._waiting[proposal_id] = _Waiting(
+                client, now + WAIT, {fact["memory_id"]: fact["version"] for fact in facts}, body["task_id"], reason
+            )  # the version the answer used
         return {
             "proposal_id": proposal_id,
             "text": pointed or feedback,
             "chosen_by": "local_model" if pointed else "your_words",
+            "reason": reason,
+            "from_answer": body["task_id"],
             "may_correct": [{"memory_id": fact["memory_id"], "version": fact["version"], "text": fact["text"]} for fact in facts],
             "expires_at": (now + WAIT).isoformat(),
+            "earlier_dropped": dropped,
+            "waiting_limit": MAX_WAITING,
         }
 
     def settle(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
@@ -115,7 +130,8 @@ class FactProposals:
         if body["decision"] == "decline":
             return {"status": "declined"}
         try:
-            return {"status": "saved", "memory": self._save(held, body, owner_active)}
+            saved = self._save(held, body, owner_active)
+            return {"status": "saved", "memory": saved, "from_answer": held.answer, "reason": held.reason}
         except CoreError:
             with self._lock:
                 self._waiting[proposal_id] = held

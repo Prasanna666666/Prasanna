@@ -66,6 +66,7 @@ def _new_milestone(item: dict[str, Any]) -> dict[str, Any]:
         "done_at": None,
         "evidence": [],
         "earlier": [],
+        "earlier_hidden": 0,
     }
 
 
@@ -130,7 +131,7 @@ class GoalBook:
         proof = "none"
         if item["state"] == "done":
             proof = "evidence" if any(link["state"] == "current" for link in evidence) else "evidence_lost" if evidence else "owner"
-        return {**item, "evidence": evidence, "due_state": self._due_state(item), "proof": proof}
+        return {**item, "evidence": evidence, "earlier_hidden": item.get("earlier_hidden", 0), "due_state": self._due_state(item), "proof": proof}
 
     def _view(self, record: dict[str, Any]) -> dict[str, Any]:
         version, plan = self._memory.goal_plan(record["memory_id"])
@@ -217,10 +218,10 @@ class GoalBook:
             plan["milestones"].append(_new_milestone({"title": _needed(body, "title"), "due": body.get("due")}))
         else:
             item = self._find(plan, _needed(body, "milestone_id"))
-            reviewed_again = kind == "edit_milestone" and item["state"] == "done"
+            reworded = kind == "edit_milestone"
             self._change_milestone(item, kind, body)
-            if reviewed_again and plan.get("prepared", {}).get("milestone_id") == item["milestone_id"]:
-                del plan["prepared"]  # prepared for the old wording: not current any more
+            if reworded and plan.get("prepared", {}).get("milestone_id") == item["milestone_id"]:
+                del plan["prepared"]  # prepared for the old wording or date: not current any more
         self._memory.save_goal_plan(goal_id, version, plan, owner_active=owner_active)
         return self.goal(goal_id)
 
@@ -250,12 +251,15 @@ class GoalBook:
             title, due = _title(_needed(body, "title")), _due(body.get("due"))
             if (title, due) == (item["title"], item["due"]):
                 raise CoreError("conflict")
-            # The prior version is kept. A completed milestone is open again: its old evidence is kept only as a count, never as current proof.
+            # The prior version is kept. Linked evidence no longer proves the new wording: it is dropped, and kept only as a count in the prior version.
+            # A completed milestone is open again.
             prior = {"title": item["title"], "due": item["due"], "state": item["state"], "evidence_count": len(item["evidence"]), "replaced_at": now}
-            item["earlier"] = [*item["earlier"], prior][-MAX_EARLIER:]
-            item.update(title=title, due=due)
+            earlier = [*item["earlier"], prior]
+            item["earlier_hidden"] = item.get("earlier_hidden", 0) + max(0, len(earlier) - MAX_EARLIER)  # the oldest wording beyond the kept ones is counted
+            item["earlier"] = earlier[-MAX_EARLIER:]
+            item.update(title=title, due=due, evidence=[])
             if item["state"] == "done":
-                item.update(state="open", done_at=None, evidence=[])
+                item.update(state="open", done_at=None)
         elif kind in ("complete", "link_evidence"):
             if "citation" in body:
                 self._link(item, body["citation"], now)

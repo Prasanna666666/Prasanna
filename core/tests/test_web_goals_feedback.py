@@ -5,12 +5,14 @@ from __future__ import annotations
 import html
 import re
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from atlas_memory_web import _proposal
 from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
 
-from atlas_core.fact_proposals import QUESTION, FactProposals
+from atlas_core.errors import CoreError
+from atlas_core.fact_proposals import MAX_WAITING, QUESTION, FactProposals
 from atlas_core.gate import ModelAnswer, ModelUnavailable
 from atlas_core.goals import next_step_question
 from atlas_core.mlx_runtime import build_prompt
@@ -201,6 +203,47 @@ def test_correcting_a_completed_milestone_reopens_it_and_drops_its_old_proof_and
     assert world.goals()["focus"]["milestone_id"] == item["milestone_id"]  # back in the owner's plan, so it is chosen again by the same rules
     shown = world.page("/goals")
     assert "Done, with evidence from your sources." not in shown and "You marked this done" not in shown and "Earlier wording" in shown
+
+
+def test_correcting_an_open_milestone_drops_its_linked_proof_and_prepared_step_and_keeps_the_earlier_wording(world):
+    """UC-051, R85 item 5 for open milestones: a changed wording or date makes the linked evidence and the prepared step stale too; the prior version stays in history."""
+    today = world.world.clock().date()
+    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    task = world.goal()["prepared"]["task_id"]
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    goal = world.goal()
+    evidence = form_of(world.page("/goals"), "/goals/evidence") | {
+        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
+    }
+    world.post("/goals/evidence", evidence | {"change": "link_evidence"})
+    linked = world.goal()
+    assert linked["milestones"][0]["state"] == "open" and len(linked["milestones"][0]["evidence"]) == 1
+    assert linked["prepared"]["milestone_id"] == linked["milestones"][0]["milestone_id"]
+
+    corrected = "Pay the Fernhill course deposit in full"
+    assert "Saved." in world.change("edit_milestone", PAID, title=corrected, due=(today + timedelta(days=1)).isoformat())
+    after = world.goal()
+    item = after["milestones"][0]
+    assert (item["title"], item["state"], item["proof"]) == (corrected, "open", "none")
+    assert item["evidence"] == [] and "prepared" not in after
+    assert item["earlier"][-1]["title"] == PAID and item["earlier"][-1]["state"] == "open" and item["earlier"][-1]["evidence_count"] == 1
+
+
+def test_older_wording_beyond_the_kept_ten_is_counted_and_said_on_the_goal_page(world):
+    world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": PAID})
+    current = PAID
+    for number in range(12):
+        new = f"Pay the Fernhill course deposit, wording {number}"
+        assert "Saved." in world.change("edit_milestone", current, title=new)
+        current = new
+    item = world.goal()["milestones"][0]
+    assert len(item["earlier"]) == 10 and item["earlier"][0]["title"] == "Pay the Fernhill course deposit, wording 1"
+    assert item["earlier_hidden"] == 2
+    assert "2 older entries are not shown" in world.page("/goals")
 
 
 def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world):
@@ -397,3 +440,66 @@ def test_the_question_uses_only_current_linked_words_and_stays_within_the_questi
     assert "The deposit was paid in full." in question and len(question) <= 500
     lone = next_step_question({"text": GOAL, "milestones": [{**milestone, "evidence": [unavailable]}]}, "m1")
     assert "sources I linked" not in lone and "The deposit" not in lone
+
+
+def _clock():
+    return datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+
+
+def _proposals(quotes):
+    return FactProposals(_Memory(), quotes=quotes, used_facts=lambda task_id, client: [], clock=_clock)
+
+
+def test_a_quoted_passage_keeps_its_exact_whitespace_and_the_reason_and_answer_it_came_from():
+    """PRD-P05: the local model's quote is offered exactly as the owner wrote it, with the reason and the answer it came from."""
+    feedback = "Nice answer.\nI prefer\n  short replies, please."
+    made = _proposals(lambda text, digest, question, current: {"quotes": ["I prefer\n  short replies"]}).propose(
+        "owner", {"task_id": "task-1", "feedback": feedback}, lambda: True
+    )
+    assert made["text"] == "I prefer\n  short replies"
+    assert (made["chosen_by"], made["reason"], made["from_answer"]) == ("local_model", "model_pointed_at_words", "task-1")
+
+
+def test_without_a_usable_model_reply_the_reason_is_given_and_the_owners_words_are_offered_exactly():
+    feedback = "I prefer\n  short replies."
+
+    def unavailable(text, digest, question, current):
+        raise CoreError("model_unavailable")
+
+    made = _proposals(unavailable).propose("owner", {"task_id": "task-1", "feedback": feedback}, lambda: True)
+    assert (made["chosen_by"], made["reason"], made["text"]) == ("your_words", "model_unavailable", feedback)
+    made = _proposals(lambda text, digest, question, current: {"quotes": ["not in the feedback"]}).propose(
+        "owner", {"task_id": "task-1", "feedback": feedback}, lambda: True
+    )
+    assert (made["chosen_by"], made["reason"], made["text"]) == ("your_words", "no_quote_in_feedback", feedback)
+
+
+def test_the_pending_proposal_cap_is_disclosed_when_an_older_proposal_is_dropped_to_make_room():
+    proposals = _proposals(lambda text, digest, question, current: {"quotes": []})
+    first = proposals.propose("owner", {"task_id": "task-1", "feedback": "I like tea."}, lambda: True)
+    for number in range(MAX_WAITING - 1):
+        made = proposals.propose("owner", {"task_id": "task-1", "feedback": f"I like tea {number}."}, lambda: True)
+    assert made["earlier_dropped"] == 0 and made["waiting_limit"] == MAX_WAITING
+    made = proposals.propose("owner", {"task_id": "task-1", "feedback": "I like coffee."}, lambda: True)
+    assert made["earlier_dropped"] == 1 and made["waiting_limit"] == MAX_WAITING
+    with pytest.raises(CoreError) as dropped:
+        proposals.settle("owner", {"proposal_id": first["proposal_id"], "decision": "decline"}, lambda: True)
+    assert dropped.value.code == "not_found"
+
+
+def test_the_card_says_why_the_owners_words_are_offered_and_discloses_a_dropped_proposal():
+    made = {
+        "proposal_id": "fact-1",
+        "text": "I like tea.",
+        "chosen_by": "your_words",
+        "reason": "model_unavailable",
+        "may_correct": [],
+        "expires_at": "2026-12-25T09:30:00+00:00",
+        "earlier_dropped": 1,
+        "waiting_limit": MAX_WAITING,
+    }
+    card = _proposal(made, "task-1")
+    assert "because the local model is not available right now" in card
+    assert f"keeps at most {MAX_WAITING} proposals waiting" in card and "1 earlier proposal was dropped" in card
+    quiet = _proposal({**made, "earlier_dropped": 0}, "task-1")
+    assert "dropped" not in quiet
