@@ -3172,6 +3172,35 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/health/original:
+    post:
+      operationId: healthOriginal
+      summary: Owner-only original of one imported Health reading, opened only while its file and row still match the import. No records are written.
+      x-atlas-status: served by the Core when it has a Health record source and the owner has a current Health grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/HealthOriginalRequest
+      responses:
+        '200':
+          description: The original, or a content-free state (changed, denied or unavailable with its reason).
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/HealthOriginal
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/review:
     get:
       operationId: review

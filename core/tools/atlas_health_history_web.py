@@ -23,6 +23,7 @@ Fetch = Callable[[str], dict[str, Any] | None]
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
 HISTORY = "/v1/health/history"
+ORIGINAL = "/v1/health/original"
 MEDICATIONS = "/v1/health/medication-log"
 CALENDAR = "/v1/records/calendar"
 VIEW_PAGES = 2  # pages of 500 readings drawn at once; older ones are one link away
@@ -50,6 +51,17 @@ NEXT_STEPS = {
     "owner_csv": "Check the row for this record in the CSV you imported",
     "owner_entry": "Check the value you entered",
     "": "Check the value against its original record",
+}
+ORIGINAL_LABELS = {"value": "Value", "unit": "Unit", "startDate": "Starts", "endDate": "Ends", "sourceName": "Source name"}
+ORIGINAL_WORDS = {
+    "changed": "The file this reading came from has changed since Atlas imported it, so it is not opened as the original. Nothing from the changed file is shown.",
+    "denied": "Your permission for health records is off, so the original was not read.",
+    "no_answer": "The Core did not answer, so the original was not read.",
+    "not_found": "This reading is no longer in your records.",
+    "not_recorded": "Atlas did not record where this reading came from, because it was imported before that was kept. Nothing is shown from a file.",
+    "csv_not_kept": "This reading came from CSV text you imported, and Atlas does not keep that text, so its row cannot be opened.",
+    "no_source_file": "You entered this reading yourself, so there is no original file to open.",
+    "file_missing": "The Apple Health export file is no longer where you imported it, so the original cannot be opened.",
 }
 CSS = """
 .health .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:12px;margin:16px 0}
@@ -517,7 +529,32 @@ def _gap_note(history: dict[str, Any]) -> str:
     return f"<p class='note'>The line stops where there are no readings: {gaps}.</p>" if gaps else ""
 
 
-def _evidence(readings: list[dict[str, Any]], choice: Choice) -> str:
+def original_for(post: Post | None, history: dict[str, Any] | None, choice: Choice) -> dict[str, Any] | None:
+    """UC-018: the chosen reading's original, checked by the Core now, or None when no reading is chosen or it is not in view. An owner entry has no file."""
+    row = next((item for item in (history or {}).get("readings", []) if item["record_id"] == choice.reading), None) if choice.reading else None
+    if row is None:
+        return None
+    if row.get("source") == "owner_entry":
+        return {"state": "unavailable", "reason": "no_source_file"}
+    answer = post(ORIGINAL, {"record_id": choice.reading}) if post is not None else None
+    return answer if answer is not None else {"state": "no_answer"}
+
+
+def _original(original: dict[str, Any] | None) -> str:
+    """The original of the chosen reading: its own row as the file holds it when the file still matches, otherwise the state and why."""
+    if original is None:
+        return ""
+    if original.get("state") == "ready":
+        facts = "".join(f"<dt>{text(ORIGINAL_LABELS.get(key, key))}</dt><dd>{text(value)}</dd>" for key, value in original["attributes"].items())
+        return (
+            f"<section class='original' id='original'><h4>Original record</h4><p>Record {text(original['row'])} in {text(original['file'])}, "
+            f"unchanged since Atlas imported it. This is the row as the file holds it.</p><dl>{facts}</dl></section>"
+        )
+    words = ORIGINAL_WORDS.get(str(original.get("reason") or original.get("state")), ORIGINAL_WORDS["no_answer"])
+    return f"<section class='original' id='original'><h4>Original record</h4><p>{text(words)}</p></section>"
+
+
+def _evidence(readings: list[dict[str, Any]], choice: Choice, original: dict[str, Any] | None = None) -> str:
     at = next((index for index, row in enumerate(readings) if row["record_id"] == choice.reading), None)
     if at is None:
         words = "That reading is not in this view." if choice.reading else "Choose a point to see where the reading came from."
@@ -542,7 +579,7 @@ def _evidence(readings: list[dict[str, Any]], choice: Choice) -> str:
         f"<div class='evidence' id='evidence'><h3>{text(row['display'])} {text(choice.unit)} on {row['observed_at'][:10]}</h3><dl>"
         f"<dt>Exact value</dt><dd>{text(row['value'])} {text(choice.unit)}{rounded}</dd><dt>Recorded</dt><dd>{moment(row['observed_at'])}</dd>"
         f"<dt>Basis</dt><dd>{text(row['basis'])}</dd><dt>Source</dt><dd>{text(SOURCES.get(row.get('source', ''), 'not named'))}</dd>"
-        f"<dt>Record</dt><dd>{text(row['record_id'])}</dd>{mark}</dl>{step}<nav aria-label='Readings beside this one'>{steps}</nav></div>"
+        f"<dt>Record</dt><dd>{text(row['record_id'])}</dd>{mark}</dl>{step}{_original(original)}<nav aria-label='Readings beside this one'>{steps}</nav></div>"
     )
 
 
@@ -638,6 +675,7 @@ def section(
     measures: list[dict[str, Any]],
     log: dict[str, Any] | None,
     calendar: tuple[list[dict[str, Any]], bool] | None,
+    original: dict[str, Any] | None = None,
 ) -> str:
     """The measures, the chosen one's chart with its evidence, and the medication and calendar records beside it."""
     heading = f"<section class='history' id='history'><h2>{text(choice.measure)}</h2>{_filters(choice)}"
@@ -677,5 +715,5 @@ def section(
         f"<p class='change'>{text(change(history, choice.measure, choice.unit))}</p>{flagged}{_notes(history, choice)}"
         f"<div class='plot' id='plot' tabindex='0' role='group' aria-label='Chart of {text(choice.measure)}, {len(readings)} readings. {hint}'>"
         f"{_svg(readings, choice, marks, WIDE)}{_svg(readings, choice, marks, NARROW)}<div class='tip' id='plot-tip' role='status' hidden></div></div>"
-        f"{_key(readings, marks)}{_gap_note(history)}{_evidence(readings, choice)}{_table(readings, choice)}<p class='note'>{text(quality_note(history, choice.unit))}</p>{foot}{SCRIPT}"
+        f"{_key(readings, marks)}{_gap_note(history)}{_evidence(readings, choice, original)}{_table(readings, choice)}<p class='note'>{text(quality_note(history, choice.unit))}</p>{foot}{SCRIPT}"
     )

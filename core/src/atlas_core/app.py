@@ -75,6 +75,7 @@ from .goals import GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
 from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
+from .health_export import health_original as open_health_original
 from .heating_schedule import HeatingSchedule
 from .household import Household, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
@@ -486,6 +487,7 @@ class Core:
                 finance_records=self._domain_records(c, MONEY_DOMAIN),
                 finance_for_review=self._finance_for_review(c),
                 health_records=self._domain_records(c, HEALTH_DOMAIN),
+                health_original=self._health_original(c),
                 scope=self._open_scope,
                 mode=self.mode.get,
                 model_choice=self.model_choice.get,
@@ -1322,6 +1324,14 @@ class Core:
             notice = Notification(kind, marker[:32], "normal", f"unusual:{marker}", grant_id=grant)
             delivered += self.notifications.offer(notice) == "delivered"
         return delivered
+
+    @staticmethod
+    def _health_original(c: CoreConfig) -> Callable[[str, Callable[[], bool]], dict[str, Any]] | None:
+        """UC-018: the Health store's locators, read only after the grant check (see `_domain_records`)."""
+        entry = c.records.get(HEALTH_DOMAIN)
+        if entry is None or inspect.getattr_static(entry[0], "owner_record_origin", None) is None:
+            return None
+        return lambda record_id, permitted: open_health_original(entry[0], record_id, permitted)
 
     @staticmethod
     def _domain_records(c: CoreConfig, domain: str) -> Callable[[], list[Record]] | None:

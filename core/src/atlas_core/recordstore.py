@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS approval_queue (approval_id TEXT PRIMARY KEY, expires
 CREATE INDEX IF NOT EXISTS approval_queue_expiry ON approval_queue (expires_utc);
 CREATE TABLE IF NOT EXISTS heating_program (slot INTEGER PRIMARY KEY CHECK(slot=1), program TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS household_workspace (name TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS record_origins (record_id TEXT PRIMARY KEY, origin TEXT NOT NULL);  -- UC-018: where an imported record came from (JSON), kept beside the record
 
 
 """
@@ -615,8 +616,17 @@ class RecordStore:
                 (int(allowed),),
             )
 
-    def import_owner_rows(self, records: list[Record], commit_if_permitted: Callable[[Callable[[], None]], bool], *, domain: str, origin: str) -> int:
-        """One transaction for validated owner-selected rows. Only exact, undeleted duplicates are skipped."""
+    def import_owner_rows(
+        self,
+        records: list[Record],
+        commit_if_permitted: Callable[[Callable[[], None]], bool],
+        *,
+        domain: str,
+        origin: str,
+        origins: dict[str, str] | None = None,
+    ) -> int:
+        """One transaction for validated owner-selected rows. Only exact, undeleted duplicates are skipped. `origins` maps a new record's id to its
+        source locator (JSON text); a duplicate keeps the locator it was first imported with."""
         for record in records:
             self._check(record)
             if record.domain != domain or domain not in (HEALTH_DOMAIN, MONEY_DOMAIN):
@@ -624,7 +634,12 @@ class RecordStore:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                added = sum(self._import_owner_row(record, origin) for record in records)
+                added = 0
+                for record in records:
+                    if self._import_owner_row(record, origin):
+                        added += 1
+                        if origins is not None and record.record_id in origins:  # a new record keeps the locator it was imported with
+                            self._conn.execute("INSERT INTO record_origins (record_id, origin) VALUES (?,?)", (record.record_id, origins[record.record_id]))
 
                 def commit() -> None:
                     self._conn.execute("COMMIT")
@@ -649,6 +664,18 @@ class RecordStore:
             return True
         self._write_rows("create", None, record, False, 1, origin)
         return True
+
+    def record_origin(self, record_id: str, domain: str) -> tuple[bool, str | None, str | None]:
+        """Whether a live record of `domain` exists, its source locator if one was recorded at import (None for older records), and the source label
+        the record carries (for an owner entry, which has no file)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT r.domain, r.deleted, r.fields, o.origin FROM records r LEFT JOIN record_origins o ON o.record_id=r.record_id WHERE r.record_id=?",
+                (record_id,),
+            ).fetchone()
+        if row is None or row["deleted"] or row["domain"] != domain:
+            return False, None, None
+        return True, row["origin"], json.loads(row["fields"]).get("source")
 
     def _restore_legacy_rollback(self, stored: Stored) -> bool:
         """Only undo a prior migration's own tombstone, and only for the identical record."""
@@ -1118,10 +1145,23 @@ class StoredRecords:
             raise StoreError("wrong_domain")
         return self._store.change_medication_log(entry, commit_if_permitted)
 
-    def import_owner_health(self, records: list[Record], commit_if_permitted: Callable[[Callable[[], None]], bool], *, origin: str = "owner_health_csv") -> int:
+    def import_owner_health(
+        self,
+        records: list[Record],
+        commit_if_permitted: Callable[[Callable[[], None]], bool],
+        *,
+        origin: str = "owner_health_csv",
+        origins: dict[str, str] | None = None,
+    ) -> int:
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
-        return self._store.import_owner_rows(records, commit_if_permitted, domain=HEALTH_DOMAIN, origin=origin)
+        return self._store.import_owner_rows(records, commit_if_permitted, domain=HEALTH_DOMAIN, origin=origin, origins=origins)
+
+    def owner_record_origin(self, record_id: str) -> tuple[bool, str | None, str | None]:
+        """UC-018: (live record exists, its recorded source locator as JSON or None, its source label)."""
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.record_origin(record_id, HEALTH_DOMAIN)
 
     def import_legacy_finance(self, records: list[Record], validate_before_commit: Callable[[], bool]) -> int:
         if self.domain != MONEY_DOMAIN:

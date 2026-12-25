@@ -128,11 +128,11 @@ def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -
     rows = "".join(
         f"<tr><td>{moment(row['observed_at'])}</td><td>{text(row['value'])} {text(choice.unit)}</td><td>{text(row['basis'])}</td>"
         f"<td>{text(SOURCES.get(row.get('source', ''), 'not named'))}</td><td>{text(MARKS[row['quality']][0]) if 'quality' in row else ''}</td>"
-        f"<td>{text(row['record_id'])}</td></tr>"
+        f"<td>{_opened(row, choice)}</td><td>{text(row['record_id'])}</td></tr>"
         for row in kept
     )
     table = (
-        f"<table><thead><tr><th>Recorded</th><th>Exact value</th><th>Basis</th><th>Source</th><th>Check</th><th>Record</th></tr></thead><tbody>{rows}</tbody></table>"
+        f"<table><thead><tr><th>Recorded</th><th>Exact value</th><th>Basis</th><th>Source</th><th>Check</th><th>Original</th><th>Record</th></tr></thead><tbody>{rows}</tbody></table>"
         if kept
         else ""
     )
@@ -245,6 +245,13 @@ def from_query(query: dict[str, list[str]]) -> dict[str, str]:
     """The Health page's view as a first form: its measure and period ticked, nothing else."""
     names = {"metric": "metric0", "range": "range", "first": "first", "last": "last", "find": "find"}
     return {target: query[name][0][:400] for name, target in names.items() if query.get(name)}
+
+
+def _opened(row: dict[str, Any], choice: Choice) -> str:
+    """The same opening as the Health page's evidence for this reading: the original, or why it cannot be opened. An owner entry has no file."""
+    if row.get("source") == "owner_entry":
+        return "Entered by you"
+    return f"<a href='{text(choice.href('evidence', reading=row['record_id']))}'>Open original</a>"
 
 
 def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fetch: Fetch, post: Post | None, today: date) -> tuple[bytes, dict[str, str]]:

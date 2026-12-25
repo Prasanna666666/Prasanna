@@ -693,6 +693,7 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches
     "/v1/location-triggers",  # UC-037: owner-only place reminders
     "/v1/location-triggers/settings",
     "/v1/location-triggers/fix",

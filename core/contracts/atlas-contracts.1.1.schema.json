@@ -10580,6 +10580,124 @@
       },
       "description": "One measure in one unit, as the summary names them, with an optional inclusive range of UTC dates and the cursor of a later page. Owner client only."
     },
+    "HealthOriginal": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "file",
+            "row",
+            "attributes"
+          ],
+          "properties": {
+            "state": {
+              "const": "ready"
+            },
+            "file": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f/\\\\]{1,255}$"
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                },
+                "unit": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                },
+                "startDate": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                },
+                "endDate": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                },
+                "sourceName": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f]{0,200}$"
+                }
+              }
+            }
+          },
+          "description": "The owner's own file still matches what was imported: this is the Record element it came from, as its own attributes."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "const": "changed"
+            }
+          },
+          "description": "The source file or its record no longer matches what was imported. Nothing from it is shown."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "const": "denied"
+            }
+          },
+          "description": "The Health grant is off, so nothing was read."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "reason"
+          ],
+          "properties": {
+            "state": {
+              "const": "unavailable"
+            },
+            "reason": {
+              "enum": [
+                "not_found",
+                "not_recorded",
+                "csv_not_kept",
+                "no_source_file",
+                "file_missing"
+              ]
+            }
+          },
+          "description": "No original can be opened, and the reason says why: not_recorded for a reading imported before locators were kept."
+        }
+      ],
+      "description": "The original of one imported Health reading, opened only while its file and row still match the import. Owner client only. It gives no medical advice."
+    },
+    "HealthOriginalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        }
+      },
+      "description": "The id of one imported Health reading, as the history page names it. Owner client only."
+    },
     "HealthSummary": {
       "type": "object",
       "additionalProperties": false,

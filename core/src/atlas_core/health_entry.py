@@ -60,7 +60,7 @@ def save_owner_health_reading(
     return {"id": record.record_id, "status": "saved" if added else "already_saved"}
 
 
-def _parse_csv(text: str, c_now: datetime) -> list[Record]:
+def _parse_csv(text: str, c_now: datetime, origins: dict[str, str] | None = None) -> list[Record]:
     try:
         size = len(text.encode("utf-8"))
     except UnicodeEncodeError:
@@ -79,7 +79,10 @@ def _parse_csv(text: str, c_now: datetime) -> list[Record]:
             validate("OwnerHealthReading", body, "1.1")
             reading = _reading(HEALTH_DOMAIN, body, c_now, "Owner CSV")
             key = json.dumps([reading.date, dict(reading.fields)], sort_keys=True).encode()
-            records.append(Record("csv-" + hashlib.sha256(key).hexdigest(), reading.domain, reading.date, reading.title, reading.fields))
+            record = Record("csv-" + hashlib.sha256(key).hexdigest(), reading.domain, reading.date, reading.title, reading.fields)
+            records.append(record)
+            if origins is not None:
+                origins[record.record_id] = json.dumps({"kind": "owner_csv", "row": len(records)}, sort_keys=True)
     except csv.Error:
         raise CoreError("invalid_request") from None
     if not records:
@@ -92,11 +95,14 @@ def import_owner_health_csv(
 ) -> dict[str, Any]:
     if not permitted():
         raise CoreError("source_denied")
-    records = _parse_csv(text, c_now)
+    locators: dict[str, str] = {}
+    records = _parse_csv(text, c_now, locators)
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    locators = {ident: json.dumps({**json.loads(locator), "sha256": digest}, sort_keys=True) for ident, locator in locators.items()}
     if not permitted():
         raise CoreError("source_denied")
     try:
-        added = store.import_owner_health(records, commit_if_permitted)
+        added = store.import_owner_health(records, commit_if_permitted, origins=locators)
     except StoreError as error:
         raise CoreError("source_denied" if error.code == "source_denied" else "conflict") from None
     return {"imported": added, "duplicates": len(records) - added}
@@ -109,11 +115,13 @@ def import_owner_health_export(
         first, last = date.fromisoformat(body["first"]), date.fromisoformat(body["last"])
     except ValueError:
         raise CoreError("invalid_request") from None
-    records, omitted = load_export(Path(body["path"]), first, last, c_now, permitted)
+    collected: dict[str, dict[str, Any]] = {}
+    records, omitted = load_export(Path(body["path"]), first, last, c_now, permitted, collected)
+    locators = {ident: json.dumps(locator, sort_keys=True) for ident, locator in collected.items()}
     if not permitted():
         raise CoreError("source_denied")
     try:
-        added = store.import_owner_health(records, commit_if_permitted, origin="owner_apple_health_export") if records else 0
+        added = store.import_owner_health(records, commit_if_permitted, origin="owner_apple_health_export", origins=locators) if records else 0
     except StoreError as error:
         raise CoreError("source_denied" if error.code == "source_denied" else "conflict") from None
     if not permitted():

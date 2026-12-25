@@ -671,6 +671,7 @@ class Deps:
     research: ResearchGate = field(default_factory=ResearchGate)
     research_current: Callable[[], ResearchGate] | None = None
     health_records: Callable[[], list[Record]] | None = None  # the Health records, when this Core has a Health source (read only after the grant check)
+    health_original: Callable[[str, Callable[[], bool]], dict[str, Any]] | None = None  # UC-018: one imported reading's original, under the same grant
     scope: Callable[[], list[str]] = (
         list  # the source types a question may use right now (a current grant and the platform permission; never a restricted domain)
     )
@@ -2388,6 +2389,26 @@ class TaskService:
             return {"state": "denied"}
         page = history_page(d.health_records(), request, token.grants[HEALTH_DOMAIN][0])
         return page if HEALTH_DOMAIN in d.policy.revalidate(token, d.clock())[0] else {"state": "denied"}
+
+    def health_original(self, record_id: str) -> dict[str, Any]:
+        """UC-018: the original of one imported Health reading (API 1.1). A withdrawn Health grant answers `denied`, and nothing is read or shown."""
+        d = self._d
+        if d.health_original is None:
+            raise CoreError("not_found")
+        token = self._summary_permit(HEALTH_DOMAIN, None)
+        if token is None:
+            return {"state": "denied"}
+
+        def granted() -> bool:
+            return HEALTH_DOMAIN in d.policy.revalidate(token, d.clock())[0]
+
+        try:
+            result = d.health_original(record_id, granted)
+        except CoreError as error:
+            if error.code != "source_denied":
+                raise
+            return {"state": "denied"}
+        return result if granted() else {"state": "denied"}
 
     def _summary_permit(self, source: str, original: PermitToken | None) -> PermitToken | None:
         d = self._d

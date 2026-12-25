@@ -700,7 +700,8 @@ class Handler(BaseHTTPRequestHandler):
             choice = health_history_web.choose(query or {}, summary["measures"], datetime.now(UTC).date())
             read = health_history_web.read(post, choice) if choice is not None else None
             if choice is not None and read is not None:
-                history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch))
+                original = health_history_web.original_for(post, read, choice)  # UC-018: the chosen reading's original, checked now
+                history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch), original)
         return health_web.health_page(summary, medications=log, receipt=receipt, writable=self.site.core_link is not None, asked=asked, history=history)
 
     def _health_dossier(self, path: str, form: dict[str, str]) -> None:
