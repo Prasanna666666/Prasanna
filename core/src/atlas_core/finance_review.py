@@ -579,8 +579,8 @@ def _contract_items(papers: list[Paper], txs: list[Tx], notes: Notes, today: str
         _, _, tx, ok = links[p.source_id]
         payee = _payee_key(tx.merchant if tx is not None and ok else p.payee)
         amount = tx.amount if tx is not None and ok else p.amount
-        if links[p.source_id][0] == "manual" or not payee:
-            return []
+        if links[p.source_id][0] in ("manual", "settled") or not payee:
+            return []  # a settled contract is the owner's decision that it claims no payment: it must not block another contract
         found = (
             t
             for t in expenses.values()

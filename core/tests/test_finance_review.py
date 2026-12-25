@@ -20,7 +20,7 @@ from test_domains import DomainWorld
 from test_web_compare_and_filters import Website
 
 from atlas_core.contracts import validate
-from atlas_core.finance_review import Ledger, Papers, read_paper, read_papers, scenario, workspace
+from atlas_core.finance_review import Ledger, Papers, plan_change, read_paper, read_papers, scenario, workspace
 from atlas_core.records import Record
 from atlas_core.recordstore import RecordStore, StoredRecords
 
@@ -334,6 +334,46 @@ def test_two_contracts_that_overlap_claim_the_same_payments_explicitly_and_neith
         assert sorted(c["record_id"] for c in found["candidates"]) == ["nov", "oct"]  # the owner can link either payment, or settle one contract
         assert all(len(r["claimed_by"]) == 2 for r in found["overlaps"])
     assert {d["name"] for d in view["exceptions"][0]["overlaps"][0]["claimed_by"]} == {"0.txt", "1.txt"}
+
+
+def test_settling_one_of_two_overlapping_contracts_frees_their_shared_payment_for_the_other_and_link_and_undo_work():
+    first = "Gym contract\nProvider: Synthetic Gym\nMonthly fee: 40.00 EUR\nStart date: 2026-09-01\n"
+    second = first.replace("2026-09-01", "2026-10-01")
+    records = [money("oct", "2026-10-05", "40.00", "Synthetic Gym")]
+    docs = papers(first, second)
+    notes: dict[str, tuple[str, str | None, str, int]] = {}
+
+    def look() -> dict[str, dict]:
+        view = workspace(Ledger(records, {}, notes), docs, {}, "g", TODAY)
+        return {i["document"]["name"]: i for i in view["exceptions"] + view["settled"]}
+
+    def act(name: str, decision: str, record_id: str | None = None) -> None:
+        found = look()[name]
+        asked = {"id": found["id"], "review": found["review"], "decision": decision} | ({"record_id": record_id} if record_id else {})
+        change = plan_change(Ledger(records, {}, notes), docs, asked, "g", TODAY)
+        if change.decision is None:
+            notes.pop(change.target, None)
+        else:
+            notes[change.target] = (change.decision, change.record_id, change.evidence, 1)
+
+    assert {n: (i["state"], i["reason"]) for n, i in look().items()} == {
+        "0.txt": ("open", "overlapping_contracts"),
+        "1.txt": ("open", "overlapping_contracts"),
+    }
+    act("0.txt", "settle")
+    assert look()["0.txt"]["state"] == "settled"
+    other = look()["1.txt"]  # the payment is no longer claimed by the settled contract, so the other one is matched and can be linked
+    assert (other["state"], other["reason"]) == ("matched", "matched_exactly") and [r["record_id"] for r in other["records"]] == ["oct"]
+    assert "link" in other["actions"] and [c["record_id"] for c in other["candidates"]] == ["oct"]
+    act("1.txt", "link", "oct")
+    linked = look()["1.txt"]
+    assert (linked["state"], linked["reason"]) == ("confirmed", "confirmed_by_owner") and look()["0.txt"]["state"] == "settled"
+    act("1.txt", "reopen")  # undo the link
+    undone = look()["1.txt"]
+    assert undone["state"] == "open" and undone["records"] == [] and [c["record_id"] for c in undone["candidates"]] == ["oct"]
+    act("0.txt", "reopen")  # undo the settle: the first contract claims the payment again, by code
+    assert look()["0.txt"]["state"] == "matched" and look()["1.txt"]["reason"] == "no_payment_recorded"
+    assert "overlapping_contracts" not in {i["reason"] for i in look().values()}
 
 
 def test_a_document_figure_gives_its_line_and_the_excerpt_is_said_to_be_normalized():
