@@ -21,7 +21,8 @@ MIN_VERSION = 4
 MAX_VERSION = 15
 METADATA_VERSION = 7
 MAX_LATITUDE, MAX_LONGITUDE, MAX_RELATIVE = 90, 180, 1024
-MAX_STEPS = 300  # SQLite progress callback every 1000 VM instructions
+WINDOW_IDS = 500  # saved ids examined per statement: a page of non-image rows is walked in small steps, never aborted
+MAX_WINDOWS = 200  # per call: at most this many windows, then a resumable page is returned
 DIGEST = re.compile(r"[0-9a-f]{64}")
 KINDS = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": "webp"}
 REQUIRED = {
@@ -109,6 +110,18 @@ def _row(folder: Path, item: sqlite3.Row, maximum_bytes: int) -> tuple[str, dict
     }
 
 
+_SCAN_WITH_METADATA = (
+    "SELECT i.id,i.rel_path,i.size,i.mtime,i.width,i.height,i.taken_at,i.taken_exif,i.gps_lat,i.gps_lon,i.place,"
+    "CASE WHEN i.sha256 IS NOT NULL AND i.sha256<>'' AND f.sha256 IS NOT NULL AND i.sha256<>f.sha256 THEN NULL ELSE COALESCE(NULLIF(i.sha256,''),f.sha256) END AS digest "
+    "FROM items i LEFT JOIN file_metadata f ON f.item_id=i.id "
+    "WHERE i.id>? AND i.id<=? AND i.kind='image' AND i.missing=0 AND i.meta_done=1 AND i.error IS NULL ORDER BY i.id"
+)
+_SCAN_PLAIN = (
+    "SELECT i.id,i.rel_path,i.size,i.mtime,i.width,i.height,i.taken_at,i.taken_exif,i.gps_lat,i.gps_lon,i.place,i.sha256 AS digest "
+    "FROM items i WHERE i.id>? AND i.id<=? AND i.kind='image' AND i.missing=0 AND i.meta_done=1 AND i.error IS NULL ORDER BY i.id"
+)
+
+
 def _read(db: Path, folder: Path, maximum_bytes: int, stopped: Callable[[], bool], after: int) -> tuple[dict[str, dict], str, int | None]:
     connection = sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)
     try:
@@ -121,46 +134,36 @@ def _read(db: Path, folder: Path, maximum_bytes: int, stopped: Callable[[], bool
         columns = {row[1] for row in connection.execute("PRAGMA table_info(items)")}
         if not columns >= REQUIRED:
             return {}, "Historical catalogue structure not recognised. Nothing migrated.", None
-        steps = 0
-
-        def progress() -> int:
-            nonlocal steps
-            steps += 1
-            return int(stopped() or steps >= MAX_STEPS)
-
-        connection.set_progress_handler(progress, 1000)
-        # Only read the minimal metadata; do not read names of people, embeddings,
-        # OCR, captions, paths on the old volume, or previews from outside scope.
-        join = " LEFT JOIN file_metadata f ON f.item_id=i.id" if version >= METADATA_VERSION else ""
-        digest = (
-            "CASE WHEN i.sha256 IS NOT NULL AND i.sha256<>'' AND f.sha256 IS NOT NULL AND i.sha256<>f.sha256 THEN NULL ELSE COALESCE(NULLIF(i.sha256,''),f.sha256) END"
-            if join
-            else "i.sha256"
-        )
-        sql = f"SELECT i.id,i.rel_path,i.size,i.mtime,i.width,i.height,i.taken_at,i.taken_exif,i.gps_lat,i.gps_lon,i.place,{digest} AS digest FROM items i{join} WHERE i.id>? AND i.kind='image' AND i.missing=0 AND i.meta_done=1 AND i.error IS NULL ORDER BY i.id LIMIT ?"
+        # Each statement covers only the ids in its window, so a long run of non-image rows is walked
+        # window by window; the cursor always advances and a page is never discarded.
+        # Only the minimal metadata is read: no names of people, embeddings, OCR, captions, paths on the old volume, or previews.
+        sql = _SCAN_WITH_METADATA if version >= METADATA_VERSION else _SCAN_PLAIN
+        highest = connection.execute("SELECT COALESCE(MAX(id),0) FROM items").fetchone()[0]
         rows: dict[str, dict] = {}
-        count, last = 0, after
-        for item in connection.execute(sql, (after, MAX_ROWS + 1)):
-            if count == MAX_ROWS:
-                return (
-                    rows,
-                    f"Historical Aperture catalogue version {version}: {len(rows)} matching saved record(s) reused from {count} examined. More saved rows are available; no original files reindexed.",
-                    last,
-                )
-            if stopped():
-                break
-            count += 1
-            last = item["id"]
-            row = _row(folder, item, maximum_bytes)
-            if row is not None:
-                rows[row[0]] = row[1]
-        return (
-            rows,
-            f"Historical Aperture catalogue version {version}: {len(rows)} matching saved record(s) reused from {count} examined (unmatched or unhashed records not imported). Original files were not reindexed.",
-            last if stopped() else None,
-        )
+        count, cursor, windows = 0, after, 0
+        while cursor < highest:
+            if stopped() or count >= MAX_ROWS or windows >= MAX_WINDOWS:
+                return rows, _page_notice(version, rows, count, more=True), cursor
+            windows += 1
+            upper = cursor + WINDOW_IDS
+            for item in connection.execute(sql, (cursor, upper)):
+                if stopped() or count >= MAX_ROWS:
+                    return rows, _page_notice(version, rows, count, more=True), cursor
+                count += 1
+                cursor = item["id"]
+                row = _row(folder, item, maximum_bytes)
+                if row is not None:
+                    rows[row[0]] = row[1]
+            cursor = max(cursor, upper)
+        return rows, _page_notice(version, rows, count, more=False), None
     finally:
         connection.close()
+
+
+def _page_notice(version: int, rows: dict, examined: int, *, more: bool) -> str:
+    if more:
+        return f"Historical Aperture catalogue version {version}: {len(rows)} matching saved record(s) reused from {examined} examined. More saved rows are available; no original files reindexed."
+    return f"Historical Aperture catalogue version {version}: {len(rows)} matching saved record(s) reused from {examined} examined (unmatched or unhashed records not imported). Original files were not reindexed."
 
 
 def stamp(folder: Path) -> str | None:

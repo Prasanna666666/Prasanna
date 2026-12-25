@@ -165,6 +165,24 @@ def test_a_sideways_photo_is_shown_the_right_way_up(folder):
     assert (row.width, row.height) == (320, 480)
 
 
+def test_the_photo_routes_apply_the_walk_exclusions(folder, web):
+    save(folder / "Aperture" / "masters" / "old.jpg", scene(5))
+    save(folder / ".hidden" / "secret.jpg", scene(6))
+    save(folder / "trip" / ".cache" / "x.jpg", scene(7))
+    (folder / "linked").symlink_to(folder / "trip")  # a link at a directory level
+    (folder / "porto-link.jpg").symlink_to(folder / "porto.jpg")  # a link to a file
+    save(folder / ap.TRASH_DIR / "kept-in-trash.jpg", scene(8))
+    refused = ["Aperture/masters/old.jpg", ".hidden/secret.jpg", "trip/.cache/x.jpg", "linked/sea.jpg", "porto-link.jpg"]
+    for name in refused:
+        with pytest.raises(ValueError):
+            ap.thumbnail(folder, name)
+        assert web.call("GET", "/thumb?f=" + quote(name))[0] == 404
+        assert web.call("GET", "/photos/image?f=" + quote(name))[0] == 404
+    assert ap.thumbnail(folder, "trip/sea.jpg") and ap.thumbnail(folder, "porto.jpg", ap.LARGE_SIZE)
+    # the owner's own trash review still shows its trashed files
+    assert ap.thumbnail(folder, ap.TRASH_DIR + "/kept-in-trash.jpg")
+
+
 def test_browsing_by_year_folder_and_album(folder, web):
     def shown(query):
         return re.findall(r"type='checkbox' name='f' value='([^']+)'", web.get("/photos/index?" + query))
@@ -188,6 +206,8 @@ def test_exact_and_look_alike_photos_are_compared_and_the_owner_picks(folder, we
     everything = [("f", name) for _, name in group]
     assert "Leave at least one photo" in unquote(web.act(("action", "near-review"), *group, *everything)[2])
     _, body, _ = web.act(("action", "near-review"), *group, ("f", "porto-small.jpg"))
+    kept = next(name for _, name in group if name != "porto-small.jpg")
+    assert f"Keeping {kept}. Moving to the trash: porto-small.jpg" in body and "most detailed" not in page
     assert "Moved 1 file(s) to the trash." in confirm(web, body)
     assert "No photos that look alike." in web.get("/photos/duplicates") and "porto-small.jpg" not in catalogue(folder)
     trash = web.get("/photos/trash")
@@ -554,6 +574,64 @@ def test_old_aperture_index_is_reused_in_pages_without_opening_originals(folder,
     assert catalogue(folder) == [names[0]]
     status, _, _ = web.call("POST", "/photos/import-catalogue")
     assert status == 303 and catalogue(folder) == sorted(names) and db.read_bytes() == original
+    assert "Load next saved historical catalogue batch" not in web.get("/photos/index")
+
+
+def test_a_long_run_of_non_image_rows_does_not_stall_the_historical_import(folder, web, monkeypatch):
+    import hashlib
+    import sqlite3
+
+    import atlas_photo_legacy
+
+    db = folder / "Aperture" / "data" / "aperture.db"
+    db.parent.mkdir(parents=True)
+    names = ("porto.jpg", "sea.jpg")
+    with sqlite3.connect(db) as connection:
+        connection.executescript("""
+        PRAGMA user_version=15;
+        CREATE TABLE items(id INTEGER PRIMARY KEY, path TEXT, rel_path TEXT, kind TEXT, size INTEGER, mtime REAL, width INTEGER, height INTEGER, taken_at TEXT, taken_exif INTEGER, gps_lat REAL, gps_lon REAL, place TEXT, sha256 TEXT, meta_done INTEGER, missing INTEGER, error TEXT);
+        CREATE TABLE file_metadata(item_id INTEGER PRIMARY KEY, sha256 TEXT);
+        """)
+        # 100000 synthetic non-image rows come first: a page must walk past them, not abort on them
+        connection.executemany(
+            "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [(n, "/Volumes/OldMac/clip.mov", "clip.mov", "video", 1, 1.0, 0, 0, None, 0, None, None, "", None, 1, 0, None) for n in range(1, 100001)],
+        )
+        for number, name in enumerate(names, 100001):
+            path = folder / name
+            st = path.stat()
+            connection.execute(
+                "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    number,
+                    "/Volumes/OldMac/" + name,
+                    name,
+                    "image",
+                    st.st_size,
+                    st.st_mtime,
+                    480,
+                    320,
+                    "2025-07-14 10:00:00",
+                    1,
+                    None,
+                    None,
+                    "",
+                    None,
+                    1,
+                    0,
+                    None,
+                ),
+            )
+            connection.execute("INSERT INTO file_metadata VALUES(?,?)", (number, hashlib.sha256(path.read_bytes()).hexdigest()))
+    monkeypatch.setattr(atlas_photo_legacy, "MAX_WINDOWS", 2)  # 1000 saved ids per call, so the walk must resume
+    first = ap.import_legacy(folder)
+    state = ap._legacy_state(folder)
+    assert "More saved rows are available" in first and catalogue(folder) == [] and type(state["next_id"]) is int and state["next_id"] == 1000
+    for _ in range(200):
+        if not ap.legacy_has_more(folder):
+            break
+        ap.import_legacy(folder)
+    assert not ap.legacy_has_more(folder) and catalogue(folder) == sorted(names)
     assert "Load next saved historical catalogue batch" not in web.get("/photos/index")
 
 
