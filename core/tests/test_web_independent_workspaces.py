@@ -275,11 +275,13 @@ def test_amountless_selection_is_not_silently_removed_or_saved_from_decision_rou
     form = draft("")
     form.update(monthly1="900", citation_catalogue=PICK.key())
     status, compared, _ = local.call("POST", "/today/decision", form)
-    assert status == 200 and b"11600.00 EUR" in compared and PICK.key().encode() in compared
+    # UC-056: an unavailable selected source withholds every figure; only the reason and the selection remain.
+    assert status == 200 and b"11600.00 EUR" not in compared and PICK.key().encode() in compared
     assert b"selected source is unavailable" in compared and b"/today/decision/remember" not in compared
+    assert b"Decision outcome" not in compared
     # Another compare still retains the selected source and notice; the draft is not cleared.
     status, again, _ = local.call("POST", "/today/decision", form)
-    assert status == 200 and PICK.key().encode() in again and b"/today/decision/remember" not in again
+    assert status == 200 and PICK.key().encode() in again and b"/today/decision/remember" not in again and b"11600.00 EUR" not in again
     before = len(link.calls)
     status, removed, _ = local.call("POST", "/today/decision", {**form, "remove_citation": PICK.key()})
     assert status == 200 and PICK.key().encode() not in removed and len(link.calls) == before

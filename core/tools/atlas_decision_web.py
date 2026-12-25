@@ -322,9 +322,18 @@ def _retention(choice: Choice, form: Mapping[str, str], evidence: Sequence[Evide
 
 
 def section(
-    form: Mapping[str, str] | None = None, evidence: Sequence[Evidence] = (), *, allow_save: bool = True, picked_keys: tuple[str, ...] | None = None
+    form: Mapping[str, str] | None = None,
+    evidence: Sequence[Evidence] = (),
+    *,
+    allow_save: bool = True,
+    picked_keys: tuple[str, ...] | None = None,
+    figures: bool = True,
 ) -> str:
-    """The full interactive component; host calls only within an authorised local owner session."""
+    """The full interactive component; host calls only within an authorised local owner session.
+
+    ``figures=False`` (UC-056) is set whenever any selected source is unavailable: no computed figure is shown
+    beside an incomplete source set, only the reason and the editable form so the owner can review or remove it.
+    """
     result = ""
     if picked_keys is None:
         picked_keys = tuple(key for key in catalogue_field(evidence).split(",") if key)
@@ -333,7 +342,9 @@ def section(
         if evidence
         else "No permitted evidence was supplied to this comparison. Enter your own assumptions; no figures will be presented as sourced facts."
     )
-    if form is not None:
+    if form is not None and not figures:
+        result = "<p role='status'>No figures are shown while a selected source is unavailable. Review or remove that source, then compare again.</p>"
+    elif form is not None:
         try:
             result = _results(request_from_form(form, evidence), form, evidence, allow_save)
         except ValueError as exc:
@@ -350,7 +361,14 @@ def section(
     )
 
 
-def page(form: Mapping[str, str] | None = None, evidence: Sequence[Evidence] = (), notice: str = "", *, picked_keys: tuple[str, ...] | None = None) -> bytes:
+def page(
+    form: Mapping[str, str] | None = None,
+    evidence: Sequence[Evidence] = (),
+    notice: str = "",
+    *,
+    picked_keys: tuple[str, ...] | None = None,
+    figures: bool = True,
+) -> bytes:
     """Contextual Today comparison, not another navigation destination."""
     from atlas_shell import close_shell, open_shell
     from atlas_style import CSS
@@ -363,7 +381,7 @@ def page(form: Mapping[str, str] | None = None, evidence: Sequence[Evidence] = (
         + open_shell("today")
         + "<p><a href='/today'>Back to Today</a></p>"
         + (f"<p role='alert'>{_e(notice)}</p>" if notice else "")
-        + section(form, evidence, allow_save=not bool(notice), picked_keys=picked_keys)
+        + section(form, evidence, allow_save=not bool(notice), picked_keys=picked_keys, figures=figures)
         + close_shell()
         + "</body></html>"
     ).encode()

@@ -205,6 +205,32 @@ def test_add_second_explicit_versioned_source_link_reads_two_selected_citations_
     assert refused.unavailable and link.calls == [(PICK.task_id, PICK.index)]
 
 
+def test_stale_additional_source_shows_reason_only_and_no_figures_from_remaining_sources():
+    """UC-056: an unavailable selected source blocks every figure; the owner must review or remove it."""
+    from atlas_decision_web import page
+
+    other = SelectedCitation("task-offer-2", 1, VERSION)
+
+    class StaleSecond(Reader):
+        def citation(self, task_id, index):
+            if (task_id, index) == (other.task_id, other.index):
+                self.calls.append((task_id, index))
+                return None
+            return super().citation(task_id, index)
+
+    link = StaleSecond("Monthly rent: EUR 1100.00")
+    form = {**draft(PICK.ref("monthly")), CATALOGUE_FIELD: f"{PICK.key()},{other.key()}"}
+    catalogue = from_fields(link, form)
+    assert [item.ref for item in catalogue.evidence] == [PICK.ref("monthly")]
+    assert catalogue.unavailable == 1 and catalogue.notice
+    html = page(form, catalogue.evidence, catalogue.notice, picked_keys=catalogue.picked_keys, figures=not catalogue.unavailable).decode()
+    assert "A selected source is unavailable" in html
+    assert "Decision outcome" not in html and "Total cost" not in html
+    # The computed total for this draft would be 800 + 1100 x 12 = 14000.00 EUR; the source picker label is not a result.
+    assert "14000.00 EUR" not in html and "Consider " not in html and "Compare before deciding" not in html
+    assert other.key() in html  # the stale selection stays visible so the owner can remove it explicitly
+
+
 def test_ambiguous_metric_is_reported_alongside_valid_amount_and_kept_citation():
     link = Reader("Purchase price: EUR 450.00\nMonthly rent: EUR 1100.00\nMonthly fee: EUR 50.00")
     catalogue = selected(link, PICK)

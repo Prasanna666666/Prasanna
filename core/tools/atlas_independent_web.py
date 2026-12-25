@@ -80,7 +80,8 @@ def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912 
     if path == decision.PATH:
         form = evidence.remove_from_fields(form)
         catalogue = evidence.from_fields(handler.site.core_link, form)
-        handler._send(200, decision.page(form, catalogue.evidence, catalogue.notice, picked_keys=catalogue.picked_keys))
+        # UC-056: any unavailable selected source withholds every figure until the owner reviews or removes it.
+        handler._send(200, decision.page(form, catalogue.evidence, catalogue.notice, picked_keys=catalogue.picked_keys, figures=not catalogue.unavailable))
     elif path == decision.REMEMBER_PATH:
         # Keep the exact owner-reviewed comparison fields separate from the owner-note fields.
         draft = {key.removeprefix("review_"): value for key, value in form.items() if key.startswith("review_")}
@@ -92,7 +93,7 @@ def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912 
             choice = None
         if catalogue.unavailable or choice is None:
             notice = "Nothing was saved. Review the changed or unavailable comparison sources before saving your decision."
-            handler._send(200, decision.page(draft, catalogue.evidence, notice, picked_keys=catalogue.picked_keys))
+            handler._send(200, decision.page(draft, catalogue.evidence, notice, picked_keys=catalogue.picked_keys, figures=not catalogue.unavailable))
         else:
             body = {"text": draft["text"], "expires": draft["expires"], "topic": choice.title, "category": "life_context", "confidence": "confirmed"}
             handler._send(200, memory.handle("/memory/remember", body, handler._core_poster(), handler._fetch()))
