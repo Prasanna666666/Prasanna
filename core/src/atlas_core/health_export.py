@@ -11,7 +11,7 @@ import zipfile
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
-from typing import IO, Any, Literal, TypedDict
+from typing import IO, Any, Literal, Protocol, TypedDict
 from xml.etree.ElementTree import Element, ParseError  # nosec B405 - XML types only; parsing uses defusedxml
 
 from defusedxml.common import DefusedXmlException
@@ -96,7 +96,13 @@ def _row_digest(attributes: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(sorted(attributes.items()), ensure_ascii=False).encode()).hexdigest()
 
 
-def _file_digest(reader: IO[bytes]) -> str:
+class _ByteReader(Protocol):
+    """The part of a readable file that the digest needs: any reader that yields bytes, including the permitted reader."""
+
+    def read(self, length: int = -1) -> bytes: ...
+
+
+def _file_digest(reader: _ByteReader) -> str:
     digest = hashlib.sha256()
     for chunk in iter(lambda: reader.read(1 << 20), b""):
         digest.update(chunk)
