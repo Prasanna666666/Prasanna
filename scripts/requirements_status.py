@@ -156,6 +156,148 @@ for _ident in ("UC-017", "SCR-04"):
         "core/tools/atlas_web.py",
     ]
 EXPLICIT["SCR-04"].append("core/src/atlas_core/finance_calc.py")
+EXPLICIT.setdefault("DOC-04", []).extend(
+    [
+        "core/tools/atlas_source_web.py",
+        "core/tools/atlas_chat_web.py",
+    ]
+)
+EXPLICIT.setdefault("MAIL-03", []).extend(
+    [
+        "core/tools/atlas_mail_gmail_web.py",
+        "core/tools/atlas_mail_web.py",
+        "core/tools/atlas_web.py",
+    ]
+)
+EXPLICIT.setdefault("MAIL-04", []).extend(
+    [
+        "core/tools/atlas_mail_gmail_web.py",
+        "core/src/atlas_core/provider_mail_session.py",
+    ]
+)
+EXPLICIT.setdefault("MAIL-06", []).extend(
+    [
+        "core/tools/atlas_mail_gmail_web.py",
+    ]
+)
+EXPLICIT.setdefault("CON-01", []).extend(
+    [
+        "core/tools/atlas_connections_web.py",
+        "core/src/atlas_core/connector_custody.py",
+        "core/tools/atlas_core_link.py",
+    ]
+)
+EXPLICIT.setdefault("UC-018", []).extend(
+    [
+        "core/src/atlas_core/health_history.py",
+        "core/tools/atlas_health_history_web.py",
+        "core/tools/atlas_health_dossier_web.py",
+        "core/tools/atlas_health_web.py",
+        "core/src/atlas_core/api.py",
+    ]
+)
+EXPLICIT.setdefault("UC-051", []).extend(
+    [
+        "core/src/atlas_core/goals.py",
+        "core/tools/atlas_goals_web.py",
+        "core/src/atlas_core/memory.py",
+        "core/tools/atlas_memory_web.py",
+    ]
+)
+EXPLICIT.setdefault("CHAT-01", []).extend(
+    [
+        "core/src/atlas_core/app.py",
+        "core/src/atlas_core/service.py",
+        "core/tools/atlas_web.py",
+        "core/tools/atlas_chat_web.py",
+        "core/tools/atlas_source_web.py",
+    ]
+)
+EXPLICIT.setdefault("UC-027", []).extend(
+    [
+        "core/tools/atlas_connections_web.py",
+        "core/src/atlas_core/connector_custody.py",
+    ]
+)
+EXPLICIT.setdefault("PRD-P05", []).extend(
+    [
+        "core/src/atlas_core/fact_proposals.py",
+        "core/tools/atlas_memory_web.py",
+        "core/tools/atlas_goals_web.py",
+    ]
+)
+EXPLICIT.setdefault("SCR-03", []).extend(
+    [
+        "core/src/atlas_core/health_history.py",
+        "core/tools/atlas_health_history_web.py",
+        "core/tools/atlas_health_dossier_web.py",
+    ]
+)
+EXPLICIT.setdefault("UC-059", []).extend(
+    [
+        "core/src/atlas_core/fact_proposals.py",
+        "core/src/atlas_core/goals.py",
+        "core/src/atlas_core/api.py",
+        "core/src/atlas_core/memory.py",
+        "core/tools/atlas_goals_web.py",
+        "core/tools/atlas_chat_web.py",
+        "core/tools/atlas_memory_web.py",
+    ]
+)
+EXPLICIT.setdefault("DOC-02", []).extend(
+    [
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_library_web.py",
+        "core/tools/atlas_web.py",
+        "core/tools/atlas_home_web.py",
+        "core/tools/atlas_photos.py",
+    ]
+)
+EXPLICIT.setdefault("DOC-04", []).extend(
+    [
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_library_web.py",
+        "core/src/atlas_core/documents.py",
+    ]
+)
+EXPLICIT.setdefault("UC-048", []).extend(
+    [
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_web.py",
+        "core/tools/atlas_library_web.py",
+    ]
+)
+EXPLICIT.setdefault("UC-007", []).extend(
+    [
+        "core/src/atlas_core/documents.py",
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_briefing_web.py",
+    ]
+)
+EXPLICIT.setdefault("SCR-01", []).extend(
+    [
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_home_web.py",
+        "core/tools/atlas_web.py",
+    ]
+)
+EXPLICIT.setdefault("UC-014", []).extend(
+    [
+        "core/src/atlas_core/briefing_inputs.py",
+        "core/src/atlas_core/documents.py",
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_briefing_web.py",
+    ]
+)
+EXPLICIT.setdefault("UC-029", []).extend(
+    [
+        "core/src/atlas_core/briefing_inputs.py",
+        "core/src/atlas_core/documents.py",
+        "core/tools/atlas_attach_web.py",
+        "core/tools/atlas_briefing_web.py",
+    ]
+)
+
 
 
 def code_for(test: str, include_shared: bool = False) -> set[str]:
