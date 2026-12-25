@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
 from test_operations_api import OpsWorld
 
+from atlas_core import contracts
 from atlas_core.connectors import MemorySecrets
 
 CREDENTIALS = {"address": "https://example.invalid", "token": "synthetic"}
@@ -319,6 +320,22 @@ def test_uc027_a_failed_check_and_a_refused_relink_are_said_as_they_are(web):
     assert "Home and devices: not connected, and any earlier sign-in for it was removed." in refused
     assert "<strong>Not connected</strong>" in web.card("home")
     assert "The Core did not run that check." in web.page("/connections/check", {"connector": "home"})
+
+
+def test_uc027_the_last_successful_check_is_shown_after_a_restart_and_the_signed_list_follows_the_contract(web):
+    """UC-027 / CON-01: the card keeps the moment the service last answered across a restart, and the signed connector list the page reads
+    validates against the 1.1 contract."""
+    web.connector("home", "connect")
+    assert "Last successful check: none" not in web.card("home")
+    web.home.verdict = "unreachable"  # the service does not answer when the Core starts again
+    _restart(web)
+    card = web.card("home")
+    assert "<strong>Needs attention</strong>" in card and "Last successful check: " in card
+    assert "Last successful check: none" not in card
+    listed = web.client.get("/v1/connectors")
+    contracts.validate("ConnectorList", listed, "1.1")
+    home = next(row for row in listed["connectors"] if row["id"] == "home")
+    assert home["last_ok_at"] is not None and home["state"] == "needs_attention"
 
 
 def test_uc027_the_owner_pairs_a_device_sees_it_and_revokes_it_from_the_page(web):

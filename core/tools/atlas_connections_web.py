@@ -75,7 +75,7 @@ def _when(value: object) -> str:
 
 
 def _checked(value: object) -> str:
-    return f"<p>Last successful check: {_e(_when(value)) if value else 'none since Atlas started'}.</p>"
+    return f"<p>Last successful check: {_e(_when(value)) if value else 'none recorded for this connection yet'}.</p>"
 
 
 def _button(action: str, fields: Mapping[str, str], label: str, quiet: bool = False) -> str:

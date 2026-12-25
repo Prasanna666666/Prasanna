@@ -228,6 +228,20 @@ class ConnectorHub:
             return None
         return ({name: str(data.get(name, "")) for name, _ in FIELDS}, str(data.get("_link", "")))
 
+    def _checked_at(self, connector_id: str) -> str | None:
+        """UC-027: when the current link last answered a check, kept across a restart. The moment is bound to the link it was made for, so an
+        earlier link's moment is never shown for a new one."""
+        link = self._link_snapshot(connector_id)
+        if link is None or not link[1]:
+            return None
+        try:
+            stored = json.loads(self._secrets.get(f"connector-checked-{connector_id}") or "null")
+        except ValueError:
+            return None
+        if isinstance(stored, dict) and stored.get("link") == link[1] and isinstance(stored.get("at"), str):
+            return stored["at"]
+        return None
+
     def _stored_account(self, connector_id: str) -> str | None:
         """The digest of the account the current link was made for, if one was recorded (UC-043)."""
         stored = self._secrets.get(f"connector-{connector_id}")
@@ -305,7 +319,7 @@ class ConnectorHub:
             "adapter": self._adapter_kind(entry.id),
             "permitted_reads": [scope for scope in entry.read_scopes if scope in reads],
             "permitted_writes": [w["name"] for w in entry.writes if w["name"] in writes],
-            "last_ok_at": self._last_ok.get(entry.id),
+            "last_ok_at": self._last_ok.get(entry.id) or self._checked_at(entry.id),
             "identity": self._identity(entry.id),
         }
 
@@ -449,6 +463,10 @@ class ConnectorHub:
         self._health[connector_id] = verdict
         if verdict == "ok":
             self._last_ok[connector_id] = self._clock().isoformat()
+            link = self._link_snapshot(connector_id)
+            if link is not None and link[1]:
+                with contextlib.suppress(Exception):  # the moment is also kept for a restart; a store that refuses it still shows it for this run
+                    self._secrets.set(f"connector-checked-{connector_id}", json.dumps({"at": self._last_ok[connector_id], "link": link[1]}))
             allowed = self._permitted(connector_id)[1]
             withheld = frozenset(f"{connector_id}.{w['name']}" for w in self._entries[connector_id].writes if w["name"] not in allowed)
             self._gateway.allow_connector(connector_id, withheld)
@@ -501,6 +519,8 @@ class ConnectorHub:
             self._gateway.revoke_connector(connector_id)
             self._last_ok.pop(connector_id, None)
             self._revoked.add(connector_id)  # CON-02: holds for this run before any storage call can fail
+            with contextlib.suppress(Exception):  # the last check of a link that no longer exists is not kept
+                self._secrets.delete(f"connector-checked-{connector_id}")
             try:
                 self._secrets.delete(f"connector-{connector_id}")
             except Exception:

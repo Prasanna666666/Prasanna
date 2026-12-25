@@ -6395,7 +6395,7 @@
               "type": "null"
             }
           ],
-          "description": "The last successful check of the current link in this run of the Core, or null."
+          "description": "The last successful check of the current link, kept across a restart until the link changes or is disconnected, or null."
         },
         "identity": {
           "type": "object",
