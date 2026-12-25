@@ -22417,7 +22417,7 @@
                     },
                     "state": {
                       "type": "string",
-                      "enum": ["open", "done"]
+                      "enum": ["open", "done", "set_aside"]
                     },
                     "evidence_count": {
                       "type": "integer",

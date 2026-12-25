@@ -9360,7 +9360,8 @@
                       "type": "string",
                       "enum": [
                         "open",
-                        "done"
+                        "done",
+                        "set_aside"
                       ]
                     },
                     "evidence_count": {

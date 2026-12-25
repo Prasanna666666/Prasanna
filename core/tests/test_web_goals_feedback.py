@@ -269,6 +269,13 @@ def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world
     assert world.goals()["focus"]["reasons"] == ["priority_high", "due_soon"] and "Earlier wording" in world.page("/goals")
     world.change("set_aside", PAID)
     assert world.goal()["progress"]["total"] == 1 and "Set aside (1)" in world.page("/goals")
+    # R93: correcting a set-aside milestone keeps its prior state as set_aside, and the signed listing satisfies the 1.1 contract.
+    assert "Saved." in world.change("edit_milestone", PAID, title=PAID, due=(today + timedelta(days=90)).isoformat())
+    from atlas_core.contracts import validate
+
+    validate("GoalList", world.goals(), "1.1")
+    paid = next(m for m in world.goal()["milestones"] if m["title"] == PAID)
+    assert paid["state"] == "set_aside" and paid["earlier"][-1]["state"] == "set_aside"
     world.change("reopen", PAID)
     world.change("complete", PAID)
     assert world.goal()["progress"] == {"done": 1, "total": 2, "with_evidence": 0} and "No evidence is linked." in world.page("/goals")
