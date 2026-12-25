@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
-from atlas_memory_web import _proposal  # noqa: E402 - tools path is set by test_web_conversation
 
 from atlas_core.errors import CoreError
 from atlas_core.fact_proposals import MAX_WAITING, QUESTION, FactProposals
@@ -488,6 +487,8 @@ def test_the_pending_proposal_cap_is_disclosed_when_an_older_proposal_is_dropped
 
 
 def test_the_card_says_why_the_owners_words_are_offered_and_discloses_a_dropped_proposal():
+    from atlas_memory_web import _proposal  # the tools path is set when test_web_conversation is imported
+
     made = {
         "proposal_id": "fact-1",
         "text": "I like tea.",
