@@ -214,9 +214,17 @@ class ProviderMailSession:
                 del self._links[provider]
                 self._accounts.pop(provider, None)
                 self._forget_results(link)
-                self._stored.pop(provider, None)  # the owner ended this sign-in: no history is kept for it
+                stored = self._stored.pop(provider, None)  # the owner ended this sign-in: no history is kept for it
+                loaded = provider in self._loaded
                 self._loaded.discard(provider)
-                return self._save()
+                if not self._save():
+                    # the durable history still holds the owner's time: keep it, so forget_history can clear it durably later
+                    if stored is not None:
+                        self._stored[provider] = stored
+                    if loaded:
+                        self._loaded.add(provider)
+                    return False
+                return True
         return True
 
     def _forget_results(self, link: _Link) -> None:

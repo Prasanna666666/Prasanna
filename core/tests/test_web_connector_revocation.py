@@ -644,3 +644,39 @@ def test_uc027_a_core_only_gmail_sign_in_on_the_page_takes_no_website_label_chec
     assert "<strong>Core sign-in only</strong>" in card and "<strong>Connected</strong>" not in card
     assert "Website sign-in: not connected." in card and "Core sign-in for answers: connected" in card
     assert "Last successful check" not in card and "Account:" not in card
+
+
+class _DurableHistory:
+    """UC-027 test store: a file-like history whose writes can be made to fail."""
+
+    def __init__(self, rows):
+        self.rows, self.fail = dict(rows), False
+
+    def load(self):
+        return dict(self.rows)
+
+    def save(self, rows):
+        if self.fail:
+            raise OSError("disk full")
+        self.rows = dict(rows)
+
+
+def test_uc027_a_disconnect_whose_history_write_fails_keeps_the_owners_time_until_a_clear_is_durable():
+    from test_gmail_last_check_history import Mailbox
+
+    """UC-027: when the durable write fails on disconnect, the owner's stored time is kept, so after a restart it is still shown and a clear can be retried and made durable."""
+    store = _DurableHistory({"gmail": {"owner": GMAIL_OWNER, "at": REFERENCE.isoformat()}})
+    session = ProviderMailSession(ProviderMailSearch(transport=Mailbox()), history=store, wall=lambda: REFERENCE)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+
+    store.fail = True
+    assert session.disconnect(GMAIL_OWNER, "gmail") is False
+    assert session.last_check(GMAIL_OWNER, "gmail") == (REFERENCE, False)  # still shown, not silently dropped
+
+    store.fail = False
+    restarted = ProviderMailSession(ProviderMailSearch(transport=Mailbox()), history=store, wall=lambda: REFERENCE)
+    assert restarted.last_check(GMAIL_OWNER, "gmail") == (REFERENCE, True)  # still durable after a restart, shown as not refreshed this run
+
+    assert restarted.forget_history(GMAIL_OWNER, "gmail") is True
+    assert store.rows == {}
+    assert ProviderMailSession(ProviderMailSearch(transport=Mailbox()), history=store, wall=lambda: REFERENCE).last_check(GMAIL_OWNER, "gmail") == (None, False)
