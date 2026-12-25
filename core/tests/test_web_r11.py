@@ -339,3 +339,25 @@ def test_settings_backup_card_never_presents_an_integrity_check_as_a_restore_tes
     assert "restore verified" in proven and "2026-11-24" in proven and "damage only" not in proven
     assert "no verified backup" in atlas_setup_web._backup_card({"recovery": "none"})
     assert "unavailable" in atlas_setup_web._backup_card(None)
+
+
+# DOC-02 (R92 open item): an incomplete multipart body is refused, never saved as a short file
+
+
+def _settings_upload_stub(body: bytes, declared: int, ctype: str):
+    sent = []
+    stub = SimpleNamespace(
+        headers={"Content-Length": str(declared), "Content-Type": ctype},
+        rfile=__import__("io").BytesIO(body),
+        site=SimpleNamespace(add=lambda name, data: sent.append((name, data))),
+        _send=lambda status, payload, *args, **kwargs: sent.append(("status", status)),
+    )
+    return stub, sent
+
+
+def test_a_settings_upload_whose_body_ends_early_is_refused_and_nothing_is_saved():
+    body, ctype = _multipart("lease-2026.txt", b"synthetic lease text that is cut short")
+    stub, sent = _settings_upload_stub(body[:-20], len(body), ctype)
+    atlas_web.Handler._documents_upload(stub)
+    assert ("status", 400) in sent
+    assert not any(item[0] == "lease-2026.txt" for item in sent if isinstance(item[0], str))

@@ -1472,6 +1472,8 @@ class Handler(BaseHTTPRequestHandler):
         """DOC-02: an upload from the Settings page. The same rules as /upload: an allowed type, at most 20 MB, a new name, and a folder that is still the one chosen."""
         try:
             filename, data = uploaded_file(self, "file", MAX_UPLOAD)
+        except IncompleteUpload:  # the body ended early: a short file is never published
+            return self._send(400, b"The upload was cut short. Nothing was changed; try again.", "text/plain")
         except ValueError:
             return self._send(413, b"The file is empty or larger than 20 MB.", "text/plain")
         name = safe_name(filename)
@@ -1957,12 +1959,18 @@ def _upload_field(handler, field: str, limit: int) -> str:
     return ""
 
 
+class IncompleteUpload(ValueError):
+    """The request body ended before its declared length: the client closed early, so nothing is saved."""
+
+
 def uploaded_file(handler, field: str, limit: int) -> tuple[str, bytes]:
-    """One file field of a multipart form: its file name as sent and its bytes. Refused (ValueError) when the body is empty or larger than `limit`."""
+    """One file field of a multipart form: its file name as sent and its bytes. Refused (ValueError) when the body is empty or larger than `limit`, and (IncompleteUpload) when it ends early."""
     length = int(handler.headers.get("Content-Length", "0") or 0)
     if length <= 0 or length > limit:
         raise ValueError("The file is empty or too large.")
     raw = handler.rfile.read(length)
+    if len(raw) != length:
+        raise IncompleteUpload("The upload was cut short.")
     head = b"Content-Type: " + (handler.headers.get("Content-Type", "") or "").encode("ascii", "replace") + b"\r\n\r\n"
     message = email.message_from_bytes(head + raw, policy=email_default)
     for part in message.iter_parts():
