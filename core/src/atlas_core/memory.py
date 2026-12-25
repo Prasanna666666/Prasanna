@@ -79,6 +79,26 @@ def _when(text: str) -> datetime:
     return moment
 
 
+FEEDBACK_REASONS = (
+    "model_pointed_at_words",
+    "model_unavailable",
+    "no_quote_in_feedback",
+    "quote_over_limit",
+)  # PRD-P05: why the offered words are what they are
+
+
+def _feedback_provenance(provenance: dict[str, Any], from_answer: str | None, reason: str | None) -> dict[str, Any]:
+    """PRD-P05: a fact the owner accepted from a proposal made from their feedback on an answer. The answer and the reason are kept with it."""
+    if reason is not None and reason not in FEEDBACK_REASONS:
+        raise CoreError("invalid_request")
+    provenance["from_feedback"] = True
+    if from_answer is not None:  # the answer the owner's feedback was about, so the fact can be traced back to it
+        provenance["from_answer"] = from_answer
+    if reason is not None:
+        provenance["reason"] = reason
+    return provenance
+
+
 def _clean(text: str) -> str:
     if not text.strip() or len(text) > MAX_TEXT or any(ord(ch) < FIRST_PRINTABLE for ch in text):
         raise CoreError("invalid_request")
@@ -524,6 +544,7 @@ class MemoryStore:
         cited: tuple[dict[str, Any], str] | None = None,
         from_feedback: bool = False,
         from_answer: str | None = None,
+        reason: str | None = None,
         owner_active: Callable[[], bool] = lambda: True,
     ) -> dict[str, Any]:
         """A new memory. Without a source it is the owner's own statement; with one it cites that source, which must exist in the Core's evidence store now.
@@ -539,9 +560,9 @@ class MemoryStore:
         if from_feedback:  # PRD-P05: proposed from the owner's feedback on an answer, and accepted by the owner
             if source is not None:
                 raise CoreError("invalid_request")
-            provenance["from_feedback"] = True
-            if from_answer is not None:  # the answer the owner's feedback was about, so the fact can be traced back to it
-                provenance["from_answer"] = from_answer
+            provenance = _feedback_provenance(provenance, from_answer, reason)
+        elif reason is not None or from_answer is not None:
+            raise CoreError("invalid_request")
         with self._lock:
             self._sweep()
             expiry, at = self._expiry(expires_at), self._clock().isoformat()
@@ -637,11 +658,27 @@ class MemoryStore:
         """Overridden only by tests to force a failure between the insert and the removal."""
         return None
 
-    def correct(self, memory_id: str, expected_version: int, text: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+    def correct(
+        self,
+        memory_id: str,
+        expected_version: int,
+        text: str,
+        *,
+        from_feedback: bool = False,
+        from_answer: str | None = None,
+        reason: str | None = None,
+        owner_active: Callable[[], bool] = lambda: True,
+    ) -> dict[str, Any]:
         """The owner's correction: the prior value, provenance and confidence become a version in the history (never rewritten), and the corrected value is
-        current, owner-confirmed, with `owner_correction` provenance. A stale version is a conflict; the same text again is a conflict (nothing to correct).
+        current, owner-confirmed, with `owner_correction` provenance. A correction accepted from feedback on an answer also keeps that answer and the reason
+        (PRD-P05). A stale version is a conflict; the same text again is a conflict (nothing to correct).
         `owner_active` is re-checked inside the transaction, immediately before COMMIT; a revoked owner rolls the correction back."""
         text = _clean(text)
+        if (reason is not None or from_answer is not None) and not from_feedback:
+            raise CoreError("invalid_request")
+        provenance = {"kind": "owner_correction"}
+        if from_feedback:
+            provenance = _feedback_provenance(provenance, from_answer, reason)
         with self._lock:
             self._sweep()
             row = self._current(memory_id)
@@ -657,7 +694,7 @@ class MemoryStore:
                 )
                 self._conn.execute(
                     "UPDATE memories SET text=?, provenance=?, confidence='confirmed', version=?, updated_at=? WHERE memory_id=?",
-                    (text, json.dumps({"kind": "owner_correction"}, sort_keys=True), row["version"] + 1, at, memory_id),
+                    (text, json.dumps(provenance, sort_keys=True), row["version"] + 1, at, memory_id),
                 )
                 if not owner_active():  # revoked inside the transaction: the prior value stays and no history row is kept
                     raise CoreError("forbidden")

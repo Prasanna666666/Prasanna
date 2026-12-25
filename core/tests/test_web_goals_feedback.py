@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import html
 import re
 import time
 from datetime import UTC, datetime, timedelta
 
+import atlas_memory_web
 import pytest
 from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
 
@@ -19,6 +22,8 @@ from atlas_core.mlx_runtime import build_prompt
 DEPOSIT = "The Fernhill course deposit of 120.00 euro was paid on 2026-11-02."
 GOAL, PAID, ENROL = "Finish the Fernhill pottery course", "Pay the Fernhill course deposit", "Enrol for the Fernhill spring term"
 NEW_FACT = "I dislike olives"
+FERNHILL_QUESTION = "What is the Fernhill course deposit?"  # answered from the cited document, so its task completes and shows saved facts beside it
+FERNHILL_OLD, FERNHILL = "I will pay the Fernhill deposit by cheque", "I will pay the Fernhill deposit by bank transfer"
 
 
 class Cited(Chat):
@@ -526,10 +531,10 @@ def test_the_card_says_why_the_owners_words_are_offered_and_discloses_a_dropped_
 
 
 # ---- PRD-P05 (25 Dec 2026): provenance, retention disclosure, and later answers after expiry or deletion -------------------------------------
-def _accept_from_feedback(world, text=NEW_FACT):
+def _accept_from_feedback(world, text=NEW_FACT, topic=None):
     task, page = world.ask(FIRST)
     card = world.post("/memory/feedback", form_of(page, "/memory/feedback") | {"feedback": f"Noted: {text}."})
-    accept = form_of(card, "/memory/feedback/save") | {"category": "preference"}
+    accept = form_of(card, "/memory/feedback/save") | {"category": "preference", **({"topic": topic} if topic else {})}
     saved = world.post("/memory/feedback/save", accept)
     assert "Saved." in saved
     return task, saved
@@ -538,7 +543,7 @@ def _accept_from_feedback(world, text=NEW_FACT):
 def test_an_accepted_feedback_fact_records_the_answer_it_came_from_in_its_provenance(world):
     task, saved = _accept_from_feedback(world)
     record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == NEW_FACT)
-    assert record["provenance"] == {"kind": "owner_statement", "from_feedback": True, "from_answer": task}
+    assert record["provenance"] == {"kind": "owner_statement", "from_feedback": True, "from_answer": task, "reason": "model_pointed_at_words"}
     assert "You accepted this from your feedback on an answer." in saved and f"Answer: {task}." in saved
 
 
@@ -654,3 +659,100 @@ def test_the_plan_wording_omission_count_and_set_aside_survive_a_restart_and_und
     assert "Set aside (1)" in shown and "2 older entries are not shown" in shown
     assert "Saved." in world.change("reopen", current)
     assert world.goal()["milestones"][0]["state"] == "open" and world.goal()["progress"]["total"] == 1
+
+
+# ---- PRD-P05 (25 Dec 2026, R95): signed responses checked against 1.1, durable reason and correcting provenance, exact text, Why used -------------
+def test_the_signed_proposal_outcome_list_and_history_responses_match_the_1_1_definitions(world):
+    """Every signed response of the ordinary flow is checked against its 1.1 definition: the proposal, the saved outcome, the list and the history."""
+    world.core.api._check = True
+    world.link.post("/v1/memory/remember", {"text": PREFERENCE, "topic": "diet", "category": "preference"})  # the earlier value a correction keeps
+    task, _ = _accept_from_feedback(world)  # proposal and outcome; the saved fact carries the answer it came from
+    listed = world.world.client().search_memory("")  # the list, checked on the signed route
+    assert next(item for item in listed["items"] if item["text"] == NEW_FACT)["provenance"]["from_answer"] == task
+    corrected_from, _ = world.ask(FIRST)
+    world.points_at = None
+    card = world.post("/memory/feedback", {"task": corrected_from, "feedback": CORRECTED})
+    assert "Remember this?" in card
+    assert "Saved." in world.post("/memory/feedback/save", form_of(card, "/memory/feedback/save") | {"corrects": _memory_id(world, PREFERENCE)})
+    corrected = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == CORRECTED)  # the history, checked too
+    assert corrected["history"][0]["text"] == PREFERENCE and corrected["provenance"]["from_answer"] == corrected_from
+
+
+def _asked(world, question):
+    """A finished question over the owner's documents, the kind whose saved facts are shown beside its answer (as in test_web_memory)."""
+    body = {
+        "objective": question,
+        "source_scope": ["documents"],
+        "budget": {"max_seconds": 60, "max_retries": 0},
+        "idempotency_key": hashlib.sha256(question.encode()).hexdigest()[:32],
+    }
+    task = world.link.post("/v1/tasks", body)
+    with contextlib.suppress(CoreError):  # the started Core's own worker may already have taken this task
+        world.core.service.run(task["task_id"])
+    for _ in range(200):
+        if world.link.task(task["task_id"], "")["state"] in ("completed", "failed"):
+            break
+        time.sleep(0.05)
+    return task["task_id"]
+
+
+def _memory_id(world, text):
+    return next(item["memory_id"] for item in world.world.client().search_memory("")["items"] if item["text"] == text)
+
+
+def test_the_accepted_reason_and_the_correcting_answers_provenance_are_kept_with_the_earlier_value(world):
+    """The reason the proposal was offered and the answer a correction came from are stored, and the earlier value keeps its own provenance."""
+    task, _ = _accept_from_feedback(world)  # the local model pointed at the owner's words
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == NEW_FACT)
+    assert record["provenance"] == {"kind": "owner_statement", "from_feedback": True, "from_answer": task, "reason": "model_pointed_at_words"}
+    world.points_at = None  # no model: the owner's own words are offered, with the reason
+    later, page = world.ask("Any more ideas for supper?")
+    assert NEW_FACT in page and world.seen[-1].facts == (NEW_FACT,)
+    card = world.post("/memory/feedback", {"task": later, "feedback": CORRECTED})
+    world.post("/memory/feedback/save", form_of(card, "/memory/feedback/save") | {"corrects": record["memory_id"]})
+    fixed = next(item for item in world.world.client().search_memory("")["items"] if item["memory_id"] == record["memory_id"])
+    assert fixed["provenance"] == {"kind": "owner_correction", "from_feedback": True, "from_answer": later, "reason": "model_unavailable"}
+    assert fixed["history"][0]["provenance"] == {"kind": "owner_statement", "from_feedback": True, "from_answer": task, "reason": "model_pointed_at_words"}
+
+
+def test_the_owners_words_are_kept_exactly_and_never_silently_trimmed_or_collapsed(world):
+    """Inside the words, spacing is kept exactly as the owner wrote it. Spaces at the start or end are refused with a reason, never trimmed away."""
+    world.points_at = None
+    task, _ = world.ask(FIRST)
+    card = world.post("/memory/feedback", {"task": task, "feedback": "I  dislike   olives."})
+    assert form_of(card, "/memory/feedback/save")["text"] == "I  dislike   olives."
+    assert "Saved." in world.post("/memory/feedback/save", form_of(card, "/memory/feedback/save") | {"category": "preference"})
+    assert world.facts() == ["I  dislike   olives."]
+    refused = world.post("/memory/feedback", {"task": task, "feedback": " I like tea. "})
+    assert "Nothing was sent" in refused and "start or end" in refused
+    assert "I like tea" not in html.unescape(world.page("/memory"))
+
+
+def test_the_core_refuses_an_offered_text_with_spaces_at_its_ends_and_keeps_the_proposal_waiting():
+    proposals = _proposals(lambda text, digest, question, current: {"quotes": []})
+    with pytest.raises(CoreError) as refused:
+        proposals.propose("owner", {"task_id": "task-1", "feedback": " I like tea. "}, lambda: True)
+    assert refused.value.code == "invalid_request"
+    made = proposals.propose("owner", {"task_id": "task-1", "feedback": "I like tea."}, lambda: True)
+    with pytest.raises(CoreError) as bad:
+        proposals.settle("owner", {"proposal_id": made["proposal_id"], "decision": "accept", "text": " I like tea."}, lambda: True)
+    assert bad.value.code == "invalid_request"
+    assert proposals.settle("owner", {"proposal_id": made["proposal_id"], "decision": "decline"}, lambda: True) == {"status": "declined"}
+
+
+def test_why_used_shows_the_real_provenance_of_a_fact_the_answer_used(world):
+    task, _ = _accept_from_feedback(world, text=FERNHILL, topic="Fernhill course deposit")
+    shown = atlas_memory_web.saved_facts(world.link, _asked(world, FERNHILL_QUESTION))
+    assert "Your saved facts about this" in shown and FERNHILL in shown
+    assert "You accepted this from your feedback on an answer." in shown and f"Answer: {task}." in shown
+
+
+def test_why_used_does_not_say_a_fact_was_changed_when_the_earlier_value_is_not_in_the_list(world, monkeypatch):
+    """A correction whose earlier value the capped lookup does not return is shown as corrected, with the earlier value said to be not shown here. Never as unchanged or deleted."""
+    world.link.post("/v1/memory/remember", {"text": FERNHILL_OLD, "topic": "Fernhill course deposit", "category": "commitment"})
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == FERNHILL_OLD)
+    world.link.post("/v1/memory/correct", {"memory_id": record["memory_id"], "expected_version": record["version"], "text": FERNHILL})
+    monkeypatch.setattr("atlas_memory_web._find", lambda post, memory_id: None)
+    page = atlas_memory_web.saved_facts(world.link, _asked(world, FERNHILL_QUESTION))
+    assert "Your correction" in page and "Earlier value is not shown here" in page
+    assert "Earlier value: " not in page and "deleted" not in page.lower()

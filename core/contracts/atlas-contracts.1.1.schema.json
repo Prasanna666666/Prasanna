@@ -6271,8 +6271,7 @@
           "description": "Why the offered text is what it is."
         },
         "from_answer": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._:-]{1,80}$",
+          "$ref": "#/$defs/Opaque",
           "description": "The answer this proposal came from."
         },
         "earlier_dropped": {
@@ -6365,8 +6364,7 @@
           "description": "Why the offered text is what it is."
         },
         "from_answer": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._:-]{1,80}$",
+          "$ref": "#/$defs/Opaque",
           "description": "The answer this proposal came from."
         },
         "memory": {
@@ -13973,6 +13971,20 @@
               "const": true,
               "description": "The owner accepted this from a proposal made from their feedback on an answer."
             },
+            "from_answer": {
+              "$ref": "#/$defs/Opaque",
+              "description": "The answer task the owner's feedback was about. Owner-only provenance."
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "model_pointed_at_words",
+                "model_unavailable",
+                "no_quote_in_feedback",
+                "quote_over_limit"
+              ],
+              "description": "Why the owner's accepted words are what they are."
+            },
             "source_id": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._-]{1,120}$"
@@ -14059,6 +14071,20 @@
                   "from_feedback": {
                     "const": true,
                     "description": "The owner accepted this from a proposal made from their feedback on an answer."
+                  },
+                  "from_answer": {
+                    "$ref": "#/$defs/Opaque",
+                    "description": "The answer task the owner's feedback was about. Owner-only provenance."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "model_pointed_at_words",
+                      "model_unavailable",
+                      "no_quote_in_feedback",
+                      "quote_over_limit"
+                    ],
+                    "description": "Why the owner's accepted words are what they are."
                   },
                   "source_id": {
                     "type": "string",

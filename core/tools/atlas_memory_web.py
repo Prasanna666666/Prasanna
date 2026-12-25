@@ -52,10 +52,19 @@ TEXT_LIMIT, TOPIC_LIMIT, QUERY_LIMIT = 2000, 120, 200  # the form fields' own li
 FACTS_SHOWN = 5  # saved facts shown beside one answer; the rest are counted and linked
 
 
+WHY_FEEDBACK_REASON = {  # PRD-P05: why the words accepted from feedback were offered as they were
+    "model_pointed_at_words": "The local model pointed at your words.",
+    "model_unavailable": "The local model was not available, so your own words were offered.",
+    "no_quote_in_feedback": "The local model pointed at none of your words, so your own words were offered.",
+    "quote_over_limit": "The words the local model pointed at were too long, so your own words were offered.",
+}
+
+
 def _why(provenance: dict[str, Any]) -> str:
     reason = WHY.get(str(provenance.get("kind")), "The origin of this fact is not recorded.")
     if provenance.get("from_feedback"):
         reason = "You accepted this from your feedback on an answer."
+        reason += f" {WHY_FEEDBACK_REASON[provenance['reason']]}" if provenance.get("reason") in WHY_FEEDBACK_REASON else ""
         reason += f" Answer: {_e(provenance['from_answer'])}." if provenance.get("from_answer") else ""
     where = [f"Source: {_e(provenance['source_id'])}." if provenance.get("source_id") else ""]
     where.append(f"Location: {_e(provenance['location'])}." if provenance.get("location") else "")
@@ -355,7 +364,9 @@ def _proposal(made: dict[str, Any], task_id: str) -> str:
 def _feedback(path: str, form: dict[str, str], post: Any, fetch: Any) -> bytes:
     if path != "/memory/feedback":
         return _decide_feedback(form, post, fetch, accept=path.endswith("save"))
-    text = " ".join(form.get("feedback", "").split())
+    text = form.get("feedback", "")  # the owner's words, exactly as written
+    if text != text.strip():
+        return page(post, fetch, notice="Nothing was sent: remove the spaces at the start or end of your feedback.")
     if long := _too_long(("feedback", text, TEXT_LIMIT)):
         return page(post, fetch, notice=f"Nothing was sent: {long}")
     made = post(PROPOSE, {"task_id": form.get("task", ""), "feedback": text}) if text else None
@@ -374,7 +385,7 @@ def _decide_feedback(form: dict[str, str], post: Any, fetch: Any, *, accept: boo
     body: dict[str, Any] = {"proposal_id": form.get("proposal_id", ""), "decision": "accept" if accept else "decline"}
     if not accept:
         return page(post, fetch, notice="Not saved." if post(DECIDE_PROPOSAL, body) else "Nothing was saved. That proposal has already ended.")
-    body["text"] = " ".join(form.get("text", "").split())
+    body["text"] = form.get("text", "")  # the owner's words, exactly; the Core refuses spaces at the ends rather than trimming them
     if form.get("corrects"):
         body["corrects"] = form["corrects"]
     else:
@@ -426,16 +437,27 @@ def _words(text: object) -> set[str]:
 
 
 def _fact(item: dict[str, Any], answer: str) -> str:
-    """One saved fact beside an answer. A correction shows both values, and says so when the answer still states the old one."""
+    """One saved fact beside an answer, with the provenance the Core stored for it. A correction shows both values, and says so when the answer still states the
+    old one. When the earlier value is not in the lookup, it is said to be not shown here: never that it is unchanged or deleted."""
     history = item.get("history") or []
+    provenance = item.get("provenance") or {}
     if not history:
-        return f"<li>{_e(item.get('text'))} <span class='muted'>(saved fact, {_e(item.get('updated_at'))})</span></li>"
+        if provenance.get("kind") == "owner_correction":  # a correction always keeps its earlier value, so an empty history means it was not loaded
+            return (
+                f"<li>Your correction: <strong>{_e(item.get('text'))}</strong> <span class='muted'>({_e(item.get('updated_at'))})</span><br>"
+                f"Earlier value is not shown here. <span class='muted'>{_why(provenance)}</span></li>"
+            )
+        return (
+            f"<li>{_e(item.get('text'))} <span class='muted'>(saved fact, {_e(item.get('updated_at'))})</span><br>"
+            f"<span class='muted'>{_why(provenance)}</span></li>"
+        )
     old = history[-1].get("text")
     row = f"<li>Your correction: <strong>{_e(item.get('text'))}</strong> <span class='muted'>({_e(item.get('updated_at'))})</span><br>Earlier value: {_e(old)}"
     if (_words(old) - _words(item.get("text"))) & _words(answer):
         row += (
             "<br><strong>Unresolved conflict:</strong> the answer above states the earlier value. Your source still says it; Atlas has not changed your source."
         )
+    row += f"<br><span class='muted'>Why: {_why(provenance)}</span><br><span class='muted'>Why the earlier value: {_why(history[-1].get('provenance') or {})}</span>"
     return row + "</li>"
 
 

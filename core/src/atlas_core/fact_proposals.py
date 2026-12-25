@@ -8,6 +8,9 @@
 * **A stale answer is refused.** When a fact the answer used has been corrected since (its current version is not the one the answer used), the feedback on that
   answer is refused as a conflict: nothing is proposed, and the owner is told to ask again so the answer is re-reviewed.
 * **Nothing is clipped.** Quoted words longer than MAX_TEXT are not cut short; the owner's own words are offered instead, and the proposal says so.
+* **No silent rewrite.** The owner's words are kept exactly, including the spacing inside them. Spaces at the start or end of the owner's feedback or of the
+  text they accept are refused as invalid, never trimmed. The model's quoted span is trimmed at its ends only, and must still be exact words of the feedback.
+* **The reason and the answer are kept.** An accepted fact or correction records the answer it came from and why its words were offered (PRD-P05).
 * **Never from a temporary chat** (UC-059), and only for the owner's own question.
 """
 
@@ -31,7 +34,7 @@ MAX_TEXT = 2000
 
 class ProposalMemory(Protocol):
     def get(self, memory_id: str) -> dict[str, Any]: ...
-    def remember(
+    def remember(  # noqa: PLR0913 - the owner-check port joins the existing keyword-only write arguments
         self,
         text: str,
         *,
@@ -40,9 +43,20 @@ class ProposalMemory(Protocol):
         category: str | None = None,
         from_feedback: bool = False,
         from_answer: str | None = None,
+        reason: str | None = None,
         owner_active: Callable[[], bool],
     ) -> dict[str, Any]: ...
-    def correct(self, memory_id: str, expected_version: int, text: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def correct(
+        self,
+        memory_id: str,
+        expected_version: int,
+        text: str,
+        *,
+        from_feedback: bool = False,
+        from_answer: str | None = None,
+        reason: str | None = None,
+        owner_active: Callable[[], bool],
+    ) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -75,7 +89,8 @@ class FactProposals:
             if refused.code != "model_unavailable":
                 raise
             return "", "model_unavailable"
-        quotes = [quote for quote in reply["quotes"] if quote.strip() and quote in feedback]
+        quotes = [quote.strip() for quote in reply["quotes"]]
+        quotes = [quote for quote in quotes if quote and quote in feedback]
         if not quotes:
             return "", "no_quote_in_feedback"
         pointed = "; ".join(dict.fromkeys(quotes))
@@ -84,8 +99,8 @@ class FactProposals:
         return pointed, "model_pointed_at_words"
 
     def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
-        feedback = body["feedback"].strip()
-        if not feedback:
+        feedback = body["feedback"]
+        if not feedback.strip() or feedback != feedback.strip():  # the owner's words are kept exactly: spaces at the ends are refused, not trimmed
             raise CoreError("invalid_request")
         used = self._used_facts(body["task_id"], client)  # also refuses a temporary chat and another client's question
         facts = []
@@ -139,7 +154,7 @@ class FactProposals:
             raise
 
     def _save(self, held: _Waiting, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
-        if "text" not in body:
+        if "text" not in body or body["text"] != body["text"].strip():  # exact text, or an explicit refusal: never trimmed here
             raise CoreError("invalid_request")
         corrects = body.get("corrects")
         if corrects is None:
@@ -150,11 +165,20 @@ class FactProposals:
                 expires_at=body.get("expires_at"),
                 from_feedback=True,
                 from_answer=held.answer,
+                reason=held.reason,
                 owner_active=owner_active,
             )
         if corrects not in held.facts:
             raise CoreError("not_found")
-        return self._memory.correct(corrects, held.facts[corrects], body["text"], owner_active=owner_active)
+        return self._memory.correct(
+            corrects,
+            held.facts[corrects],
+            body["text"],
+            from_feedback=True,
+            from_answer=held.answer,
+            reason=held.reason,
+            owner_active=owner_active,
+        )
 
 
 class ProposalPort(Protocol):
