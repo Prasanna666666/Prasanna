@@ -159,6 +159,9 @@ def propose(state: dict[str, Any], start: date, servings: int, exclusions: list[
             fits[recipe["slot"]].append(name)
     if state["week_start"] != start.isoformat():
         state["bought"] = {}  # last week's shopping is not assumed to be still at home
+    eaten = sum(meal["eaten"] for meal in state["meals"].values())
+    if eaten:  # UC-065: the owner is told how many eaten records a re-proposal moved past
+        state["eaten_replaced"] = state.get("eaten_replaced", 0) + eaten
     state["week_start"], state["meals"] = start.isoformat(), {}
     used: dict[str, int] = {}
     for slot in SLOTS:
@@ -259,6 +262,9 @@ def _record(state: dict[str, Any], body: dict[str, Any], today: date) -> None:
         "done": body["done"],
         "minutes": body["minutes"] if body["done"] else 0,
     }
+    dropped = len(state["log"]) - MAX_LOG
+    if dropped > 0:  # UC-065: the oldest records go past the 1000-entry log; the owner is told the count
+        state["log_dropped"] = state.get("log_dropped", 0) + dropped
     for key in sorted(state["log"])[:-MAX_LOG]:
         del state["log"][key]
 
@@ -423,6 +429,9 @@ def _progress(state: dict[str, Any], start: date | None) -> dict[str, Any]:
         "meals_planned": len(state["meals"]),
         "meals_eaten": sum(meal["eaten"] for meal in state["meals"].values()),
         "weeks": [{"week_of": week, **weeks[week]} for week in sorted(weeks, reverse=True)[:HISTORY_WEEKS]],
+        "log_dropped": state.get("log_dropped", 0),
+        "eaten_replaced": state.get("eaten_replaced", 0),
+        "weeks_hidden": max(0, len(weeks) - HISTORY_WEEKS),
     }
 
 

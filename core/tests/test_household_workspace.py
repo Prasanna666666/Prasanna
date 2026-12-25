@@ -352,3 +352,22 @@ def test_both_pages_pass_the_accessibility_audit_and_fit_the_screen(web, width):
         assert page.is_visible("#meal-0-dinner form[action='/week/servings']")  # the changed meal stays open
         browser.close()
     assert meal_of(web.week(), 0, "dinner")["servings"] == 4
+
+
+def test_a_re_proposal_that_moves_past_eaten_meals_says_how_many_in_progress():
+    """UC-065: the owner is told how many eaten meal records a new plan replaces; nothing is dropped without a count."""
+    from datetime import date
+
+    from atlas_core import meal_week
+
+    state = meal_week.empty()
+    start = date(2026, 12, 21)
+    meal_week.propose(state, start, 2, [])
+    first = next(iter(state["meals"].values()))
+    first["eaten"] = True
+    eaten = sum(m["eaten"] for m in state["meals"].values())
+    meal_week.propose(state, date(2026, 12, 28), 2, [])
+    progress = meal_week._progress(state, date(2026, 12, 28))
+    assert eaten >= 1
+    assert progress["eaten_replaced"] == eaten
+    assert progress["log_dropped"] == 0 and progress["weeks_hidden"] == 0

@@ -1479,6 +1479,21 @@
               "minimum": 0,
               "maximum": 21
             },
+            "log_dropped": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "UC-065: oldest activity records removed past the 1000-entry log; the owner is told."
+            },
+            "eaten_replaced": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "UC-065: eaten meal records of a plan re-proposed or moved past; the owner is told."
+            },
+            "weeks_hidden": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "UC-065: older weeks of history not shown; the owner is told."
+            },
             "weeks": {
               "type": "array",
               "maxItems": 8,
