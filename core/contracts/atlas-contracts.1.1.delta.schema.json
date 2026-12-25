@@ -14463,6 +14463,39 @@
           "minimum": 0,
           "maximum": 12000
         },
+        "rejected": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Every feed entry not in accepted, counted under one closed reason: invalid, outside_window, duplicate or conflict. accepted + the sum of these equals entry_count.",
+          "required": [
+            "invalid",
+            "outside_window",
+            "duplicate",
+            "conflict"
+          ],
+          "properties": {
+            "invalid": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12000
+            },
+            "outside_window": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12000
+            },
+            "duplicate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12000
+            },
+            "conflict": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12000
+            }
+          }
+        },
         "headlines": {
           "type": "array",
           "maxItems": 25,

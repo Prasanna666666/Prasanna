@@ -23,7 +23,7 @@ from typing import Any
 from . import sandbox
 from .document_formats import ExtractionError
 from .document_worker import _exchange, _limit
-from .news_file import MAX_DISPLAY, imported_feed
+from .news_file import MAX_DISPLAY, REJECTION_REASONS, imported_feed
 from .web_forms import MAX_FIELDS, MAX_FORMS, form_outline
 
 MAX_INPUT = 2_000_000
@@ -150,11 +150,17 @@ def parse_page(body: bytes, fetched: datetime, *, outline: bool = False) -> tupl
 def parse_feed(text: str, now: datetime) -> dict[str, Any]:
     """`news_file.imported_feed` in the worker; ValueError for a feed it refuses."""
     result = _ask({"op": "feed", "at": now.isoformat()}, text.encode("utf-8"))
-    if set(result) != {"entry_count", "accepted", "headlines", "omitted"}:
+    if set(result) not in ({"entry_count", "accepted", "headlines", "omitted"}, {"entry_count", "accepted", "rejected", "headlines", "omitted"}):
         raise ParserUnavailable("malformed")
     rows = result["headlines"]
     if any(type(result[k]) is not int or result[k] < 0 for k in ("entry_count", "accepted", "omitted")):
         raise ParserUnavailable("malformed")
+    if "rejected" in result:  # UC-053: every entry is accepted or counted under one closed reason
+        counts = result["rejected"]
+        if not isinstance(counts, dict) or set(counts) != set(REJECTION_REASONS) or any(type(v) is not int or v < 0 for v in counts.values()):
+            raise ParserUnavailable("malformed")
+        if result["accepted"] + sum(counts.values()) != result["entry_count"]:
+            raise ParserUnavailable("malformed")
     if not isinstance(rows, list) or len(rows) > MAX_DISPLAY:
         raise ParserUnavailable("malformed")
     for row in rows:
