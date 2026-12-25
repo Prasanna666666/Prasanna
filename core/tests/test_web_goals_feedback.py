@@ -8,8 +8,8 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from atlas_memory_web import _proposal
 from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
+from atlas_memory_web import _proposal  # noqa: E402 - tools path is set by test_web_conversation
 
 from atlas_core.errors import CoreError
 from atlas_core.fact_proposals import MAX_WAITING, QUESTION, FactProposals
