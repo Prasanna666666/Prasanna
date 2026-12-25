@@ -58,6 +58,7 @@ UNREADABLE = {
     "ocr_required": "This file is a scan: its pages have no text to read. Attach a photo or screenshot of the page instead.",
     "timeout": "This file took too long to read.",
 }
+LINE_BREAK = re.compile(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")  # exactly the breaks str.splitlines() splits on
 NO_READER = "Words in pictures cannot be read on this computer, so Atlas cannot answer about this picture."
 NO_WORDS = "No words were found in this picture. Atlas reads only the words in a picture; it does not look at what it shows."
 
@@ -81,7 +82,8 @@ class Reading:
 
     def where(self, offset: int) -> str:
         at = bisect.bisect_right(self.places, offset, key=lambda place: place[0]) - 1
-        line = f"line {self.text.count(chr(10), 0, offset) + 1}"
+        # the same breaks str.splitlines() uses, so a bare-CR or other-separator line is counted as the quote reader counts it
+        line = f"line {len(LINE_BREAK.findall(self.text, 0, offset)) + 1}"
         return f"{self.places[at][1]}, {line}" if at >= 0 else line
 
 
@@ -420,8 +422,9 @@ def passages(text: str, question: str, limit: int = SENT_BYTES) -> tuple[str, bo
     """(the text sent, whether all of it was). A long document gives the lines that share the question's words first, in document order."""
     if len(text.encode("utf-8")) <= limit:
         return text, True
-    pieces = [line[at : at + 600] for line in text.split("\n") for at in range(0, max(1, len(line)), 600)]
-    groups = ["\n".join(pieces[at : at + 6]) for at in range(0, len(pieces), 6)]
+    # every group is a slice of the original text, so no character is inserted inside a line or a group; two kept groups that were
+    # adjacent in the source stay joined, and only a real gap between them is marked with a newline
+    groups = [text[at : at + 3600] for at in range(0, len(text), 3600)]
     wanted = set(terms(question))
     ranked = sorted(range(len(groups)), key=lambda n: (-len(wanted & set(terms(groups[n]))), n))
     kept, used = [], 0
@@ -430,7 +433,11 @@ def passages(text: str, question: str, limit: int = SENT_BYTES) -> tuple[str, bo
         if used + size <= limit:
             kept.append(n)
             used += size
-    return "\n".join(groups[n] for n in sorted(kept)), False
+    sent, previous = "", None
+    for n in sorted(kept):
+        sent += ("" if previous is None or n == previous + 1 else "\n") + groups[n]
+        previous = n
+    return sent, False
 
 
 def _alert(text: str) -> str:

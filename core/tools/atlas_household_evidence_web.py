@@ -52,7 +52,8 @@ def _model(link: Any, text: str, question: str) -> str:
     result = link.post(atlas_chat_web.FILE_ASK, {"text": sent, "original_sha256": digest, "question": question})
     if not result or result.get("status") != "verified_quotes" or result.get("original_sha256") != digest:
         return _alert("Local model unavailable or no exact evidence was verified. No change was made.")
-    quotes = [span for span in result.get("quotes", []) if isinstance(span, str) and span.strip() and span in sent]
+    # a shown quote must be verbatim in the original text (not only in the sent slice, which may carry separators)
+    quotes = [span for span in result.get("quotes", []) if isinstance(span, str) and span.strip() and span in sent and span in text]
     if not quotes:
         return _alert("No exact local-model evidence was verified.")
     model = (result.get("model") or {}).get("model_id")
