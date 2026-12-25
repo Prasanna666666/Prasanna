@@ -1332,6 +1332,13 @@ class Handler(BaseHTTPRequestHandler):
         form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         if path == connections_web.GMAIL_DISCONNECT:
             receipt = connections_web.gmail_receipt(self._drop_gmail())
+        elif path == connections_web.GMAIL_CORE_DISCONNECT:  # UC-027: only the Core's sign-in for answers; the website sign-in is unchanged
+            dropped = mail_gmail_web.core_sign_out(self.site.core_link)
+            receipt = connections_web.gmail_receipt(
+                "The Core's Gmail sign-in for answers is dropped. The website sign-in is unchanged."
+                if dropped
+                else "The Core's Gmail sign-in for answers could not be dropped. Stop Atlas to drop it."
+            )
         elif path == connections_web.GMAIL_FORGET:  # UC-027: clears the stored website check time; a connected sign-in is not changed
             receipt = connections_web.gmail_receipt(mail_connect_web.forget_history(self.site.mail_connect))
         else:
