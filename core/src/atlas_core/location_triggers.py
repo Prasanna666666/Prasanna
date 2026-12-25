@@ -122,6 +122,8 @@ class LocationTriggers:
     def fix(self, lat: float, lon: float, accuracy_m: float) -> list[Notification]:
         """A location fix from the device. Returns the notifications for crossings; the fix itself is not kept."""
         lat, lon, accuracy = _coordinate(lat, 90.0), _coordinate(lon, 180.0), _coordinate(accuracy_m, 1e7)
+        if accuracy < 0:
+            raise CoreError("invalid_request")  # an accuracy radius cannot be negative
         out: list[Notification] = []
         with self._lock:
             if self._acknowledged != DISCLOSURE_VERSION:

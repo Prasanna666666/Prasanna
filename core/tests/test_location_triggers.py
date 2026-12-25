@@ -61,6 +61,15 @@ def test_an_imprecise_fix_is_ignored():
     assert t.fix(*HOME, 5000) == []
 
 
+def test_a_negative_accuracy_is_refused_and_never_counts_as_precise():
+    t = world()
+    t.enable("pharmacy", by_owner=True, acknowledged_version=DISCLOSURE_VERSION)
+    t.fix(*FAR, 20)
+    with pytest.raises(CoreError):
+        t.fix(*HOME, -5)
+    assert t.fix(*HOME, 20) != []  # the refused fix did not move the trigger state
+
+
 def test_turning_the_feature_off_disables_everything():
     t = world()
     t.enable("pharmacy", by_owner=True, acknowledged_version=DISCLOSURE_VERSION)
