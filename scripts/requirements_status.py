@@ -298,6 +298,45 @@ EXPLICIT.setdefault("UC-029", []).extend(
     ]
 )
 
+EXPLICIT.setdefault("CHAT-01", []).extend(
+    [
+        "core/tools/atlas_web.py",
+        "core/src/atlas_core/chat_plan.py",
+    ]
+)
+EXPLICIT.setdefault("SEC-06", []).extend(
+    [
+        "core/tools/atlas_photos.py",
+        "core/tools/atlas_cache_box.py",
+    ]
+)
+EXPLICIT.setdefault("PRD-4-06", []).extend(
+    [
+        "core/tools/atlas_home_web.py",
+        "core/client/atlas_client.py",
+        "core/src/atlas_core/app.py",
+        "core/src/atlas_core/gate.py",
+        "core/src/atlas_core/service.py",
+        "core/src/atlas_core/intelligence.py",
+    ]
+)
+EXPLICIT.setdefault("UC-L09", []).extend(
+    [
+        "core/tools/atlas_home_web.py",
+        "core/client/atlas_client.py",
+        "core/src/atlas_core/app.py",
+        "core/src/atlas_core/gate.py",
+        "core/src/atlas_core/service.py",
+        "core/src/atlas_core/intelligence.py",
+    ]
+)
+EXPLICIT.setdefault("UC-058", []).extend(
+    [
+        "core/src/atlas_core/goals.py",
+        "core/tools/atlas_goals_web.py",
+    ]
+)
+
 
 
 def code_for(test: str, include_shared: bool = False) -> set[str]:
