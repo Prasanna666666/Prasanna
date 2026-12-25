@@ -235,6 +235,7 @@ class ClientRegistry:
         with self._lock:
             if client_id in self._clients:
                 self._clients[client_id].revoked = True
+                self._last_ok.pop(client_id, None)  # UC-027: a revoked client keeps no active last-check time
                 self._save()
 
     def owner_count(self) -> int:

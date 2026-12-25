@@ -94,6 +94,10 @@ class ProviderMailConnect:
         """UC-027: when the provider last answered the current sign-in; None when it is not connected."""
         return self._sessions.last_ok(owner, provider)
 
+    def last_check(self, owner: str, provider: str) -> tuple[datetime | None, bool]:
+        """UC-027: the last successful check, and whether it is history from before the restart (no current sign-in)."""
+        return self._sessions.last_check(owner, provider)
+
     def account(self, owner: str, provider: str) -> str | None:
         """UC-027: the address the provider named for the current sign-in; None when it did not say."""
         return self._sessions.account(owner, provider)

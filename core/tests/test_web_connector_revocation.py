@@ -7,6 +7,7 @@ import base64
 import hashlib
 import http.client
 import http.server
+import json
 import re
 import sys
 import threading
@@ -21,12 +22,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_client
 import atlas_core_link
 import atlas_web
+from atlas_mail_gmail_web import OWNER as GMAIL_OWNER
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
 from test_operations_api import OpsWorld
 
 from atlas_core import contracts
 from atlas_core.connectors import MemorySecrets
+from atlas_core.provider_mail_connect import ProviderMailConnect
+from atlas_core.provider_mail_oauth import MailCredentials
+from atlas_core.provider_mail_search import ProviderMailSearch
+from atlas_core.provider_mail_session import ProviderMailSession
 
 CREDENTIALS = {"address": "https://example.invalid", "token": "synthetic"}
 
@@ -347,7 +353,7 @@ def test_uc027_the_owner_pairs_a_device_sees_it_and_revokes_it_from_the_page(web
     phone = atlas_client.AtlasClient(str(web.world.sock), key, "new-phone-0001", clock=web.world.clock)
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
     phone.pair_device(code, "new-phone-0001", "<Synthetic> phone", public, "nonce-abcdefgh")
-    assert "Last successful request: none since Atlas started" in web.card("new-phone-0001")
+    assert "Last successful request: none recorded yet" in web.card("new-phone-0001")
     assert phone.get("/v1/index/status") is not None
 
     card = web.card("new-phone-0001")
@@ -357,9 +363,15 @@ def test_uc027_the_owner_pairs_a_device_sees_it_and_revokes_it_from_the_page(web
 
     done = web.page("/connections/revoke-device", {"device": "new-phone-0001"})
 
-    assert "<h2>Receipt</h2><p>Device new-phone-0001: revoked." in done
+    assert "<h2>Receipt</h2><p>Device new-phone-0001: revoked. It can no longer use Atlas, and its last successful request is cleared." in done
     card = web.card("new-phone-0001")
     assert "<strong>Revoked</strong>" in card and "Revoked: 1" in card and "action=" not in card
+    assert "no last successful request is kept for it" in card and "Last successful request" not in card
+    listed = web.client.get("/v1/devices")
+    contracts.validate("DeviceList", listed, "1.1")
+    assert next(row for row in listed["devices"] if row["device_id"] == "new-phone-0001")["last_ok_at"] is None
+    _restart(web)
+    assert "Last successful request" not in web.card("new-phone-0001") and "<strong>Revoked</strong>" in web.card("new-phone-0001")
     with pytest.raises(atlas_client.ClientError):
         phone.get("/v1/index/status")
     assert "did not revoke that device" in web.page("/connections/revoke-device", {"device": "unknown-device-1"})
@@ -396,3 +408,81 @@ def test_uc032_signed_capability_screen_across_restart(web):
     _restart(web)
     shown = web.page("/capabilities")
     assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in web.card("home")
+
+
+def test_uc027_an_active_device_shows_its_last_successful_request_after_a_restart(web):
+    """UC-027 (a): the paired device's last accepted request is on its Connections card after the Core restarts, read through the page."""
+    opened = web.page("/connections/pair", {})
+    code = re.search(r"Code: <code>([^<]+)</code>", opened).group(1)
+    key = Ed25519PrivateKey.generate()
+    phone = atlas_client.AtlasClient(str(web.world.sock), key, "new-phone-0002", clock=web.world.clock)
+    public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
+    phone.pair_device(code, "new-phone-0002", "Synthetic phone", public, "nonce-ijklmnop")
+    assert phone.get("/v1/index/status") is not None
+    before = web.card("new-phone-0002")
+    assert "Last successful request: none recorded yet" not in before and "Last successful request: " in before
+
+    _restart(web)
+
+    after = web.card("new-phone-0002")
+    assert "<strong>Active</strong>" in after and "Last successful request: " in after
+    assert "Last successful request: none recorded yet" not in after
+    assert "until you revoke the device" in after
+
+
+def test_uc027_gmail_shows_its_last_check_as_history_after_a_restart_while_not_connected(web, tmp_path):
+    """UC-027 (e): the Gmail card shows the last successful check, labelled as history from before the restart while the card says not connected."""
+
+    class Profile:
+        def __call__(self, method, path, headers, body, *, require_public, before_send):
+            return 200, json.dumps({"emailAddress": "owner@example.test"}).encode()
+
+    history = tmp_path / "mail-checks.json"
+    when = REFERENCE - timedelta(days=1)
+
+    def sessions():
+        return ProviderMailSession(ProviderMailSearch(transport=Profile()), history=history, wall=lambda: when)
+
+    first = sessions()
+    web.site.mail_connect = ProviderMailConnect(first)
+    first.install(
+        GMAIL_OWNER, MailCredentials("gmail", "https://www.googleapis.com/auth/gmail.readonly", 10**12, "fixtureToken", None), owner_current=lambda: True
+    )
+    assert "<strong>Connected</strong>" in web.card("gmail") and "Last successful check: " in web.card("gmail")
+
+    web.site.mail_connect = ProviderMailConnect(sessions())  # the website starts again; no link is restored
+    card = web.card("gmail")
+    assert "<strong>Not connected</strong>" in card and "<strong>Connected</strong>" not in card
+    assert "before restart; not connected since restart" in card
+    assert "Last successful check: none recorded for Gmail" not in card
+    assert "Disconnect Gmail" not in card and "owner@example.test" not in card
+
+
+def test_uc027_gmail_with_no_recorded_check_says_so_and_shows_no_time(web, tmp_path):
+    web.site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=tmp_path / "none.json"))
+    card = web.card("gmail")
+    assert "<strong>Not connected</strong>" in card and "Last successful check: none recorded for Gmail." in card
+    assert "before restart" not in card and "Not connected now" not in card
+
+
+def test_uc027_gmail_names_the_address_google_gave_or_says_it_did_not(web, tmp_path):
+    """UC-027 (d): the Gmail card shows the address Google named at sign-in, or says that Google named none."""
+
+    answers = {"body": json.dumps({"emailAddress": "owner@example.test"}).encode()}
+
+    class Profile:
+        def __call__(self, method, path, headers, body, *, require_public, before_send):
+            return 200, answers["body"]
+
+    scope = "https://www.googleapis.com/auth/gmail.readonly"
+    for body, shown in (
+        (json.dumps({"emailAddress": "owner@example.test"}).encode(), "<strong>owner@example.test</strong>"),
+        (b"not json", "not named by Google for this sign-in"),
+    ):
+        answers["body"] = body
+        sessions = ProviderMailSession(ProviderMailSearch(transport=Profile()), history=tmp_path / f"{len(shown)}.json")
+        web.site.mail_connect = ProviderMailConnect(sessions)
+        sessions.install(GMAIL_OWNER, MailCredentials("gmail", scope, 10**12, "fixtureToken", None), owner_current=lambda: True)
+        sessions.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
+        assert shown in web.card("gmail")
+        sessions.close()

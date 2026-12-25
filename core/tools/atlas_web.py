@@ -1431,7 +1431,7 @@ class Handler(BaseHTTPRequestHandler):
         return connections_web.Gmail(
             site="unavailable" if connect is None else connect.status(owner, provider, owner_current=lambda: True),
             core=mail_gmail_web.core_state(self.site.core_link),
-            last_ok=None if connect is None else connect.last_ok(owner, provider),
+            last_check=(None, False) if connect is None else connect.last_check(owner, provider),
             account=None if connect is None else connect.account(owner, provider),
             attachment_text=self._attachment_index() is not None,
             can_send=mail is not None and mail.gateway is not None,
@@ -1898,7 +1898,7 @@ def main() -> int:
         photos.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index, photos=photos)
     site.speech = _mac_speech()
-    site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch()))
+    site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=docs / ".atlas-mail-checks.json"))  # UC-027: the time only
     try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):

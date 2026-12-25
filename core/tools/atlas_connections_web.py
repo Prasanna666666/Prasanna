@@ -54,6 +54,7 @@ class Gmail:
     core: str = ""  # the Core's own sign-in for answers; empty when the Core did not say
     last_ok: datetime | None = None
     account: str | None = None  # the address Google named for this sign-in; None when it did not say
+    last_check: tuple[datetime | None, bool] = (None, False)  # the last successful check; True when it is history from before a restart
     attachment_text: bool = False
     can_send: bool = False
 
@@ -164,6 +165,16 @@ def _service_card(app: Mapping[str, Any]) -> str:
     )
 
 
+def _gmail_history(last_check: tuple[datetime | None, bool]) -> str:
+    """UC-027: the last successful check while no Gmail sign-in is connected. It is history only, never a connection."""
+    value, before_restart = last_check
+    if value is None:
+        return "<p>Last successful check: none recorded for Gmail.</p>"
+    if before_restart:
+        return f"<p>Last successful check: {_e(_when(value))}, before restart; not connected since restart.</p>"
+    return f"<p>Last successful check: {_e(_when(value))}. Not connected now.</p>"
+
+
 def _gmail_card(gmail: Gmail) -> str:
     both = (gmail.site, gmail.core)
     state = "connected" if "connected" in both else "waiting" if "waiting" in both else gmail.site
@@ -178,9 +189,12 @@ def _gmail_card(gmail: Gmail) -> str:
         who = f"<strong>{_e(gmail.account)}</strong>" if gmail.account else "not named by Google for this sign-in"
         parts += f"<p><small>Account: {who}</small></p>"
         relink = "<a href='/mail/connect'>Relink Gmail</a>" if state == "connected" else "<a href='/connections'>Check again</a>"
-        parts += _checked(gmail.last_ok) + f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail')}{relink}</div>"
+        parts += _checked(gmail.last_check[0]) + f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail')}{relink}</div>"
     elif state == "not_connected":
-        parts += "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p><p><a class='btn' href='/mail/connect'>Connect Gmail</a></p>"
+        parts += (
+            _gmail_history(gmail.last_check)
+            + "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p><p><a class='btn' href='/mail/connect'>Connect Gmail</a></p>"
+        )
     else:
         parts += "<p>Gmail sign-in is not available right now.</p>"
     return _card("gmail", "Gmail", word, tone, parts)
@@ -192,14 +206,22 @@ def _device_card(device: Mapping[str, Any]) -> str:
     paired = f"<p>Paired {_e(_when(device.get('paired_at')))}.</p>"
     if device.get("revoked") or device.get("revoked_at"):
         when = _when(device["revoked_at"]) if device.get("revoked_at") else "at a time that was not recorded"
-        return _card(ident, name, "Revoked", "", f"{paired}<p>Revoked: {_e(when)}. It can no longer use Atlas. To use it again, pair it as a new device.</p>")
+        return _card(
+            ident,
+            name,
+            "Revoked",
+            "",
+            f"{paired}<p>Revoked: {_e(when)}. It can no longer use Atlas, and no last successful request is kept for it. "
+            "To use it again, pair it as a new device.</p>",
+        )
     scopes = _scopes(
         ["Answers from the documents and mail you allowed Atlas to read", "The calendar, contacts, notes and other records it syncs"],
         ["Those records, from its offline queue", "Nothing that needs your approval, and no connections or settings"],
     )
     last = device.get("last_ok_at")
-    seen = f"<p>Last successful request: {_e(_when(last)) if last else 'none since Atlas started'}.</p>"
-    return _card(ident, name, "Active", "ok", paired + scopes + seen + _button(REVOKE_DEVICE, {"device": ident}, f"Revoke {name}"))
+    seen = f"<p>Last successful request: {_e(_when(last)) if last else 'none recorded yet'}.</p>"
+    keeps = "<p><small>Atlas keeps only the time of this device's last successful request, until you revoke the device. Revoking clears it.</small></p>"
+    return _card(ident, name, "Active", "ok", paired + scopes + seen + keeps + _button(REVOKE_DEVICE, {"device": ident}, f"Revoke {name}"))
 
 
 def _services(link: Any) -> str:
@@ -297,7 +319,7 @@ def _revoke(form: Mapping[str, list[str]], link: Any) -> str:
     reply = link.revoke_device(device)
     if reply is None or reply.get("revoked") is not True:
         return "The Core did not revoke that device. The last owner cannot be revoked. Check the state below."
-    return f"Device {device}: revoked. The Core records the time in the list below."
+    return f"Device {device}: revoked. It can no longer use Atlas, and its last successful request is cleared. The revocation time is on its card below."
 
 
 def _pair(link: Any) -> str:

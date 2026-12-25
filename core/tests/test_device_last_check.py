@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -63,3 +64,32 @@ def test_a_rejected_request_does_not_move_the_stored_time(tmp_path):
         ClientRegistry(path=path).verify("GET", "/v1/devices", bad, b"", NOW + timedelta(minutes=9))
 
     assert ClientRegistry(path=path).last_ok("device-1") == first
+
+
+def test_a_revoked_device_keeps_no_last_check_now_or_after_a_restart(tmp_path):
+    """UC-027: revocation clears the active last-check time; a revoked device shows none, and the cleared state survives a restart."""
+    path = tmp_path / "clients.json"
+    key = _enrol(path)
+    _accept(path, key, "device-1", NOW + timedelta(minutes=5))
+    registry = ClientRegistry(path=path)
+    assert registry.last_ok("device-1") is not None
+
+    registry.revoke("device-1")
+
+    assert registry.last_ok("device-1") is None
+    assert ClientRegistry(path=path).last_ok("device-1") is None
+
+
+def test_a_verified_request_still_completes_under_the_bound_with_the_stored_time(tmp_path):
+    """UC-027: writing the last-check time on every accepted request does not slow an ordinary signed request noticeably."""
+    path = tmp_path / "clients.json"
+    key = _enrol(path)
+    registry = ClientRegistry(path=path)
+    started = time.perf_counter()
+    for index in range(20):
+        at = NOW + timedelta(seconds=index)
+        headers = sign_request(key, "device-1", "GET", "/v1/devices", b"", at)
+        assert registry.verify("GET", "/v1/devices", headers, b"", at) == "device-1"
+    per_request = (time.perf_counter() - started) / 20
+
+    assert per_request < 0.25, f"a verified request took {per_request:.3f}s on average"
