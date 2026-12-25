@@ -6,6 +6,7 @@ from __future__ import annotations
 import errno
 import html
 import io
+import json
 import os
 import random
 import re
@@ -419,3 +420,85 @@ def test_the_manager_in_a_real_browser(folder, web):
         page.get_by_text("Undone: 1 file(s) put back.").wait_for()
         browser.close()
     assert (folder / "sea.jpg").exists()
+
+
+# ---- R85 item 8 (UC-026): a bounded, cancellable scan with no key; reuse of earlier catalogue rows; history sealed at rest; a filter overflow ----
+
+
+def test_a_scan_with_no_key_is_bounded_and_can_be_cancelled(folder, monkeypatch):
+    atlas_cache_box.deactivate()  # the Keychain key is not available: nothing can be saved
+    read, real = [], ap._row
+    monkeypatch.setattr(ap, "_row", lambda base, path: read.append(path.name) or real(base, path))
+    monkeypatch.setattr(ap, "LOCKED_READ_LIMIT", 2)
+    bounded = ap.catalogued(folder, budget=None)
+    assert len(read) == 2 and len(bounded.photos) == 2 and bounded.waiting == 3 and not bounded.cancelled
+    read.clear()
+    stop = threading.Event()
+    stop.set()
+    cancelled = ap.catalogued(folder, budget=None, cancel=stop)
+    assert read == [] and cancelled.cancelled and cancelled.waiting == 5
+
+
+def test_a_cancelled_scan_keeps_what_it_read_and_the_next_run_reads_only_the_rest(folder, monkeypatch):
+    read, real, stop = [], ap._row, threading.Event()
+
+    def stop_after_two(base, path):
+        read.append(path.name)
+        if len(read) == 2:
+            stop.set()
+        return real(base, path)
+
+    monkeypatch.setattr(ap, "_row", stop_after_two)
+    first = ap.catalogued(folder, budget=None, cancel=stop)
+    assert len(read) == 2 and first.cancelled and len(ap._rows(folder)) == 2
+    read.clear()
+    monkeypatch.setattr(ap, "_row", lambda base, path: read.append(path.name) or real(base, path))
+    assert len(ap.catalogued(folder, budget=None).photos) == 5 and len(read) == 3
+
+
+def test_a_catalogue_from_an_earlier_format_keeps_its_good_rows(folder, monkeypatch):
+    ap.catalogued(folder)
+    rows = ap._rows(folder)
+    rows["porto.jpg"].pop("look")  # a row the earlier format did not keep: read again, nothing else is
+    atlas_cache_box.save_json(folder / ap.CACHE_DIR / ap.CATALOGUE_FILE, "catalogue", {"v": 0, "files": rows})
+    read, real = [], ap._row
+    monkeypatch.setattr(ap, "_row", lambda base, path: read.append(path.name) or real(base, path))
+    assert len(ap.catalogued(folder, budget=None).photos) == 5 and read == ["porto.jpg"]
+
+
+def test_the_change_history_and_trash_record_are_sealed_at_rest(folder, web):
+    confirm(web, review(web, "trash-review", "sea.jpg"))
+    for name in (ap.HISTORY, ap.MANIFEST):
+        raw = (folder / ap.TRASH_DIR / name).read_bytes()
+        assert set(json.loads(raw)) == {"v", "nonce", "ct"} and b"sea" not in raw and b"trash" not in raw
+    ((ident, entry),) = ap.trash_entries(folder).items()
+    assert entry["file"] == "sea.jpg" and ap.changes(folder)[0]["items"][0]["from"] == "sea.jpg" and ident
+
+
+def test_a_change_is_refused_without_the_key_and_nothing_moves(folder, web):
+    confirm(web, review(web, "trash-review", "porto copy.jpg"))  # a recorded change: the history file exists
+    body = review(web, "trash-review", "sea.jpg")
+    atlas_cache_box.deactivate()
+    before = listed(folder)
+    confirm(web, body)
+    web.site.photo_change.thread.join(20)
+    assert listed(folder) == before and "Keychain key" in web.get("/photos/changes")
+    with pytest.raises(ap.WorkspaceError):
+        ap.changes(folder)
+
+
+def test_a_plain_history_from_before_is_read_and_sealed_by_the_next_change(folder, web):
+    legacy = {"id": "aa11bb22cc33dd44", "number": 1, "kind": "trash", "at": "2025-01-01T00:00:00+00:00", "state": "done", "done": 0, "made": [], "items": []}
+    (folder / ap.TRASH_DIR).mkdir()
+    (folder / ap.TRASH_DIR / ap.HISTORY).write_text(json.dumps({"changes": [legacy]}), "utf-8")
+    assert [c["id"] for c in ap.changes(folder)] == [legacy["id"]]
+    confirm(web, review(web, "trash-review", "sea.jpg"))
+    raw = (folder / ap.TRASH_DIR / ap.HISTORY).read_bytes()
+    assert set(json.loads(raw)) == {"v", "nonce", "ct"}
+    assert sorted(c["id"] for c in ap.changes(folder)) == sorted([legacy["id"], ap.changes(folder)[0]["id"]])
+
+
+def test_a_filter_with_more_names_than_the_first_page_still_offers_every_name():
+    names = [f"album {n:02d}" for n in range(45)]
+    found = ap._chips("Albums", "album", names, {})
+    assert "<details>" in found and "Show all 45" in found and "album 44" in found

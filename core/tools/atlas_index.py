@@ -183,9 +183,12 @@ def _meta(path: Path) -> dict:
 def run_scan(folder: Path, job: ScanJob, use_clip: bool) -> None:
     """Scan every photo in the folder: fill in what is missing, save in chunks, stop when asked. Blocking; run in a thread."""
     try:
-        result = catalogued(folder, budget=None)  # UC-026: the scan the owner starts also completes the saved catalogue
+        result = catalogued(folder, budget=None, cancel=job.stop_requested)  # UC-026: the scan the owner starts also completes the saved catalogue
         photos = result.photos
         job.update(total=len(photos), unreadable=len(result.unreadable), skipped=len(result.skipped))
+        if result.cancelled:  # stopped while the catalogue was being read: what was read is kept, nothing more is read
+            job.update(status="stopped", finished=datetime.now(UTC).isoformat(timespec="seconds"))
+            return
         cache = load_cache(folder)
         present = {p.digest for p in photos}
         for start in range(0, len(photos), CHUNK):

@@ -17,7 +17,6 @@ import functools
 import hashlib
 import html
 import io
-import json
 import os
 import secrets
 import shutil
@@ -133,6 +132,7 @@ class PhotoResult:
     unreadable: list[str]
     skipped: list[str]
     waiting: int = 0  # photos in the folder that are not in the catalogue yet
+    cancelled: bool = False  # the reading was stopped before every new photo was read (what was read is kept)
 
 
 def _files(folder: Path) -> list[Path]:
@@ -257,14 +257,26 @@ def near_duplicates(photos: list[Photo]) -> list[list[tuple[Photo, int]]]:
 CATALOGUE_FILE = "catalogue.json"
 CATALOGUE_VERSION = 1
 NEW_PER_VIEW = 200  # opening the page reads at most this many new photos; the owner starts a scan for the rest
+LOCKED_READ_LIMIT = 200  # with no key nothing can be saved, so every view or scan reads at most this many new photos (bounded, never all)
+ROW_KEYS = frozenset({"size_bytes", "mtime", "taken", "source", "kind", "album", "place", "digest", "width", "height", "look"})
 _catalogue_lock = threading.RLock()
 
 
 def _rows(folder: Path) -> dict[str, dict]:
+    """The saved rows, whatever format wrote them: each row is checked on its own (see _usable), so a row an earlier format kept is reused."""
     data = cache_box.load_json(folder / CACHE_DIR / CATALOGUE_FILE, "catalogue")  # SEC-06: sealed; empty without a key
-    if not isinstance(data, dict) or data.get("v") != CATALOGUE_VERSION or not isinstance(data.get("files"), dict):
+    if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
         return {}
     return data["files"]
+
+
+def _usable(row: object) -> bool:
+    """A saved row is reused only with exactly the fields this version keeps; any other row is read again, within the same bound."""
+    if not isinstance(row, dict):
+        return False
+    if row.get("unreadable") is True:
+        return set(row) == {"size_bytes", "mtime", "unreadable"}
+    return set(row) == ROW_KEYS | {"size_bytes", "mtime"}
 
 
 def _save_rows(folder: Path, rows: dict[str, dict]) -> None:
@@ -292,28 +304,43 @@ def _row(folder: Path, path: Path) -> dict:
     return row
 
 
-def catalogued(folder: Path, budget: int | None = NEW_PER_VIEW) -> PhotoResult:
+def _sorted_saved(folder: Path, saved: dict[str, dict], result: PhotoResult) -> tuple[dict[str, dict], list[tuple[int, str, Path]]]:
+    """The saved rows still valid for their file (kept as they are), and the files that must be read again (new, changed or not usable)."""
+    rows, fresh = {}, []
+    for path in _files(folder):
+        rel = path.relative_to(folder).as_posix()
+        stat = path.stat()
+        if stat.st_size > MAX_PHOTO_BYTES:
+            result.skipped.append(rel)
+        elif (row := saved.get(rel)) and _usable(row) and (row["size_bytes"], row["mtime"]) == (stat.st_size, stat.st_mtime_ns):
+            rows[rel] = row
+        else:
+            fresh.append((stat.st_mtime_ns, rel, path))
+    return rows, fresh
+
+
+def catalogued(folder: Path, budget: int | None = NEW_PER_VIEW, *, cancel: threading.Event | None = None) -> PhotoResult:
     """The photos from the saved catalogue. Only files that are new or changed since are read, at most `budget` of them (newest first; None =
-    all); the rest are counted in `waiting`. A file that is gone leaves the catalogue. State "unavailable" = the folder is not connected."""
+    all); the rest are counted in `waiting`. With no key the bound is LOCKED_READ_LIMIT at most. `cancel` stops the reading between files:
+    what was read is kept and `cancelled` is set. A file that is gone leaves the catalogue. State "unavailable" = the folder is not connected."""
     with _catalogue_lock:
         if not folder.is_dir():
             return PhotoResult("unavailable", [], [], [])
-        saved, rows, fresh = _rows(folder), {}, []
         result = PhotoResult("no_results", [], [], [])
-        for path in _files(folder):
-            rel = path.relative_to(folder).as_posix()
-            stat = path.stat()
-            if stat.st_size > MAX_PHOTO_BYTES:
-                result.skipped.append(rel)
-            elif (row := saved.get(rel)) and (row["size_bytes"], row["mtime"]) == (stat.st_size, stat.st_mtime_ns):
-                rows[rel] = row
-            else:
-                fresh.append((stat.st_mtime_ns, rel, path))
+        saved = _rows(folder)
+        rows, fresh = _sorted_saved(folder, saved, result)
         fresh.sort(reverse=True)
-        now = fresh if budget is None or cache_box.locked() else fresh[:budget]  # with no key nothing can be saved, so everything is read
-        result.waiting = len(fresh) - len(now)
-        for _, rel, path in now:
+        limit = budget
+        if cache_box.locked():
+            limit = LOCKED_READ_LIMIT if budget is None else min(budget, LOCKED_READ_LIMIT)
+        read = 0
+        for _, rel, path in fresh if limit is None else fresh[:limit]:
+            if cancel is not None and cancel.is_set():
+                result.cancelled = True
+                break
             rows[rel] = _row(folder, path)
+            read += 1
+        result.waiting = len(fresh) - read
         if rows != saved:
             _save_rows(folder, rows)
         for rel, row in rows.items():
@@ -492,8 +519,9 @@ def events(photos: list[Photo]) -> dict[str, list[Photo]]:
 # ---- The photo workspace: virtual albums, reviewed move/copy/rename, side-by-side duplicates and a reversible trash. Nothing here ever deletes a photo. ----
 ALBUMS_FILE = "albums.json"  # in CACHE_DIR: album name -> photo digests; an album never moves or copies a file
 TRASH_DIR = ".atlas-trash"  # inside the chosen photos folder; hidden, so no search lists it; there is no purge
-MANIFEST = "manifest.json"
-HISTORY = "history.json"  # in TRASH_DIR, readable without a key like the manifest: it is what undoes a change
+MANIFEST = "manifest.json"  # in TRASH_DIR: what was put in the trash, from where (private), sealed at rest (SEC-06) like the catalogue
+HISTORY = "history.json"  # in TRASH_DIR: the change receipts that undo a change (private), sealed at rest (SEC-06)
+KEY_MESSAGE = "The website's Keychain key is not available, so the photo change history and trash cannot be read or written. Nothing was changed."
 MAX_NAME = 40
 MAX_SHOWN = 200  # photos on one page of the wall
 MAX_CHIPS = 40
@@ -510,28 +538,34 @@ class WorkspaceError(ValueError):
     """A plain sentence for the owner; nothing was changed."""
 
 
-def _read_map(path: Path) -> dict:
+def _need_key() -> None:
+    """A change or a read of its record needs the key: nothing is ever written in clear, and nothing moves without its record."""
+    if cache_box.locked():
+        raise WorkspaceError(KEY_MESSAGE)
+
+
+def _read_private(path: Path, name: str) -> dict:
+    """A private record (sealed; a plain file from before SEC-06 is read once). Missing = empty. Never overwritten when it cannot be read."""
     if path.is_symlink() or path.parent.is_symlink():
         raise WorkspaceError("Atlas's own photo data folder is a link, so nothing was read or written.")
-    try:
-        data = json.loads(path.read_text("utf-8"))
-    except FileNotFoundError:
+    if not path.exists():
         return {}
-    except (OSError, ValueError) as error:  # never overwrite a record that cannot be read: it may be the only way to restore
-        raise WorkspaceError("Atlas's saved photo data could not be read. Nothing was changed.") from error
-    return data if isinstance(data, dict) else {}
+    _need_key()
+    data = cache_box.load_json(path, name)
+    if not isinstance(data, dict):  # it may be the only way to restore: a record that cannot be read is left as it is
+        raise WorkspaceError("Atlas's saved photo data could not be read. Nothing was changed.")
+    return data
 
 
-def _write_map(path: Path, data: dict) -> None:
+def _write_private(path: Path, name: str, data: dict) -> None:
+    """Sealed and atomic. The next change after a plain file from before SEC-06 is what seals it: an explicit, reviewed change."""
     if path.is_symlink() or path.parent.is_symlink():
         raise WorkspaceError("Atlas's own photo data folder is a link, so nothing was read or written.")
     path.parent.mkdir(exist_ok=True)
-    temporary = path.with_name(path.name + ".new")
-    with temporary.open("w", encoding="utf-8") as handle:
-        handle.write(json.dumps(data, indent=1))
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, path)
+    try:
+        cache_box.save_json(path, name, data)
+    except cache_box.CacheLocked:
+        raise WorkspaceError(KEY_MESSAGE) from None
 
 
 def photo_albums(folder: Path) -> dict[str, list[str]]:
@@ -649,19 +683,21 @@ def _new_name(source: Path, name: str) -> Path:
 def trash_entries(folder: Path) -> dict[str, dict]:
     if (folder / TRASH_DIR).is_symlink():
         raise WorkspaceError("The photo trash is a link, so nothing was read or written.")
-    return _read_map(folder / TRASH_DIR / MANIFEST)
+    return _read_private(folder / TRASH_DIR / MANIFEST, "manifest")
 
 
 def _to_trash(folder: Path, path: Path, where: str, digest: str, ident: str) -> None:
     """The record is written before the move, so a crash never leaves a file in the trash that nothing names."""
+    _need_key()
     entries = trash_entries(folder)
     (folder / TRASH_DIR).mkdir(exist_ok=True)
     entries[ident] = {"file": where, "digest": digest, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-    _write_map(folder / TRASH_DIR / MANIFEST, entries)
+    _write_private(folder / TRASH_DIR / MANIFEST, "manifest", entries)
     _move(path, folder / TRASH_DIR / (ident + path.suffix), digest)
 
 
 def restore(folder: Path, ident: str) -> str:
+    _need_key()
     entries = trash_entries(folder)
     entry = entries.get(ident)
     if entry is None:
@@ -672,7 +708,7 @@ def restore(folder: Path, ident: str) -> str:
         target.parent.mkdir(parents=True, exist_ok=True)
         _move(held, target, entry["digest"])
     del entries[ident]
-    _write_map(folder / TRASH_DIR / MANIFEST, entries)
+    _write_private(folder / TRASH_DIR / MANIFEST, "manifest", entries)
     _relocate(folder, set(), {entry["file"]: entry["digest"]})
     return entry["file"]
 
@@ -721,13 +757,13 @@ def changes(folder: Path) -> list[dict]:
     """The recorded changes, newest first."""
     if (folder / TRASH_DIR).is_symlink():
         raise WorkspaceError("The photo trash is a link, so nothing was read or written.")
-    found = _read_map(folder / TRASH_DIR / HISTORY).get("changes", [])
+    found = _read_private(folder / TRASH_DIR / HISTORY, "history").get("changes", [])
     return found if isinstance(found, list) else []
 
 
 def _record(folder: Path, change: dict) -> None:
     others = [c for c in changes(folder) if c["id"] != change["id"]]
-    _write_map(folder / TRASH_DIR / HISTORY, {"changes": sorted([change, *others], key=lambda c: c["number"], reverse=True)[:KEPT_CHANGES]})
+    _write_private(folder / TRASH_DIR / HISTORY, "history", {"changes": sorted([change, *others], key=lambda c: c["number"], reverse=True)[:KEPT_CHANGES]})
 
 
 def _folders_to_make(path: Path) -> list[Path]:
@@ -740,6 +776,7 @@ def _folders_to_make(path: Path) -> list[Path]:
 
 def run_change(folder: Path, plan: dict, job: ChangeJob) -> str:
     """Carry out one reviewed plan. Every file and every target is checked before any one is touched, and the record is written first."""
+    _need_key()
     kind, items = plan["kind"], plan["items"]
     sources = [_unchanged(folder, item["from"], item["digest"]) for item in items]
     targets = [None if kind == "trash" else _place(folder, item["to"]) for item in items]
@@ -820,6 +857,7 @@ def _undo_step(folder: Path, kind: str, item: dict, held: dict[str, dict]) -> bo
 
 def undo_change(folder: Path, ident: str, job: ChangeJob) -> str:
     """Put every file of one change back. All files are checked first. A copy goes to the trash: nothing is ever deleted."""
+    _need_key()
     change = next((c for c in changes(folder) if c["id"] == ident), None)
     if change is None or change["state"] == "undone":
         raise WorkspaceError("That change is already undone or not recorded. Nothing was changed.")
@@ -998,14 +1036,18 @@ def _tools(folder: Path, photos: list[Photo], view: dict[str, str]) -> str:
 
 
 def _chips(title: str, key: str, names: list[str], view: dict[str, str]) -> str:
+    """The filter links. Past MAX_CHIPS the rest are one disclosure away (a plain button, no script), so no name is out of reach."""
     if not names:
         return ""
-    links = "".join(
-        f"<a href='{_link('/photos/index', {}, **{key: name})}'{' aria-current=true' if view.get(key) == name else ''}>{_e(name)}</a> "
-        for name in names[:MAX_CHIPS]
-    )
-    more = f"<small>and {len(names) - MAX_CHIPS} more</small>" if len(names) > MAX_CHIPS else ""
-    return f"<h3>{title}</h3><p class='pill-row'>{links}{more}</p>"
+
+    def link(name: str) -> str:
+        return f"<a href='{_link('/photos/index', {}, **{key: name})}'{' aria-current=true' if view.get(key) == name else ''}>{_e(name)}</a> "
+
+    links = "".join(link(name) for name in names[:MAX_CHIPS])
+    more = ""
+    if len(names) > MAX_CHIPS:
+        more = f"<details><summary>Show all {len(names)} {_e(title.lower())}</summary><p class='pill-row'>{''.join(link(n) for n in names)}</p></details>"
+    return f"<h3>{title}</h3><p class='pill-row'>{links}</p>{more}"
 
 
 def last_change(folder: Path) -> str:
