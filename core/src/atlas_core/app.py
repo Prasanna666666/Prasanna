@@ -772,6 +772,16 @@ class Core:
 
     def _build_api(self, c: CoreConfig) -> CoreApi:
         """Wire the service ports and single-owner startup gate into the API edge."""
+        self._energy_rooms = (
+            EnergyRooms(
+                self.edits,
+                lambda: self._watcher_binding(EXTERNAL_PREFIX + "home"),
+                self.connectors.home_energy,
+                lambda: self.clock().astimezone(c.timezone).date(),
+            )
+            if self.edits is not None and self.connectors is not None
+            else None
+        )
         return CoreApi(
             self.service,
             self.clients,
@@ -808,14 +818,7 @@ class Core:
                 self.edits,
                 lambda: self.clock().astimezone(c.timezone).date(),
                 lambda: owner_preferences(self.memory),
-                EnergyRooms(
-                    self.edits,
-                    lambda: self._watcher_binding(EXTERNAL_PREFIX + "home"),
-                    self.connectors.home_energy,
-                    lambda: self.clock().astimezone(c.timezone).date(),
-                )
-                if self.connectors is not None
-                else None,
+                self._energy_rooms,
                 meal_prepare=lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
                 meal_goals=lambda: owner_goals(self.memory),
             ),
@@ -1743,6 +1746,8 @@ class Core:
     def _poll_external_watchers(self) -> None:
         if self.connectors is None or self._host_pressure != "normal" or self._disk_pressure(self.config.data_dir) == "critical":
             return
+        if self._energy_rooms is not None:
+            self._energy_rooms.observe()  # UC-052: a bridge switch is recorded on the watch round that sees it
         for connector_id in self._external_watch_ids:
             if self._stop.is_set() or self._foreground_requested():
                 return
