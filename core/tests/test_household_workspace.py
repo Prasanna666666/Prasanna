@@ -371,3 +371,30 @@ def test_a_re_proposal_that_moves_past_eaten_meals_says_how_many_in_progress():
     assert eaten >= 1
     assert progress["eaten_replaced"] == eaten
     assert progress["log_dropped"] == 0 and progress["weeks_hidden"] == 0
+
+
+def test_the_progress_card_shows_dropped_replaced_and_hidden_counts_in_the_normal_view():
+    """UC-065: the disclosure counts are shown on the week page itself, not only held in the data (synthetic, fixed dates)."""
+    today = date(2026, 12, 28)
+    state = meal_week.empty()
+    meal_week.propose(state, date(2026, 12, 21), 2, [])
+    next(iter(state["meals"].values()))["eaten"] = True
+    meal_week.propose(state, today, 2, [])  # one eaten meal is replaced by the new plan
+    meal_week.change(state, {"op": "activity", "weekday": 0, "name": "Walk", "minutes": 20, "approved_by": "owner", "approved": True}, today, [])
+    for i in range(meal_week.MAX_LOG + 1):  # nine weeks of older records, past the log limit
+        on = date(2026, 1, 5) + timedelta(weeks=i % 9)
+        state["log"][f"{on.isoformat()}|old-{i}"] = {"name": "Walk", "planned_minutes": 20, "done": True, "minutes": 20}
+    meal_week.change(state, {"op": "record", "activity_id": "act-1", "on": today.isoformat(), "done": True, "minutes": 20}, today, [])
+    html = atlas_week_web.render(meal_week.view(state, 1, []), today)
+    card = html[html.index("<h2>Progress</h2>") : html.index("</section>", html.index("<h2>Progress</h2>"))]
+    assert "Activity records dropped past the 1,000-record log: 2" in card
+    assert "Eaten meals replaced by a new plan: 1" in card
+    assert "Older weeks not shown in the history table: 2" in card
+    assert "<details" not in card
+
+    fresh = meal_week.empty()
+    meal_week.propose(fresh, today, 2, [])
+    card = atlas_week_web.render(meal_week.view(fresh, 1, []), today)
+    assert "Activity records dropped past the 1,000-record log: 0" in card
+    assert "Eaten meals replaced by a new plan: 0" in card
+    assert "Older weeks not shown in the history table: 0" in card

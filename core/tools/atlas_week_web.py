@@ -244,7 +244,12 @@ def _progress(plan: dict[str, Any]) -> str:
         "<section class='card'><h2>Progress</h2>"
         f"<p><strong>{p['done']} of {p['planned']} planned activities done this week</strong>, {p['done_minutes']} of {p['planned_minutes']} minutes. "
         f"{p['not_done']} recorded as not done, {p['unrecorded']} not recorded.</p><div class='meter' aria-hidden='true'><i style='width:{min(share, 100)}%'></i></div>"
-        f"<p>{p['meals_eaten']} of {p['meals_planned']} meals marked as eaten.</p>{history}<p><small>Counts only what you recorded.</small></p></section>"
+        f"<p>{p['meals_eaten']} of {p['meals_planned']} meals marked as eaten.</p>"
+        "<p>Kept and removed (UC-065 disclosure):</p><ul>"
+        f"<li>Activity records dropped past the 1,000-record log: {p['log_dropped']}</li>"
+        f"<li>Eaten meals replaced by a new plan: {p['eaten_replaced']}</li>"
+        f"<li>Older weeks not shown in the history table: {p['weeks_hidden']}</li></ul>"
+        f"{history}<p><small>Counts only what you recorded.</small></p></section>"
     )
 
 
