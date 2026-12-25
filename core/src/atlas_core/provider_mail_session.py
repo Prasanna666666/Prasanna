@@ -38,6 +38,7 @@ class ProviderMailSession:
         self._links: dict[str, _Link] = {}
         self._selected: dict[str, _Result] = {}
         self._last_ok: dict[str, datetime] = {}  # UC-027: when the provider last answered the current link
+        self._accounts: dict[str, str] = {}  # UC-027: the address the provider named for the current link, in memory only
         self._lock = threading.Lock()
 
     def install(self, owner: str, credentials: MailCredentials, *, owner_current: Callable[[], bool]) -> None:
@@ -55,11 +56,30 @@ class ProviderMailSession:
                 self._forget_results(old)
             self._links[credentials.provider] = _Link(owner, secrets.token_hex(16), credentials)
             self._last_ok[credentials.provider] = datetime.now(UTC)
+            self._accounts.pop(credentials.provider, None)  # a new link names its account again
 
     def close(self) -> None:
         with self._lock:
             self._links.clear()
             self._selected.clear()
+            self._accounts.clear()
+
+    def learn_account(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> None:
+        """Ask the provider which address this owner's current link is for (one request, at sign-in). A failed or silent answer leaves it unnamed."""
+        with self._lock:
+            link = self._links.get(provider)
+        if link is None or link.owner != owner:
+            return
+        address = self._mail.account(provider, link.credentials.access_token, lambda: owner_current() and self._link_current(link))
+        with self._lock:
+            if self._links.get(provider) is link and address is not None:
+                self._accounts[provider] = address
+
+    def account(self, owner: str, provider: str) -> str | None:
+        """The address the provider named for this owner's current link; None when it did not say or there is no link."""
+        with self._lock:
+            link = self._links.get(provider)
+            return self._accounts.get(provider) if link is not None and link.owner == owner else None
 
     def connected(self, owner: str, provider: str) -> bool:
         with self._lock:
@@ -76,6 +96,7 @@ class ProviderMailSession:
             link = self._links.get(provider)
             if link is not None and link.owner == owner:
                 del self._links[provider]
+                self._accounts.pop(provider, None)
                 self._forget_results(link)
 
     def _forget_results(self, link: _Link) -> None:

@@ -53,6 +53,7 @@ class Gmail:
     site: str = "unavailable"  # this website's sign-in: connected, waiting, not_connected or unavailable
     core: str = ""  # the Core's own sign-in for answers; empty when the Core did not say
     last_ok: datetime | None = None
+    account: str | None = None  # the address Google named for this sign-in; None when it did not say
     attachment_text: bool = False
     can_send: bool = False
 
@@ -174,6 +175,8 @@ def _gmail_card(gmail: Gmail) -> str:
         parts += _scopes(["Your mail, read only", attachments], [sending])
         names = {"connected": "connected", "waiting": "waiting for Google", "not_connected": "not connected", "not_configured": "not set up"}
         parts += f"<p><small>Search on this website: {names.get(gmail.site, 'not available')}. Answers through the Core: {names.get(gmail.core, 'not available')}.</small></p>"
+        who = f"<strong>{_e(gmail.account)}</strong>" if gmail.account else "not named by Google for this sign-in"
+        parts += f"<p><small>Account: {who}</small></p>"
         relink = "<a href='/mail/connect'>Relink Gmail</a>" if state == "connected" else "<a href='/connections'>Check again</a>"
         parts += _checked(gmail.last_ok) + f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail')}{relink}</div>"
     elif state == "not_connected":

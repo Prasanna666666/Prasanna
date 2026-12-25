@@ -1432,6 +1432,7 @@ class Handler(BaseHTTPRequestHandler):
             site="unavailable" if connect is None else connect.status(owner, provider, owner_current=lambda: True),
             core=mail_gmail_web.core_state(self.site.core_link),
             last_ok=None if connect is None else connect.last_ok(owner, provider),
+            account=None if connect is None else connect.account(owner, provider),
             attachment_text=self._attachment_index() is not None,
             can_send=mail is not None and mail.gateway is not None,
         )

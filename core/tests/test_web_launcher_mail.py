@@ -35,6 +35,8 @@ def token(method, url, headers, body, *, require_public, before_send):
 def gmail(method, path, headers, body, *, require_public, before_send):
     with (folder / "asked.txt").open("a") as out:
         out.write(path + chr(10))
+    if path.endswith("/users/me/profile"):
+        return 200, json.dumps({{"emailAddress": "owner@example.invalid"}}).encode()
     if "/messages?" in path:
         return 200, json.dumps({{"messages": [{{"id": "idA1"}}]}}).encode()
     raw = EmailMessage()
@@ -60,6 +62,11 @@ def fakes(tmp_path):
 def asked(tmp_path: Path) -> list[str]:
     log = tmp_path / "asked.txt"
     return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def mail_asked(tmp_path: Path) -> list[str]:
+    """Requests that read mail (message lists and messages). The profile request reads only the account address, so it is not counted."""
+    return [path for path in asked(tmp_path) if not path.endswith("/users/me/profile")]
 
 
 def sign_in(call) -> None:
@@ -93,7 +100,7 @@ def test_uc027_the_launched_website_starts_with_nothing_connected_and_asks_no_pr
         assert "<strong>Not connected</strong>" in shown and "href='/mail/connect'>Connect Gmail</a>" in shown and "Disconnect" not in shown
         assert "The Core is not connected, so apps connected through it cannot be listed." in call("GET", "/connections")[1]
         assert "Nothing was changed." in call("POST", "/connections/disconnect", {"connector": "home"})[1]
-        assert asked(tmp_path) == []
+        assert mail_asked(tmp_path) == []
 
 
 def test_mail_03_the_launched_website_connects_gmail_and_keeps_attachment_text_off_by_default(fakes):
@@ -103,9 +110,9 @@ def test_mail_03_the_launched_website_connects_gmail_and_keeps_attachment_text_o
         shown = card(call, "gmail")
         assert "<strong>Connected</strong>" in shown and "Your mail, read only" in shown and "Nothing: Atlas cannot send, change or delete mail" in shown
         assert "Attachment text (off until its separate safety check has passed)" in shown and "none since" not in shown
-        assert asked(tmp_path) == []  # connecting and looking at the pages reads no mail
+        assert mail_asked(tmp_path) == []  # connecting and looking at the pages reads no mail
         page = call("GET", "/mail")[1]
-        assert "name='attachments'" in page and "Attachment text is off" in page and asked(tmp_path) == []
+        assert "name='attachments'" in page and "Attachment text is off" in page and mail_asked(tmp_path) == []
         assert "0 match(es) among 1 message(s) read" in call("GET", "/mail?q=zanzibar")[1]  # only the attachment holds the word, and it is not read
         found = call("GET", "/mail?q=papers&attachments=1")[1]
         assert "Gmail message ID idA1" in found and "attachment text was not searched" in found and "zanzibar" not in found
@@ -164,7 +171,7 @@ def test_mail_06_with_gmail_connected_only_an_approved_exact_message_goes_to_the
         assert "Sent." in call("POST", "/mail/approve", {"approval": approval})[1]
         assert "not waiting" in call("POST", "/mail/approve", {"approval": approval})[1]
     assert sent.read_text(encoding="utf-8").splitlines() == [repr((["dana@example.invalid"], "Boiler visit", BODY))]
-    assert asked(tmp_path) == []  # nothing about the message went to Gmail
+    assert mail_asked(tmp_path) == []  # nothing about the message went to Gmail
 
 
 class Weather:

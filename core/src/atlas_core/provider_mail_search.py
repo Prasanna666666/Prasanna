@@ -25,6 +25,8 @@ from .attachment_review import (
 from .connector_transport import request
 
 _GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+_MAX_ADDRESS = 254  # RFC 5321 limit for an address
+_GMAIL_PROFILE = "https://gmail.googleapis.com/gmail/v1/users/me/profile"  # UC-027: the address Google names for this sign-in
 _OUTLOOK = "https://graph.microsoft.com/v1.0/me/messages"
 _READ_SCOPES = {"gmail": "https://www.googleapis.com/auth/gmail.readonly", "outlook": "Mail.Read"}
 _MESSAGE_ID = re.compile(r"[A-Za-z0-9_+=-]{1,512}")
@@ -103,6 +105,16 @@ class ProviderMailSearch:
         if status != _OK:
             raise OSError("mail_provider_unavailable")
         return content
+
+    def account(self, provider: str, token: str, current: Callable[[], bool]) -> str | None:
+        """The address the provider names for this sign-in, read once at sign-in; None when the provider does not say (never an error)."""
+        if provider != "gmail":
+            return None
+        try:
+            address = _json(self._checked_request(_GMAIL_PROFILE, token, current)).get("emailAddress")
+        except OSError:
+            return None
+        return address if isinstance(address, str) and "@" in address and len(address) <= _MAX_ADDRESS else None
 
     @staticmethod
     def _check_link(provider: str, scope: str, generation: str) -> None:

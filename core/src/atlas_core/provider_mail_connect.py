@@ -78,6 +78,8 @@ class ProviderMailConnect:
             with self._lock:
                 if self._active is pending:
                     pending.status = status
+        if status == "connected":
+            self._sessions.learn_account(pending.owner, pending.provider, owner_current=owner_current)  # outside the lock: one provider request
 
     def status(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> MailLinkStatus:
         with self._lock:
@@ -91,6 +93,10 @@ class ProviderMailConnect:
     def last_ok(self, owner: str, provider: str) -> datetime | None:
         """UC-027: when the provider last answered the current sign-in; None when it is not connected."""
         return self._sessions.last_ok(owner, provider)
+
+    def account(self, owner: str, provider: str) -> str | None:
+        """UC-027: the address the provider named for the current sign-in; None when it did not say."""
+        return self._sessions.account(owner, provider)
 
     def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
         """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""
