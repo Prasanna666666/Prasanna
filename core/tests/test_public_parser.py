@@ -37,6 +37,17 @@ def spawned(monkeypatch):
     return calls
 
 
+def test_a_feed_reply_whose_rejected_counts_do_not_account_for_every_entry_is_refused(monkeypatch):
+    from atlas_core import public_parser
+
+    reply = {"entry_count": 3, "accepted": 1, "rejected": {"invalid": 1, "outside_window": 0, "duplicate": 0, "conflict": 0}, "headlines": [], "omitted": 0}
+    monkeypatch.setattr(public_parser, "_ask", lambda header, body: reply)
+    with pytest.raises(public_parser.ParserUnavailable):
+        parse_feed(FEED, NOW)
+    reply["rejected"]["conflict"] = 1
+    assert parse_feed(FEED, NOW)["rejected"]["conflict"] == 1  # the same reply, now accounted for
+
+
 def test_a_page_and_a_feed_are_parsed_in_another_process(spawned):
     text, publication, forms = parse_page(PAGE, NOW, outline=True)
     assert (text, publication) == ("Public rates", "2026-12-01T10:00:00+00:00")

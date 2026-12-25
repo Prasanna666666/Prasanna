@@ -22,6 +22,9 @@ MAX_VARIANTS = 3
 MAX_TITLE = 250
 MAX_URL = 500
 MAX_AGE = timedelta(days=30)
+# Every feed entry is either counted in `accepted` or in exactly one of these closed rejection reasons (UC-053): invalid = no usable title, date or https link;
+# conflict = its article has differing variants; outside_window = older than MAX_AGE or in the future; duplicate = an identical copy of an accepted entry.
+REJECTION_REASONS = ("invalid", "outside_window", "duplicate", "conflict")
 _DECLARATION = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)", re.IGNORECASE)
 _COVERAGE_TYPES = {"announcement": "announcement", "official announcement": "announcement", "analysis": "analysis", "rumor": "rumour", "rumour": "rumour"}
 _SOURCE_TEXT_LIMIT = 480
@@ -155,6 +158,27 @@ def _item(node: Element, now: datetime, *, windowed: bool = True) -> dict[str, s
     return result
 
 
+def _rejections(per_entry: list[dict[str, str] | None], variants: dict[str, list[dict[str, str]]], in_window: set[str]) -> dict[str, int]:
+    """Every entry is counted exactly once: accepted (not counted here), or one closed rejection reason. Accepted = one per in-window, unconflicted article."""
+    rejected = dict.fromkeys(REJECTION_REASONS, 0)
+    accepted_ids: set[str] = set()
+    for row in per_entry:
+        reason = None
+        if row is None:
+            reason = "invalid"
+        elif len(variants[row["id"]]) > 1:
+            reason = "conflict"
+        elif row["id"] not in in_window:
+            reason = "outside_window"
+        elif row["id"] in accepted_ids:
+            reason = "duplicate"
+        else:
+            accepted_ids.add(row["id"])
+        if reason is not None:
+            rejected[reason] += 1
+    return rejected
+
+
 def imported_feed(text: str, now: datetime) -> dict[str, Any]:
     """The result is labelled as imported source claims, not factual verification or a live feed."""
     if len(text.encode("utf-8")) > MAX_BYTES or _DECLARATION.search(text):
@@ -170,8 +194,10 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
     candidates = [child for child in parent if _tag(child) in ("item", "entry")]
     variants: dict[str, list[dict[str, str]]] = {}
     in_window: set[str] = set()  # ids of rows inside the 30-day window; out-of-window rows still take part in conflict detection
+    per_entry: list[dict[str, str] | None] = []  # one per candidate entry, in feed order; None for an invalid entry
     for node in candidates:  # the 24 KB envelope already bounds work; later entries can change deduplication and recency
         row = _item(node, now, windowed=False)
+        per_entry.append(row)
         if row is not None:
             found = variants.setdefault(row["id"], [])
             if row not in found:
@@ -181,7 +207,13 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
     shown = [items[0] for key, items in variants.items() if len(items) == 1 and key in in_window]
     disputed = [items for items in variants.values() if len(items) > 1]
     shown.sort(key=lambda r: (r["published"], r["id"]), reverse=True)
-    result = {"entry_count": len(candidates), "accepted": len(shown), "headlines": shown[:MAX_DISPLAY], "omitted": max(0, len(shown) - MAX_DISPLAY)}
+    result = {
+        "entry_count": len(candidates),
+        "accepted": len(shown),
+        "rejected": _rejections(per_entry, variants, in_window),
+        "headlines": shown[:MAX_DISPLAY],
+        "omitted": max(0, len(shown) - MAX_DISPLAY),
+    }
     if disputed:
         result["conflicts"] = [
             {"id": rows[0]["id"], "variants": rows[:MAX_VARIANTS], "omitted_variants": max(0, len(rows) - MAX_VARIANTS)} for rows in disputed[:MAX_CONFLICTS]
