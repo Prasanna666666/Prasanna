@@ -20,7 +20,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
 from .errors import CoreError
@@ -37,6 +37,7 @@ WEEK = 7
 MILLI = 1000
 MAX_MILLI = 1_000_000 * MILLI
 MAX_SERVINGS = 20
+MAX_AMOUNT_TEXT = 64  # longest accepted amount text; with twice that working precision every such value is exact
 MAX_NAME = 60
 MAX_LABELS, MAX_RECIPES, MAX_PANTRY, MAX_ROUTINE, MAX_LOG = 100, 60, 200, 21, 1000
 MAX_ALTERNATIVES = 12
@@ -87,13 +88,27 @@ def food_name(raw: str) -> str:
 
 
 def to_milli(text: str) -> int:
+    """Exact conversion: the input is refused rather than rounded if its digits do not fit the working precision."""
+    if type(text) is int:
+        text = str(text)
+    if type(text) is not str or len(text) > MAX_AMOUNT_TEXT:
+        raise _bad()
     try:
-        value = Decimal(text) * MILLI
-    except InvalidOperation:
+        with localcontext() as context:
+            context.prec = MAX_AMOUNT_TEXT * 2
+            value = Decimal(text) * MILLI
+    except (InvalidOperation, ValueError):
         raise _bad() from None
-    if value != value.to_integral_value() or not 0 <= value <= MAX_MILLI:
+    if not value.is_finite() or value != value.to_integral_value() or not 0 <= value <= MAX_MILLI:
         raise _bad()
     return int(value)
+
+
+def servings_count(value: Any) -> int:
+    """Whole servings from 1 to MAX_SERVINGS; booleans, strings and fractions are not servings."""
+    if type(value) is not int or not 1 <= value <= MAX_SERVINGS:
+        raise _bad()
+    return value
 
 
 def from_milli(value: int) -> str:
@@ -568,6 +583,8 @@ def change(
     }
     if body["op"] not in rules:
         raise _bad()
+    if "servings" in body:
+        servings_count(body["servings"])  # checked before any copy of the plan is changed
     rules[body["op"]]()
 
 
