@@ -64,7 +64,8 @@ class EnergyRooms:
         binding = self._binding()
         if not owner_active() or binding is None:
             raise CoreError("source_denied")
-        if body.get("reviewed") is not True or body.get("op") not in ("assign", "remove"):
+        required = ("revision", "review", "device") + (("room",) if body.get("op") == "assign" else ())
+        if body.get("reviewed") is not True or body.get("op") not in ("assign", "remove") or any(key not in body for key in required):
             raise CoreError("invalid_request")
         if type(body["revision"]) is not int or body["revision"] != revision or body["review"] != self._review(binding, revision):
             raise CoreError("conflict")

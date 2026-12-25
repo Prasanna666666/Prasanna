@@ -300,7 +300,6 @@ def check_closure() -> list[str]:
     return problems
 
 
-
 def check_traceability() -> list[str]:
     """Keep the canonical requirement, scenario and reverse code-map links aligned."""
     sys.path.insert(0, str(ROOT / "scripts"))
@@ -346,13 +345,16 @@ def check_traceability() -> list[str]:
             source = ROOT / path
             if source.is_file():
                 found.update(
-                    node.name for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+                    node.name
+                    for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
                 )
         for name in sorted(names - found):
             problems.append(f"{row['id']}: named test reference not found: {name}")
     if not cm.OUT.exists() or cm.OUT.read_text(encoding="utf-8") != cm.build():
-        problems.append("docs/CODE_MAP.md is stale: run scripts/code_map.py after correcting requirement links")
+        problems.append(
+            "docs/CODE_MAP.md is stale: run scripts/code_map.py after correcting requirement links"
+        )
     return problems
 
 

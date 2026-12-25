@@ -252,11 +252,19 @@ def build(
     # Retired requirements remain traceable in REQUIREMENTS.md, not in the live acceptance view.
     rows = [r for r in rows if r["status"] != "Dropped"]
     accept = {r["id"]: acceptance(r, signoffs, root) for r in rows}
-    accepted = {ident for ident, value in accept.items() if value.startswith("accepted by")}
+    accepted = {
+        ident for ident, value in accept.items() if value.startswith("accepted by")
+    }
     scenarios = root / "docs/genesis/USE_CASE_REGISTER.md"
     feature_ids = set()
     if scenarios.is_file():
-        feature_ids = set(re.findall(r"^\|\s*(UC-[A-Z0-9]+)\s*\|", scenarios.read_text(encoding="utf-8"), re.M)) & set(accept)
+        feature_ids = set(
+            re.findall(
+                r"^\|\s*(UC-[A-Z0-9]+)\s*\|",
+                scenarios.read_text(encoding="utf-8"),
+                re.M,
+            )
+        ) & set(accept)
     lines = [
         "# Atlas — current acceptance register (PR #8)",
         "",
@@ -266,7 +274,9 @@ def build(
     ]
     if scenarios.is_file():
         feature_accepted = len(accepted & feature_ids)
-        lines.append(f"**Features:** {feature_accepted} of {len(feature_ids)} accepted within their recorded scope; {len(feature_ids) - feature_accepted} pending.")
+        lines.append(
+            f"**Features:** {feature_accepted} of {len(feature_ids)} accepted within their recorded scope; {len(feature_ids) - feature_accepted} pending."
+        )
     lines += [
         "",
         "Acceptance requires an independent current fingerprint receipt in `docs/genesis/CLOSURE_SIGNOFFS.json`. Built is a developer implementation assessment, not approval; a stale or invalid receipt does not count. Historical evidence is available in Git history, not a second active register.",

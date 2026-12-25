@@ -59,3 +59,16 @@ def test_invalid_room_edit_refused_and_previous_bridge_labels_survive_new_mappin
     assert changed["held_assignments"] == held["held_assignments"]
     assert EnergyRooms(store, lambda: binding[0], report, date.today).read() == changed
     assert store.state["held"][0]["binding"] == "link-one"
+
+
+@pytest.mark.parametrize("missing", ["revision", "review", "device", "room"])
+def test_a_request_missing_a_key_is_invalid_request_not_an_internal_error(missing):
+    """UC-052: a malformed owner request is refused with invalid_request whatever key is absent."""
+    store = Store()
+    rooms = EnergyRooms(store, lambda: "link-one", report, lambda: date(2026, 12, 17))
+    current = rooms.read()
+    body = {"revision": current["revision"], "review": current["review"], "device": "living", "room": "Living", "reviewed": True, "op": "assign"}
+    del body[missing]
+    with pytest.raises(CoreError) as error:
+        rooms.change(body, lambda: True)
+    assert error.value.code == "invalid_request"

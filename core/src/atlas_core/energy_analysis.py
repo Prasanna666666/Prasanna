@@ -23,7 +23,7 @@ MAX_WH = 2_500 * 10**12
 _CENT = Decimal("0.01")
 
 
-def day_value(raw: str) -> date:
+def day_value(raw: object) -> date:
     if not isinstance(raw, str) or not _DAY.fullmatch(raw):
         raise EnergyReportError("invalid_date")
     try:
