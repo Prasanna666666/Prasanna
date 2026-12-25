@@ -433,24 +433,14 @@ def _model_line(answer: dict[str, Any]) -> str:
 
 
 def _why_used(link: Any, answer: dict[str, Any]) -> str:
-    """PRD-P05 "why used": the saved facts and earlier turns the Core gave the local model. A fact's words are read now; one that has since changed is not shown."""
+    """PRD-P05 "why used": the saved facts and earlier turns the Core gave the local model. Each fact is looked up by its id and shown as the version the answer used."""
     used = answer.get("used_context")
     if not isinstance(used, dict):
         return ""
     facts, turns = used.get("facts") or [], used.get("turns") or []
     if not facts and not turns:
         return ""
-    post = getattr(link, "post", None)
-    found = post(atlas_memory_web.SEARCH, {"query": ""}) if facts and post is not None else None
-    current = {(item.get("memory_id"), item.get("version")): item for item in (found or {}).get("items") or []}
-    rows = []
-    for fact in facts:
-        item = current.get((fact.get("memory_id"), fact.get("version")))
-        if item is None:
-            rows.append("<li>A saved fact used here has since been changed or removed. Ask again to use what is saved now.</li>")
-            continue
-        source = "from one of your sources" if (item.get("provenance") or {}).get("kind") == "source" else "your own statement"
-        rows.append(f"<li>Saved fact: {_e(item.get('text'))} <small>(version {_e(item.get('version'))}, {source})</small></li>")
+    rows = atlas_memory_web.used_fact_rows(link, facts)
     rows += [f"<li><a href='/home?task={_e(turn)}'>Earlier question {number}</a> in this conversation</li>" for number, turn in enumerate(turns, 1)]
     return f"<details><summary>Why used: given to the local model</summary><ul>{''.join(rows)}</ul><p><a href='/memory'>Review or correct saved facts</a></p></details>"
 

@@ -221,16 +221,76 @@ def page(  # noqa: PLR0913 - one page, each optional argument is one thing it ca
     ).encode()
 
 
-def _find(post: Any, memory_id: str) -> dict[str, Any] | None:
-    """The owner's current fact with this id, with its history, however old: every page is read until it is found."""
+def _lookup(post: Any, memory_id: str) -> tuple[str, dict[str, Any] | None]:
+    """The owner's current fact with this id, with its history, however old. Returns ("found", item); ("absent", None) only when every page was read and the
+    fact is not on any of them; ("unavailable", None) when the Core did not answer on some page or the list ran past the page limit, so nothing is known."""
     search: dict[str, Any] = {"query": "", "settings_page": True}
     for _ in range(MAX_PAGES):
-        found = post(SEARCH, search) or {}
+        found = post(SEARCH, search)
+        if found is None:
+            return "unavailable", None
         item = next((item for item in found.get("items", []) if item.get("memory_id") == memory_id), None)
-        if item is not None or not found.get("next_cursor"):
-            return item
+        if item is not None:
+            return "found", item
+        if not found.get("next_cursor"):
+            return "absent", None
         search["cursor"] = found["next_cursor"]
-    return None
+    return "unavailable", None
+
+
+def _find(post: Any, memory_id: str) -> dict[str, Any] | None:
+    """The owner's current fact with this id, with its history, however old: every page is read until it is found."""
+    return _lookup(post, memory_id)[1]
+
+
+def _used_label(provenance: dict[str, Any]) -> str:
+    """How the owner's own words are named in a Why used line: feedback and corrections as what they are, never as a generic statement."""
+    if provenance.get("from_feedback"):
+        return "corrected from your feedback on an answer" if provenance.get("kind") == "owner_correction" else "accepted from your feedback on an answer"
+    if provenance.get("kind") == "owner_correction":
+        return "your correction"
+    if provenance.get("kind") == "source":
+        return "from one of your sources"
+    return "your own statement"
+
+
+def _used_line(text: object, version: object, provenance: dict[str, Any], note: str = "") -> str:
+    reason = WHY_FEEDBACK_REASON.get(str(provenance.get("reason")), "") if provenance.get("from_feedback") else ""
+    answer = f" Answer: <a href='/home?task={_e(provenance['from_answer'])}'>{_e(provenance['from_answer'])}</a>." if provenance.get("from_answer") else ""
+    return (
+        f"<li>Saved fact: {_e(text)} <small>(version {_e(version)}, {_used_label(provenance)})</small>{note}"
+        f"{'<br><small>' + _e(reason) + answer + '</small>' if reason or answer else ''}</li>"
+    )
+
+
+def used_fact_rows(link: Any, facts: list[dict[str, Any]]) -> list[str]:
+    """PRD-P05 "Why used" of one saved answer: each fact the answer used, shown as the version it used, with that version's own stored provenance. A fact
+    that changed since is said to have changed and its used version is shown from the history; one that cannot be checked now is said to be unavailable;
+    one no longer on the owner's list is said to be no longer saved. Never a changed or deleted claim from a failed or incomplete lookup."""
+    post = getattr(link, "post", None)
+    rows = []
+    for fact in facts:
+        memory_id, used = str(fact.get("memory_id")), fact.get("version")
+        status, item = _lookup(post, memory_id) if post is not None else ("unavailable", None)
+        if item is None and status == "unavailable":
+            rows.append(f"<li>A saved fact this answer used (version {_e(used)}) cannot be checked right now. Nothing is known about whether it changed.</li>")
+        elif item is None:
+            rows.append(
+                f"<li>A saved fact this answer used (version {_e(used)}) is no longer saved: it was deleted, has expired, or its source is no longer allowed.</li>"
+            )
+        elif item.get("version") == used:
+            rows.append(_used_line(item.get("text"), used, item.get("provenance") or {}))
+        else:
+            old = next((entry for entry in item.get("history") or [] if entry.get("version") == used), None)
+            if old is None:
+                rows.append(
+                    f"<li>Changed since this answer: it used version {_e(used)}, and the fact is now version {_e(item.get('version'))}. "
+                    f"The text of version {_e(used)} is not shown here.</li>"
+                )
+            else:
+                note = f" <span class='muted'>Changed since: now version {_e(item.get('version'))}.</span>"
+                rows.append(_used_line(old.get("text"), used, old.get("provenance") or {}, note))
+    return rows
 
 
 def _too_long(*fields: tuple[str, str, int]) -> str:

@@ -756,3 +756,63 @@ def test_why_used_does_not_say_a_fact_was_changed_when_the_earlier_value_is_not_
     page = atlas_memory_web.saved_facts(world.link, _asked(world, FERNHILL_QUESTION))
     assert "Your correction" in page and "Earlier value is not shown here" in page
     assert "Earlier value: " not in page and "deleted" not in page.lower()
+
+
+# ---- PRD-P05 (25 Dec 2026, R101 item 2): the saved answer's own Why used section, through the ordinary route ----------------------------------------------
+def _why_used_section(page):
+    return re.search(r"<details><summary>Why used.*?</details>", page, re.S).group(0)
+
+
+def test_the_saved_answers_why_used_names_the_feedback_fact_with_its_provenance_and_answer(world):
+    task, _ = _accept_from_feedback(world, text=FERNHILL, topic="Fernhill course deposit")
+    _, page = world.ask(FERNHILL_QUESTION)
+    section = _why_used_section(page)
+    assert FERNHILL in section and "version 1" in section
+    assert "accepted from your feedback on an answer" in section and "your own statement" not in section
+    assert f"<a href='/home?task={task}'>{task}</a>" in section
+
+
+def test_the_saved_answers_why_used_says_a_correction_changed_the_fact_and_shows_the_version_it_used(world):
+    world.link.post("/v1/memory/remember", {"text": FERNHILL_OLD, "topic": "Fernhill course deposit", "category": "commitment"})
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == FERNHILL_OLD)
+    task, page = world.ask(FERNHILL_QUESTION)
+    assert f"Saved fact: {FERNHILL_OLD}" in _why_used_section(page) and "version 1, your own statement" in _why_used_section(page)
+    world.link.post("/v1/memory/correct", {"memory_id": record["memory_id"], "expected_version": record["version"], "text": FERNHILL})
+    section = _why_used_section(world.page(f"/home?task={task}"))
+    assert f"Saved fact: {FERNHILL_OLD}" in section and "Changed since: now version 2." in section
+    assert f"Saved fact: {FERNHILL}" not in section and "could not" not in section and "no longer saved" not in section
+
+
+def test_the_saved_answers_why_used_names_a_correction_from_feedback_as_a_correction(world):
+    world.link.post("/v1/memory/remember", {"text": FERNHILL_OLD, "topic": "Fernhill course deposit", "category": "commitment"})
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == FERNHILL_OLD)
+    world.points_at = None  # no model: the owner's own words are offered, as a correction of the value the answer used
+    task, _ = world.ask(FERNHILL_QUESTION)
+    card = world.post("/memory/feedback", {"task": task, "feedback": FERNHILL})
+    assert "Saved." in world.post("/memory/feedback/save", form_of(card, "/memory/feedback/save") | {"corrects": record["memory_id"]})
+    _, page = world.ask("What is the Fernhill course deposit, please?")
+    section = _why_used_section(page)
+    assert f"Saved fact: {FERNHILL}" in section and "corrected from your feedback on an answer" in section
+    assert "is no longer saved" not in section and "Changed since" not in section
+
+
+def test_the_saved_answers_why_used_says_a_fact_that_cannot_be_checked_is_unavailable_not_changed(world, monkeypatch):
+    world.link.post("/v1/memory/remember", {"text": FERNHILL_OLD, "topic": "Fernhill course deposit", "category": "commitment"})
+    task, _ = world.ask(FERNHILL_QUESTION)
+    answered = world.link.post
+    monkeypatch.setattr(world.link, "post", lambda path, body=None: None if path == atlas_memory_web.SEARCH else answered(path, body))
+    section = _why_used_section(world.page(f"/home?task={task}"))
+    assert "cannot be checked right now" in section and "Nothing is known about whether it changed." in section
+    assert "Changed since" not in section and "no longer saved" not in section and FERNHILL_OLD not in section
+
+
+def test_the_saved_answers_why_used_says_a_deleted_fact_is_no_longer_saved_not_unavailable(world):
+    world.link.post("/v1/memory/remember", {"text": FERNHILL_OLD, "topic": "Fernhill course deposit", "category": "commitment"})
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == FERNHILL_OLD)
+    task, _ = world.ask(FERNHILL_QUESTION)
+    body = {"memory_ids": [record["memory_id"]]}
+    held = world.link.post("/v1/memory/delete", body)
+    world.link.post("/v1/actions/approve", {"approval_id": held["approval_id"]})
+    assert world.link.post("/v1/memory/delete", {**body, "approval_id": held["approval_id"]}) is not None
+    section = _why_used_section(world.page(f"/home?task={task}"))
+    assert "is no longer saved" in section and "cannot be checked" not in section and FERNHILL_OLD not in section
