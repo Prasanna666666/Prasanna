@@ -277,10 +277,14 @@ def _figures(view: dict[str, Any]) -> str:
         return "<p>No Finance records yet. <a href='/finance'>Import a bank statement or add an entry</a>.</p>"
     cards = []
     for c in view["currencies"]:
-        unit, income, expense = c["currency"], Decimal(c["income"]), Decimal(c["expense"])
-        bars = _bars([("Money in", f"{c['income']} {unit}", income, "one"), ("Money out", f"{c['expense']} {unit}", expense, "two")])
+        unit = c["currency"]
+        flows = (("Money in", "income", "one"), ("Money out", "expense", "two"))  # label, record kind, bar colour
+        known = [(label, f"{c[key]} {unit}", Decimal(c[key]), css) for label, key, css in flows if c[key] != "unknown"]
+        missing = [f"{label} is unknown: there are no {key} records in these dates for {_text(unit)}." for label, key, _css in flows if c[key] == "unknown"]
+        bars = _bars(known) if known else ""
+        net = "unknown" if c["net"] == "unknown" else _money(c["net"], unit)
         cards.append(
-            f"<section class='fin-panel'><h3>{_text(unit)}: net {_money(c['net'], unit)}</h3>{bars}<p>{_balance(c['balance'], unit)}.</p>"
+            f"<section class='fin-panel'><h3>{_text(unit)}: net {net}</h3>{bars}{''.join(f'<p>{_text(m)}</p>' for m in missing)}<p>{_balance(c['balance'], unit)}.</p>"
             f"<p><small>{_text(_many(c['count'], 'record'))} in these dates.</small></p></section>"
         )
     listed = _records(view["records"]) if view["records"] else "<p>No records in these dates.</p>"
@@ -320,13 +324,17 @@ def _basis(baseline: dict[str, Any]) -> str:
     unit, count = baseline["currency"], baseline["months"]
     if not count:
         return f"There is no finished month of {_text(unit)} records in these dates, so the boxes start empty."
-    head = f"The boxes start from your own records: {_text(_many(count, 'finished month'))} of {_text(unit)}. "
-    if "income_month" in baseline:
-        text = head + (f"Money in is the middle month ({_text(baseline['income_month'])}) and money out the middle month ({_text(baseline['expense_month'])})")
-    else:  # a finished month has no money-in record: that box is left empty rather than filled with zero
-        text = head + (
-            f"Money out is the middle month ({_text(baseline['expense_month'])}). Money in is left empty because a finished month has no money-in record"
-        )
+    money_in = (
+        f"Money in is the middle month ({_text(baseline['income_month'])})"
+        if "income" in baseline
+        else "Money in is unknown: no finished month has an income record"
+    )
+    money_out = (
+        f"money out the middle month ({_text(baseline['expense_month'])})"
+        if "expense" in baseline
+        else "money out is unknown: no finished month has an expense record"
+    )
+    text = f"The boxes start from your own records: {_text(_many(count, 'finished month'))} of {_text(unit)}. {money_in} and {money_out}"
     text += (
         ". One month cannot show how much amounts vary, so the ranges are empty."
         if count == 1

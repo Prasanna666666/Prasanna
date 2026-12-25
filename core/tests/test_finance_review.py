@@ -190,10 +190,16 @@ def test_a_bill_payment_confirmed_here_is_the_one_the_rest_of_finance_sees(bench
 
 def test_dates_and_currency_change_the_view_and_currencies_are_never_added(bench):
     page = bench.web.call("POST", "/finance/review", {"from": "2026-11-01", "to": "2026-11-30", "currency": "GBP"})
-    assert "GBP: net -15.00 GBP" in page and "EUR: net" not in page and "Synthetic Taxi" in page and "Needs your decision (0)" in page
+    assert (
+        "GBP: net unknown" in page
+        and "Money in is unknown" in page
+        and "EUR: net" not in page
+        and "Synthetic Taxi" in page
+        and "Needs your decision (0)" in page
+    )
     assert "5 more outside these dates or this currency." in page
     page = bench.web.call("POST", "/finance/review", {"from": "2026-11-01", "to": "2026-11-30"})
-    assert "EUR: net 939.12 EUR" in page and "GBP: net -15.00 GBP" in page
+    assert "EUR: net 939.12 EUR" in page and "GBP: net unknown" in page
     assert "Those dates are not valid" in bench.web.call("POST", "/finance/review", {"from": "2026-12-01", "to": "2026-11-01"})
 
 
@@ -288,15 +294,31 @@ def test_only_whole_finished_months_give_a_starting_figure():
     assert base(**{"from": "2026-09-02"})["months"] == 2 and base(**{"from": "2026-10-01", "to": "2026-11-29"})["months"] == 1
 
 
-def test_money_in_is_not_claimed_when_no_finished_month_has_an_income_record():
-    spending = [money(f"e{n}", f"2026-{n}-10", "10.00", "Shop") for n in ("09", "10", "11")]
-    base = workspace(ledger(*spending), Papers(), {}, "g", TODAY)["baselines"][0]
-    assert base["months"] == 3 and base["expense"] == "10.00"
-    assert "income" not in base and "income_month" not in base and "income_spread" not in base  # unknown, not zero
-    page = review_web.page(workspace(ledger(*spending), Papers(), {}, "g", TODAY), {}).decode("utf-8")
-    assert "name='income'" in page and "value=''" in page  # the owner enters money in; nothing is pre-filled as zero
-    earned = [money(f"i{n}", f"2026-{n}-05", "50.00", "Employer", kind="income") for n in ("09", "10", "11")]
-    assert workspace(ledger(*spending, *earned), Papers(), {}, "g", TODAY)["baselines"][0]["income"] == "50.00"
+def test_a_month_with_no_income_records_is_left_out_of_the_money_in_baseline_and_is_not_counted_as_zero():
+    rows = [
+        money("s-in", "2026-09-10", "100.00", "Shop", "income"),
+        money("s-out", "2026-09-11", "10.00", "Shop"),
+        money("o-out", "2026-10-11", "20.00", "Shop"),  # October has money out and no money in
+        money("n-in", "2026-11-10", "120.00", "Shop", "income"),
+        money("n-out", "2026-11-11", "30.00", "Shop"),
+    ]
+    base = workspace(ledger(*rows), Papers(), {}, "g", TODAY)["baselines"][0]
+    assert base["months"] == 3
+    assert (base["income"], base["income_month"], base["income_spread"]) == ("100.00", "2026-09", "20.00")  # two real months, not 0 in October
+    assert (base["expense"], base["expense_month"], base["expense_spread"]) == ("20.00", "2026-10", "10.00")  # every month has money out
+
+
+def test_a_kind_with_no_records_is_unknown_in_the_totals_and_the_net_and_has_no_baseline_figure():
+    rows = [money("e1", "2026-10-05", "12.00", "Shop"), money("e2", "2026-11-05", "8.00", "Shop")]
+    view = workspace(ledger(*rows), Papers(), {}, "g", TODAY)
+    cur = view["currencies"][0]
+    assert (cur["income"], cur["expense"], cur["net"]) == ("unknown", "20.00", "unknown")
+    base = view["baselines"][0]
+    assert "income" not in base and "income_month" not in base and base["expense"] == "8.00"
+    plan = scenario({"currency": "EUR", "income": "10", "expense": "5", "months": 1}, base)
+    assert "recorded_change" not in plan  # no recorded money in to compare with: not compared against zero
+    page = review_web.page(view, {})
+    assert b"Money in is unknown" in page and b"net unknown" in page and b"<b>0.00 EUR</b>" not in page
 
 
 def test_records_that_contradict_each_other_give_no_figure():

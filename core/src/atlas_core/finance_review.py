@@ -720,12 +720,14 @@ def _baseline(txs: list[Tx], currency: str, balance: dict[str, Any], today: str,
         return out
     out["months_without_records"] = len(_months(months[0], months[-1])) - len(months)
     for name in ("income", "expense"):
-        if name == "income" and any(not any(t.month == m and t.kind == name for t in txs) for m in months):
-            continue  # a finished month with no money-in record is unknown, not zero: no income figure is claimed
-        sums = [(total(t for t in txs if t.month == m and t.kind == name), m) for m in months]
+        recorded = {t.month for t in txs if t.kind == name}
+        kind_months = [m for m in months if m in recorded]  # a month with no record of this kind is unknown for it, never zero
+        if not kind_months:
+            continue  # no finished month has this kind: the baseline has no figure for it
+        sums = [(total(t for t in txs if t.month == m and t.kind == name), m) for m in kind_months]
         middle, month = _middle(sums)
         out |= {name: str(middle), f"{name}_month": month}
-        if len(months) > 1:
+        if len(kind_months) > 1:
             out[f"{name}_spread"] = str(recorded_money(max(max(sums)[0] - middle, middle - min(sums)[0])))
     return out
 
@@ -765,14 +767,20 @@ def scenario(asked: Mapping[str, Any], baseline: Mapping[str, Any]) -> dict[str,
     return out
 
 
+def _flow(txs: list[Tx], kind: str) -> str:
+    """The total of one kind in this currency. With no record of that kind the total is unknown, not zero."""
+    rows = [t for t in txs if t.kind == kind]
+    return str(total(rows)) if rows else "unknown"
+
+
 def _currency_view(txs: list[Tx], currency: str, checks: list[StatementCheck], until: str) -> dict[str, Any]:
-    income, expense = total(t for t in txs if t.kind == "income"), total(t for t in txs if t.kind == "expense")
+    income, expense = _flow(txs, "income"), _flow(txs, "expense")
     return {
         "currency": currency,
         "count": len(txs),
-        "income": str(income),
-        "expense": str(expense),
-        "net": str(recorded_money(income - expense)),
+        "income": income,
+        "expense": expense,
+        "net": "unknown" if "unknown" in (income, expense) else str(recorded_money(Decimal(income) - Decimal(expense))),
         "balance": _balance(checks, currency, until),
     }
 
