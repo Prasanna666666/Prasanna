@@ -82,3 +82,77 @@ def test_long_lists_are_cut_and_say_so():
     b = DesktopBridge(lister=lambda: many)
     body = b.windows()
     assert len(body["windows"]) == desktop_bridge.MAX_WINDOWS and body["truncated"] is True
+
+
+# DSK-01: a bounded session the owner turns on. Only the chosen app windows are read, the state is visible, and it stops or expires.
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _counting_lister(rows):
+    calls = []
+
+    def lister():
+        calls.append(1)
+        return list(rows)
+
+    return lister, calls
+
+
+def test_no_desktop_session_is_on_until_the_owner_enables_one():
+    lister, calls = _counting_lister(ROWS)
+    session = desktop_bridge.DesktopSession(lister, clock=_Clock())
+    assert session.status()["state"] == "off"
+    reply = DesktopBridge(lister=lister, session=session).windows()
+    assert reply["windows"] == [] and calls == []  # nothing is read while the session is off
+
+
+def test_an_enabled_session_reads_only_the_chosen_windows():
+    lister, _ = _counting_lister(ROWS)
+    session = desktop_bridge.DesktopSession(lister, clock=_Clock())
+    session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=300)
+    reply = DesktopBridge(lister=lister, session=session).windows()
+    assert reply["windows"] == [{"app": "Notes", "title": "Shopping list"}]
+    assert reply["state"] == "on" and reply["expires_in"] == 300
+
+
+def test_a_session_with_no_chosen_window_is_refused():
+    session = desktop_bridge.DesktopSession(list, clock=_Clock())
+    with pytest.raises(ValueError):
+        session.enable([])
+
+
+def test_an_expired_session_reads_nothing_and_says_so():
+    clock = _Clock()
+    lister, calls = _counting_lister(ROWS)
+    session = desktop_bridge.DesktopSession(lister, clock=clock)
+    session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=60)
+    clock.now += 60
+    reply = DesktopBridge(lister=lister, session=session).windows()
+    assert reply["windows"] == [] and reply["state"] == "expired"
+    assert calls == []
+    assert session.status()["state"] == "expired"
+
+
+def test_the_owner_can_stop_the_session_at_once():
+    lister, calls = _counting_lister(ROWS)
+    session = desktop_bridge.DesktopSession(lister, clock=_Clock())
+    session.enable([{"app": "Finder", "window": "Downloads"}], ttl=300)
+    session.stop()
+    reply = DesktopBridge(lister=lister, session=session).windows()
+    assert reply["windows"] == [] and reply["state"] == "off" and calls == []
+
+
+def test_a_session_error_from_the_query_is_a_code_not_a_crash():
+    def failing():
+        raise DesktopError("permission_needed")
+
+    session = desktop_bridge.DesktopSession(failing, clock=_Clock())
+    session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=300)
+    assert DesktopBridge(lister=failing, session=session).windows()["error"] == "permission_needed"

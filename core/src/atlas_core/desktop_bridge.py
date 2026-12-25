@@ -15,6 +15,7 @@ from __future__ import annotations
 import secrets
 import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import threading
+import time
 from collections.abc import Callable
 from http.server import ThreadingHTTPServer
 
@@ -63,9 +64,79 @@ def mac_windows() -> list[dict[str, str]]:
     return rows
 
 
+MAX_SESSION_SECONDS = 3600
+MAX_SESSION_WINDOWS = 10
+MAX_SESSION_NAME_CHARS = 200
+
+
+class DesktopSession:
+    """DSK-01: the owner's bounded session. Off until the owner enables it for chosen windows; it reads only those windows, shows its state,
+    stops on request and expires after its time limit. Nothing is read while it is off or expired (no background capture)."""
+
+    def __init__(self, lister: Callable[[], list[dict[str, str]]], clock: Callable[[], float] = time.monotonic) -> None:
+        self._lister = lister
+        self._clock = clock
+        self._chosen: list[tuple[str, str]] = []
+        self._until = 0.0
+        self._expired = False
+
+    def enable(self, windows: list[dict[str, str]], ttl: float = 300.0) -> None:
+        """Turn the session on for the chosen app windows only, for at most `ttl` seconds."""
+        self._expired = False
+        if not windows or len(windows) > MAX_SESSION_WINDOWS:
+            raise ValueError("choose one to ten windows")
+        if not 0 < ttl <= MAX_SESSION_SECONDS:
+            raise ValueError("the session time limit must be between 1 second and one hour")
+        chosen = []
+        for item in windows:
+            app, window = str(item.get("app", "")), str(item.get("window", ""))
+            if not app.strip() or not window.strip() or len(app) > MAX_SESSION_NAME_CHARS or len(window) > MAX_SESSION_NAME_CHARS:
+                raise ValueError("each window needs an app name and a window title")
+            chosen.append((app, window))
+        self._chosen = chosen
+        self._until = self._clock() + ttl
+
+    def stop(self) -> None:
+        self._chosen = []
+        self._until = 0.0
+        self._expired = False
+
+    def _state(self) -> str:
+        if self._chosen and self._clock() >= self._until:
+            self._chosen = []
+            self._expired = True
+        if self._expired:
+            return "expired"
+        return "on" if self._chosen else "off"
+
+    def status(self) -> dict:
+        state = self._state()
+        remaining = max(0, int(self._until - self._clock())) if state == "on" else 0
+        return {"state": state, "expires_in": remaining, "chosen": [{"app": a, "window": w} for a, w in self._chosen]}
+
+    def windows(self) -> dict:
+        """The chosen windows that are open now. Nothing is listed while the session is off or expired."""
+        state = self.status()
+        if state["state"] != "on":
+            return {"windows": [], "truncated": False, **state}
+        try:
+            rows = self._lister()
+        except DesktopError as error:
+            return {"windows": [], "truncated": False, "error": error.code, **state}
+        chosen = set(self._chosen)
+        shown = [{"app": r["app"], "title": r["title"]} for r in rows if (r.get("app"), r.get("title")) in chosen]
+        return {"windows": shown[:MAX_WINDOWS], "truncated": len(shown) > MAX_WINDOWS, **state}
+
+
 class DesktopBridge:
-    def __init__(self, lister: Callable[[], list[dict[str, str]]] = mac_windows, port: int = 0) -> None:
+    def __init__(
+        self,
+        lister: Callable[[], list[dict[str, str]]] = mac_windows,
+        port: int = 0,
+        session: DesktopSession | None = None,
+    ) -> None:
         self.lister = lister
+        self.session = session  # when set, the window list is only what the owner's session allows
         self.token = secrets.token_urlsafe(24)
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler(self))
         self.address = f"http://127.0.0.1:{self._server.server_address[1]}"
@@ -79,6 +150,8 @@ class DesktopBridge:
         self._server.server_close()
 
     def windows(self) -> dict:
+        if self.session is not None:
+            return self.session.windows()
         try:
             rows = self.lister()
         except DesktopError as error:
