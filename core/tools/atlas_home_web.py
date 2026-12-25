@@ -13,7 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from html import escape
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlencode
 
 import atlas_attach_web as attach_web
 from atlas_chat_web import compare_controls, filter_controls
@@ -305,8 +305,9 @@ def _group(title: str, body: str) -> str:
     return f"<h2>{title}</h2>{body}" if body else ""
 
 
-def model_picker(state: dict[str, Any] | None) -> str:
-    """PRD-4-06: the model for the next question: Auto, or one eligible local model the Core reports. Only what the Core lists is offered; with no Core, nothing is offered."""
+def model_picker(state: dict[str, Any] | None, follow: str = "") -> str:
+    """PRD-4-06: the model for the next question: Auto, or one eligible local model the Core reports. Only what the Core lists is offered; with no Core, nothing is offered.
+    `follow` is the conversation the next question continues; it is sent back with the choice so the same conversation stays open."""
     if not isinstance(state, dict) or not isinstance(state.get("eligible"), list):
         return "<p class='lede'>Model: the Core is not connected.</p>"
     current = state.get("choice") if isinstance(state.get("choice"), str) else "auto"
@@ -315,10 +316,42 @@ def model_picker(state: dict[str, Any] | None) -> str:
         if isinstance(item, dict) and isinstance(item.get("model_id"), str) and isinstance(item.get("role"), str):
             options.append((item["model_id"], f"{item['model_id']} (role: {item['role']})"))
     rows = "".join(f"<option value='{_e(value)}'{' selected' if value == current else ''}>{_e(label)}</option>" for value, label in options)
+    kept = f"<input type='hidden' name='task' value='{_e(follow)}'>" if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", follow or "") else ""
     return (
         "<form method='post' action='/model-choice' class='model-picker'>"
-        f"<label>Model for the next question <select name='choice'>{rows}</select></label> <button type='submit'>Use this model</button></form>"
+        f"{kept}<label>Model for the next question <select name='choice'>{rows}</select></label> <button type='submit'>Use this model</button></form>"
     )
+
+
+MODEL_SCRIPT = """
+(function(){
+  var picker=document.querySelector('.model-picker'),ask=document.getElementById('home-ask');
+  if(!picker||!ask)return;
+  picker.addEventListener('submit',function(){
+    function add(name,value){var h=document.createElement('input');h.type='hidden';h.name=name;h.value=value;picker.appendChild(h);}
+    Array.prototype.forEach.call(document.querySelectorAll('[form="home-ask"]'),function(el){
+      if(!el.name||el.name==='choice'||el.name==='q')return;
+      if(el.type==='hidden'||((el.type==='checkbox'||el.type==='radio')&&el.checked))add(el.name,el.value);
+    });
+    var q=ask.querySelector("input[name='q']");
+    if(q)add('draft',q.value);
+  });
+})();
+"""
+
+
+def model_return(form: dict[str, str], message: str) -> str:
+    """PRD-4-06: where a model choice sends the owner back. The same conversation (the question it follows), the file on the question, the typed
+    question (as far as the Home page keeps it) and the Temporary tick are kept; a malformed conversation id is dropped."""
+    where: dict[str, str] = {key: str(form[key]) for key in ("attached", "file") if form.get(key)}
+    if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", str(form.get("task", ""))):
+        where["task"] = str(form["task"])
+    if form.get("draft"):
+        where["draft"] = str(form["draft"])[:2000]
+    if form.get("temporary"):
+        where["temporary"] = "1"
+    where["notice"] = message[:200]
+    return "/home?" + urlencode(where)
 
 
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
@@ -346,7 +379,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         if getattr(site, "core_link", None) is not None
         else ""
     )  # one indexing action for the whole app: only when the Core is connected
-    picker = model_picker(model_choice)
+    picker = model_picker(model_choice, follow)
     if internet is None:
         switch = "<p class='lede'>Internet: the Core is not connected.</p>"
     elif internet:
@@ -394,7 +427,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
-        "<body>" + open_shell("home") + page + close_shell() + f"<script>{ATTACH_SCRIPT}</script></body></html>"
+        "<body>" + open_shell("home") + page + close_shell() + f"<script>{ATTACH_SCRIPT}</script><script>{MODEL_SCRIPT}</script></body></html>"
     )
     return html.encode()
 

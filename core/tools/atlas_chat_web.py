@@ -11,7 +11,7 @@ import re
 import secrets
 import uuid
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -471,6 +471,20 @@ def _not_searched(record: Mapping[str, Any], skipped: list[str]) -> str:
     return "; ".join([*skipped, "the public web"])
 
 
+_ONE_DAY = 24 * 60 * 60
+
+
+def _total_duration(record: Mapping[str, Any]) -> str:
+    """PRD-4-06: the whole task's wall time as the Core's clock recorded it (question accepted to last update), or unavailable when the record lacks it."""
+    try:
+        start = datetime.fromisoformat(str(record["created_at"]).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(record["updated_at"]).replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError):
+        return "unavailable"
+    seconds = (end - start).total_seconds()
+    return f"{seconds:.1f} s" if 0 <= seconds < _ONE_DAY and record.get("state") == "completed" else "unavailable"
+
+
 def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "") -> str:
     """The model that ran, the numbers the runtime reported, and what was and was not searched. Counts only: no prompt, query or model reasoning."""
     activity = answer.get("activity")
@@ -487,13 +501,16 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
             reason = model.get("route_reason")
             why = f", chosen as {_e(str(reason).replace('_', ' '))}" if reason else ""
             name = f"{_e(model.get('model_id'))} (role: {_e(model.get('role'))}, runtime: {_e(model.get('runtime'))}{why})"
+    version = "not reported: the answer's model record holds no version"  # PRD-4-06: said, not invented
     rows = [
         ("Model used", name),
+        ("Model version", version if called else "none"),
         ("Local execution", ran),
         ("Answer-writing model calls", _count(activity.get("model_calls"))),
         ("Input tokens", _count(activity.get("input_tokens"))),
         ("Output tokens", _count(activity.get("output_tokens"))),
         ("Time to first token", _count(activity.get("first_token_ms"), " ms")),
+        ("Total duration", _total_duration(record)),
         ("Model generation time", _count(activity.get("generation_ms"), " ms")),
         ("Generation speed", _count(activity.get("tokens_per_second"), " tokens per second")),
     ]

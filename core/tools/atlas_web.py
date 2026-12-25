@@ -948,16 +948,18 @@ class Handler(BaseHTTPRequestHandler):
     def _model_choice_post(self) -> None:
         """PRD-4-06: the owner chooses Auto or one eligible local model for the next question. The Core checks eligibility; a refused choice changes nothing."""
         try:
-            choice = str(read_form(self).get("choice", ""))
+            form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        choice = str(form.get("choice", ""))
         link = self.site.core_link
         reply = link.post("/v1/model-choice", {"choice": choice}) if link is not None and re.fullmatch(r"auto|[A-Za-z0-9._:-]{1,64}", choice) else None
         if reply is None:
             text = "The Core did not change the model. Only a model it lists as available can be chosen."
         else:
             text = f"The next question will use {'Auto' if choice == 'auto' else 'model ' + choice}."
-        self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
+        # PRD-4-06: the same conversation, attachment, typed question and Temporary tick come back with the page
+        self._send(303, b"", "text/plain", {"Location": home_web.model_return(form, text)})
 
     def _index_run_post(self) -> None:
         link = self.site.core_link
