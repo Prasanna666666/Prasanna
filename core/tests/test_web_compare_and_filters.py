@@ -96,10 +96,17 @@ def test_home_compares_a_reviewed_lease_with_the_paid_rent_record_and_opens_both
             assert link.enable(source, f"nonce-compare-{source}") is not None
         _indexed(core, "finance")
 
-        review = web.call("POST", "/compare/review", review_form)
-        assert "Check the text of lease.txt" in review and LEASE in review
-        digest = re.search(r"name='digest' value='([0-9a-f]{64})'", review).group(1)
-        page = web.call("POST", "/compare/run", review_form | {"digest": digest})
+        # Enabling a source starts its scan on a worker thread, and a page read during that scan rightly says "not complete".
+        # Wait (bounded) for the finance source to settle before judging the comparison page.
+        deadline = time.monotonic() + 20
+        while True:
+            review = web.call("POST", "/compare/review", review_form)
+            assert "Check the text of lease.txt" in review and LEASE in review
+            digest = re.search(r"name='digest' value='([0-9a-f]{64})'", review).group(1)
+            page = web.call("POST", "/compare/run", review_form | {"digest": digest})
+            if "Finance records: 1 of 1 searched, complete." in page or time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
         assert "<strong>EUR 412.30</strong>" in page and "<strong>EUR 425.00</strong>" in page
         assert "<strong>Conflict:</strong> the sources disagree by EUR 12.70." in page
         assert "Not established." in page and "record is authoritative" not in page
