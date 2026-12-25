@@ -125,6 +125,8 @@ def _currencies(link: Link) -> tuple[list[str], str]:
         return [], "unavailable"
     if summary["state"] == "denied":
         return [], "not_allowed"
+    if summary["state"] == "empty":
+        return [], "complete"  # nothing on record, so nothing was missed
     rows = summary.get("cash_flow", [])
     if not isinstance(rows, list):
         return [], "unavailable"
@@ -135,7 +137,9 @@ def _currencies(link: Link) -> tuple[list[str], str]:
     primary = summary.get("currency")
     if isinstance(primary, str) and summary.get("state") == "ready":
         values.add(primary)
-    return sorted(v for v in values if _CURRENCY.fullmatch(v)), "partial"  # summary coverage and original records are not fully qualified
+    currencies = sorted(v for v in values if _CURRENCY.fullmatch(v))
+    # Summary coverage and original records are not fully qualified; no currency means no window to read, so no coverage is claimed.
+    return currencies, ("partial" if currencies else "unavailable")
 
 
 def _finance_pages(link: Link, month: str, currency: str, budget: int) -> tuple[list[dict[str, Any]], str, int]:
@@ -183,7 +187,12 @@ def _finance(link: Link, a: Interval, b: Interval) -> Snapshot:
         )
     currencies, state = _currencies(link)
     if state != "partial":
-        return Snapshot("finance", state, notice="The current permitted finance summary was unavailable or denied; no transactions read.")
+        notice = (
+            "The current permitted finance summary is empty; there were no transaction records to read."
+            if state == "complete"
+            else "The current permitted finance summary was unavailable or denied; no transactions read."
+        )
+        return Snapshot("finance", state, notice=notice)
     budget = MAX_FINANCE_PAGES
     observations: list[Observation] = []
     for month in months:

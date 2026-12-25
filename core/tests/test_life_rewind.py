@@ -111,3 +111,20 @@ def test_invalid_ranges_and_selection_are_refused(snapshots):
         compare(snapshots, A, B, through=date(2026, 3, 5))
     with pytest.raises(ValueError, match="one valid coverage"):
         compare((*snapshots, snapshots[0]), A, B, domains=DOMAINS)
+
+
+def test_correction_moving_an_event_out_of_period_a_is_noticed_not_silently_dropped():
+    earlier = observation("documents", "d9", "Moved handover", "2026-01-20")
+    moved = observation("documents", "d9", "Moved handover", "2026-03-05", revision=1)
+    report = compare((Snapshot("documents", "complete", (earlier, moved)),), A, B)
+    assert report.first_total == 0 and report.second_total == 0 and report.unresolved_total == 0
+    assert any(domain == "corrections" and "1 corrected event(s)" in text for domain, text in report.coverage_notes)
+    assert "not counted as separate events" in next(text for domain, text in report.coverage_notes if domain == "corrections")
+
+
+def test_no_correction_notice_when_a_revision_stays_inside_a_period():
+    earlier = observation("documents", "d8", "Kept handover", "2026-01-20")
+    revised = observation("documents", "d8", "Kept handover", "2026-01-25", revision=1)
+    report = compare((Snapshot("documents", "complete", (earlier, revised)),), A, B)
+    assert report.first_total == 1
+    assert not any(domain == "corrections" for domain, _ in report.coverage_notes)

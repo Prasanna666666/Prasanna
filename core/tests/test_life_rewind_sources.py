@@ -184,3 +184,36 @@ def test_selected_document_conflicting_or_unknown_event_dates_and_version_bindin
     assert unknown.observations[0].day is None
     before = len(link.calls)
     assert load(link, ("documents",), A, B)[0].state == "unavailable" and len(link.calls) == before
+
+
+class EmptyLedger(Link):
+    def fetch(self, path):
+        if path == FINANCE_SUMMARY:
+            self.calls.append(path)
+            return {"state": "empty", "cash_flow": []}
+        return super().fetch(path)
+
+
+class NoCurrencyLedger(Link):
+    def fetch(self, path):
+        if path == FINANCE_SUMMARY:
+            self.calls.append(path)
+            return {"state": "ready", "cash_flow": []}
+        return super().fetch(path)
+
+
+def test_empty_finance_ledger_is_complete_and_claims_no_reads():
+    link = EmptyLedger()
+    snapshot = load(link, ("finance",), A, B)[0]
+    assert snapshot.state == "complete" and snapshot.observations == ()
+    assert "no transaction records" in snapshot.notice
+    assert "reached" not in snapshot.notice and "Read current signed" not in snapshot.notice
+    assert link.calls == [FINANCE_SUMMARY]
+
+
+def test_finance_summary_with_no_currency_claims_no_coverage():
+    link = NoCurrencyLedger()
+    snapshot = load(link, ("finance",), A, B)[0]
+    assert snapshot.state == "unavailable" and snapshot.observations == ()
+    assert "no transactions read" in snapshot.notice
+    assert link.calls == [FINANCE_SUMMARY]

@@ -200,6 +200,17 @@ def compare(snapshots: Iterable[Snapshot], first: Interval, second: Interval, *,
     a = [e for e in events if e.day is not None and first.contains(e.day)]
     b = [e for e in events if e.day is not None and second.contains(e.day)]
     unresolved = [e for e in events if e.day is None]
+    # A correction that moves an event out of a period is not a second event, but it must not vanish silently.
+    moved_out = [
+        e
+        for e in events
+        if e.day is not None
+        and not first.contains(e.day)
+        and not second.contains(e.day)
+        and any(o.day is not None and (first.contains(o.day) or second.contains(o.day)) for o in e.earlier)
+    ]
+    if moved_out:
+        notes = (*notes, ("corrections", f"{len(moved_out)} corrected event(s) now dated outside both periods: shown as corrections of the same event, not counted as separate events."))
     shown_a = tuple(e for e in a if through is None or (e.day is not None and e.day <= through))[:MAX_EVENTS]
     shown_b = tuple(e for e in b if through is None or (e.day is not None and e.day <= through))[:MAX_EVENTS]
     return Comparison(first, second, coverage, shown_a, shown_b, tuple(unresolved[:MAX_EVENTS]), len(a), len(b), len(unresolved), domains, through, notes)
