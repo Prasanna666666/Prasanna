@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+import errno
 import getpass
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -46,13 +48,21 @@ def open_packet(packet: bytes, code: str) -> str:
     return instructions
 
 
+# Emoji flag sequences (England, Scotland, Wales): a black flag base, tag letters or digits, then the cancel tag.
+_FLAG_TAG_SEQUENCE = re.compile("\U0001f3f4[\U000e0020-\U000e007e]+\U000e007f")
+# Marks used by mixed Arabic/Hebrew/Latin text. Bidi overrides and isolates are not in this set and stay refused.
+_DIRECTIONAL_MARKS = "\u200e\u200f"
+
+
 def _plain_text(instructions: str) -> bool:
-    # Preserve the two joining controls used by ordinary Persian/Indic writing and emoji.
-    # Other format controls (including bidi overrides) remain disallowed.
+    # Preserve the joining controls used by ordinary Persian/Indic writing and emoji, the directional marks used
+    # in mixed-script text, and complete emoji flag tag sequences. Other format controls (including bidi overrides
+    # and isolates) and tag characters outside a complete flag sequence remain disallowed.
     joiners = "\u200c\u200d"
     if not instructions.translate(str.maketrans("", "", joiners)).strip():
         return False
-    return not any(unicodedata.category(char) in {"Cc", "Cf"} and char not in "\n\r\t" + joiners for char in instructions)
+    remaining = _FLAG_TAG_SEQUENCE.sub("", instructions)
+    return not any(unicodedata.category(char) in {"Cc", "Cf"} and char not in "\n\r\t" + joiners + _DIRECTIONAL_MARKS for char in remaining)
 
 
 def seal_packet(instructions: str) -> tuple[bytes, str]:
@@ -72,6 +82,21 @@ def read_packet(file: Path, code: str) -> str:
         return open_packet(stream.read(_PACKET_LIMIT + 1), code)
 
 
+def _sync_directory(directory: Path) -> None:
+    """Flush the directory entry for a new file where the platform supports directory sync."""
+    if os.name == "nt" or not hasattr(os, "O_DIRECTORY"):
+        return
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    except OSError as error:
+        # Some filesystems and platforms do not implement directory sync; the file itself was already synced.
+        if error.errno not in {errno.EINVAL, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)}:
+            raise
+    finally:
+        os.close(descriptor)
+
+
 def _save_new_packet(file: Path, packet: bytes) -> None:
     """Publish a complete encrypted snapshot atomically, never replacing an existing file."""
     pending: Path | None = None
@@ -84,6 +109,15 @@ def _save_new_packet(file: Path, packet: bytes) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.link(pending, file, follow_symlinks=False)  # publication fails if the destination already exists
+        try:
+            _sync_directory(file.parent)
+        except OSError:
+            # The new directory entry is not known to be durable, so withdraw it rather than report a publication.
+            try:
+                file.unlink(missing_ok=True)
+            except OSError:
+                print("Could not withdraw the unconfirmed encrypted packet.", file=sys.stderr)
+            raise
     finally:
         if pending is not None:
             try:
