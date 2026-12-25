@@ -124,6 +124,18 @@ def test_a_follow_up_after_a_restart_keeps_the_conversation_and_shows_why_a_fact
     assert chat.answer(second)["used_context"] == {"facts": [{"memory_id": saved["memory_id"], "version": 1}], "turns": [first]}
 
 
+def test_only_the_four_latest_earlier_turns_reach_a_follow_up_in_one_conversation(chat):
+    """PRD-P04: a Home conversation of six questions gives the model at most the four latest earlier turns; the oldest one is not carried."""
+    questions = [f"Supper question number {n} about tonight?" for n in range(1, 7)]
+    page = ""
+    for question in questions:
+        _, page = chat.ask(question, page)
+    turns = chat.seen[-1].turns
+    assert [question for question, _ in turns] == questions[1:5]
+    assert all(answer == "Chicken pie." for _, answer in turns)
+    assert questions[0] not in build_prompt(chat.seen[-1])
+
+
 @pytest.mark.parametrize("change", ["correct", "expire", "delete"])
 def test_a_corrected_expired_or_deleted_fact_never_influences_a_later_answer(chat, change):
     owner = chat.world.client()
