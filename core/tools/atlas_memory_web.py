@@ -512,12 +512,17 @@ def _fact(item: dict[str, Any], answer: str) -> str:
             f"<span class='muted'>{_why(provenance)}</span></li>"
         )
     old = history[-1].get("text")
+    old_provenance = history[-1].get("provenance") or {}
     row = f"<li>Your correction: <strong>{_e(item.get('text'))}</strong> <span class='muted'>({_e(item.get('updated_at'))})</span><br>Earlier value: {_e(old)}"
     if (_words(old) - _words(item.get("text"))) & _words(answer):
-        row += (
-            "<br><strong>Unresolved conflict:</strong> the answer above states the earlier value. Your source still says it; Atlas has not changed your source."
-        )
-    row += f"<br><span class='muted'>Why: {_why(provenance)}</span><br><span class='muted'>Why the earlier value: {_why(history[-1].get('provenance') or {})}</span>"
+        if old_provenance.get("kind") == "source" and old_provenance.get("source_id"):  # only the stored record's own source evidence makes a source conflict
+            row += (
+                "<br><strong>Unresolved conflict:</strong> the answer above states the earlier value, which was taken from your source. "
+                "Atlas has not changed your source."
+            )
+        else:  # the earlier value was the owner's own statement: this is the owner's correction, not a source conflict
+            row += "<br><span class='muted'>The answer above may state the earlier value you gave. This is your correction, not a source conflict.</span>"
+    row += f"<br><span class='muted'>Why: {_why(provenance)}</span><br><span class='muted'>Why the earlier value: {_why(old_provenance)}</span>"
     return row + "</li>"
 
 
