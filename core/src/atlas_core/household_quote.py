@@ -74,17 +74,40 @@ def facts(text: str, where: Callable[[int], str]) -> tuple[dict[str, Any], list[
     return fields, evidence
 
 
+EVIDENCE_FIELDS = ("supplier", "currency", "total_minor", "labour_minor", "materials_minor", "other_minor", "tax_minor", "tax_included")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
 def validate_reviewed_quote(body: dict[str, Any]) -> None:
-    """The owner-signed recorded facts must agree with the exact selected excerpt lines. Only the website reopens original bytes."""
+    """The owner-signed recorded facts must agree with the exact selected excerpt lines. Only the website reopens original bytes.
+
+    The Core has no route to the original file, so it cannot re-hash it: it checks the shape of the evidence (a SHA-256 hex digest, the
+    named fields, and string-only lines) and that the recorded facts are exactly what the excerpt lines parse to. Malformed evidence is
+    refused as invalid_request, never a server error.
+    """
     source = body.get("evidence")
     if source is None:
         return
-    if source["filename"] != body["source"] or len(source["lines"]) > MAX_FIELDS:
+    if not isinstance(source, dict) or set(source) != {"filename", "sha256", "lines"}:
         raise CoreError("invalid_request")
-    proof = {row["field"]: row for row in source["lines"]}
-    if len(proof) != len(source["lines"]):
+    lines = source["lines"]
+    if (
+        not isinstance(source["filename"], str)
+        or source["filename"] != body.get("source")
+        or not isinstance(source["sha256"], str)
+        or not SHA256.fullmatch(source["sha256"])
+        or not isinstance(lines, list)
+        or len(lines) > MAX_FIELDS
+    ):
         raise CoreError("invalid_request")
-    for field in ("supplier", "currency", "total_minor", "labour_minor", "materials_minor", "other_minor", "tax_minor", "tax_included"):
+    proof: dict[str, dict[str, str]] = {}
+    for row in lines:
+        if not isinstance(row, dict) or set(row) != {"field", "locator", "excerpt"} or not all(isinstance(v, str) for v in row.values()):
+            raise CoreError("invalid_request")
+        if row["field"] not in EVIDENCE_FIELDS or row["field"] in proof:
+            raise CoreError("invalid_request")
+        proof[row["field"]] = row
+    for field in EVIDENCE_FIELDS:
         row = proof.get(field)
         parsed, _ = facts(row["excerpt"], lambda _offset: "line") if row else ({}, [])
         if body.get(field) != parsed.get(field):

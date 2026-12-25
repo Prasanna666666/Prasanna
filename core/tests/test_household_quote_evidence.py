@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import random
 import re
 
+import atlas_attach_web
 import atlas_core_link
+import atlas_household_evidence_web
 from test_household_workspace import form_of
 from test_operations_api import OpsWorld
 from test_web_compare_and_filters import Website
 
+from atlas_core.errors import CoreError
 from atlas_core.household import _adds_up, comparable_total
-from atlas_core.household_quote import facts
+from atlas_core.household_quote import EVIDENCE_FIELDS, facts, validate_reviewed_quote
 
 QUOTE = "Supplier: Synthetic Tiles\n  Labour: EUR 700.00  \nMaterials: EUR 300.00\nOther costs: EUR 0.00\nTax: EUR 200.00\nTotal incl VAT: EUR 1200.00\n"
 
@@ -101,3 +106,96 @@ def test_known_included_tax_must_reconcile_to_parts_and_tax():
     assert _adds_up({**row, "total_minor": 1200}) is True
     parsed, _ = facts("Supplier: A\nTotal incl VAT: EUR 20.00\nTotal incl VAT: EUR 25.00", lambda _: "line")
     assert "total_minor" not in parsed and "tax_included" not in parsed
+
+
+def test_a_long_source_is_sent_without_inserted_characters_inside_a_line():
+    rng = random.Random(7)
+    letters = "bcdfghjklmnpqrstvwxz"
+    text = "zebra " + "".join(rng.choice(letters) for _ in range(19_990))  # one long line; no newline anywhere
+    sent, whole = atlas_attach_web.passages(text, "zebra")
+    assert whole is False
+    assert "zebra" in sent
+    assert text[1_000:1_300] in sent  # crosses the old 600-character cut inside one line, and is sent verbatim
+    runs = [piece for piece in sent.split("\n") if piece]
+    assert runs and all(piece in text for piece in runs)
+    assert len(sent.encode()) <= atlas_attach_web.SENT_BYTES
+
+
+def test_a_quote_that_only_joins_two_sent_pieces_is_not_shown_as_source(monkeypatch):
+    rng = random.Random(11)
+    letters = "bcdfghjklmnpqrstvwxz"
+    text = "zebra " + "".join(rng.choice(letters) for _ in range(19_990)) + " zebra"  # kept groups 0, 1 and 5 leave a real gap
+    question = "zebra"
+    sent, _ = atlas_attach_web.passages(text, question)
+    gap = sent.index("\n")
+    fake = sent[gap - 5 : gap + 6]  # present in what was sent, but the newline there is not in the source
+    assert fake in sent and fake not in text
+
+    class Link:
+        def post(self, route, body):
+            assert body["text"] == sent
+            return {"status": "verified_quotes", "original_sha256": hashlib.sha256(body["text"].encode()).hexdigest(), "quotes": [fake, "zebra"]}
+
+    html_out = atlas_household_evidence_web._model(Link(), text, question)
+    assert "<pre>zebra</pre>" in html_out
+    assert f"<pre>{fake}</pre>" not in html_out
+
+
+def test_bare_cr_lines_are_located_the_way_the_quote_reader_splits_them():
+    text = "Supplier: Synthetic Tiles\rLabour: EUR 700.00\rTotal incl VAT: EUR 1200.00\r"
+    reading = atlas_attach_web.Reading(text)
+    parsed, lines = facts(text, reading.where)
+    assert parsed["total_minor"] == 120000 and parsed["labour_minor"] == 70000
+    found = {(row["field"], row["locator"]) for row in lines}
+    assert ("supplier", "line 1") in found
+    assert ("labour_minor", "line 2") in found
+    assert ("total_minor", "line 3") in found
+
+
+def test_crlf_and_lf_locators_are_unchanged():
+    for text in ("A: 1\r\nSupplier: X\r\nTotal incl VAT: EUR 2.00\r\n", "A: 1\nSupplier: X\nTotal incl VAT: EUR 2.00\n"):
+        _, lines = facts(text, atlas_attach_web.Reading(text).where)
+        assert ("supplier", "line 2") in {(row["field"], row["locator"]) for row in lines}
+
+
+def _reviewed(sha="a" * 64, text="Total incl VAT: EUR 1200.00\n"):
+    """A body and its evidence exactly as the website builds them from one selected original."""
+    fields, lines = facts(text, lambda _offset: "line 1")
+    evidence = {"filename": "quote.txt", "sha256": sha, "lines": lines}
+    return {"source": "quote.txt", "evidence": evidence, **{name: fields.get(name) for name in EVIDENCE_FIELDS}}
+
+
+def test_malformed_evidence_is_invalid_request_not_a_server_error():
+    validate_reviewed_quote(_reviewed())
+    good = _reviewed()["evidence"]
+    line = good["lines"][-1]
+    bad = [
+        "not a mapping",
+        {"filename": "quote.txt", "lines": []},
+        {**good, "extra": 1},
+        {**good, "filename": "other.txt"},
+        {**good, "lines": "line"},
+        {**good, "lines": [{"field": "total_minor", "locator": "line 1"}]},
+        {**good, "lines": [{**line, "excerpt": 5}]},
+        {**good, "lines": [{**line, "field": "bogus"}]},
+        {**good, "lines": [*good["lines"], dict(line)]},
+        {**good, "lines": [*good["lines"], "row"]},
+    ]
+    for evidence in bad:
+        try:
+            validate_reviewed_quote({**_reviewed(), "evidence": evidence})
+        except CoreError as error:
+            assert error.code == "invalid_request"
+        else:
+            raise AssertionError(f"accepted malformed evidence: {evidence!r}")
+
+
+def test_the_evidence_digest_must_be_a_sha256_hex_string():
+    validate_reviewed_quote(_reviewed(sha="0123456789abcdef" * 4))  # a positive control with a valid digest
+    for digest in ("", "A" * 64, "a" * 63, "a" * 65, "g" * 64, "a" * 63 + "\n", 12):
+        try:
+            validate_reviewed_quote(_reviewed(sha=digest))
+        except CoreError as error:
+            assert error.code == "invalid_request"
+        else:
+            raise AssertionError(f"accepted digest {digest!r}")
