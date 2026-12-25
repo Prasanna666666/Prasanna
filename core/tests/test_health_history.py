@@ -322,3 +322,18 @@ def test_older_pages_are_one_link_away_and_a_change_between_pages_starts_again()
     many.append(reading("late", "2026-01-01", "70.2"))
     again = history_web.read(post, history_web.Choice("Body weight", "kg", cursor=newest["next_cursor"]))
     assert again["restarted"] is True and again["readings"][-1]["record_id"] == "late"
+
+
+def test_a_denied_or_changing_history_read_shows_no_summary_figures():
+    """UC-018: with no current read the summary figures are withheld, not shown as if they were current."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import atlas_health_history_web as hw
+
+    measures = [{"measure": "weight", "unit": "kg", "latest": {"value": "81.4", "date": "2026-12-20"}, "count": 3}]
+    choice = hw.Choice(measure="weight", unit="kg")
+    for state in ("denied", "changed"):
+        html_out = hw.section({"state": state}, choice, measures, None, None)
+        assert "81.4" not in html_out and "role='status'" in html_out

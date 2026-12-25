@@ -601,14 +601,16 @@ def section(
     calendar: tuple[list[dict[str, Any]], bool] | None,
 ) -> str:
     """The measures, the chosen one's chart with its evidence, and the medication and calendar records beside it."""
-    top = f"{tiles(measures, choice)}<section class='history' id='history'><h2>{text(choice.measure)}</h2>{_filters(choice)}"
+    heading = f"<section class='history' id='history'><h2>{text(choice.measure)}</h2>{_filters(choice)}"
     state = (history or {}).get("state")
     if history is None or state not in {"ready", "empty"}:
+        # UC-018: with no current read, the summary figures are withheld too, not shown as if current.
         words = {
-            "denied": "Your permission for health records is off, so nothing was read.",
-            "changed": "Your records are changing. Open this page again in a moment.",
+            "denied": "Your permission for health records is off, so nothing was read, and no figures are shown.",
+            "changed": "Your records are changing. Open this page again in a moment. No figures are shown until then.",
         }
-        return f"{top}<p role='status'>{words.get(str(state), 'The Core did not answer, so no readings are shown.')}</p></section>"
+        return f"{heading}<p role='status'>{words.get(str(state), 'The Core did not answer, so no readings or figures are shown.')}</p></section>"
+    top = f"{tiles(measures, choice)}{heading}"
     entries = medications_between(log, choice)
     dossier = text(choice.href("", "/health/dossier", metric=choice.metric))
     foot = (
