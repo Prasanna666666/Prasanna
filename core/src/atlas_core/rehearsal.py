@@ -288,7 +288,8 @@ class RehearsalSession:
         """Owner's typed scenario is the only selected context when no original is picked."""
         self._require_owner()
         private = self._private
-        assert private is not None
+        if private is None:
+            raise CoreError("invalid_request")
         rules, now = self._coach.rules, self._coach.clock()
         source = private.source
         policy = PolicyEngine(private, rules)

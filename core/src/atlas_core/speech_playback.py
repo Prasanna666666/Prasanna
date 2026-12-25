@@ -268,7 +268,8 @@ class SpeechPlayback:
             if not current():
                 raise CoreError("source_denied")
             renderer = self._renderer
-            assert renderer is not None
+            if renderer is None:
+                raise CoreError("model_unavailable")
             try:
                 raw = renderer.render(text, lambda: not self._live(owner, run, owner_current, compare=False))
             except Exception:  # noqa: BLE001 - local renderer failure must not reveal content or switch to another renderer
