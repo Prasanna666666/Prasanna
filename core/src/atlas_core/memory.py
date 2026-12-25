@@ -523,6 +523,7 @@ class MemoryStore:
         category: str | None = None,
         cited: tuple[dict[str, Any], str] | None = None,
         from_feedback: bool = False,
+        from_answer: str | None = None,
         owner_active: Callable[[], bool] = lambda: True,
     ) -> dict[str, Any]:
         """A new memory. Without a source it is the owner's own statement; with one it cites that source, which must exist in the Core's evidence store now.
@@ -539,6 +540,8 @@ class MemoryStore:
             if source is not None:
                 raise CoreError("invalid_request")
             provenance["from_feedback"] = True
+            if from_answer is not None:  # the answer the owner's feedback was about, so the fact can be traced back to it
+                provenance["from_answer"] = from_answer
         with self._lock:
             self._sweep()
             expiry, at = self._expiry(expires_at), self._clock().isoformat()

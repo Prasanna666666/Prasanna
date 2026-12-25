@@ -39,6 +39,7 @@ class ProposalMemory(Protocol):
         topic: str | None = None,
         category: str | None = None,
         from_feedback: bool = False,
+        from_answer: str | None = None,
         owner_active: Callable[[], bool],
     ) -> dict[str, Any]: ...
     def correct(self, memory_id: str, expected_version: int, text: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
@@ -148,6 +149,7 @@ class FactProposals:
                 category=body.get("category"),
                 expires_at=body.get("expires_at"),
                 from_feedback=True,
+                from_answer=held.answer,
                 owner_active=owner_active,
             )
         if corrects not in held.facts:

@@ -516,3 +516,55 @@ def test_the_card_says_why_the_owners_words_are_offered_and_discloses_a_dropped_
     assert f"keeps at most {MAX_WAITING} proposals waiting" in card and "1 earlier proposal was dropped" in card
     quiet = _proposal({**made, "earlier_dropped": 0}, "task-1")
     assert "dropped" not in quiet
+
+
+# ---- PRD-P05 (25 Dec 2026): provenance, retention disclosure, and later answers after expiry or deletion -------------------------------------
+def _accept_from_feedback(world, text=NEW_FACT):
+    task, page = world.ask(FIRST)
+    card = world.post("/memory/feedback", form_of(page, "/memory/feedback") | {"feedback": f"Noted: {text}."})
+    accept = form_of(card, "/memory/feedback/save") | {"category": "preference"}
+    saved = world.post("/memory/feedback/save", accept)
+    assert "Saved." in saved
+    return task, saved
+
+
+def test_an_accepted_feedback_fact_records_the_answer_it_came_from_in_its_provenance(world):
+    task, saved = _accept_from_feedback(world)
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == NEW_FACT)
+    assert record["provenance"] == {"kind": "owner_statement", "from_feedback": True, "from_answer": task}
+    assert "You accepted this from your feedback on an answer." in saved and f"Answer: {task}." in saved
+
+
+def test_the_proposal_card_says_how_long_an_accepted_fact_is_kept_and_that_later_answers_may_use_it(world):
+    _, page = world.ask(FIRST)
+    card = world.post("/memory/feedback", form_of(page, "/memory/feedback") | {"feedback": f"Noted: {NEW_FACT}."})
+    assert "kept until you delete it or it expires" in card and "later answers may use it" in card
+
+
+def test_an_accepted_feedback_fact_survives_a_restart_and_still_shapes_the_next_answer(world):
+    _accept_from_feedback(world)
+    world.restart()
+    world.ask("Any more ideas for supper?")
+    assert world.facts() == [NEW_FACT] and world.seen[-1].facts == (NEW_FACT,)
+
+
+def test_an_accepted_feedback_fact_stops_shaping_answers_once_it_expires(world):
+    _accept_from_feedback(world)
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == NEW_FACT)
+    expires = (world.world.clock.now + timedelta(hours=1)).isoformat()
+    assert world.link.post("/v1/memory/expiry", {"memory_id": record["memory_id"], "expected_version": record["version"], "expires_at": expires}) is not None
+    world.world.clock.advance(2 * 3600)
+    world.ask("Any more ideas for supper?")
+    assert world.seen[-1].facts == () and world.facts() == []
+
+
+def test_an_accepted_feedback_fact_stops_shaping_answers_once_it_is_deleted_with_approval(world):
+    _accept_from_feedback(world)
+    record = next(item for item in world.world.client().search_memory("")["items"] if item["text"] == NEW_FACT)
+    body = {"memory_ids": [record["memory_id"]]}
+    held = world.link.post("/v1/memory/delete", body)
+    assert held is not None and "approval_id" in held
+    world.link.post("/v1/actions/approve", {"approval_id": held["approval_id"]})
+    assert world.link.post("/v1/memory/delete", {**body, "approval_id": held["approval_id"]}) is not None
+    world.ask("Any more ideas for supper?")
+    assert world.seen[-1].facts == () and world.facts() == []

@@ -56,6 +56,7 @@ def _why(provenance: dict[str, Any]) -> str:
     reason = WHY.get(str(provenance.get("kind")), "The origin of this fact is not recorded.")
     if provenance.get("from_feedback"):
         reason = "You accepted this from your feedback on an answer."
+        reason += f" Answer: {_e(provenance['from_answer'])}." if provenance.get("from_answer") else ""
     where = [f"Source: {_e(provenance['source_id'])}." if provenance.get("source_id") else ""]
     where.append(f"Location: {_e(provenance['location'])}." if provenance.get("location") else "")
     return " ".join([reason, *[part for part in where if part]])
@@ -342,7 +343,7 @@ def _proposal(made: dict[str, Any], task_id: str) -> str:
     save_as = f"<label>Save as <select name='corrects'><option value=''>A new fact</option>{choices}</select></label> " if choices else ""
     return (
         f"<section class='card'><h2>Remember this?</h2>{cap}<p>{how} Nothing is saved yet. It is held in this Core's memory until {_e(made['expires_at'])} "
-        "and is used for no answer.</p>"
+        "and is used for no answer. If you accept, it is kept until you delete it or it expires, and later answers may use it.</p>"
         f"<form method='post' action='/memory/feedback/save'>{hidden}<label>Fact <input name='text' size='48' maxlength='{TEXT_LIMIT}' required value='{_e(made['text'])}'></label> "
         f"{save_as}<label>Category <select name='category'>{_options(CATEGORIES, 'preference', 'none')}</select></label> "
         f"<label>Topic (optional) <input name='topic' maxlength='{TOPIC_LIMIT}'></label> <label>Expires (optional) <input name='expires' type='datetime-local'></label> "
