@@ -530,16 +530,34 @@ def _relocate(folder: Path, gone: set[str], new: dict[str, str]) -> None:
         _save_rows(folder, rows)
 
 
+def _walked_photo_path(folder: Path, relative: str) -> bool:
+    """The same rules the folder walk applies: no hidden part, no link at any level, no top-level Aperture folder, a supported image."""
+    parts = Path(relative).parts
+    # The only hidden place shown is the owner's own trash review: exactly one file directly in TRASH_DIR.
+    in_trash = Path(relative).parent == Path(TRASH_DIR)
+    if not parts or Path(relative).is_absolute() or ".." in parts or parts[0] == "Aperture":
+        return False
+    if not in_trash and any(part.startswith(".") for part in parts):
+        return False
+    if Path(relative).suffix.lower() not in ALLOWED:
+        return False
+    current = folder
+    for part in parts:  # checked as given, before any resolution: a link at any level is refused
+        current = current / part
+        if current.is_symlink():
+            return False
+    return current.is_file() and current.resolve().is_relative_to(folder.resolve())
+
+
 THUMB_SIZE = 240
 LARGE_SIZE = 1600  # the selected photo and the side-by-side comparison
 
 
 def thumbnail(folder: Path, relative: str, size: int = THUMB_SIZE) -> bytes:
     """A JPEG, at most `size` pixels on a side and the right way up, of one photo inside the folder. Refuses anything outside the folder, links, and non-images."""
-    link = folder / relative
-    target = link.resolve()  # a link is refused before it is followed: checked on the path as given, not after resolution
-    if link.is_symlink() or not target.is_relative_to(folder.resolve()) or target.suffix.lower() not in ALLOWED:
+    if not _walked_photo_path(folder, relative):
         raise ValueError("not a photo in this folder")
+    target = (folder / relative).resolve()
     with Image.open(target) as source:
         source.draft("RGB", (size * 2, size * 2))
         picture = ImageOps.exif_transpose(source).convert("RGB")
@@ -1135,7 +1153,8 @@ def _review(reviews: dict, plan: dict) -> str:
     left = "".join(f"<li>{_e(text)}</li>" for text in plan["left"])
     away = "<p>That folder is outside your photos folder, so Atlas will not show these photos there.</p>" if plan["outside"] and kind == "move" else ""
     if keeper := plan.get("keeper"):
-        away += f"<p>Keeping {_e(keeper['file'])}. This exact copy is rechecked before moving the others.</p>"
+        trashed = ", ".join(_e(i["from"]) for i in items) or "none"
+        away += f"<p>Keeping {_e(keeper['file'])}. Moving to the trash: {trashed}. The kept file is rechecked before any file moves.</p>"
     return (
         f"<h2>Review: {what}</h2><p>{plan['bytes']} bytes in all. No file is replaced, and you can undo this.</p>{away}"
         f"<ul class='picked'>{rows}</ul>{f'<h3>Left as they are</h3><ul>{left}</ul>' if left else ''}"
@@ -1355,7 +1374,7 @@ def duplicates_view(photos: list[Photo], labels: dict, view: dict[str, str] | No
                 f"<p><label><input type='checkbox' name='f' value='{_e(photo.file)}'> Move this one to the trash</label></p>",
                 f"<br>{NEAR_POINTS - points} of {NEAR_POINTS} shape points match the first photo"
                 if number
-                else "<br>the most detailed one: the others are compared with it",
+                else "<br>the reference photo: the others are compared with it",
             )
             for number, (photo, points) in enumerate(group)
         )
