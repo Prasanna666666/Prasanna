@@ -14,6 +14,7 @@ from test_web_goals_feedback import ENROL, GOAL, PAID, Cited
 
 from atlas_core.contracts import validate
 from atlas_core.gate import ModelAnswer, ModelUnavailable
+from atlas_core.goals import next_step_question
 
 FOCUS_MARKER = "candidate id"  # the focus question names the closed set; no other question does
 
@@ -66,7 +67,7 @@ class Chooser(Cited):
         return {"task_id": task, "citation_index": 0, "expected_version": version}
 
     def prepare(self, goal, milestone_id):
-        task, _ = self.ask("When was the Fernhill deposit paid?")
+        task, _ = self.ask(next_step_question(goal, milestone_id))  # the question Atlas itself builds for this milestone
         assert self.change(goal, change="prepared", task_id=task, milestone_id=milestone_id) is not None
         assert self.goal()["prepared"]["task_id"] == task
         return task
@@ -177,3 +178,63 @@ def test_any_change_the_step_was_built_from_makes_it_stale_and_hides_it(world, c
     after = world.goal()
     assert "prepared" not in after
     assert "Prepared next step" not in world.page("/goals")
+
+
+# ---- UC-051 basis binding: a prepared question is this goal's own, a linked result keeps its basis, and the focus key is the whole revision ------------
+def test_a_question_about_something_else_is_refused_as_the_prepared_step(world):
+    goal = world.save()
+    task, _ = world.ask("When was the Fernhill deposit paid?")  # an ordinary question, but not this goal's next step
+    assert world.change(goal, change="prepared", task_id=task, milestone_id=ids(goal)[0]) is None
+    assert "prepared" not in world.goal()
+
+
+def test_a_result_prepared_for_one_milestone_cannot_be_linked_to_another(world):
+    goal = world.save()
+    first, second = ids(goal)
+    task = world.prepare(goal, first)
+    citation = {"task_id": task, "citation_index": 0, "expected_version": world.answer(task)["citations"][0]["evidence"]["version_sha256"]}
+    assert world.change(world.goal(), change="link_evidence", milestone_id=second, citation=citation) is None
+    assert world.goal()["progress"]["with_evidence"] == 0
+
+
+def test_a_result_whose_basis_has_changed_is_refused_when_linked_and_the_goal_is_unchanged(world):
+    goal = world.save()
+    first = ids(goal)[0]
+    task = world.prepare(goal, first)
+    citation = {"task_id": task, "citation_index": 0, "expected_version": world.answer(task)["citations"][0]["evidence"]["version_sha256"]}
+    assert world.change(world.goal(), change="priority", priority="low") is not None  # the basis of the step changes
+    assert world.change(world.goal(), change="link_evidence", milestone_id=first, citation=citation) is None
+    assert world.goal()["progress"]["with_evidence"] == 0
+
+
+def test_a_result_with_its_own_basis_links_and_the_focus_is_asked_again_when_the_plan_changes_beyond_the_preview(world):
+    long_a, long_b = "Enrol for the Fernhill spring term, option A", "Enrol for the Fernhill spring term, option B"
+    goal = world.save(milestones=(long_a, long_b))
+    first, second = ids(goal)
+    world.choice = first
+    world.listing()  # the first answer for this revision
+    world.focus_asked.clear()
+    world.listing()
+    assert len(world.focus_asked) == 0  # the same revision: the answer is kept
+
+    assert world.change(world.goal(), change="edit_milestone", milestone_id=second, title=long_b + " in the morning") is not None
+    world.focus_asked.clear()
+    assert world.listing()["focus"]["milestone_id"] == first
+    assert len(world.focus_asked) == 1  # the change is past the shortened line the model reads, and the key still sees it
+
+
+def test_a_linked_evidence_revision_changes_the_focus_revision_and_stops_counting_as_proof(world):
+    goal = world.save()
+    first, second = ids(goal)
+    world.change(goal, change="link_evidence", milestone_id=first, citation=world.cite())
+    world.choice = second
+    world.focus_asked.clear()
+    assert world.listing()["focus"]["milestone_id"] == second and len(world.focus_asked) == 1
+
+    world.world.docs.joinpath("deposit.txt").write_text("The Fernhill course deposit was returned.", encoding="utf-8")
+    world.reindex()
+    world.focus_asked.clear()
+    listed = world.listing()
+    assert len(world.focus_asked) == 1  # the linked evidence's version changed: the focus is chosen again from the new revision
+    assert listed["goals"][0]["milestones"][0]["evidence"][0]["state"] == "unavailable"
+    assert listed["goals"][0]["progress"]["with_evidence"] == 0

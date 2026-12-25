@@ -305,7 +305,7 @@ def _link_evidence(form: dict[str, str], link: Any) -> str:
     citation = {"task_id": form.get("task_id", ""), "citation_index": int(form["n"]), "expected_version": form.get("source_version", "")}
     body = {"goal_id": parts[0], "expected_version": int(parts[1]), "change": form["change"], "milestone_id": parts[2], "citation": citation}
     if link.post(CHANGE, body) is None:
-        return "Nothing was linked: the goal or the source has changed, or the source is no longer allowed."
+        return "Nothing was linked: the goal or the source has changed, the answer was prepared from an earlier version of the goal, or the source is no longer allowed."
     return "Evidence linked." if form["change"] == "link_evidence" else "Evidence linked and milestone marked done."
 
 

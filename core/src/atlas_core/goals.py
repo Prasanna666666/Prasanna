@@ -153,7 +153,7 @@ class GoalBook:
         citation: Callable[[str, int, str], tuple[dict[str, Any], str]],
         binding: Callable[[str], SourceBinding | None],
         preview: Callable[[dict[str, Any]], dict[str, Any]],
-        own_task: Callable[[str, str], None],
+        own_task: Callable[[str, str], str],  # the owner's own ordinary question: its exact text, or refused
         clock: Callable[[], datetime],
         today: Callable[[], date],
         focus_quotes: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None = None,
@@ -161,7 +161,7 @@ class GoalBook:
         self._memory, self._citation, self._binding, self._preview = memory, citation, binding, preview
         self._own_task, self._clock, self._today = own_task, clock, today
         self._focus_quotes = focus_quotes  # the local model, asked a question about one text and answering with exact quotes
-        self._focus_memo: dict[str, str] = {}  # the last model choice, by the candidate text it was made from
+        self._focus_memo: dict[str, str] = {}  # the last model choice, by the complete revision it was made from
 
     # -- reading ---------------------------------------------------------------------------------------------------------------------------------
     def _current(self, link: dict[str, Any]) -> bool:
@@ -205,6 +205,13 @@ class GoalBook:
             return False
         return item is None or all(self._current(link) for link in item["evidence"])
 
+    @staticmethod
+    def _retire(plan: dict[str, Any]) -> None:
+        """A prepared step that stops standing is kept, with its basis, among the last few: a result linked later must still match its own basis."""
+        if "prepared" in plan:
+            retired = plan.pop("prepared")
+            plan["prepared_history"] = [*plan.get("prepared_history", []), retired][-MAX_EARLIER:]
+
     def _invalidate(self, plan: dict[str, Any], text_version: int) -> None:
         """Run before and after every change: stale proof of a set-aside milestone is dropped, so it cannot come back on reopening; a prepared step that no longer
         stands on the goal as it now is, is dropped."""
@@ -212,7 +219,7 @@ class GoalBook:
             if item["state"] == "set_aside":
                 item["evidence"] = [link for link in item["evidence"] if self._current(link)]
         if "prepared" in plan and not self._prepared_current(plan, text_version):
-            del plan["prepared"]
+            self._retire(plan)
 
     def _due_state(self, item: dict[str, Any]) -> str:
         if item["due"] is None or item["state"] != "open":
@@ -229,7 +236,8 @@ class GoalBook:
             proof = "evidence" if any(link["state"] == "current" for link in evidence) else "evidence_lost" if evidence else "owner"
         return {**item, "evidence": evidence, "earlier_hidden": item.get("earlier_hidden", 0), "due_state": self._due_state(item), "proof": proof}
 
-    def _view(self, record: dict[str, Any]) -> dict[str, Any]:
+    def _view(self, record: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        """One goal as the owner sees it, and the complete revision of its plan (not a preview) that the focus choice is keyed by."""
         version, plan = self._memory.goal_plan(record["memory_id"])
         milestones = [self._milestone(item) for item in plan.get("milestones", [])]
         counted = [item for item in milestones if item["state"] != "set_aside"]
@@ -250,29 +258,31 @@ class GoalBook:
         }
         if "prepared" in plan and self._prepared_current(plan, record["version"]):
             out["prepared"] = plan["prepared"]
-        return out
+        return out, plan_revision(plan)
 
     def goal(self, goal_id: str) -> dict[str, Any]:
         record = self._memory.get(goal_id)
         if record.get("category") != "goal":
             raise CoreError("not_found")
-        return self._view(record)
+        return self._view(record)[0]
 
     def listing(self, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Every current goal, the most important first, and the one place to act next, chosen from the evidence or by the fixed rule, and labelled."""
         found = self._memory.search("", category="goal", limit=MAX_GOALS)
-        goals = [self._view(record) for record in found["items"]]
+        viewed = [self._view(record) for record in found["items"]]
+        goals = [view for view, _ in viewed]
+        revisions = {view["goal_id"]: revision for view, revision in viewed}
         goals.sort(key=lambda goal: (PRIORITIES.index(goal["priority"]), goal["created_at"], goal["goal_id"]))
         out: dict[str, Any] = {"as_of": self._today().isoformat(), "goals": goals, "truncated": found["truncated"]}
-        focus = self._focus(goals, owner_active)
+        focus = self._focus(goals, owner_active, revisions)
         return out if focus is None else {**out, "focus": focus}
 
-    def _focus(self, goals: list[dict[str, Any]], owner_active: Callable[[], bool]) -> dict[str, Any] | None:
+    def _focus(self, goals: list[dict[str, Any]], owner_active: Callable[[], bool], revisions: dict[str, str]) -> dict[str, Any] | None:
         """The local model chooses one candidate by quoting its id exactly. Otherwise the fixed rule chooses, and the reply names the reason the model did not."""
         candidates = _candidates(goals)
         if not candidates:
             return None
-        chosen, reason = self._model_choice(candidates, owner_active)
+        chosen, reason = self._model_choice(candidates, owner_active, revisions)
         if chosen is not None:
             goal, item = chosen
             return {
@@ -306,22 +316,33 @@ class GoalBook:
         return goal, item
 
     def _model_choice(
-        self, candidates: list[tuple[dict[str, Any], dict[str, Any] | None]], owner_active: Callable[[], bool]
+        self,
+        candidates: list[tuple[dict[str, Any], dict[str, Any] | None]],
+        owner_active: Callable[[], bool],
+        revisions: dict[str, str],
     ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None] | None, str]:
-        """The local model's choice from the closed set of candidate ids. Returns the choice, or no choice and the fallback reason."""
+        """The local model's choice from the closed set of candidate ids. Returns the choice, or no choice and the fallback reason.
+        The answer is kept under the complete revision of every candidate's goal (text, version, whole plan with its exact evidence), not under the
+        shortened lines the model reads: a change beyond a preview's length must ask again."""
         if len(candidates) > MAX_FOCUS:
             return None, "too_many_candidates"
-        text = "\n".join(_candidate_line(goal, item) for goal, item in candidates)
+        lines = [_candidate_line(goal, item) for goal, item in candidates]
+        text = "\n".join(lines)
         if len(text) > FOCUS_TEXT_LIMIT:
             return None, "too_long"
         by_id = {_candidate_id(goal, item): (goal, item) for goal, item in candidates}
-        digest = hashlib.sha256(text.encode()).hexdigest()
-        if digest not in self._focus_memo:
-            pick, reason = self._ask_model(text, digest, by_id, owner_active)
+        revision = [
+            [goal["goal_id"], goal["text_version"], goal["text"], revisions[goal["goal_id"]], _candidate_id(goal, item), line]
+            for (goal, item), line in zip(candidates, lines, strict=True)
+        ]
+        key = hashlib.sha256(json.dumps(revision, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        if key not in self._focus_memo:
+            # The digest the local model's reading is checked against is the digest of the text it is shown, as the reviewed-text check requires.
+            pick, reason = self._ask_model(text, hashlib.sha256(text.encode()).hexdigest(), by_id, owner_active)
             if pick is None:
                 return None, reason
-            self._focus_memo = {digest: pick}  # the last answer only: the same candidates are not asked again
-        return by_id[self._focus_memo[digest]], ""
+            self._focus_memo = {key: pick}  # the last answer only: the same revision is not asked again
+        return by_id[self._focus_memo[key]], ""
 
     def _ask_model(
         self, text: str, digest: str, by_id: dict[str, tuple[dict[str, Any], dict[str, Any] | None]], owner_active: Callable[[], bool]
@@ -349,8 +370,8 @@ class GoalBook:
     def change(self, body: dict[str, Any], client: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
         """One change to one goal's plan, at the version the owner saw. A stale version changes nothing."""
         goal_id, kind = body["goal_id"], body["change"]
-        self.goal(goal_id)  # a goal, current and readable now
-        text_version = self._memory.get(goal_id)["version"]
+        view = self.goal(goal_id)  # a goal, current and readable now
+        text_version = view["text_version"]
         version, plan = self._memory.goal_plan(goal_id)
         if version != body["expected_version"]:
             raise CoreError("conflict")
@@ -359,17 +380,19 @@ class GoalBook:
         if kind == "priority":
             plan["priority"] = _needed(body, "priority")
         elif kind == "prepared":
-            self._prepared(plan, body, client, text_version)
+            self._prepared(plan, body, client, view, text_version)
         elif kind == "add_milestone":
             if len(plan["milestones"]) >= MAX_MILESTONES:
                 raise CoreError("invalid_request")
             plan["milestones"].append(_new_milestone({"title": _needed(body, "title"), "due": body.get("due")}))
         else:
             item = self._find(plan, _needed(body, "milestone_id"))
+            if "citation" in body:
+                self._check_result(plan, item["milestone_id"], text_version, body["citation"])
             reworded = kind == "edit_milestone"
             self._change_milestone(item, kind, body)
             if reworded and plan.get("prepared", {}).get("milestone_id") == item["milestone_id"]:
-                del plan["prepared"]  # prepared for the old wording or date: not current any more
+                self._retire(plan)  # prepared for the old wording or date: not current any more
         self._invalidate(plan, text_version)  # after the change too: any change to what the step was built from makes it stale
         self._memory.save_goal_plan(goal_id, version, plan, owner_active=owner_active)
         return self.goal(goal_id)
@@ -381,18 +404,33 @@ class GoalBook:
                 return item
         raise CoreError("not_found")
 
-    def _prepared(self, plan: dict[str, Any], body: dict[str, Any], client: str, text_version: int) -> None:
-        """Remember which ordinary question holds the prepared step, and what it is built from. The answer itself stays with that question, under its own rules."""
+    def _prepared(self, plan: dict[str, Any], body: dict[str, Any], client: str, view: dict[str, Any], text_version: int) -> None:
+        """Remember which ordinary question holds the prepared step, and what it is built from. The question must be the one Atlas builds for this goal and
+        milestone now: a question about something else is refused, so it can never be shown as this goal's step. The answer stays with that question."""
         task_id = _needed(body, "task_id")
-        self._own_task(task_id, client)
+        question = self._own_task(task_id, client)
         milestone_id = body.get("milestone_id")
         item = None if milestone_id is None else self._find(plan, milestone_id)
+        if question != next_step_question(view, milestone_id).strip():
+            raise CoreError("conflict", task_id)
+        self._retire(plan)  # a step prepared before is replaced: it is kept with its own basis
         plan["prepared"] = {
             "task_id": task_id,
             "prepared_at": self._clock().isoformat(),
             "basis": self._basis(plan, item, text_version),
             **({"milestone_id": milestone_id} if milestone_id is not None else {}),
         }
+
+    def _check_result(self, plan: dict[str, Any], milestone_id: str, text_version: int, reference: Any) -> None:
+        """A result linked as evidence must be the step prepared for this same milestone, and its basis must still be the goal as it is now (the same goal
+        version, plan revision, and evidence source ids and version hashes). Otherwise the link is refused. A result that was never prepared is an ordinary answer."""
+        task_id = reference.get("task_id") if isinstance(reference, dict) else None
+        item = self._find(plan, milestone_id)
+        for entry in [plan.get("prepared"), *plan.get("prepared_history", [])]:
+            if entry is not None and entry["task_id"] == task_id:
+                if entry.get("milestone_id") != milestone_id or entry["basis"] != self._basis(plan, item, text_version):
+                    raise CoreError("conflict", task_id)
+                return
 
     def _change_milestone(self, item: dict[str, Any], kind: str, body: dict[str, Any]) -> None:
         now = self._clock().isoformat()
