@@ -214,7 +214,11 @@ def test_the_occasions_forms_with_a_commitment_a_preference_and_a_draft(page):
 
 def test_the_calendar_forms_with_an_event_and_the_receipts_on_actions(page):
     go(page, "/calendar")
-    send(page, "/calendar/create", {"title": LONG, "day": (date.today() + timedelta(days=1)).isoformat(), "start": "09:00", "end": "10:00", "zone": "Europe/Amsterdam"})
+    send(
+        page,
+        "/calendar/create",
+        {"title": LONG, "day": (date.today() + timedelta(days=1)).isoformat(), "start": "09:00", "end": "10:00", "zone": "Europe/Amsterdam"},
+    )
     assert LONG in page.content()
     found = audit(page, "calendar")
     go(page, "/actions")
