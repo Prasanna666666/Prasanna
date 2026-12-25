@@ -20,8 +20,9 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 ROUTE = "/connections"
 CONNECT, CHECK, DISCONNECT = "/connections/connect", "/connections/check", "/connections/disconnect"
 GMAIL_DISCONNECT, GMAIL_FORGET = "/connections/gmail-disconnect", "/connections/gmail-forget"
+GMAIL_CORE_DISCONNECT = "/connections/gmail-core-disconnect"  # UC-027: the Core's own Gmail sign-in only
 REVOKE_DEVICE, PAIR = "/connections/revoke-device", "/connections/pair"
-POST_PATHS = frozenset({CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, GMAIL_FORGET, REVOKE_DEVICE, PAIR})
+POST_PATHS = frozenset({CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, GMAIL_CORE_DISCONNECT, GMAIL_FORGET, REVOKE_DEVICE, PAIR})
 MAX_FORM_BYTES = 8192  # an address, a token (each percent-encoded) and the ticked scopes
 CONNECTORS_PATH, DEVICES_PATH = "/v1/connectors", "/v1/devices"
 STATES = {"connected": ("Connected", "ok"), "needs_attention": ("Needs attention", "warn"), "not_connected": ("Not connected", "")}
@@ -215,7 +216,8 @@ def _gmail_card(gmail: Gmail) -> str:
             + ("The Core makes its own checks, and this page does not record them, so no time is shown for it." if core in ("connected", "waiting") else "")
             + "</small></p>"
         )
-        parts += f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail (website and Core)')}{relink}</div>"
+        core_only = _button(GMAIL_CORE_DISCONNECT, {}, "Disconnect the Core's Gmail sign-in only") if core in ("connected", "waiting") else ""
+        parts += f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail (website and Core)')}{core_only}{relink}</div>"
     elif site == "not_connected":
         clear = _button(GMAIL_FORGET, {}, "Clear last check history", quiet=True) if gmail.last_check[0] is not None else ""
         parts += (

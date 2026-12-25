@@ -544,6 +544,37 @@ def test_uc027_revoking_the_website_sign_in_leaves_the_core_sign_in_shown_as_the
     assert "owner@example.test" not in card and _when(REFERENCE) not in card and "Last successful check" not in card
 
 
+def test_uc027_the_core_gmail_sign_in_can_be_revoked_from_its_own_control_and_the_website_sign_in_stays(web, tmp_path, monkeypatch):
+    """UC-027: the owner revokes the Core's Gmail sign-in alone from its own control; the website sign-in and its account stay, and the card
+    shows the Core as not connected."""
+    answers = {"email": "owner@example.test"}
+    session = ProviderMailSession(ProviderMailSearch(transport=_profile(answers)), history=tmp_path / "checks.json", wall=lambda: REFERENCE)
+    web.site.mail_connect = ProviderMailConnect(session)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+    session.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
+    core = {"state": "connected", "calls": 0}
+
+    def sign_out(link):
+        core["calls"] += 1
+        core["state"] = "not_connected"
+        return True
+
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_state", lambda link: core["state"])
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_sign_out", sign_out)
+    before = web.card("gmail")
+    assert "action='/connections/gmail-core-disconnect'" in before and "action='/connections/gmail-disconnect'" in before
+
+    done = web.page("/connections/gmail-core-disconnect", {})
+
+    assert core["calls"] == 1
+    assert "Gmail sign-in for answers is dropped. The website sign-in is unchanged." in done
+    card = web.card("gmail")
+    assert "Core sign-in for answers: not connected" in card and "Core sign-in only" not in card
+    assert "<strong>Connected</strong>" in card and "<strong>owner@example.test</strong>" in card
+    assert "Website sign-in: connected" in card
+    assert "action='/connections/gmail-core-disconnect'" not in card
+
+
 def test_uc027_revoking_both_gmail_sign_ins_leaves_no_check_time_or_account_on_the_card(web, tmp_path, monkeypatch):
     """UC-027: the owner disconnects Gmail while the Core also holds it; both sign-ins end, and the card shows neither a check time nor an account."""
     answers = {"email": "owner@example.test"}
