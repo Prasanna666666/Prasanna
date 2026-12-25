@@ -12,6 +12,7 @@ check is possible there); Travel still works.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import select
@@ -23,8 +24,10 @@ from pathlib import Path
 from typing import Any
 
 from atlas_core_link import WEBSITE_CLIENT, LinkError, load_owner_key
+from atlas_host_recovery_web import HostStartRefused, observe
 
 READY_TIMEOUT_SECONDS = 60.0
+EXIT_STATUS_WAIT_SECONDS = 0.1  # bounded wait for an exited child's status, not another launch
 MAX_STARTUP_BYTES = 4096  # the Core's startup output is one short line
 ENROLLED_MARKER = "website.enrolled"
 PRIVATE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -77,9 +80,16 @@ def start_core(command: list[str], timeout: float = READY_TIMEOUT_SECONDS) -> tu
     except OSError:
         _stop(process)
         raise LinkError("The Core did not start.") from None
-    if not _ready(process.stdout.fileno(), time.monotonic() + timeout):
+    deadline = time.monotonic() + timeout
+    if not _ready(process.stdout.fileno(), deadline):
+        exit_code = process.poll()
+        if exit_code is None:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                exit_code = process.wait(timeout=EXIT_STATUS_WAIT_SECONDS)
+        # The child's actual exit status must be read before stopping an unready child.
+        timed_out = exit_code is None and time.monotonic() >= deadline
         _stop(process)
-        raise LinkError("The Core did not start.")
+        raise HostStartRefused(exit_code, timed_out=timed_out)
     return process, code
 
 
@@ -151,6 +161,9 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
             command += ["--gmail-desktop-client", gmail_client]
         core = setup(command, socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
+    except HostStartRefused as refused:
+        print(observe(None, refused.state).explanation, flush=True)
+        print("The Core is not running; Health and Finance are not shown from exported files. Travel still works.", flush=True)
     except (LinkError, OSError, ClientError):
         print("The Core is not running; Health and Finance are not shown from exported files. Travel still works.", flush=True)
     try:

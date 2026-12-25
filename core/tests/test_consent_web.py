@@ -22,11 +22,19 @@ class FakeClient:
         self.calls = []
 
     def get(self, target):
-        return {"grants": [{"source_type": "documents", "revoked": False}], "sources": [], "explanation": {}}
+        return {
+            "grants": [{"source_type": "documents", "revoked": False}],
+            "sources": [{"source_type": "documents", "os_access": "granted"}],
+            "explanation": {},
+        }
 
     def enable_sources(self, sources, nonce):
         self.calls.append((sources, nonce))
-        return {"grants": [{"source_type": "documents", "revoked": False}], "sources": [], "explanation": {}}
+        return {
+            "grants": [{"source_type": "documents", "revoked": False}],
+            "sources": [{"source_type": "documents", "os_access": "granted"}],
+            "explanation": {},
+        }
 
 
 def link_with(client):
@@ -39,7 +47,7 @@ def test_the_page_says_nothing_can_be_turned_on_without_the_core():
 
 
 def test_an_offer_is_made_only_for_sources_not_already_on():
-    state = {"grants": [{"source_type": "documents", "revoked": False}]}
+    state = {"grants": [{"source_type": "documents", "revoked": False}], "sources": [{"source_type": "documents", "os_access": "granted"}]}
     html = consent_web.page(state, connected=True)
     assert "documents: on" in html and "Allow your documents" not in html
 
@@ -119,7 +127,7 @@ def test_the_consent_route_turns_documents_on_and_says_so(server):
     assert status == 303 and location == "/consent?notice=ok"
     assert client.calls and client.calls[0][0] == ["documents"]
     status, body, _ = call(port, "GET", "/consent?notice=ok", site.token)
-    assert status == 200 and b"Turned on." in body
+    assert status == 200 and b"Permission choice recorded." in body
 
 
 def test_without_the_core_the_consent_route_refuses_and_turns_nothing_on(server):

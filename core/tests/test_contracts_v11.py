@@ -491,6 +491,32 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    "HouseholdQuoteEvidence/properties/lines/items/properties/excerpt",  # owner-only exact selected quote evidence, never logged
+    "FinancePaperSource/properties/path",  # UC-017 selected owner document relative locator, never logged
+    "FinancePaperSource/properties/lines/items/properties/text",  # exact selected source text, owner only
+    "EnergyRooms/properties/held_assignments/items/properties/room",  # UC-052 held owner-reviewed labels, never active or logged
+    "EnergyRooms/properties/assignments/items/properties/room",  # UC-052 owner-entered room label, encrypted local workspace
+    "EnergyRoomsChange/properties/room",
+    # Owner-only exact invoice evidence, never sent or logged; scoped local receipt refreshed under its grant.
+    "InvoiceMonitorView/properties/receipts/items/properties/title",
+    "InvoiceMonitorView/properties/receipts/items/properties/reason",
+    "InvoiceMonitorView/properties/receipts/items/properties/next_step",
+    "InvoiceMonitorView/properties/receipts/items/properties/locator",
+    # UC-064: explicit bounded owner-only transient practice input and suggestion output; no logs or memory.
+    "PracticeRequest/oneOf/0/properties/goal",
+    "PracticeRequest/oneOf/1/properties/answer",
+    "PracticeRequest/oneOf/1/properties/adjustment",
+    "PracticeRequest/oneOf/2/properties/notes",
+    "PracticeEvidence/properties/excerpt",
+    "PracticeEvidence/properties/label",
+    "PracticeTurn/properties/question",
+    "PracticeTurn/properties/feedback",
+    "PracticeTurn/properties/draft_notes",
+    "PracticeTurn/properties/note_suggestions",  # owner-only ephemeral coaching suggestions, clearly unverified; never logged
+    "PracticeTurn/properties/answer",
+    "PracticeTurn/properties/adjustment",
+    "PracticeSession/properties/setup/properties/goal",
+    "PracticeSession/properties/notes",
     # The Core's fetch: the owner's typed query, and the titles and passage text it returns. Owner-only, local socket, never logged or relayed.
     "FetchRequest/properties/query",
     "FetchResult/properties/results/items/properties/title",
@@ -593,6 +619,16 @@ ALLOWED_FREE_TEXT = {
     "ResearchResult/properties/text",
     "PassageText/properties/why/properties/summary",
     "NewsBriefingResponse/properties/stories/items/properties/title",
+    "NewsDeskRequest/properties/feeds/items",  # owner-selected bounded feed text; never logged
+    "NewsDeskRequest/properties/interest",  # owner-selected local model interest, never sent to publishers or logged
+    "NewsDeskBriefing/properties/interest",  # echoed only to owner
+    "NewsDeskBriefing/properties/headlines/items/properties/title",  # publisher claims returned only to owner
+    "NewsDeskBriefing/properties/headlines/items/properties/publisher_excerpt",  # publisher claims returned only to owner
+    "NewsDeskBriefing/properties/extracts/items/properties/quote",  # source-exact selected extracts
+    "TravelResearchResult/properties/sources/items/properties/excerpt",  # owner-selected public source evidence
+    "TravelResearchResult/properties/extracts/items/properties/quote",  # exact selected source quote
+    "NewsConflictEvidence/properties/variants/items/properties/title",  # disputed owner-selected publisher text, never logged
+    "NewsConflictEvidence/properties/variants/items/properties/publisher_excerpt",  # disputed source excerpt, never model input or logs
     "NewsFileRequest/properties/feed",  # bounded signed owner input; parsed without external entities, never logged
     "HandoffList/properties/handoffs/items/properties/question",  # displayed only to the explicitly selected active paired device
     "NewsFilePreview/properties/headlines/items/properties/publisher_excerpt",  # signed owner-selected feed claims, not task context or logs
@@ -694,6 +730,7 @@ OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
     "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches
+    "/v1/practice",  # UC-064: signed owner-only transient rehearsal
     "/v1/location-triggers",  # UC-037: owner-only place reminders
     "/v1/location-triggers/settings",
     "/v1/location-triggers/fix",
@@ -756,6 +793,7 @@ NEW_PATHS = {
     "/v1/finance/statement-reconcile",
     "/v1/finance/bank-statement",
     "/v1/travel/compare",
+    "/v1/travel/research",
     "/v1/travel/booking-preview",
     "/v1/diagnostics",
     "/v1/app/host-pressure",
@@ -769,7 +807,9 @@ NEW_PATHS = {
     "/v1/calendar/resolve-local-time",
     "/v1/interests/news",
     "/v1/interests/news-file",
+    "/v1/interests/news-brief",
     "/v1/home/energy",
+    "/v1/home/energy-rooms",
     "/v1/home/devices",
     "/v1/home/heating-schedule",
     "/v1/home/heating-schedule/stop",
@@ -843,6 +883,7 @@ NEW_PATHS = {
     "/v1/finance/archive",
     "/v1/finance/review",  # UC-017: exceptions, dates, currencies and a scenario; reads only
     "/v1/finance/review/decide",  # UC-017: one owner decision about one exception
+    "/v1/finance/review/source",  # UC-017: exact selected current evidence, owner-only read
     "/v1/travel/packing-import/preview",
     "/v1/finance/portfolio/saved",
     "/v1/finance/portfolio/saved/clear",
@@ -883,6 +924,8 @@ NEW_PATHS = {
     "/v1/briefing/priority-mail",
     "/v1/watchers",
     "/v1/watchers/settings",
+    "/v1/invoice-monitor",
+    "/v1/invoice-monitor/settings",
     "/v1/memory/remember",
     "/v1/memory/source",
     "/v1/memory/search",

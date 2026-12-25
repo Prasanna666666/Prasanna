@@ -9,7 +9,7 @@ import sys
 from datetime import UTC, datetime
 from http.client import HTTPConnection
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode
 
 import pytest
 
@@ -155,8 +155,8 @@ def test_a_voice_correction_is_used_whole_or_refused_never_cut(tmp_path):
 
         status, _, body = correct("α" * (MAX_TEXT_CHARS + 1))  # percent-encoded this is far over the ordinary form limit
         assert status == 409 and "longer than 2000 characters" in json.loads(body)["message"] and web.site.speech.pending() == 1
-        status, location, _ = correct("β" * MAX_TEXT_CHARS)
-        assert status == 303 and parse_qs(urlsplit(location).query)["draft"] == ["β" * MAX_TEXT_CHARS]
+        status, location, rendered = correct("β" * MAX_TEXT_CHARS)
+        assert status == 200 and not location and ("β" * MAX_TEXT_CHARS) in rendered
     finally:
         web.close()
         world_.close()

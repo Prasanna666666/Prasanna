@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 import secrets
 import threading
+from collections.abc import Callable
+from time import monotonic
 from typing import Any, Protocol
 
 from .errors import CoreError
@@ -24,6 +26,7 @@ _DAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
 _MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december"
 _MATTERS = re.compile(r"[0-9€£$₹¥%]|\b(?:" + _DAYS + "|" + _MONTHS + r")\b", re.IGNORECASE)  # numbers, amounts, and the days and months a date turns on
 MAX_DRAFTS = 20
+DRAFT_SECONDS = 15 * 60
 
 
 class Recogniser(Protocol):
@@ -44,10 +47,20 @@ def _clean(text: Any) -> str:
 
 
 class SpeechInput:
-    def __init__(self, recogniser: Recogniser | None = None) -> None:
-        self._recogniser = recogniser
-        self._drafts: dict[str, tuple[str, bool]] = {}  # draft id -> (text heard, whether an uncertain part that matters must be confirmed)
+    def __init__(self, recogniser: Recogniser | None = None, *, clock: Callable[[], float] = monotonic) -> None:
+        self._recogniser, self._clock = recogniser, clock
+        self._drafts: dict[str, tuple[str, bool, float]] = {}  # text, confirmation required, expiry
         self._lock = threading.Lock()
+
+    @property
+    def available(self) -> bool:
+        """Only report a locally available recogniser; the owner still grants OS permissions on use."""
+        return self._recogniser is not None and getattr(self._recogniser, "on_device", False) is True
+
+    def _expire(self) -> None:
+        for draft_id, entry in tuple(self._drafts.items()):
+            if entry[2] <= self._clock():
+                del self._drafts[draft_id]
 
     def listen(self, audio: bytes) -> dict[str, Any]:
         """Recognise audio into a draft for review, or say to type instead."""
@@ -72,9 +85,10 @@ class SpeechInput:
         confirm = [i for i in uncertain if segments[i]["confidence"] < GUESS_BELOW or _MATTERS.search(segments[i]["text"])]
         draft_id = secrets.token_urlsafe(12)
         with self._lock:
+            self._expire()
             while len(self._drafts) >= MAX_DRAFTS:
                 self._drafts.pop(next(iter(self._drafts)))
-            self._drafts[draft_id] = (text, bool(confirm))
+            self._drafts[draft_id] = (text, bool(confirm), self._clock() + DRAFT_SECONDS)
         return {"status": "needs_review", "draft_id": draft_id, "text": text, "segments": segments, "uncertain": uncertain, "confirm": confirm}
 
     def review(self, draft_id: str, text: str | None = None, *, confirmed: bool = False) -> dict[str, Any]:
@@ -82,22 +96,25 @@ class SpeechInput:
         UC-013: accepting as heard needs `confirmed=True` only when an uncertain part matters (a number, date or amount, or a guess);
         otherwise the shown transcript is accepted in one step. A refused acceptance keeps the draft."""
         with self._lock:
+            self._expire()
             entry = self._drafts.get(draft_id)
             if entry is None:
                 raise CoreError("not_found")
-            heard, must_confirm = entry
-            if text is None and must_confirm and not confirmed:
-                raise CoreError("conflict")
+            heard, must_confirm, _ = entry
             final = heard if text is None else _clean(text)  # a refused correction raises here and keeps the draft
+            if final == heard and must_confirm and not confirmed:
+                raise CoreError("conflict")
             del self._drafts[draft_id]
         return {"text": final, "source": "speech_reviewed", "corrected": final != heard}
 
     def discard(self, draft_id: str) -> bool:
         with self._lock:
+            self._expire()
             return self._drafts.pop(draft_id, None) is not None
 
     def pending(self) -> int:
         with self._lock:
+            self._expire()
             return len(self._drafts)
 
 

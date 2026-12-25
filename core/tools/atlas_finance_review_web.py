@@ -21,9 +21,11 @@ Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
 ROUTE = "/finance/review"
 DECIDE = "/finance/review/decide"
-POST_PATHS = frozenset({ROUTE, DECIDE})
+SOURCE = "/finance/review/source"
+POST_PATHS = frozenset({ROUTE, DECIDE, SOURCE})
 CORE_REVIEW = "/v1/finance/review"
 CORE_DECIDE = "/v1/finance/review/decide"
+CORE_SOURCE = "/v1/finance/review/source"
 
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _CURRENCY = re.compile(r"[A-Z]{3}")
@@ -110,6 +112,9 @@ def _source_detail(item: dict[str, Any]) -> str:
         parts.append(
             f"<p>Read from <strong>{_text(document['name'])}</strong>, document version {_text(document['version'][:12])}:</p><ul>{lines}</ul>"
             f"<p><small>The lines are shown whitespace-normalised, not as the file's bytes.{cut}</small></p>"
+            f"<form method='post' action='{SOURCE}'>"
+            + _hidden({"source_id": document["source_id"], "version": document["version"]})
+            + "<button class='ghost' type='submit'>Open checked original evidence</button></form>"
         )
     if item.get("overlaps"):
         rows = "".join(
@@ -263,7 +268,8 @@ def _balance(balance: dict[str, Any], unit: str) -> str:
     if balance["state"] == "several":
         return f"Balance not known: more than one statement ends on {_text(balance['as_of'])}"
     checked = {"adds_up": "the records add up to it", "differs": "the records do not add up to it", "not_checked": "not checked against records"}
-    return f"Balance {_money(balance['amount'], unit)} on {_text(balance['as_of'])}, as the statement says; {checked[balance['checked']]}"
+    source = f"; statement record {_text(balance['statement_id'])}" if balance.get("statement_id") else ""
+    return f"Balance {_money(balance['amount'], unit)} on {_text(balance['as_of'])}, as the statement says; {checked[balance['checked']]}{source}"
 
 
 def _figures(view: dict[str, Any]) -> str:
@@ -481,8 +487,37 @@ def _decide(form: dict[str, str], post: Post) -> str:
     return _DONE[str(answer["decision"])]
 
 
+def _source_page(result: dict[str, Any] | None) -> bytes:
+    if result is None:
+        body = "<p role='alert'>Original evidence unavailable: the source changed, could not be opened, or is no longer permitted. No old text is shown.</p>"
+    else:
+        rows = "".join(
+            f"<section class='card'><h3>Line {_text(row['number'])}</h3>"
+            f"<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>{_text(row['text'])}</pre>"
+            + ("<p>Line truncated at the display limit.</p>" if row["truncated"] else "")
+            + "</section>"
+            for row in result["lines"]
+        )
+        body = (
+            f"<p><strong>Original locator:</strong> {_text(result['path'])}</p>"
+            f"<p><strong>Checked text version:</strong> <code>{_text(result['version'])}</code></p>"
+            "<p>The selected original still matches the indexed bytes. These are the exact extracted or reviewed lines used by Finance, "
+            "including whitespace; not a native rendering of the file.</p>" + rows
+        )
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Finance source</title><style>" + _CSS + _PAGE_CSS + "</style></head><body>" + open_shell("finance")
+        + "<div class='content-head'><h1>Original finance evidence</h1><p><a href='/finance/review'>Back to review</a></p></div>"
+        + body + close_shell() + "</body></html>"
+    ).encode()  # fmt: skip
+
+
 def handle(path: str, form: dict[str, str], post: Post | None, today: date) -> bytes:
     """One view of the page; for a decision, the Core saves it first and the page then shows what the Core now says."""
+    if path == SOURCE:
+        ident, version = form.get("source_id", ""), form.get("version", "")
+        result = post(CORE_SOURCE, {"source_id": ident, "version": version}) if post is not None and ident and version else None
+        return _source_page(result)
     if post is None:
         return page(None, {})
     kept, notice = _chosen(form, today)

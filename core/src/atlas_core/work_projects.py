@@ -141,3 +141,31 @@ def project_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "more": payload["more"],
         "projects": [{**row, "dependency_state": _dependency_state(row, visible)} for row in ordered],
     }
+
+
+def local_dependency_states(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Qualify dependency readiness against this signed local-record snapshot, not against unseen pages.
+
+    Local projects have one dependency (blocked_by). The store owns write validation. The view handles a partial read,
+    an archived dependency, or a reopened dependency without inventing readiness or combining local and provider IDs.
+    """
+    visible = {row["id"]: row["fields"] for row in rows}
+    return {identity: _local_dependency(identity, visible) for identity in visible}
+
+
+def _local_dependency(identity: str, visible: dict[str, dict[str, str]]) -> str:
+    dependent = visible[identity].get("blocked_by", "")
+    if not dependent:
+        return "none"
+    seen = {identity}
+    pending = False
+    while dependent:
+        if dependent in seen:
+            return "conflict"
+        seen.add(dependent)
+        fields = visible.get(dependent)
+        if fields is None or fields.get("status") not in {"open", "resolved"}:
+            return "not_reported"
+        pending |= fields["status"] != "resolved"
+        dependent = fields.get("blocked_by", "")
+    return "pending" if pending else "reported_done"

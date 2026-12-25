@@ -1,5 +1,6 @@
 {
   "policy_version": "2026-11-20.1",
+  "life_rewind_domains": {"finance": "Finance", "travel": "Travel", "documents": "Documents", "photos": "Photos"},
   "sensitivity_order": [
     "low",
     "medium",
@@ -252,7 +253,8 @@
         "journey_status",
         "visited_places",
         "attended_events",
-        "packing_checklist"
+        "packing_checklist",
+        "itinerary_plan"
       ],
       "required": [
         "starts"
@@ -270,7 +272,7 @@
         "ends"
       ],
       "text_limits": {"visited_places": 1600, "attended_events": 1600},
-      "not_indexed": ["packing_checklist"]
+      "not_indexed": ["packing_checklist", "itinerary_plan"]
     },
     "inventory": {
       "fields": ["category", "location", "warranty_until", "return_by", "note", "receipt_ref", "serial_ref", "ownership_status", "repair_status", "repair_due", "repair_note", "manual_ref", "maintenance_due", "maintenance_every_months", "maintenance_last"],

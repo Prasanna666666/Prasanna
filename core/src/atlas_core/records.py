@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .mail import InMemoryMailbox
 from .packing import validate_packing_wire
 from .rules import load_rules
+from .travel_itinerary import validate_wire
 
 # One boundary defines the owner's common local workspaces, routes and reversible actions.
 LOCAL_EDIT_DOMAINS = frozenset({"calendar", "contacts", "notes", "travel", "inventory", "admin", "projects", "commitments", "groceries"})
@@ -98,6 +99,11 @@ def _check_text_fields(fields: Mapping[str, str], schema: dict[str, Any]) -> Non
         raise RecordError("field_too_long")
     if any(name in fields and re.fullmatch(pattern, fields[name]) is None for name, pattern in schema.get("text_patterns", {}).items()):
         raise RecordError("bad_kind")
+    if "itinerary_plan" in fields:
+        try:
+            validate_wire(fields["itinerary_plan"], fields.get("starts", ""), fields.get("ends", ""))
+        except (ValueError, UnicodeError, TypeError):
+            raise RecordError("bad_kind") from None
     if "packing_checklist" in fields:
         try:
             validate_packing_wire(fields["packing_checklist"])

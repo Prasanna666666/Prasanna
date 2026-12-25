@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import atlas_invoice_monitor_web as invoices_web
 from atlas_shell import MARK, close_shell, open_shell
 from atlas_style import CSS as _CSS
 
@@ -43,6 +44,7 @@ POST_PATHS = frozenset(
         "/notifications/preferences",
         "/watchers/settings",
         "/watchers/disconnect",
+        "/watchers/invoices",
     }
 )
 # The briefing areas the owner can choose. The two network areas of the Core are never fetched, so they are not offered.
@@ -434,7 +436,7 @@ def watchers_page(link: Any, notice: str = "") -> bytes:
     if idle:
         body += f"<p>Not watched, not allowed: {_e(', '.join(_source_name(str(row.get('watcher_id'))) for row in idle))}.</p>"
     note = "<p><small>Atlas indexes no file or mail until you press Index now on the home page, or save or resume that source here.</small></p>"
-    return _page("Watched sources", notice, note + body)
+    return _page("Watched sources", notice, note + body + invoices_web.settings(link.fetch("/v1/invoice-monitor")))
 
 
 def _change_watcher(form: dict[str, str], link: Any) -> str:
@@ -480,6 +482,8 @@ def handle(path: str, form: dict[str, str], link: Any, mail_source: str) -> byte
         return _page("Daily briefing", notice, panel(link.fetch(BRIEFING)))
     if path.startswith("/notifications/"):
         return notifications_page(link, _change_notification(path, form, link))
+    if path == "/watchers/invoices":
+        return watchers_page(link, invoices_web.change(link, form))
     return watchers_page(link, _disconnect(form, link) if path == "/watchers/disconnect" else _change_watcher(form, link))
 
 
@@ -769,6 +773,8 @@ TODAY_SCRIPT = """
 def today_page(link: Any, today: date, extra: str = "") -> bytes:
     """Today, from real records only. `extra` holds the other live panels (briefing, projects, index), already escaped."""
     body = "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today)
+    if link is not None:
+        body += invoices_web.receipt_reply(link.fetch("/v1/invoice-monitor"))
     more = "<p class='more-links'><a href='/calendar'>Calendar</a><a href='/occasions'>Dates</a><a href='/mail'>Mail</a><a href='/history'>Past chats</a></p>"
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

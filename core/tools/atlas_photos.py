@@ -28,6 +28,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import atlas_cache_box as cache_box  # SEC-06: sealed cache
+import atlas_photo_legacy
 from atlas_query import matches, parse
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -123,6 +124,8 @@ class Photo:
     width: int = 0  # filled by the catalogue; 0 = not measured
     height: int = 0
     look: str = ""  # the picture's shape and colours in short, for finding look-alikes (see _look)
+    lat: float | None = None  # only measured GPS
+    lon: float | None = None
 
 
 @dataclass
@@ -133,6 +136,11 @@ class PhotoResult:
     skipped: list[str]
     waiting: int = 0  # photos in the folder that are not in the catalogue yet
     cancelled: bool = False  # the reading was stopped before every new photo was read (what was read is kept)
+    coverage_complete: bool = True  # all directory entries visited, not a bounded/cancelled sample
+    checked_entries: int = 0
+    saved_only: int = 0  # previously stored metadata not rechecked this visit
+    catalogue_notice: str = ""
+    legacy_more: bool = False
 
 
 def _files(folder: Path) -> list[Path]:
@@ -255,8 +263,12 @@ def near_duplicates(photos: list[Photo]) -> list[list[tuple[Photo, int]]]:
 
 # ---- the catalogue: one saved row per file. The photos folder can be mounted anywhere: file names are relative to it. ----
 CATALOGUE_FILE = "catalogue.json"
+LEGACY_PROGRESS = "legacy-catalogue-progress.json"
 CATALOGUE_VERSION = 1
 NEW_PER_VIEW = 200  # opening the page reads at most this many new photos; the owner starts a scan for the rest
+MAX_PAGE_DIGITS = 9
+MIN_DUPLICATE_MEMBERS = 2
+VIEW_ENTRY_LIMIT = 2000  # bound traversal before stat, including non-photo files
 LOCKED_READ_LIMIT = 200  # with no key nothing can be saved, so every view or scan reads at most this many new photos (bounded, never all)
 ROW_KEYS = frozenset({"size_bytes", "mtime", "taken", "source", "kind", "album", "place", "digest", "width", "height", "look"})
 _catalogue_lock = threading.RLock()
@@ -264,6 +276,8 @@ _catalogue_lock = threading.RLock()
 
 def _rows(folder: Path) -> dict[str, dict]:
     """The saved rows, whatever format wrote them: each row is checked on its own (see _usable), so a row an earlier format kept is reused."""
+    if cache_box.locked():
+        return {}
     data = cache_box.load_json(folder / CACHE_DIR / CATALOGUE_FILE, "catalogue")  # SEC-06: sealed; empty without a key
     if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
         return {}
@@ -276,12 +290,15 @@ def _usable(row: object) -> bool:
         return False
     if row.get("unreadable") is True:
         return set(row) == {"size_bytes", "mtime", "unreadable"}
-    return set(row) == ROW_KEYS | {"size_bytes", "mtime"}
+    return set(row) in (ROW_KEYS, ROW_KEYS | {"lat", "lon"})
 
 
-def _save_rows(folder: Path, rows: dict[str, dict]) -> None:
-    with contextlib.suppress(cache_box.CacheLocked, OSError):  # a read-only drive or no key: the photos are read again next time
+def _save_rows(folder: Path, rows: dict[str, dict]) -> bool:
+    try:
         cache_box.save_json(folder / CACHE_DIR / CATALOGUE_FILE, "catalogue", {"v": CATALOGUE_VERSION, "files": rows})
+        return True
+    except (cache_box.CacheLocked, OSError):
+        return False
 
 
 def _row(folder: Path, path: Path) -> dict:
@@ -299,61 +316,200 @@ def _row(folder: Path, path: Path) -> dict:
         return {**key, "unreadable": True}
     parent = path.relative_to(folder).parent
     found = Photo("", taken, source, kind, stat.st_size, "" if parent == Path(".") else parent.as_posix(), place_name(*position) if position else "", digest)
-    row = {**asdict(found), "width": width, "height": height, "look": look, **key}
+    row = {
+        **asdict(found),
+        "width": width,
+        "height": height,
+        "look": look,
+        "lat": position[0] if position else None,
+        "lon": position[1] if position else None,
+        **key,
+    }
     del row["file"]
     return row
 
 
-def _sorted_saved(folder: Path, saved: dict[str, dict], result: PhotoResult) -> tuple[dict[str, dict], list[tuple[int, str, Path]]]:
-    """The saved rows still valid for their file (kept as they are), and the files that must be read again (new, changed or not usable)."""
-    rows, fresh = {}, []
-    for path in _files(folder):
+def _walk_catalogue(folder: Path, result: PhotoResult, limit: int | None, stopped: Callable[[], bool], progress: Callable[[int], None]):
+    """Visit entries lazily, check Stop before each next entry, never follow directory links."""
+    directories = [folder]
+    while directories:
+        if stopped():
+            result.cancelled, result.coverage_complete = True, False
+            return
+        directory = directories.pop()
+        try:
+            with os.scandir(directory) as entries:
+                while True:
+                    if stopped() or (limit is not None and result.checked_entries >= limit):
+                        result.cancelled, result.coverage_complete = stopped(), False
+                        return
+                    entry = next(entries, None)
+                    if entry is None:
+                        break
+                    result.checked_entries += 1
+                    progress(result.checked_entries)
+                    if entry.name.startswith(".") or entry.is_symlink() or (entry.name == "Aperture" and directory == folder):
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        directories.append(Path(entry.path))
+                    elif Path(entry.name).suffix.lower() in ALLOWED and entry.is_file(follow_symlinks=False):
+                        yield Path(entry.path), entry.stat(follow_symlinks=False)
+        except OSError:
+            result.coverage_complete = False  # unreadable directory, never prune unseen records
+
+
+def _photos_from_rows(rows: dict[str, dict], result: PhotoResult) -> PhotoResult:
+    for rel, row in rows.items():
+        if not _usable(row) or Path(rel).is_absolute() or any(p.startswith(".") for p in Path(rel).parts):
+            continue
+        if row.get("unreadable"):
+            result.unreadable.append(rel)
+        else:
+            result.photos.append(Photo(rel, **{k: v for k, v in row.items() if k != "mtime"}))
+    result.photos.sort(key=lambda p: (p.taken, p.file), reverse=True)
+    incomplete = result.unreadable or result.skipped or result.waiting or not result.coverage_complete or cache_box.locked()
+    result.state = "partial" if incomplete else "results" if result.photos else "no_results"
+    return result
+
+
+def saved_catalogue(folder: Path) -> PhotoResult:
+    """Atomic saved rows only, so rendering progress never waits for a full traversal."""
+    if not folder.is_dir():
+        return PhotoResult("unavailable", [], [], [])
+    saved = _rows(folder)
+    return _photos_from_rows(saved, PhotoResult("partial", [], [], [], coverage_complete=False, saved_only=len(saved)))
+
+
+def _legacy_state(folder: Path) -> dict:
+    if cache_box.locked():
+        return {}
+    state = cache_box.load_json(folder / CACHE_DIR / LEGACY_PROGRESS, "legacy-catalogue-progress")
+    return state if isinstance(state, dict) else {}
+
+
+def _legacy_cursor(folder: Path) -> tuple[str, int]:
+    if cache_box.locked():
+        raise WorkspaceError("Cache key unavailable; historical catalogue was not read.")
+    stamp = atlas_photo_legacy.stamp(folder)
+    state = _legacy_state(folder)
+    if stamp is None:
+        raise WorkspaceError("No supported historical catalogue is present in this selected folder.")
+    if state and state.get("stamp") != stamp:
+        raise WorkspaceError("Historical catalogue changed since the previous import. No additional saved rows were read.")
+    after = state.get("next_id", 0)
+    if after is None:
+        raise WorkspaceError("The historical catalogue has no additional saved rows to import.")
+    if type(after) is not int or after < 0:
+        raise WorkspaceError("Historical progress could not be verified. No additional rows were read.")
+    return stamp, after
+
+
+def import_legacy(folder: Path, stopped: Callable[[], bool] = lambda: False) -> str:
+    """One bounded historical page, explicitly continued by the owner; never reads original pixels."""
+    with _catalogue_lock:
+        try:
+            stamp, after = _legacy_cursor(folder)
+        except WorkspaceError as error:
+            return str(error)
+        inherited, notice, next_id = atlas_photo_legacy.read(folder, MAX_PHOTO_BYTES, stopped, after)
+        if stamp != atlas_photo_legacy.stamp(folder):
+            return "Historical catalogue changed during this read. No additional rows were saved."
+        if not inherited and not notice.startswith("Historical Aperture catalogue version"):
+            return notice or "Historical catalogue was unavailable."
+        merged = inherited | _rows(folder)  # existing verified rows win over old metadata
+        if not _save_rows(folder, merged):
+            return "Saved catalogue is locked or read-only. Historical rows were not imported."
+        try:
+            cache_box.save_json(folder / CACHE_DIR / LEGACY_PROGRESS, "legacy-catalogue-progress", {"stamp": stamp, "next_id": next_id, "notice": notice})
+        except (cache_box.CacheLocked, OSError):
+            return notice + " Import progress could not be saved; retrying this page does not duplicate rows."
+        return notice
+
+
+def legacy_has_more(folder: Path) -> bool:
+    """Existing known import progress, not an inference that an arbitrary old index is usable."""
+    state = _legacy_state(folder)
+    return type(state.get("next_id")) is int
+
+
+def _legacy_view(folder: Path, saved: dict, result: PhotoResult, stopped: Callable[[], bool], budget: int | None) -> tuple[dict, int | None]:
+    if not (folder / "Aperture" / "data" / "aperture.db").is_file():
+        return saved, budget
+    if not cache_box.locked() and not stopped():
+        if not saved and not _legacy_state(folder):
+            result.catalogue_notice = import_legacy(folder, stopped)
+            saved = _rows(folder)
+        state = _legacy_state(folder)
+        result.legacy_more = (bool(state) and type(state.get("next_id")) is int) or (not state and bool(saved))
+        result.catalogue_notice = result.catalogue_notice or state.get("notice", "")
+    if budget is not None or result.legacy_more:
+        budget = 0  # an old index is present; do not begin recomputing on opening its view
+        if not result.catalogue_notice:
+            result.catalogue_notice = "Historical catalogue present. Saved rows are used first; explicit scan is required for new or changed files."
+    return saved, budget
+
+
+def _collect_rows(
+    folder: Path, result: PhotoResult, saved: dict, limit: int | None, stopped: Callable[[], bool], progress: Callable[[int], None]
+) -> tuple[dict, list]:
+    rows, fresh, visited = {}, [], set()
+    for path, stat in _walk_catalogue(folder, result, limit, stopped, progress):
         rel = path.relative_to(folder).as_posix()
-        stat = path.stat()
+        visited.add(rel)
         if stat.st_size > MAX_PHOTO_BYTES:
             result.skipped.append(rel)
         elif (row := saved.get(rel)) and _usable(row) and (row["size_bytes"], row["mtime"]) == (stat.st_size, stat.st_mtime_ns):
             rows[rel] = row
         else:
             fresh.append((stat.st_mtime_ns, rel, path))
+    # A partial traversal never treats an unseen cached file as deleted.
+    if not result.coverage_complete:
+        retained = {rel: row for rel, row in saved.items() if rel not in visited}
+        rows.update(retained)
+        result.saved_only = len(retained)
+    if limit is not None:
+        fresh.sort(reverse=True)  # sort only the bounded view, never a full HDD scan
     return rows, fresh
 
 
-def catalogued(folder: Path, budget: int | None = NEW_PER_VIEW, *, cancel: threading.Event | None = None) -> PhotoResult:
-    """The photos from the saved catalogue. Only files that are new or changed since are read, at most `budget` of them (newest first; None =
-    all); the rest are counted in `waiting`. With no key the bound is LOCKED_READ_LIMIT at most. `cancel` stops the reading between files:
-    what was read is kept and `cancelled` is set. A file that is gone leaves the catalogue. State "unavailable" = the folder is not connected."""
+def catalogued(
+    folder: Path,
+    budget: int | None = NEW_PER_VIEW,
+    *,
+    cancel: threading.Event | None = None,
+    progress: Callable[[int], None] = lambda _: None,
+    reading: Callable[[int, int], None] = lambda _done, _total: None,
+) -> PhotoResult:
+    """Reuse saved metadata first. View/locked traversal is bounded including non-photo entries; explicit scan is cancellable from its first entry."""
+    stopped = cancel.is_set if cancel is not None else lambda: False
     with _catalogue_lock:
         if not folder.is_dir():
             return PhotoResult("unavailable", [], [], [])
         result = PhotoResult("no_results", [], [], [])
-        saved = _rows(folder)
-        rows, fresh = _sorted_saved(folder, saved, result)
-        fresh.sort(reverse=True)
-        limit = budget
+        saved, budget = _legacy_view(folder, _rows(folder), result, stopped, budget)
+        limit = VIEW_ENTRY_LIMIT if budget is not None or cache_box.locked() else None
+        rows, fresh = _collect_rows(folder, result, saved, limit, stopped, progress)
         if cache_box.locked():
-            limit = LOCKED_READ_LIMIT if budget is None else min(budget, LOCKED_READ_LIMIT)
+            budget = LOCKED_READ_LIMIT if budget is None else min(budget, LOCKED_READ_LIMIT)
+            result.catalogue_notice = "Cache key unavailable; this is a bounded unsaved view. Reconnect the key before a complete scan."
         read = 0
-        for _, rel, path in fresh if limit is None else fresh[:limit]:
-            if cancel is not None and cancel.is_set():
+        selected = fresh if budget is None else fresh[:budget]
+        reading(0, len(selected))
+        for _, rel, path in selected:
+            if stopped():
                 result.cancelled = True
                 break
-            rows[rel] = _row(folder, path)
-            read += 1
+            try:
+                rows[rel] = _row(folder, path)
+                read += 1
+                reading(read, len(selected))
+            except OSError:
+                result.coverage_complete = False
         result.waiting = len(fresh) - read
-        if rows != saved:
-            _save_rows(folder, rows)
-        for rel, row in rows.items():
-            if row.get("unreadable"):
-                result.unreadable.append(rel)
-            else:
-                result.photos.append(Photo(rel, **{k: v for k, v in row.items() if k != "mtime"}))
-        result.photos.sort(key=lambda p: (p.taken, p.file), reverse=True)
-        if result.unreadable or result.skipped or result.waiting:
-            result.state = "partial" if result.photos else "no_results"
-        elif result.photos:
-            result.state = "results"
-        return result
+        if rows != saved and not _save_rows(folder, rows):
+            result.coverage_complete = False
+            result.catalogue_notice += " Saved catalogue could not be written. This view may not survive restart."
+        return _photos_from_rows(rows, result)
 
 
 def _relocate(folder: Path, gone: set[str], new: dict[str, str]) -> None:
@@ -774,10 +930,16 @@ def _folders_to_make(path: Path) -> list[Path]:
     return missing
 
 
+def _check_keeper(folder: Path, plan: dict) -> None:
+    if keeper := plan.get("keeper"):
+        _unchanged(folder, keeper["file"], keeper["digest"])
+
+
 def run_change(folder: Path, plan: dict, job: ChangeJob) -> str:
     """Carry out one reviewed plan. Every file and every target is checked before any one is touched, and the record is written first."""
     _need_key()
     kind, items = plan["kind"], plan["items"]
+    _check_keeper(folder, plan)
     sources = [_unchanged(folder, item["from"], item["digest"]) for item in items]
     targets = [None if kind == "trash" else _place(folder, item["to"]) for item in items]
     for target in targets:
@@ -802,6 +964,7 @@ def run_change(folder: Path, plan: dict, job: ChangeJob) -> str:
         for item, source, target in zip(items, sources, targets, strict=True):
             if job.stop.is_set():
                 break
+            _check_keeper(folder, plan)
             if target is None:
                 _to_trash(folder, source, item["from"], item["digest"], item["to"])
             else:
@@ -971,6 +1134,8 @@ def _review(reviews: dict, plan: dict) -> str:
     }[kind]
     left = "".join(f"<li>{_e(text)}</li>" for text in plan["left"])
     away = "<p>That folder is outside your photos folder, so Atlas will not show these photos there.</p>" if plan["outside"] and kind == "move" else ""
+    if keeper := plan.get("keeper"):
+        away += f"<p>Keeping {_e(keeper['file'])}. This exact copy is rechecked before moving the others.</p>"
     return (
         f"<h2>Review: {what}</h2><p>{plan['bytes']} bytes in all. No file is replaced, and you can undo this.</p>{away}"
         f"<ul class='picked'>{rows}</ul>{f'<h3>Left as they are</h3><ul>{left}</ul>' if left else ''}"
@@ -1082,7 +1247,7 @@ def grid(folder: Path, photos: list[Photo], labels: dict, view: dict[str, str] |
     part = shown[(page - 1) * MAX_SHOWN : page * MAX_SHOWN]
     title = " · ".join(v for v in where.values() if v) or "Your photos"
     nav = (
-        "<p class='pill-row'><a href='/photos/index'>All photos</a><a href='/photos/duplicates'>Compare duplicates</a>"
+        "<p class='pill-row'><a href='/photos/index'>All photos</a><a href='/photos/places'>Places map</a><a href='/photos/curator'>Curator suggestions</a><a href='/photos/duplicates'>Compare duplicates</a>"
         "<a href='/photos/trash'>Trash</a><a href='/photos/changes'>Recent changes</a></p>"
     )
     grouped = [name for name, group in events(photos).items() if len(group) >= MIN_EVENT]
@@ -1154,29 +1319,35 @@ def _comparison(photo: Photo, labels: dict, choice: str, note: str) -> str:
     )
 
 
-def duplicates_view(photos: list[Photo], labels: dict) -> str:
+def duplicates_view(photos: list[Photo], labels: dict, view: dict[str, str] | None = None) -> str:
     """Exact copies, then photos that look alike, side by side. The owner chooses what stays; nothing is chosen for the trash in advance."""
     by_name = {p.file: p for p in photos}
     exact, near = duplicates(photos), near_duplicates(photos)
+    view = view or {}
+    pages = max(1, -(-max(len(exact), len(near)) // MAX_GROUPS))
+    raw = view.get("page", "")
+    page = max(1, min(int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= MAX_PAGE_DIGITS else 1, pages))
+    start, end = (page - 1) * MAX_GROUPS, page * MAX_GROUPS
     out = []
-    for files in exact[:MAX_GROUPS]:
+    for files in exact[start:end]:
         cards = "".join(
             _comparison(
                 by_name[name],
                 labels,
-                f"<p><label><input type='radio' name='keep' value='{_e(name)}'{' checked' if not n else ''}> Keep this one</label></p>",
+                f"<p><label><input type='radio' name='keep' value='{_e(name)}' required> Keep this one</label></p>",
                 "",
             )
-            for n, name in enumerate(files)
+            for name in files
         )
         out.append(
             f"<form method='post' action='/photos/act'><h2>Exact duplicates: {len(files)} identical files</h2><div class='compare'>{cards}</div>"
             f"<input type='hidden' name='group' value='{_e(by_name[files[0]].digest)}'>"
-            "<p><button name='action' value='duplicates-review'>Review moving the others to trash</button></p></form>"
+            + "".join(f"<input type='hidden' name='member' value='{_e(name)}'>" for name in files)
+            + "<p><button name='action' value='duplicates-review'>Review moving the others to trash</button></p></form>"
         )
     if not exact:
         out.append("<p>No exact duplicates (files with identical bytes).</p>")
-    for group in near[:MAX_GROUPS]:
+    for group in near[start:end]:
         cards = "".join(
             _comparison(
                 photo,
@@ -1196,8 +1367,11 @@ def duplicates_view(photos: list[Photo], labels: dict) -> str:
         )
     if not near:
         out.append("<p>No photos that look alike.</p>")
-    hidden = max(0, len(exact) - MAX_GROUPS) + max(0, len(near) - MAX_GROUPS)
-    return "".join(out) + (f"<p>{hidden} more group(s) appear when these are settled.</p>" if hidden else "")
+    previous = f"<a href='{_link('/photos/duplicates', {}, page=str(page - 1))}'>Previous groups</a>" if page > 1 else ""
+    following = f"<a href='{_link('/photos/duplicates', {}, page=str(page + 1))}'>Next groups</a>" if page < pages else ""
+    missing = sum(not p.look for p in photos)
+    note = f"<p>{missing} saved photos have no current shape/colour comparison fingerprint; look-alike coverage is partial.</p>" if missing else ""
+    return note + "".join(out) + f"<p>Page {page} of {pages} · {len(exact)} exact groups · {len(near)} look-alike groups.</p><p>{previous} {following}</p>"
 
 
 def trash_view(folder: Path) -> str:
@@ -1262,6 +1436,20 @@ def act(folder: Path, photos: list[Photo], reviews: dict, form: dict[str, list[s
     return _act_on_photos(folder, photos, reviews, form)
 
 
+def _curator_album(folder: Path, chosen: list[Photo], form: dict[str, list[str]]) -> tuple[str, str]:
+    basis = {}
+    for entry in form.get("basis", []):
+        digest, separator, name = entry.partition(":")
+        if separator and name not in basis:
+            basis[name] = digest
+    if any(basis.get(p.file) != p.digest for p in chosen) or len(chosen) != len(set(form.get("f", []))):
+        raise WorkspaceError("The curated selection changed. Review it again; nothing was saved.")
+    for photo in chosen:
+        _unchanged(folder, photo.file, photo.digest)
+    set_album(folder, form.get("album", [""])[0], [p.digest for p in chosen], True)
+    return f"Album updated for {len(chosen)} reviewed photo(s). No file was moved.", ""
+
+
 def _act_on_photos(folder: Path, photos: list[Photo], reviews: dict, form: dict[str, list[str]]) -> tuple[str, str]:
     """The actions that start from photos now listed in the folder: a duplicate review or a multi-selection."""
 
@@ -1272,14 +1460,30 @@ def _act_on_photos(folder: Path, photos: list[Photo], reviews: dict, form: dict[
     by_name = {p.file: p for p in photos}
     if action == "duplicates-review":
         keep = by_name.get(one("keep"))
-        if keep is None or keep.digest != one("group"):
-            raise WorkspaceError("Choose which copy to keep.")
-        return "", _review(reviews, _trash_plan([p for p in photos if p.digest == keep.digest and p.file != keep.file]))
+        members = set(form.get("member", []))
+        if keep is None or keep.digest != one("group") or keep.file not in members or len(members) < MIN_DUPLICATE_MEMBERS:
+            raise WorkspaceError("Choose which copy to keep in the shown group.")
+        if any(name not in by_name or by_name[name].digest != keep.digest for name in members):
+            raise WorkspaceError("The shown group changed. Review it again; nothing was changed.")
+        _unchanged(folder, keep.file, keep.digest)
+        plan = _trash_plan([by_name[name] for name in sorted(members) if name != keep.file])
+        plan["keeper"] = {"file": keep.file, "digest": keep.digest}
+        return "", _review(reviews, plan)
     chosen = [by_name[f] for f in dict.fromkeys(form.get("f", [])) if f in by_name]
     if not chosen:
         raise WorkspaceError("Select at least one photo first.")
-    if action == "near-review" and not set(form.get("group", [])) & set(by_name) - {p.file for p in chosen}:
-        raise WorkspaceError("Leave at least one photo of the group unticked. Nothing was changed.")
+    if action == "near-review":
+        group = set(form.get("group", []))
+        selected = {p.file for p in chosen}
+        if not selected <= group or not group <= set(by_name) or not group - selected:
+            raise WorkspaceError("Leave at least one photo of the shown group unticked. Nothing was changed.")
+        keeper = by_name[sorted(group - selected)[0]]
+        _unchanged(folder, keeper.file, keeper.digest)
+        plan = _trash_plan(chosen)
+        plan["keeper"] = {"file": keeper.file, "digest": keeper.digest}
+        return "", _review(reviews, plan)
+    if action == "curator-album":
+        return _curator_album(folder, chosen, form)
     if action in ("album-add", "album-remove", "favourite-add", "favourite-remove"):
         name = FAVOURITES if action.startswith("favourite") else one("album")
         set_album(folder, name, [p.digest for p in chosen], action.endswith("-add"))

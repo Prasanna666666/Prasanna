@@ -1,0 +1,105 @@
+"""UC-052: owner-reviewed meter/room associations in the existing encrypted workspace store.
+
+A room is an owner label, never a provider claim or a sum of possibly overlapping meters. A changed bridge identity holds earlier associations.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from datetime import date
+from typing import Any, Protocol
+
+from .energy_analysis import report_evidence
+from .errors import CoreError
+from .home_energy import MAX_METERS, EnergyReportError
+
+WORKSPACE = "energy_rooms"
+MAX_ROOM_LABEL_LENGTH = 60
+MIN_PRINTABLE = 32
+MAX_HELD_LINKS = 32
+
+
+class Store(Protocol):
+    def household(self, name: str) -> tuple[int, dict[str, Any] | None]: ...
+    def save_household(self, name: str, expected: int, state: dict[str, Any], owner_active: Callable[[], bool]) -> int | None: ...
+
+
+class EnergyRooms:
+    def __init__(self, store: Store, binding: Callable[[], str | None], report: Callable[[], dict[str, Any]], today: Callable[[], date]) -> None:
+        self._store, self._binding, self._report, self._today = store, binding, report, today
+
+    @staticmethod
+    def _review(binding: str, revision: int) -> str:
+        return hashlib.sha256(f"{binding}:{revision}:energy-room-review".encode()).hexdigest()
+
+    @staticmethod
+    def _history(state: dict[str, Any] | None, binding: str) -> list[dict[str, Any]]:
+        """Keep old reviewed labels independently of active labels; never restore them implicitly."""
+        prior = list((state or {}).get("held", []))
+        if state is not None and state.get("binding") != binding and state.get("assignments"):
+            prior.append({"binding": state["binding"], "assignments": list(state["assignments"])})
+        return prior
+
+    def read(self) -> dict[str, Any]:
+        revision, state = self._store.household(WORKSPACE)
+        binding = self._binding()
+        if binding is None:
+            return {"revision": revision, "state": "unavailable", "review": None, "assignments": [], "held_assignments": []}
+        current = state is None or state.get("binding") == binding
+        return {
+            "revision": revision,
+            "state": "ready" if current else "review_required",
+            "review": self._review(binding, revision),
+            "assignments": (state or {}).get("assignments", []) if current else [],
+            "held_assignments": [
+                {**row, "link_version": hashlib.sha256(group["binding"].encode()).hexdigest()}
+                for group in self._history(state, binding)
+                for row in group["assignments"]
+            ],
+        }
+
+    def change(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        revision, state = self._store.household(WORKSPACE)
+        binding = self._binding()
+        if not owner_active() or binding is None:
+            raise CoreError("source_denied")
+        if body.get("reviewed") is not True or body.get("op") not in ("assign", "remove"):
+            raise CoreError("invalid_request")
+        if type(body["revision"]) is not int or body["revision"] != revision or body["review"] != self._review(binding, revision):
+            raise CoreError("conflict")
+        # A fresh read confirms that this exact meter exists on the currently permitted connection.
+        try:
+            evidence = report_evidence(self._report())
+        except EnergyReportError:
+            evidence = None
+        if evidence is None or self._binding() != binding:
+            raise CoreError("source_denied")
+        device = body["device"]
+        current = state is None or state.get("binding") == binding
+        rows = list((state or {}).get("assignments", [])) if current else []
+        held = self._history(state, binding)
+        if len(held) > MAX_HELD_LINKS:
+            raise CoreError("conflict")  # never silently discard previous owner-reviewed associations
+        if body["op"] == "remove":
+            if not any(row["device"] == device for row in rows):
+                raise CoreError("not_found")
+        elif f"device:{device}" not in {meter.identity for meter in evidence.meters}:
+            raise CoreError("conflict")
+        rows = [row for row in rows if row["device"] != device]
+        if body["op"] == "assign":
+            room = " ".join(body["room"].split())
+            if not room or len(room) > MAX_ROOM_LABEL_LENGTH or any(ord(char) < MIN_PRINTABLE for char in room) or len(rows) >= MAX_METERS:
+                raise CoreError("invalid_request")
+            # Room label casing is consistent when adding another meter to the same owner-reviewed room.
+            room = next((row["room"] for row in rows if row["room"].casefold() == room.casefold()), room)
+            rows.append({"device": device, "room": room, "reviewed_on": self._today().isoformat()})
+        saved = self._store.save_household(
+            WORKSPACE,
+            revision,
+            {"binding": binding, "assignments": sorted(rows, key=lambda row: row["device"]), "held": held},
+            lambda: owner_active() and self._binding() == binding,
+        )
+        if saved is None:
+            raise CoreError("conflict")
+        return self.read()

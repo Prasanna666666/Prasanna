@@ -83,7 +83,10 @@ class _FileCore:
 
     def fetch(self, path):
         if path == "/v1/consent":
-            return {"grants": [{"source_type": "documents", "grant_id": "grant-docs", "revoked": False}]}
+            return {
+                "grants": [{"source_type": "documents", "grant_id": "grant-docs", "revoked": False}],
+                "sources": [{"source_type": "documents", "os_access": "granted"}],
+            }
         return None
 
     def task(self, task_id, part):

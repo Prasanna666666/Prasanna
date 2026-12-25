@@ -44,7 +44,10 @@ class FakeLink:
 
     def fetch(self, path):
         if path == atlas_core_link.CONSENT_PATH:
-            return {"grants": [{"source_type": s, "revoked": False} for s in self.grants]}
+            return {
+                "grants": [{"source_type": s, "revoked": False} for s in self.grants],
+                "sources": [{"source_type": s, "os_access": "granted"} for s in self.grants],
+            }
         if path == atlas_web.INTERNET_PATH:
             return {"enabled": False}
         return None

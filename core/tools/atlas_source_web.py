@@ -8,7 +8,9 @@ from __future__ import annotations
 import html
 from pathlib import PurePath
 from typing import Any
+from urllib.parse import urlencode
 
+from atlas_decision_evidence import SelectedCitation
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
 
@@ -60,6 +62,13 @@ def _body(link: Any, task_id: str, index: int) -> str:
     dated = f"{DATED.get(str(version.get('dated_kind')), 'Date')}: {_e(version['dated'])}" if version.get("dated") else "Date: unknown"
     checked = "Atlas found this passage again exactly as cited." if why.get("checked") else "Atlas could not re-check this passage."
     sender, label, summary = message_provenance(detail)
+    selection = SelectedCitation.from_fields(task_id, str(index), str(version.get("version_sha256", "")))
+    decision = ""
+    if why.get("checked") is True and selection is not None:
+        query = urlencode({"task": task_id, "n": index, "version": selection.version})
+        decision = f"<p><a href='/today/decision?{_e(query)}'>Use this source in a decision comparison</a><br><small>Already comparing? Copy this link into Add another checked source.</small></p>"
+        if (detail.get("evidence") or {}).get("source_type") == "documents":
+            decision += f"<p><a href='/today/rewind?{_e(query)}'>Use this checked document in Life Rewind</a></p>"
     return (
         "<section class='card'>"
         + (f"<p><strong>Stored sender (From header):</strong> {_e(sender)}</p>" if sender else "")
@@ -68,7 +77,7 @@ def _body(link: Any, task_id: str, index: int) -> str:
         + f"<p><strong>Location:</strong> {_e(_where(detail.get('location') or {}))}</p>"
         + f"<p><strong>Version:</strong> {_e(str(version.get('version_sha256', ''))[:12])} · {dated}</p>"
         + f"<p><strong>Why:</strong> {_e(summary or checked)}</p>"
-        + f"<h2>Exact passage</h2><p class='quote' style='white-space: pre-wrap'>{_e(detail.get('text'))}</p></section>"
+        + f"<h2>Exact passage</h2><p class='quote' style='white-space: pre-wrap'>{_e(detail.get('text'))}</p>{decision}</section>"
     )
 
 

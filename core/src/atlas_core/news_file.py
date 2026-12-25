@@ -17,6 +17,8 @@ from defusedxml.common import DefusedXmlException
 
 MAX_BYTES = 24_000
 MAX_DISPLAY = 25
+MAX_CONFLICTS = 12
+MAX_VARIANTS = 3
 MAX_TITLE = 250
 MAX_URL = 500
 MAX_AGE = timedelta(days=30)
@@ -166,15 +168,20 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
     if parent is None:
         raise ValueError("invalid feed")
     candidates = [child for child in parent if _tag(child) in ("item", "entry")]
-    unique: dict[str, dict[str, str]] = {}
-    disputed = set()
+    variants: dict[str, list[dict[str, str]]] = {}
     for node in candidates:  # the 24 KB envelope already bounds work; later entries can change deduplication and recency
         row = _item(node, now)
         if row is not None:
-            key = row["id"]
-            if key in unique and unique[key] != row:
-                disputed.add(key)
-            unique.setdefault(key, row)
-    shown = [r for key, r in unique.items() if key not in disputed]
+            found = variants.setdefault(row["id"], [])
+            if row not in found:
+                found.append(row)
+    shown = [items[0] for items in variants.values() if len(items) == 1]
+    disputed = [items for items in variants.values() if len(items) > 1]
     shown.sort(key=lambda r: (r["published"], r["id"]), reverse=True)
-    return {"entry_count": len(candidates), "accepted": len(shown), "headlines": shown[:MAX_DISPLAY], "omitted": max(0, len(shown) - MAX_DISPLAY)}
+    result = {"entry_count": len(candidates), "accepted": len(shown), "headlines": shown[:MAX_DISPLAY], "omitted": max(0, len(shown) - MAX_DISPLAY)}
+    if disputed:
+        result["conflicts"] = [
+            {"id": rows[0]["id"], "variants": rows[:MAX_VARIANTS], "omitted_variants": max(0, len(rows) - MAX_VARIANTS)} for rows in disputed[:MAX_CONFLICTS]
+        ]
+        result["conflicts_omitted"] = max(0, len(disputed) - MAX_CONFLICTS)
+    return result

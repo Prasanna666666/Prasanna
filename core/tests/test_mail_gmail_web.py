@@ -494,7 +494,10 @@ class Quoting:
 
     def fetch(self, path: str) -> dict | None:
         if path == atlas_core_link.CONSENT_PATH:
-            return {"grants": [{"source_type": "documents", "grant_id": "g1", "revoked": False}]}
+            return {
+                "grants": [{"source_type": "documents", "grant_id": "g1", "revoked": False}],
+                "sources": [{"source_type": "documents", "os_access": "granted"}],
+            }
         return None
 
     def post(self, path: str, body: dict) -> dict | None:

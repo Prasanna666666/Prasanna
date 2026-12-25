@@ -267,7 +267,7 @@ def test_one_payment_for_two_receipts_is_the_owners_choice_and_a_statement_gives
     validate("FinanceReview", view, "1.1")
     (found,) = view["exceptions"]
     assert (found["expected"], found["difference"]) == ("1012.35", "-112.35")
-    assert view["currencies"][0]["balance"] == {"state": "stated", "amount": "900.00", "as_of": "2026-11-30", "checked": "differs"}
+    assert view["currencies"][0]["balance"] == {"state": "stated", "amount": "900.00", "as_of": "2026-11-30", "checked": "differs", "statement_id": "st"}
     early = workspace(ledger(statement), Papers(), {"to": "2026-11-29"}, "g", TODAY)
     assert early["currencies"][0]["balance"] == {"state": "unknown"}  # a later balance is not claimed for an earlier day
 
@@ -400,3 +400,104 @@ def test_the_page_names_the_overlapping_contracts_the_document_line_and_says_the
     assert "Covered by more than one contract" in page and "in 0.txt, 1.txt" in page
     assert "line 2: Provider: Synthetic Gym" in page and "whitespace-normalised, not as the file" in page
     assert "Two contracts cover this payment" in page
+
+
+def test_changed_settlement_reclaims_overlapping_payment_until_new_review():
+    from atlas_core.evidence import sha256_text
+
+    first = "Gym contract\nProvider: Synthetic Gym\nMonthly fee: 40.00 EUR\nStart date: 2026-09-01\n"
+    second = first.replace("2026-09-01", "2026-10-01")
+    records = [money("oct", "2026-10-05", "40.00", "Synthetic Gym")]
+    before = read_papers([("first", sha256_text(first), "first.txt", first), ("second", sha256_text(second), "second.txt", second)], True)
+    view = workspace(Ledger(records, {}, {}), before, {}, "g", TODAY)
+    chosen = next(i for i in view["exceptions"] if i["document"]["source_id"] == "first")
+    change = plan_change(Ledger(records, {}, {}), before, {"id": chosen["id"], "review": chosen["review"], "decision": "settle"}, "g", TODAY)
+    notes = {change.target: (change.decision, change.record_id, change.evidence, 1)}
+    settled = workspace(Ledger(records, {}, notes), before, {}, "g", TODAY)
+    assert any(i["state"] == "matched" and i["document"]["source_id"] == "second" for i in settled["settled"])
+    revised = first + "Owner-added note\n"
+    after = read_papers([("first", sha256_text(revised), "first.txt", revised), ("second", sha256_text(second), "second.txt", second)], True)
+    reopened = workspace(Ledger(records, {}, notes), after, {}, "g", TODAY)
+    states = {i["document"]["source_id"]: i for i in reopened["exceptions"]}
+    assert states["first"]["reason"] == "evidence_changed" and states["first"]["records"] == []
+    assert states["second"]["reason"] == "overlapping_contracts" and states["second"]["records"] == []
+    assert all(i["overlaps"][0]["record_id"] == "oct" for i in states.values())
+    assert not reopened["settled"]
+
+
+def test_selected_original_and_stale_contract_settlement_across_real_finance_routes(bench):
+    """Two distinct same-name original files, exact whitespace/locator, owner settlement and changed-source refusal."""
+    from atlas_core.documents import source_id_for
+
+    first = PAPERS["gym.txt"].replace("Provider: Synthetic Gym", "Provider:   Synthetic   Gym")
+    root = bench.world.docs
+    (root / "gym.txt").write_text(first, encoding="utf-8")
+    (root / "other").mkdir()
+    second = first.replace("2026-09-01", "2026-10-01")
+    (root / "other" / "gym.txt").write_text(second, encoding="utf-8")
+    bench.index()
+    root_id, other_id = source_id_for("gym.txt"), source_id_for("other/gym.txt")
+
+    def contracts():
+        view = bench.view()
+        return {i["document"]["source_id"]: i for i in view["exceptions"] + view["settled"] if i["kind"] == "contract"}
+
+    before = contracts()
+    first_item, second_item = before[root_id], before[other_id]
+    assert first_item["reason"] == second_item["reason"] == "overlapping_contracts"
+    page = bench.web.call("GET", "/finance/review")
+    forms = re.findall(r"<form method='post' action='/finance/review/source'>.*?</form>", page)
+    selection = {
+        values["source_id"]: values
+        for form in forms
+        if (values := {k: html.unescape(v) for k, v in re.findall(r"<input type='hidden' name='([a-z_]+)' value='([^']*)'>", form)})
+    }
+    assert {root_id, other_id} <= set(selection)
+    for ident, path in ((root_id, "gym.txt"), (other_id, "other/gym.txt")):
+        opened = bench.link.post(review_web.CORE_SOURCE, selection[ident])
+        validate("FinancePaperSource", opened, "1.1")
+        assert opened["path"] == path and opened["version"] == before[ident]["document"]["version"]
+        assert any(line["text"] == "Provider:   Synthetic   Gym" for line in opened["lines"])
+        shown = bench.web.call("POST", review_web.SOURCE, selection[ident])
+        assert path in shown and "Provider:   Synthetic   Gym" in shown and opened["version"] in shown
+
+    settle = {"id": first_item["id"], "review": first_item["review"], "decision": "settle"}
+    bench.web.call("POST", "/finance/review/decide", settle)
+    current = contracts()
+    assert current[root_id]["state"] == "settled" and not current[other_id].get("overlaps")
+    assert any(r["record_id"] == "gym-11" for r in current[other_id]["records"])
+    # Change the settled paper's original bytes and reindex; its previous settlement must no longer release the shared payment.
+    (root / "gym.txt").write_text(first + "Reviewed new terms.\n", encoding="utf-8")
+    bench.index()
+    new = contracts()
+    assert new[root_id]["reason"] == "evidence_changed"
+    assert new[other_id]["reason"] == "overlapping_contracts" and not new[other_id]["records"]
+    assert bench.link.post(review_web.CORE_SOURCE, selection[root_id]) is None
+    gone = bench.web.call("POST", review_web.SOURCE, selection[root_id])
+    assert "Original evidence unavailable" in gone and "Provider:" not in gone
+    refreshed = bench.link.post(review_web.CORE_SOURCE, {"source_id": root_id, "version": new[root_id]["document"]["version"]})
+    assert refreshed["version"] != selection[root_id]["version"]
+    bench.core.designation.withdraw("documents", "finance-source-test")
+    assert bench.link.post(review_web.CORE_SOURCE, selection[other_id]) is None
+    denied = bench.web.call("POST", review_web.SOURCE, selection[other_id])
+    assert "Original evidence unavailable" in denied and "Provider:" not in denied
+
+
+def test_changed_receipt_settlement_does_not_release_same_day_payment_to_another_receipt():
+    from atlas_core.evidence import sha256_text
+
+    first = PAPERS["desk.txt"]
+    second = first + "Second receipt\n"
+    records = [money("desk", "2026-11-20", "987.65", "Synthetic Desks")]
+    before = read_papers([("first", sha256_text(first), "first.txt", first), ("second", sha256_text(second), "second.txt", second)], True)
+    view = workspace(Ledger(records, {}, {}), before, {}, "g", TODAY)
+    chosen = next(i for i in view["exceptions"] if i["document"]["source_id"] == "first")
+    change = plan_change(Ledger(records, {}, {}), before, {"id": chosen["id"], "review": chosen["review"], "decision": "settle"}, "g", TODAY)
+    notes = {change.target: (change.decision, change.record_id, change.evidence, 1)}
+    assert len(workspace(Ledger(records, {}, notes), before, {}, "g", TODAY)["settled"]) == 2
+    revised = first + "Changed receipt note\n"
+    after = read_papers([("first", sha256_text(revised), "first.txt", revised), ("second", sha256_text(second), "second.txt", second)], True)
+    reopened = workspace(Ledger(records, {}, notes), after, {}, "g", TODAY)
+    assert not reopened["settled"]
+    states = {i["document"]["source_id"]: i for i in reopened["exceptions"]}
+    assert states["first"]["reason"] == "evidence_changed" and states["second"]["reason"] == "several_possible_payments"

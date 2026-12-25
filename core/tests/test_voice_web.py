@@ -79,3 +79,37 @@ def test_the_answer_is_json_with_no_audio_in_it():
     _, answer = listen(speech_with([{"text": "hello", "confidence": 0.9}]), AUDIO)
     text = json.dumps(answer)
     assert "RIFF" not in text and "synthetic" not in text
+
+
+def test_identical_correction_does_not_remove_required_review():
+    speech = speech_with([{"text": "pay", "confidence": 0.95}, {"text": "250", "confidence": 0.4}])
+    _, heard = listen(speech, AUDIO)
+    draft = heard["draft_id"]
+    status, refused = review(speech, {"draft_id": draft, "edited": "1", "text": "pay   250"})
+    assert status == 409 and refused["code"] == "conflict" and speech.pending() == 1
+    status, refused = review(speech, {"draft_id": draft, "edited": "1", "text": ""})
+    assert status == 409 and refused["code"] == "invalid_request" and speech.pending() == 1
+    assert review(speech, {"draft_id": draft, "edited": "1", "text": "pay 205"})[1]["text"] == "pay 205"
+
+
+def test_discards_and_expired_review_drafts_cannot_be_used():
+    from atlas_voice_web import discard
+
+    now = [0.0]
+    speech = SpeechInput(FakeOnDevice([{"text": "synthetic request", "confidence": 0.95}]), clock=lambda: now[0])
+    _, heard = listen(speech, AUDIO)
+    assert discard(speech, {"draft_id": heard["draft_id"]}) == (200, {"status": "discarded"})
+    assert review(speech, {"draft_id": heard["draft_id"]})[0] == 404
+    _, heard = listen(speech, AUDIO)
+    now[0] += 15 * 60
+    assert speech.pending() == 0 and review(speech, {"draft_id": heard["draft_id"]})[0] == 404
+
+
+def test_non_device_recogniser_has_no_capture_button():
+    from atlas_voice_web import voice_panel
+
+    class Cloud(FakeOnDevice):
+        on_device = False
+
+    assert "Start recording" not in voice_panel(SpeechInput(Cloud([])))
+    assert "not available" in voice_panel(SpeechInput(Cloud([]))) or "unavailable" in voice_panel(SpeechInput(Cloud([])))

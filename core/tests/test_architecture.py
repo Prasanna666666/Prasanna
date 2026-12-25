@@ -25,10 +25,17 @@ LAYER = {
     "vocabulary": 1,  # owner word lists loaded from data files; imports nothing
     # Pure bounded computations; API calls through TaskService and does not import these.
     "home_energy": 1,
+    "energy_analysis": 1,
+    "energy_rooms": 5,
+    "decision_workspace": 1,
+    "life_rewind": 1,
     "home_devices": 2,
     "heating_schedule": 2,
     "work_projects": 1,
+    "permission_recovery": 1,
+    "speech_playback": 1,
     "meal_week": 2,  # UC-065: pure week, constraint and grocery rules; no storage or model
+    "household_quote": 1,
     "household": 5,  # UC-065 / UC-066: the owner's week and quote workspaces over the encrypted record store
     "goal_workflow": 5,
     "ask_workforce": 5,
@@ -44,6 +51,7 @@ LAYER = {
     "investment_overlap": 1,
     "news_desk": 1,
     "news_file": 1,
+    "news_briefing_model": 2,  # source-bounded local orchestration via injected service ports
     "wall_time": 1,
     "calendar_plan": 1,
     # Offline pack verification/install uses the existing model storage primitive.
@@ -61,6 +69,7 @@ LAYER = {
     "document_worker": 1,  # imports only the sandbox and the formats
     "public_parser": 1,  # untrusted HTML and feeds, parsed in a separate confined process
     "document_service": 3,  # the replacement document reader client (not yet enabled); talks to its worker over a local pipe
+    "rehearsal": 6,  # UC-064: ephemeral owner practice over the existing local model gate
     "reviewed_domain_ask": 6,  # ephemeral join through the Core policy gate
     "domain_answer": 6,  # G-021: one restricted Finance or Health answer through the same local gate
     "attachment_answer": 6,  # one ephemeral owner-selected answer through the same local gate
@@ -92,6 +101,9 @@ LAYER = {
     "briefing": 1,
     "briefing_inputs": 5,  # app-specific input ports with exact encrypted priority marks
     "source_watch": 1,
+    "material_monitor": 1,  # pure reviewed material criteria and bounded cadence, no retrieval or action
+    "invoice_monitor": 5,  # existing invoice extraction plus current watched snapshot and content-free ledger
+    "invoice_monitor_control": 5,  # owner plan lifecycle over the same read-only watcher and metadata state
     "memory": 1,
     "goals": 2,  # UC-051: goals and milestones over the memory store; its reads of citations and grants are passed in
     "fact_proposals": 2,  # PRD-P05: a fact proposed from feedback, held in memory until the owner accepts it
@@ -122,6 +134,9 @@ LAYER = {
     "legacy_projects": 5,  # reversible owner-only project creation over the action gateway and edits store
     "recordstore": 4,
     "trip_compare": 4,
+    "travel_itinerary": 1,  # pure owner itinerary validation and conflict arithmetic
+    "travel_research": 2,  # deliberately scoped evidence preparation via service ports
+    "trip_packet": 1,  # isolated authenticated packet format, no authority or transport
     "actions": 1,
     "action_plan": 1,  # UC-030: a planned task is checked against the registry and run only through the gateway
     "local_files_bridge": 1,  # owner-chosen folder names and metadata only; loopback with a token

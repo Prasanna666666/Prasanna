@@ -13,11 +13,12 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from html import escape
 from typing import Any
 
+import atlas_trip_workspace as trip_plan
 from atlas_shell import PLUG, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -39,7 +40,7 @@ CHECKLIST = (("route_checked", "Route"), ("stay_checked", "Stay"), ("documents_c
 CORE_BOOKING_PATH = "/v1/travel/booking-preview"
 QUOTE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
 TICK_PATH, UNDO_PATH = "/travel/tick", "/travel/undo"  # the owner's own ticks on a saved trip, each one reviewable and undoable
-ACTION_PATHS = frozenset({TICK_PATH, UNDO_PATH})
+ACTION_PATHS = frozenset({TICK_PATH, UNDO_PATH}) | trip_plan.POSTS
 TRIP_ID = re.compile(r"[A-Za-z0-9._-]{1,120}")
 VERSION = re.compile(r"[0-9]{1,9}")
 NONCE = re.compile(r"[0-9a-f]{32}")
@@ -226,21 +227,30 @@ def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None, event
     return f"<h3>Itinerary</h3>{missing}{capped}<ol class='itinerary'>{''.join(days)}</ol>{more}"
 
 
-def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None = None, selected: str = "") -> str:
+def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None = None, selected: str = "", *, today: date | None = None) -> str:
     """Trip cards from the owner's own travel records; the chosen card opens its day-by-day itinerary and checklist. Read only."""
     head = "<h2>Your trips</h2>"
     if listing is None:
         return head + "<p role='status'>Trips are not shown: the Core did not return travel records (check the Travel permission in Settings).</p>"
     trips = sorted(listing.get("records") or [], key=lambda row: str((row.get("fields") or {}).get("starts", "")))
     if not trips:
-        return head + "<p>No trip records yet.</p>"
-    chosen = next((row for row in trips if row.get("id") == selected), trips[0])
-    cards = ""
-    for row in trips:
+        return head + "<p>No trip records yet.</p>" + trip_plan.new_trip_form()
+    today = today or datetime.now(UTC).astimezone().date()
+
+    def future(row: dict[str, Any]) -> bool:
+        fields = row.get("fields") or {}
+        end = _day(fields.get("ends")) or _day(fields.get("starts"))
+        return bool(end is not None and end >= today and fields.get("journey_status") not in {"visited", "not_taken"})
+
+    upcoming = [row for row in trips if future(row)]
+    past = [row for row in trips if not future(row)][::-1]
+    chosen = next((row for row in trips if row.get("id") == selected), (upcoming or past)[0])
+    cards = {True: "", False: ""}
+    for row in upcoming + past:
         data = row.get("fields") or {}
         current = " aria-current='true'" if row is chosen else ""
         done = sum(data.get(name) == "yes" for name, _ in CHECKLIST)
-        cards += (
+        cards[future(row)] += (
             f"<a class='card' href='/travel?trip={_text(row.get('id'))}'{current}><strong>{_text(row.get('title'))}</strong>"
             f"<br>{_text(str(data.get('starts', ''))[:10])} to {_text(str(data.get('ends') or 'not recorded')[:10])}"
             f"<br>{_text(str(data.get('journey_status') or 'status not recorded').replace('_', ' '))} &middot; {done} of {len(CHECKLIST)} checks</a>"
@@ -249,12 +259,15 @@ def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None 
     note = f"<p>Note: {_text(data['note'])}</p>" if data.get("note") else ""
     more = "<p><small>Only the first page of trip records is shown.</small></p>" if listing.get("next_cursor") else ""
     return (
-        f"{head}<div class='stats'>{cards}</div>{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
+        f"{head}<h3>Upcoming or underway</h3><div class='stats'>{cards[True] or '<p>None recorded.</p>'}</div>"
+        f"<h3>Past, not taken or undated</h3><div class='stats'>{cards[False] or '<p>None recorded.</p>'}</div>{trip_plan.new_trip_form()}{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
         + _timeline(
             data,
             None if events is None else list(events.get("records") or []),
             events is not None and bool(events.get("next_cursor")),  # the Core's next page exists: the list was cut at its page limit
         )
+        + f"<p><a class='btn' href='/travel/packet?trip={_text(chosen.get('id'))}'>Prepare private offline trip packet</a></p>"
+        + trip_plan.panel(chosen)
         + _checklist(data, str(chosen.get("id") or ""), str(chosen.get("version", "")))
         + "</section>"
     )
@@ -332,6 +345,10 @@ def travel_page(
         )
     if connected:
         body += _booking_section(quote_id, preview, booking_notice)
+        if trips:
+            import atlas_travel_research_web as travel_research
+
+            body += travel_research.form()
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Travel</title><style>" + _CSS + "</style></head>"
@@ -470,3 +487,15 @@ def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
     if not isinstance(reply, dict):
         return 200, travel_page({}, None, True, quote_id=quote_id, booking_notice="The Core did not answer with a quote.")
     return 200, travel_page({}, None, True, quote_id=quote_id, preview=reply)
+
+
+def trip_action(link: Any, path: str, form: dict[str, str]) -> tuple[int, bytes]:
+    if link is None:
+        return 200, travel_page({}, None, connected=False)
+    if path == trip_plan.CREATE:
+        trip_id, notice = trip_plan.create(link, form)
+    else:
+        trip_id = form.get("trip", "")
+        record = _trip(link.fetch, trip_id) if TRIP_ID.fullmatch(trip_id) else None
+        notice = trip_plan.edit(link, record, form) if record is not None else "Trip not available. Nothing changed."
+    return 200, overview(link.fetch, trip_id, _notice(notice))

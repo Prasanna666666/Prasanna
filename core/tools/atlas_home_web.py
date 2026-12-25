@@ -16,6 +16,9 @@ from typing import Any
 from urllib.parse import quote_plus, urlencode
 
 import atlas_attach_web as attach_web
+import atlas_energy_web
+import atlas_speech_playback_web as playback_web
+import atlas_voice_web as voice_web
 from atlas_chat_web import compare_controls, filter_controls
 from atlas_core_link import draft_digest
 from atlas_mail_gmail_web import home_controls as mail_controls
@@ -281,10 +284,16 @@ def attach_control() -> str:
     )
 
 
-def device_controls() -> str:
+def device_controls(speech: Any = None) -> str:
     """Camera and microphone as explicit buttons. Both are disabled with the reason until the Core reports the permission; nothing
     is captured by a page load or a click, and no capture is started from here. The reason is each button's own description; it is
     drawn once, after the pair, because it is the same for both."""
+    if speech is not None and speech.available:
+        return (
+            f"<button type='button' disabled aria-describedby='camera-why'>{_icon(CAMERA)}Camera</button> "
+            f"<small id='camera-why'>{DEVICE_REASON}</small>"
+            f"<details class='voice-tools'><summary>{_icon(MIC)}Microphone</summary>{voice_web.voice_panel(speech)}{playback_web.playback_controls(False, '', '')}</details>"
+        )
     controls = (("camera", "Camera", CAMERA, " class='sr'"), ("mic", "Microphone", MIC, ""))
     return "".join(
         f"<button type='button' disabled aria-describedby='{key}-why'>{_icon(icon)}{label}</button> <small id='{key}-why'{seen}>{DEVICE_REASON}</small>"
@@ -419,7 +428,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'></form>"
         f"<div class='ask-row'><div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div>"
-        f"<div class='device-row'>{attach_control()}{device_controls()}</div></div>{attached}</div>"
+        f"<div class='device-row'>{attach_control()}{device_controls(getattr(site, 'speech', None))}</div></div>{attached}</div>"
         f"<div class='ask-foot'><details class='tools'{' open' if filters else ''}><summary>Files and tools</summary><div class='tools-body'>{tools}</div></details>"
         f"<div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
         f"{'' if core_html or draft or attached else _starters()}</div>"
@@ -875,6 +884,8 @@ def actions_page(
     bulk: dict[str, Any] | None = None,
     approvals: str = "",
     decisions: str = "",
+    *,
+    tasks: str = "",
 ) -> bytes:
     """UC-015 and UC-035: the owner's action receipts with undo, and the bulk change steps. Everything from the Core is escaped."""
     if not connected:
@@ -884,7 +895,9 @@ def actions_page(
         listing = _receipt_rows(receipts) if receipts is not None else "<p>The Core did not return the action receipts.</p>"
         waiting = f"<section><h2>Waiting for your approval</h2>{approvals}</section>" if approvals else ""
         history = f"<section><h2>Approval history</h2>{decisions}</section>" if decisions else ""
-        body = f"{alert}{waiting}<section><h2>Action receipts</h2>{listing}</section>{history}<section><h2>Bulk changes</h2>{_bulk_forms(bulk)}</section>"
+        body = (
+            f"{alert}{waiting}{tasks}<section><h2>Action receipts</h2>{listing}</section>{history}<section><h2>Bulk changes</h2>{_bulk_forms(bulk)}</section>"
+        )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Actions</title><style>" + _CSS + "</style></head>"
@@ -899,7 +912,7 @@ CONVERSATIONS_SEARCH, CONVERSATIONS_CHANGE = "/v1/conversations/search", "/v1/co
 CAPABILITIES_PATH = "/v1/capabilities"
 POST_PATHS = frozenset(
     {"/changes/seen", "/history/search", "/history/change", "/history/delete", "/history/delete/approve", "/history/delete/keep"}
-) | frozenset({"/house/preview", "/house/set", "/house/undo", "/house/arm", "/house/stop"})
+) | frozenset({"/house/preview", "/house/set", "/house/undo", "/house/arm", "/house/stop", "/house/room-map"})
 REVIEW, APPROVE = "/v1/actions/pending/review", "/v1/actions/approve"  # the existing approval routes, used for a deletion only
 VIEWS = ("active", "archived", "all")
 HISTORY_QUERY_LIMIT = 200  # the search box's own limit
@@ -1178,6 +1191,7 @@ def capabilities_page(link: Any) -> bytes:
 
 
 # ---- HOM-01, UC-019, UC-052: energy, thermostat and heating schedule from the connected home bridge ------------------------------------------
+MAX_ROOM_REVISION_DIGITS = 10
 ENERGY_PATH, DEVICES_PATH = "/v1/home/energy", "/v1/home/devices"
 INVENTORY_PATH = "/v1/records/inventory"
 CHART_DAYS = 31
@@ -1397,20 +1411,11 @@ def _energy_section(report: dict[str, Any] | None, tariff: str, other: str = "")
         f"<li>{_e(d['day'])}: {_e(d['energy_wh'])} Wh measured. Cost: {_e(_cost(d['energy_wh'], tariff))}.</li>"
         for d in (summary.get("measured_days") or [])[-DAYS_SHOWN:]
     )
-    body += f"<section class='card wide'><h3>Completed days (latest {DAYS_SHOWN} at most)</h3>" + (
-        f"<ul>{days}</ul>" if days else "<p>No completed measured day in this window, so no cost.</p>"
+    body += (
+        f"<section class='card wide'><h3>Completed days (latest {DAYS_SHOWN} at most)</h3><p>Whole-home full-report days, not the current analysis filter.</p>"
+        + (f"<ul>{days}</ul>" if days else "<p>No completed measured day in this window, so no cost.</p>")
     )
-    return (
-        body
-        + (
-            "<form method='get' action='/house'><label>Your tariff, EUR per kWh (not saved) "
-            f"<input name='tariff' inputmode='decimal' maxlength='10' value='{_e(tariff)}'></label> "
-            "<label>Compare with, EUR per kWh (optional) "
-            f"<input name='compare' inputmode='decimal' maxlength='10' value='{_e(other)}'></label> <button type='submit'>Estimate cost</button></form>"
-        )
-        + _cost_comparison(summary.get("measured_days") or [], tariff, other)
-        + "</section>"
-    )
+    return body + _cost_comparison(summary.get("measured_days") or [], tariff, other) + "</section>"
 
 
 def _device_section(report: dict[str, Any] | None) -> str:
@@ -1473,11 +1478,17 @@ def _schedule_section(status: dict[str, Any] | None, devices: dict[str, Any] | N
     return body
 
 
-def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "", compare_tariff: str = "") -> bytes:
+def house_page(
+    link: Any, tariff: str = "", notice: str = "", extra: str = "", compare_tariff: str = "", energy_query: dict[str, list[str]] | None = None
+) -> bytes:
     """The compact panel: energy, thermostat state and schedule, each from its own signed Core read."""
     title = "Home energy"
     if link is None:
         return _house_html(title, empty_state("The Core is not connected", "Start Atlas with the Core connection to use this.", "/home", "Back to home"))
+    if energy_query is not None:
+        # Use the actual submitted value, never a truncated or first-of-many tariff.
+        submitted = [energy_query.get(key, []) for key in ("tariff", "compare")]
+        tariff, compare_tariff = (values[0] if len(values) == 1 else "" for values in submitted)
     tariff = tariff.strip()
     if tariff and not _TARIFF.fullmatch(tariff):
         notice, tariff = "That tariff was not understood, so no cost is shown. Use a number such as 0.30.", ""
@@ -1485,11 +1496,24 @@ def house_page(link: Any, tariff: str = "", notice: str = "", extra: str = "", c
     if compare_tariff and not _TARIFF.fullmatch(compare_tariff):
         notice, compare_tariff = "The second tariff was not understood, so no comparison is shown.", ""
     devices = link.fetch(DEVICES_PATH)
-    energy = _energy_section(link.fetch(ENERGY_PATH), tariff, compare_tariff)
-    rest = (_device_section(devices), _schedule_section(link.fetch(SCHEDULE_PATH), devices), _inventory_section(link.fetch(INVENTORY_PATH)))
+    room_port = getattr(link, "household", None)
+    room_before = room_port("/v1/home/energy-rooms", None) if callable(room_port) else None
+    energy_report, schedule = link.fetch(ENERGY_PATH), link.fetch(SCHEDULE_PATH)
+    room_after = room_port("/v1/home/energy-rooms", None) if callable(room_port) else None
+    room_map = (room_after or {}).get("result") if room_before == room_after else {"state": "unavailable", "reason": "changed", "assignments": []}
+    energy = _energy_section(energy_report, tariff, compare_tariff)
+    analysis_query = energy_query if energy_query is not None else {"tariff": [tariff], "compare": [compare_tariff]}
+    analysis = atlas_energy_web.render(energy_report, analysis_query, schedule=schedule, room_map=room_map)
+    context = (
+        "<details class='card'><summary>Full report context (not the selected analysis)</summary>"
+        "<p>Includes the bridge's full-window readings, comfort and completed whole-home day evidence.</p>"
+        f"<div class='panels'>{energy}</div></details>"
+    )
+    rest = (_device_section(devices), _schedule_section(schedule, devices), _inventory_section(link.fetch(INVENTORY_PATH)))
     cards = "".join(f"<section class='card'>{part}</section>" for part in rest)
     return _house_html(
-        title, f"{_status(notice)}{extra}<p class='pill-row'><a href='/household'>Rooms, shopping and projects</a></p><div class='panels'>{energy}{cards}</div>"
+        title,
+        f"{_status(notice)}{extra}<p class='pill-row'><a href='/household'>Rooms, shopping and projects</a></p>{analysis}{context}<div class='panels'>{cards}</div>",
     )
 
 
@@ -1553,7 +1577,32 @@ def _house_arm(form: dict[str, str], link: Any) -> bytes:
     return house_page(link, notice="Schedule started.")
 
 
+def _house_room_map(form: dict[str, str], link: Any) -> bytes:
+    revision = form.get("revision", "")
+    if not revision.isascii() or not revision.isdecimal() or len(revision) > MAX_ROOM_REVISION_DIGITS or form.get("reviewed") != "yes":
+        return house_page(link, notice="Review the current room assignment before saving.")
+    reply = link.household(
+        "/v1/home/energy-rooms",
+        {
+            "revision": int(revision),
+            "review": form.get("review", ""),
+            "op": form.get("op", ""),
+            "device": form.get("device", ""),
+            "room": form.get("room", ""),
+            "reviewed": True,
+        },
+    )
+    text = (
+        "Room assignment saved. No device changed."
+        if "result" in reply
+        else "Room assignment not saved. Reopen this page and review the current meter and link."
+    )
+    return house_page(link, notice=text)
+
+
 def _house_post(path: str, form: dict[str, str], link: Any) -> bytes:
+    if path == "/house/room-map":
+        return _house_room_map(form, link)
     if path == "/house/preview":
         return _house_preview(form, link)
     if path == "/house/set":

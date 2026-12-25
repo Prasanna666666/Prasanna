@@ -32,6 +32,7 @@ TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[
 RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts|inventory|groceries)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
 FETCH_PATHS = frozenset(
     {
+        "/v1/interests/news",  # UC-053: local catalogue; no feed fetched
         "/v1/model-choice",  # PRD-4-06: the owner's model choice and the eligible local models
         "/v1/health/summary",
         "/v1/finance/summary",
@@ -39,6 +40,7 @@ FETCH_PATHS = frozenset(
         "/v1/notifications",  # FIN-02, UC-L25: the watchers' content-free notices
         "/v1/briefing",  # UC-014 / UC-029: the schedule and the latest briefing
         "/v1/location-triggers",  # UC-037
+        "/v1/invoice-monitor",  # UC-058 owner reviewed invoice deadline subset
         "/v1/watchers",  # UC-038: each watched source's state, cadence, budget and counts
         "/v1/consent",
         "/v1/backup",  # UC-L15: the backup status, read only
@@ -62,6 +64,7 @@ FETCH_PATHS = frozenset(
         "/v1/actions/receipts",  # UC-015: what was done and what can be undone
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
         "/v1/actions/pending",  # PRD-4-01: the approval queue (names and expiry only; each draft is read by review)
+        "/v1/practice",  # UC-064 local ephemeral practice
         "/v1/goals",  # UC-051: goals, milestones, progress and the next step
         "/v1/memory/deletions",  # UC-028: the content-free audit of deleted facts
         "/v1/records/admin",  # UC-025: the owner's admin records, first page
@@ -84,8 +87,13 @@ ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
+        "/v1/backup/verify",  # UC-040: explicitly requested read-only integrity verification
+        "/v1/interests/news-brief",  # UC-053: selected feed evidence, local quote selection
+        "/v1/interests/news-file",  # UC-053: explicitly selected local feed preview
+        "/v1/web/feed",  # UC-053: explicit owner-selected, permitted public feed read only
         "/v1/model-choice",  # PRD-4-06: choose Auto or one eligible local model for the next question
         "/v1/travel/compare",
+        "/v1/travel/research",
         "/v1/home/heating-schedule",  # UC-019: arm the program the owner filled in
         "/v1/home/heating-schedule/stop",  # UC-019: stop it
         "/v1/briefing/schedule",  # UC-014: the owner's cadence, time and areas
@@ -96,9 +104,11 @@ POST_PATHS = frozenset(
         "/v1/notifications/preferences",
         "/v1/location-triggers/settings",  # UC-037
         "/v1/location-triggers/fix",
+        "/v1/invoice-monitor/settings",  # UC-058 explicit enable/disable
         "/v1/watchers/settings",  # UC-038: pause, resume, cadence and daily budget
         "/v1/travel/booking-preview",  # TRV-02: read one quoted offer; no booking
         "/v1/finance/portfolio/preview",  # FIN-05: allocation of the owner's supplied snapshot, not retained
+        "/v1/practice",  # UC-064 local ephemeral practice
         "/v1/goals/preview",  # UC-004: the read-only goal plan over the permitted sources
         "/v1/memory/search",  # UC-006 / UC-007: the owner's own saved facts, read, remember, correct and open the source
         "/v1/memory/remember",
@@ -153,6 +163,7 @@ POST_PATHS = frozenset(
         "/v1/finance/month-evidence",  # UC-017: the records behind one month and currency line
         "/v1/finance/review",  # UC-017: exceptions, dates and currencies, one scenario; reads only
         "/v1/finance/review/decide",  # UC-017: one owner decision about one exception
+        "/v1/finance/review/source",  # UC-017: selected current original finance paper lines only
         "/v1/finance/statement-reconcile",  # FIN-03: statement and ledger reconciliation
         "/v1/finance/bank-statement",  # FIN-03: owner CSV or OFX bank statement import (one consent-bound write)
         "/v1/actions/bulk/preview",  # UC-035: bulk preview, nothing written
@@ -183,7 +194,7 @@ APPLE_ACTIONS = frozenset(
     {"apple_reminders.create", "apple_reminders.complete", "apple_notes.create", "apple_notes.append"}
 )  # APL-01: the only gateway actions the website may run
 ACTION_ID = re.compile(r"[0-9a-f]{16}")  # a task id from the Core; only this shape is ever put in a path
-HOUSEHOLD_PATHS = frozenset({"/v1/household/week", "/v1/household/projects"})  # UC-065, UC-066
+HOUSEHOLD_PATHS = frozenset({"/v1/household/week", "/v1/household/projects", "/v1/home/energy-rooms"})  # UC-052, UC-065, UC-066
 # UC-066: the only record changes the household page may run (local, reversible)
 HOUSEHOLD_ACTIONS = frozenset({"inventory.create", "inventory.edit", "groceries.create", "groceries.edit"})
 HOUSEHOLD_KEY = re.compile(r"household-[0-9a-f]{24}")
@@ -236,7 +247,7 @@ class CoreLink:
     def task(self, task_id: str, part: str) -> dict[str, Any] | None:
         """The owner's own task: its record ("" part), its answer ("answer"), what was found without a model ("found") or an agent run's steps
         ("specialists"). Signed GET only."""
-        if part not in ("", "answer", "found", "specialists") or not TASK_ID.fullmatch(task_id):
+        if part not in ("", "answer", "found", "specialists", "receipt") or not TASK_ID.fullmatch(task_id):
             return None
         try:
             value = self._client.get(f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""))
@@ -286,6 +297,16 @@ class CoreLink:
     def household_act(self, name: str, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
         """UC-066: one item or grocery change through the Core's Action Gateway. Only HOUSEHOLD_ACTIONS are sent."""
         if name not in HOUSEHOLD_ACTIONS or not HOUSEHOLD_KEY.fullmatch(idempotency_key):
+            return None
+        try:
+            value = self._client.post_json("/v1/actions", {"action": name, "payload": dict(payload), "idempotency_key": idempotency_key})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def project_act(self, name: str, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """UC-021: one owner-reviewed project record change through the existing Gateway."""
+        if name not in ("projects.create", "projects.edit") or not re.fullmatch(r"project-[0-9a-f]{24}", idempotency_key):
             return None
         try:
             value = self._client.post_json("/v1/actions", {"action": name, "payload": dict(payload), "idempotency_key": idempotency_key})
@@ -450,6 +471,14 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def travel_create(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        body = {"action": "travel.create", "payload": dict(payload), "idempotency_key": idempotency_key}
+        try:
+            value = self._client.post_json("/v1/actions", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
     def travel_edit(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
         """Travel: `travel.edit` (local, reversible), sent only when the owner ticks one booking or packing item of a saved trip. The payload names the trip, its version and the changed field."""
         body = {"action": "travel.edit", "payload": dict(payload), "idempotency_key": idempotency_key}
@@ -544,7 +573,8 @@ class CoreLink:
             return None
         client = (
             self._client.with_timeout(MODEL_WAIT_SECONDS)
-            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT) and hasattr(self._client, "with_timeout")
+            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT, "/v1/practice", "/v1/interests/news-brief", "/v1/travel/research")
+            and hasattr(self._client, "with_timeout")
             else self._client
         )
         try:

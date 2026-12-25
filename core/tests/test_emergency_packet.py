@@ -135,3 +135,38 @@ def test_writer_saves_nothing_without_review_and_never_replaces_a_file(which: st
     assert reader.main(["--write", str(path)]) == 1
     assert "Access code" not in capsys.readouterr().out
     assert path.read_bytes() == b"keep" if which == "existing file" else not path.exists()
+
+
+def test_multilingual_joining_characters_are_preserved_exactly() -> None:
+    note = "فارسی: می\u200cروم\nಕನ್ನಡ: ಕ್\u200dಷ\nFamily: 👩\u200d👧\n"
+    packet, code = reader.seal_packet(note)
+    assert reader.open_packet(packet, code) == note
+    assert note.encode() not in packet
+    for empty in ("\u200c\u200d", " \u200c\n"):
+        with pytest.raises(ValueError):
+            reader.seal_packet(empty)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_writer_cleans_private_temporary_file_after_failed_save(existing, tmp_path: Path, monkeypatch, capsys) -> None:
+    destination = tmp_path / "packet.atlasemergency"
+    if existing:
+        destination.write_bytes(b"keep this existing file")
+    for stream in (reader.sys.stdin, reader.sys.stdout, reader.sys.stderr):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+    typed = iter(["Call the synthetic support desk.", ".", "save"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(typed))
+
+    def fail(_descriptor):
+        raise OSError("synthetic filesystem failure")
+
+    monkeypatch.setattr(reader.os, "fsync", fail)
+    assert reader.main(["--write", str(destination)]) == 1
+    captured = capsys.readouterr()
+    assert "Access code" not in captured.out
+    assert "Couldn't save the packet" in captured.err
+    if existing:
+        assert destination.read_bytes() == b"keep this existing file"
+        assert list(tmp_path.iterdir()) == [destination]
+    else:
+        assert list(tmp_path.iterdir()) == []

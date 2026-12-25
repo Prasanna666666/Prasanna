@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from html import escape
 from typing import Any
 from urllib.parse import quote
 
+import atlas_household_evidence_web as evidence_web
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS
 from atlas_week_web import PAGE_CSS as WEEK_CSS
@@ -35,7 +37,27 @@ PART_NAMES = ("labour_minor", "materials_minor", "other_minor")
 MONEY = {"total_minor": "Total stated", "labour_minor": "Labour", "materials_minor": "Materials", "other_minor": "Other costs", "tax_minor": "Tax"}
 POSTS = frozenset(
     f"{ROUTE}/{name}"
-    for name in ("item", "move", "papers", "maintained", "undo", "grocery", "grocery-done", "bought", "project", "stage", "quote", "choose", "remove-quote")
+    for name in (
+        "item",
+        "move",
+        "papers",
+        "maintained",
+        "undo",
+        "grocery",
+        "grocery-done",
+        "bought",
+        "project",
+        "stage",
+        "quote",
+        "choose",
+        "remove-quote",
+        "quote-review",
+        "quote-source",
+        "quote-save",
+        "quote-model",
+        "assist-review",
+        "assist-model",
+    )
 )
 _NONCE = re.compile(r"[0-9a-f]{24}")
 _RECORD = re.compile(r"[A-Za-z0-9._-]{1,120}")
@@ -177,8 +199,10 @@ def _rooms(rows: list[dict[str, Any]] | None, whole: bool, files: list[str], tod
 
 def _care(rows: list[dict[str, Any]] | None, today: date) -> str:
     """Care dates in the next 60 days and anything overdue, soonest first. Dates recorded further ahead stay on the item."""
+    if rows is None:
+        return "<section class='card'><h2>Needs attention</h2><p role='alert'>Inventory records are unavailable; care dates cannot be checked.</p></section>"
     found = []
-    for row in _owned(rows or []):
+    for row in _owned(rows):
         for field, words in CARE:
             day = row["fields"].get(field)
             if not day or (field == "repair_due" and row["fields"].get("repair_status") == "finished"):
@@ -251,7 +275,18 @@ def _comparison(project: dict[str, Any]) -> str:
     if result:
         rows += [row(s["item"], [STANCE[c["stance"]] for c in s["quotes"]]) for s in result["scope"]]
     rows.append(
-        row("Source", [f"{_e(q['source'])}<br><small>{'dated ' + _e(q['source_date']) if q['source_date'] else 'date unknown'}</small>" for q in quotes])
+        row(
+            "Source",
+            [
+                f"{_e(q['source'])}<br><small>{'dated ' + _e(q['source_date']) if q['source_date'] else 'date unknown'}</small>"
+                + (
+                    _form("quote-source", "<button type='submit'>Open exact original</button>", project_id=project["id"], quote_id=q["id"])
+                    if q.get("evidence")
+                    else "<p class='note'>Owner-entered figures; exact original not verified.</p>"
+                )
+                for q in quotes
+            ],
+        )
     )
     rows.append(row("Figures add up", [{True: "Yes", False: "No, unresolved", None: "Cannot be checked"}[q["adds_up"]] for q in quotes]))
     actions = [
@@ -261,7 +296,12 @@ def _comparison(project: dict[str, Any]) -> str:
         + _form("remove-quote", "<button type='submit'>Remove</button>", project_id=project["id"], quote_id=q["id"], revision=project["revision"])
         for q in quotes
     ]
-    return f"{_verdict(quotes, result)}<table><thead><tr><th scope='col'>Compare</th>{head}</tr></thead><tbody>{''.join(rows)}{row('Decision', actions)}</tbody></table>"
+    provenance = (
+        "<p class='note'>Comparison uses saved reviewed figures. Open exact original to check whether it is unchanged.</p>"
+        if any(q.get("evidence") for q in quotes)
+        else ""
+    )
+    return f"{_verdict(quotes, result)}{provenance}<table><thead><tr><th scope='col'>Compare</th>{head}</tr></thead><tbody>{''.join(rows)}{row('Decision', actions)}</tbody></table>"
 
 
 def _verdict(quotes: list[dict[str, Any]], result: dict[str, Any] | None) -> str:
@@ -327,7 +367,9 @@ def _projects(state: dict[str, Any] | None) -> str:
             revision=state["revision"],
         )
         table = _comparison(project) if raw["quotes"] else "<p>No quotes yet.</p>"
-        cards.append(f"<section class='card' id='{_e(raw['id'])}'><h3>{_e(raw['title'])}</h3>{stage}{table}{_quote_form(project)}</section>")
+        cards.append(
+            f"<section class='card' id='{_e(raw['id'])}'><h3>{_e(raw['title'])}</h3>{stage}{table}{evidence_web.source_picker(project)}{_quote_form(project)}</section>"
+        )
     add = _form("project", _box("title", "New project", 120, extra=" required") + "<button type='submit'>Add project</button>", revision=state["revision"])
     note = "<p><small>Choosing a quote only records your decision here. Atlas does not contact, book or pay anyone.</small></p>"
     return head + (note if cards else "<p>No projects yet.</p>") + "".join(cards) + add
@@ -340,7 +382,7 @@ def _html(body: str) -> bytes:
     ).encode()
 
 
-def page(link: Any, files: list[str], today: date, notice: str = "", opened: str = "", receipt: str = "") -> bytes:
+def page(link: Any, files: list[str], today: date, notice: str = "", opened: str = "", receipt: str = "", reviewed_panel: str = "") -> bytes:
     if link is None:
         return _html(empty_state("The Core is not connected", "Start Atlas with the Core connection to use this.", "/home", "Back to home"))
     rows, whole = records(link, "inventory")
@@ -350,7 +392,18 @@ def page(link: Any, files: list[str], today: date, notice: str = "", opened: str
     jump = "<p class='pill-row'><a href='#rooms'>Rooms</a><a href='#shopping'>Shopping</a><a href='#projects'>Projects</a><a href='/house'>Energy and heating</a></p>"
     plan = link.household(WEEK_API, None).get("result")
     top = f"<div class='panels'>{_care(rows, today)}{_shopping(plan, own)}</div>"
-    return _html(said + jump + _rooms(rows, whole, files, today, opened) + top + _projects(link.household(PROJECTS_API, None).get("result")))
+    assist = (
+        "<details class='card'><summary>Local model help · review records first</summary>"
+        + _form(
+            "assist-review",
+            "<label>Help with <select name='kind'><option value='rooms'>Grouping items</option><option value='shopping'>Shopping</option>"
+            "<option value='care'>Maintenance and care</option></select></label><button type='submit'>Review selected facts</button>",
+        )
+        + "</details>"
+    )
+    return _html(
+        said + jump + reviewed_panel + assist + _rooms(rows, whole, files, today, opened) + top + _projects(link.household(PROJECTS_API, None).get("result"))
+    )
 
 
 # ---- changes --------------------------------------------------------------------------------------------------------------------------------
@@ -477,10 +530,17 @@ def _act(name: str, form: dict[str, str], link: Any, today: date) -> tuple[str, 
     return said, str(reply.get("action_id") or "")
 
 
-def handle(path: str, form: dict[str, str], link: Any, files: list[str], today: date) -> bytes:
+def handle(path: str, form: dict[str, str], link: Any, files: list[str], today: date, read: Callable[[str], Any] | None = None) -> bytes:
     name = path.removeprefix(ROUTE + "/")
     if link is None:
         return page(None, files, today)
+    if name in {"quote-review", "quote-source", "quote-save", "quote-model"}:
+        if read is None:
+            return page(link, files, today, "The selected original opener is unavailable.")
+        panel, notice = evidence_web.selected_quote(name, form, link, read)
+        return page(link, files, today, notice, reviewed_panel=panel)
+    if name in {"assist-review", "assist-model"}:
+        return page(link, files, today, reviewed_panel=evidence_web.assistance(name, form, link, records))
     try:
         run = _workspace if name in ("bought", "project", "stage", "quote", "choose", "remove-quote") else _act
         notice, receipt = run(name, form, link, today)

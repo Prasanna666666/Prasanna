@@ -721,6 +721,59 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/home/energy-rooms:
+    get:
+      operationId: readEnergyRooms
+      x-atlas-status: served by the Core to the owner only (API 1.1 additive)
+      summary: Read owner-reviewed energy meter room labels for the currently connected bridge.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Owner energy meter labels
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/EnergyRooms
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: changeEnergyRooms
+      x-atlas-status: served by the Core to the owner only (API 1.1 additive)
+      summary: Apply an explicit owner-reviewed meter room label to the named revision; no device change.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/EnergyRoomsChange
+      responses:
+        '200':
+          description: Owner energy meter labels
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/EnergyRooms
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/spaces/items:
     get:
       operationId: listSpaceItems
@@ -1899,6 +1952,48 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/interests/news-brief:
+    post:
+      operationId: prepareSelectedNewsBriefing
+      summary: Owner selected local feeds or permitted public feed URLs, with source-exact local model briefing.
+      x-atlas-status: served by the Core; no subscription, article fetch, or automatic refresh (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/NewsDeskRequest
+      responses:
+        '200':
+          description: Dated publisher claims and exact extracts selected by local model, with source coverage and unavailability.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/NewsDeskBriefing
+  /v1/travel/research:
+    post:
+      operationId: selectedTravelEvidence
+      summary: Owner selected permitted public travel sources, read-only and exact local model extracts.
+      x-atlas-status: served by the Core through existing owner-selected public read and local model; no booking or payment.
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/TravelResearchRequest
+      responses:
+        '200':
+          description: Exact dated public excerpts and source coverage, not verified prices or entry clearance.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/TravelResearchResult
   /v1/interests/news-file:
     post:
       operationId: previewNewsFeedFile
@@ -2973,6 +3068,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/finance/review/source:
+    post:
+      operationId: financePaperSource
+      summary: Owner-selected current finance paper lines and original relative locator. Nothing is written.
+      x-atlas-status: served by the Core only under current Finance and Documents grants
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/FinancePaperSourceRequest
+      responses:
+        '200':
+          description: The original still matches the indexed bytes; the exact extracted reviewed lines and relative locator.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/FinancePaperSource
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/review:
     post:
       operationId: financeReview
@@ -3500,6 +3626,58 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/invoice-monitor:
+    get:
+      operationId: invoiceMonitorView
+      summary: Owner's reviewed watched invoice deadline plan and exact current receipt.
+      x-atlas-status: served by the Core; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/InvoiceMonitorView
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/invoice-monitor/settings:
+    post:
+      operationId: setInvoiceMonitor
+      summary: Explicitly enable or disable the already authorized watched-invoice-due-only plan; no payment or external action.
+      x-atlas-status: served by the Core; API 1.1 additive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/InvoiceMonitorSettings
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/InvoiceMonitorView
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/watchers:
     get:
@@ -5288,6 +5466,57 @@ paths:
         '404':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/practice:
+    get:
+      operationId: readPractice
+      summary: Read the verified owner's transient local rehearsal, or idle. No source search or external action.
+      x-atlas-status: served by the Core; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The current ephemeral practice state
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/PracticeState
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: changePractice
+      summary: Start an imaginary practice, reply, edit owner notes or end it. Only explicit selected references and the local model; nothing sent or saved.
+      x-atlas-status: served by the Core; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/PracticeRequest
+      responses:
+        '200':
+          description: The current practice state or idle after ending
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/PracticeState
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+        '503':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/goals:
     get:

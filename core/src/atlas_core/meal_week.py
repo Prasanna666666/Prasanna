@@ -14,6 +14,8 @@ Everything here is a pure function over one small state document; `household.py`
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -40,6 +42,10 @@ MAX_LABELS, MAX_RECIPES, MAX_PANTRY, MAX_ROUTINE, MAX_LOG = 100, 60, 200, 21, 10
 MAX_ALTERNATIVES = 12
 MAX_QUOTED = 200
 HISTORY_WEEKS = 8
+MAX_ARCHIVE = 256
+MAX_GOALS = 50
+MAX_MODEL_RECIPES = 80
+MAX_MODEL_TEXT = 12_000
 LOG_BACK_DAYS = 31
 PLAN_REACH_DAYS = 366
 _NOT = r"(?:non-?|(?:not|no longer|never|isn'?t|niet|geen)\s+(?:a\s+|an\s+|strictly\s+|een\s+)?)"
@@ -64,6 +70,7 @@ def empty() -> dict[str, Any]:
         "routine": [],
         "log": {},
         "archive": [],
+        "archive_next": 1,
         "next": 1,
     }
 
@@ -149,23 +156,134 @@ def _meal(name: str, recipe: dict[str, Any], servings: int, why: str) -> dict[st
     return {"recipe": name, "servings": servings, "why": why, "eaten": False, "ingredients": [{**i, "instead_of": None} for i in recipe["ingredients"]]}
 
 
-def propose(state: dict[str, Any], start: date, servings: int, exclusions: list[str]) -> None:
-    """Fill the week. A recipe with a conflicting ingredient is left out; the rest are ordered by what is already at home, then by how
-    seldom they are used, so the same input always gives the same week. A meal nothing fits stays empty and says so."""
+def _archive(state: dict[str, Any]) -> None:
+    """Archive a complete immutable revision; refuse at the limit rather than silently deleting history."""
+    if state["week_start"] is None:
+        return
+    archive = state.setdefault("archive", [])
+    if len(archive) >= MAX_ARCHIVE:
+        raise _bad()
+    for entry, row in zip(archive, _archive_rows(state), strict=True):
+        entry.setdefault("archive_id", row["archive_id"])
+    identity = max(state.get("archive_next", 1), max((entry["archive_id"] for entry in archive), default=0) + 1)
+    while any(entry.get("archive_id") == identity for entry in archive):
+        identity += 1
+    state["archive_next"] = identity + 1
+    archive.append(
+        {
+            "archive_id": identity,
+            "week_start": state["week_start"],
+            "meals": copy.deepcopy(state["meals"]),
+            "bought": copy.deepcopy(state["bought"]),
+            "routine": copy.deepcopy(state.get("week_routine", state["routine"])),
+            "log": copy.deepcopy(_week_records(state)),
+            "preparation": copy.deepcopy(state.get("preparation")),
+        }
+    )
+
+
+def _archive_rows(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Legacy rows receive deterministic ids before their first mutation."""
+    rows = state.get("archive", [])
+    used = {entry.get("archive_id") for entry in rows if entry.get("archive_id") is not None}
+    next_id = max({0, *used}) + 1
+    result = []
+    for entry in rows:
+        identity = entry.get("archive_id")
+        if identity is None:
+            identity = next_id
+            next_id += 1
+        result.append(
+            {
+                "archive_id": identity,
+                "week_start": entry["week_start"],
+                "meals_planned": len(entry["meals"]),
+                "meals_eaten": sum(meal["eaten"] for meal in entry["meals"].values()),
+            }
+        )
+    return result
+
+
+def _model_choices(
+    state: dict[str, Any],
+    book: dict[str, Any],
+    fits: dict[str, list[str]],
+    rules: list[dict[str, str]],
+    goal: dict[str, Any] | None,
+    prepare: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None,
+    owner_active: Callable[[], bool],
+) -> tuple[set[str], str]:
+    """The local model may choose only explicitly eligible catalog ids. Quantities, exclusions and activity remain ordinary code."""
+    if prepare is None:
+        return set(), "model_unavailable"
+    names = [name for slot in SLOTS for name in fits[slot]]
+    if not names or len(names) > MAX_MODEL_RECIPES:
+        return set(), "candidate_limit"
+    ids = {f"recipe-{i + 1:03d}": name for i, name in enumerate(names)}
+    lines = ["Owner-selected goal: " + goal["text"]] if goal is not None else []
+    lines += ["Dietary exclusion: " + row["group"] + (": " + row["words"] if row["words"] else "") for row in rules]
+    for identity, name in ids.items():
+        recipe = book[name]
+        foods = [i["food"] for i in recipe["ingredients"]]
+        checks = [f"{food} ({check_food(food, [r['group'] for r in rules], state['labels'])['state']})" for food in foods]
+        lines.append(f"{identity}: {name} | {recipe['slot']} | {', '.join(checks)}")
+    text = "\n".join(lines)
+    if len(text) > MAX_MODEL_TEXT:
+        return set(), "candidate_limit"
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    try:
+        answer = prepare(
+            text,
+            digest,
+            "Choose existing recipe ids to favour for this owner's week, with variety. Quote only recipe ids exactly. "
+            "Do not prescribe activity, infer nutrition values or invent meals, quantities or safety claims.",
+            owner_active,
+        )
+    except CoreError:
+        return set(), "model_unavailable"
+    picks = answer.get("quotes", [])
+    if (
+        answer.get("status") != "verified_quotes"
+        or answer.get("original_sha256") != digest
+        or not isinstance(picks, list)
+        or not picks
+        or not all(isinstance(pick, str) and pick in ids for pick in picks)
+    ):
+        return set(), "invalid_choice"
+    if not owner_active():
+        raise CoreError("source_denied")
+    return {ids[pick] for pick in picks}, "local_model"
+
+
+def propose(  # noqa: PLR0913 - explicit plan inputs, checked model and owner authority
+    state: dict[str, Any],
+    start: date,
+    servings: int,
+    exclusions: list[str],
+    *,
+    rules: list[dict[str, str]] | None = None,
+    goal: dict[str, Any] | None = None,
+    prepare: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None = None,
+    owner_active: Callable[[], bool] = lambda: True,
+) -> None:
+    """Use a checked local model to favour eligible recipes; a labelled deterministic fallback remains useful without a model."""
     book = _recipes(state)
     home = {key.split("|")[0] for key, row in state["pantry"].items() if row["milli"] > 0}
     fits: dict[str, list[str]] = {slot: [] for slot in SLOTS}
     for name, recipe in book.items():
         if all(check_food(i["food"], exclusions, state["labels"])["state"] != "conflict" for i in recipe["ingredients"]):
             fits[recipe["slot"]].append(name)
-    if state["week_start"] is not None:  # UC-065 item 18: the plan being replaced is kept, meals, eaten marks and shopping, not dropped
-        state.setdefault("archive", []).append({"week_start": state["week_start"], "meals": state["meals"], "bought": state["bought"]})
+    picks, method = _model_choices(state, book, fits, rules or [{"group": group, "words": ""} for group in exclusions], goal, prepare, owner_active)
+    _archive(state)
     if state["week_start"] != start.isoformat():
-        state["bought"] = {}  # last week's shopping is not assumed to be still at home
+        state["bought"] = {}
     eaten = sum(meal["eaten"] for meal in state["meals"].values())
-    if eaten:  # UC-065: the owner is told how many eaten records a re-proposal moved past
+    if eaten:
         state["eaten_replaced"] = state.get("eaten_replaced", 0) + eaten
     state["week_start"], state["meals"] = start.isoformat(), {}
+    state["week_routine"] = copy.deepcopy(state["routine"])
+    state["week_log"] = {}
+    state["preparation"] = {"method": method, "goal": {"goal_id": goal["goal_id"], "version": goal["version"]} if goal else None, "recipes": sorted(picks)}
     used: dict[str, int] = {}
     for slot in SLOTS:
         order = {name: n for n, name in enumerate(fits[slot])}
@@ -173,10 +291,18 @@ def propose(state: dict[str, Any], start: date, servings: int, exclusions: list[
         for day in range(WEEK):
             if not order:
                 continue
-            name = min(order, key=lambda n: (used.get(n, 0), book[n]["origin"] != "own", -shared[n], order[n]))
+            name = min(order, key=lambda n: (used.get(n, 0), n not in picks, book[n]["origin"] != "own", -shared[n], order[n]))
             used[name] = used.get(name, 0) + 1
             why = (
-                "own_recipe" if book[name]["origin"] == "own" else "uses_food_at_home" if shared[name] else "fits_your_preferences" if exclusions else "variety"
+                "local_model_choice"
+                if name in picks
+                else "own_recipe"
+                if book[name]["origin"] == "own"
+                else "uses_food_at_home"
+                if shared[name]
+                else "fits_your_preferences"
+                if exclusions
+                else "variety"
             )
             state["meals"][f"{day}:{slot}"] = _meal(name, book[name], servings, why)
 
@@ -247,6 +373,8 @@ def _activity(state: dict[str, Any], body: dict[str, Any], today: date) -> None:
             "approved_on": today.isoformat(),
         }
     )
+    if state["week_start"] is not None:
+        state.setdefault("week_routine", copy.deepcopy(state["routine"][:-1])).append(copy.deepcopy(state["routine"][-1]))
 
 
 def _record(state: dict[str, Any], body: dict[str, Any], today: date) -> None:
@@ -265,6 +393,9 @@ def _record(state: dict[str, Any], body: dict[str, Any], today: date) -> None:
         "done": body["done"],
         "minutes": body["minutes"] if body["done"] else 0,
     }
+    start = _day(state["week_start"]) if state["week_start"] else None
+    if start is not None and 0 <= (on - start).days < WEEK:
+        state.setdefault("week_log", {})[f"{on.isoformat()}|{found['id']}"] = copy.deepcopy(state["log"][f"{on.isoformat()}|{found['id']}"])
     dropped = len(state["log"]) - MAX_LOG
     if dropped > 0:  # UC-065: the oldest records go past the 1000-entry log; the owner is told the count
         state["log_dropped"] = state.get("log_dropped", 0) + dropped
@@ -326,46 +457,113 @@ def _choose(state: dict[str, Any], body: dict[str, Any], exclusions: list[str]) 
 
 
 def _reopen(state: dict[str, Any], body: dict[str, Any]) -> None:
-    """UC-065 item 18: a kept prior week becomes the current plan with its meals, eaten marks and shopping; the plan it replaces is kept in its place,
-    so each week's plan exists exactly once. Its records are by date, so its adherence comes back with it."""
-    target = _day(body["week_start"]).isoformat()
-    if target == state["week_start"]:
-        raise _bad()
+    """Reopen one explicitly chosen historical revision, including a revision on the same calendar week."""
     archive = state.setdefault("archive", [])
-    found = next((i for i in reversed(range(len(archive))) if archive[i]["week_start"] == target), None)
-    if found is None:
+    for entry, row in zip(archive, _archive_rows(state), strict=True):
+        entry.setdefault("archive_id", row["archive_id"])
+    requested = body.get("archive_id")
+    if requested is not None:
+        matches = [i for i, entry in enumerate(archive) if entry["archive_id"] == requested]
+    else:
+        target = _day(body["week_start"]).isoformat()
+        if target == state["week_start"]:
+            raise _bad()
+        matches = [i for i, entry in enumerate(archive) if entry["week_start"] == target]
+    if not matches:
         raise CoreError("not_found")
-    kept = archive.pop(found)
-    if state["week_start"] is not None:
-        archive.append({"week_start": state["week_start"], "meals": state["meals"], "bought": state["bought"]})
-    state.update(week_start=kept["week_start"], meals=kept["meals"], bought=kept["bought"])
+    if len(matches) != 1:
+        raise CoreError("conflict")
+    kept = archive.pop(matches[0])
+    _archive(state)
+    state.update(
+        week_start=kept["week_start"],
+        meals=kept["meals"],
+        bought=kept["bought"],
+        week_routine=kept.get("routine", copy.deepcopy(state["routine"])),
+        week_log=kept.get("log", {}),
+        preparation=kept.get("preparation"),
+    )
 
 
-def _prepare(state: dict[str, Any], body: dict[str, Any], today: date, exclusions: list[str]) -> None:
+def _prepare(
+    state: dict[str, Any],
+    body: dict[str, Any],
+    today: date,
+    rules: list[dict[str, str]],
+    goals: Iterable[dict[str, Any]],
+    prepare: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None,
+    owner_active: Callable[[], bool],
+) -> None:
     start = _day(body["week_start"])
     if abs((start - today).days) > PLAN_REACH_DAYS:
         raise _bad()
-    propose(state, start, body["servings"], exclusions)
+    goal = None
+    if "goal_id" in body:
+        goal = next((g for g in goals if g["goal_id"] == body["goal_id"] and g["version"] == body.get("goal_version")), None)
+        if goal is None:
+            raise CoreError("conflict")
+    propose(
+        state,
+        start,
+        body["servings"],
+        [row["group"] for row in rules],
+        rules=rules,
+        goal=goal,
+        prepare=prepare if body.get("use_model") else None,
+        owner_active=owner_active,
+    )
+    if not body.get("use_model"):
+        state["preparation"]["method"] = "not_requested"
 
 
-def change(state: dict[str, Any], body: dict[str, Any], today: date, preferences: Iterable[str]) -> None:
-    """Apply one owner operation to `state`, a copy the caller stores only if this returns. An operation without a rule here is refused."""
-    exclusions = [row["group"] for row in constraints(state, preferences)]
+def _amend_meal(state: dict[str, Any], body: dict[str, Any], action: Callable[[], None]) -> None:
+    """Changing an eaten meal keeps the previous plan and its adherence; the revised meal is not presumed eaten."""
+    meal = state["meals"].get(f"{body['day']}:{body['slot']}")
+    if meal is not None and meal["eaten"]:
+        _archive(state)
+    action()
+    updated = _meal_at(state, body)
+    if body["op"] != "eaten" and meal is not None and meal["eaten"]:
+        updated["eaten"] = False
+
+
+def _remove_activity(state: dict[str, Any], body: dict[str, Any]) -> None:
+    if not any(a["id"] == body["activity_id"] for a in state["routine"]):
+        raise CoreError("not_found")
+    if state["week_start"] is not None:
+        _archive(state)
+        state["week_routine"] = [a for a in state.get("week_routine", state["routine"]) if a["id"] != body["activity_id"]]
+    state["routine"] = [a for a in state["routine"] if a["id"] != body["activity_id"]]
+
+
+def change(
+    state: dict[str, Any],
+    body: dict[str, Any],
+    today: date,
+    preferences: Iterable[str],
+    *,
+    goals: Iterable[dict[str, Any]] = (),
+    prepare: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None = None,
+    owner_active: Callable[[], bool] = lambda: True,
+) -> None:
+    """Apply one owner operation to a copy; caller commits it only if current owner and source/goal state still stand."""
+    current_rules = constraints(state, preferences)
+    exclusions = [row["group"] for row in current_rules]
     rules: dict[str, Callable[[], None]] = {
-        "propose": lambda: _prepare(state, body, today, exclusions),
+        "propose": lambda: _prepare(state, body, today, current_rules, goals, prepare, owner_active),
         "reopen": lambda: _reopen(state, body),
         "avoid": lambda: state.update(avoid=sorted(set(body["groups"]))),
-        "meal": lambda: _choose(state, body, exclusions),
-        "servings": lambda: _meal_at(state, body).update(servings=body["servings"]),
-        "eaten": lambda: _meal_at(state, body).update(eaten=body["eaten"]),
-        "swap": lambda: _swap(state, body, exclusions),
+        "meal": lambda: _amend_meal(state, body, lambda: _choose(state, body, exclusions)),
+        "servings": lambda: _amend_meal(state, body, lambda: _meal_at(state, body).update(servings=body["servings"])),
+        "eaten": lambda: _amend_meal(state, body, lambda: _meal_at(state, body).update(eaten=body["eaten"])),
+        "swap": lambda: _amend_meal(state, body, lambda: _swap(state, body, exclusions)),
         "label": lambda: _label(state, body, today),
         "unlabel": lambda: _forget(state, body),
         "recipe": lambda: _add_recipe(state, body),
         "pantry": lambda: _pantry(state, body, today),
         "bought": lambda: _tick(state, body, today),
         "activity": lambda: _activity(state, body, today),
-        "remove_activity": lambda: state.update(routine=[a for a in state["routine"] if a["id"] != body["activity_id"]]),
+        "remove_activity": lambda: _remove_activity(state, body),
         "record": lambda: _record(state, body, today),
     }
     if body["op"] not in rules:
@@ -438,13 +636,14 @@ def _progress(state: dict[str, Any], start: date | None) -> dict[str, Any]:
         week["done" if row["done"] else "not_done"] += 1
         week["minutes"] += row["minutes"]
     logged = [] if start is None else [row for i in range(WEEK) for row in _logged(state, start + timedelta(days=i))]
-    planned = 0 if start is None else len(state["routine"])  # each activity falls on one weekday, so once in any seven days
+    routine = state.get("week_routine", state["routine"])
+    planned = 0 if start is None else len(routine)  # each activity falls on one weekday, so once in any seven days
     return {
         "planned": planned,
         "done": sum(row["done"] for row in logged),
         "not_done": sum(not row["done"] for row in logged),
         "unrecorded": planned - len(logged),
-        "planned_minutes": sum(a["minutes"] for a in state["routine"]) if start is not None else 0,
+        "planned_minutes": sum(a["minutes"] for a in routine) if start is not None else 0,
         "done_minutes": sum(row["minutes"] for row in logged),
         "meals_planned": len(state["meals"]),
         "meals_eaten": sum(meal["eaten"] for meal in state["meals"].values()),
@@ -455,13 +654,23 @@ def _progress(state: dict[str, Any], start: date | None) -> dict[str, Any]:
     }
 
 
+def _week_records(state: dict[str, Any]) -> dict[str, Any]:
+    start = state.get("week_start")
+    if start is None:
+        return {}
+    dates = {(_day(start) + timedelta(days=day)).isoformat() for day in range(WEEK)}
+    return {key: row for key, row in (state["log"] | state.get("week_log", {})).items() if key.split("|")[0] in dates}
+
+
 def _logged(state: dict[str, Any], on: date) -> list[dict[str, Any]]:
-    live = {a["id"] for a in state["routine"]}
-    return [state["log"][key] for key in state["log"] if key.startswith(on.isoformat() + "|") and key.split("|")[1] in live]
+    live = {a["id"] for a in state.get("week_routine", state["routine"])}
+    records = state["log"] | state.get("week_log", {})
+    return [records[key] for key in records if key.startswith(on.isoformat() + "|") and key.split("|")[1] in live]
 
 
-def view(state: dict[str, Any], revision: int, preferences: Iterable[str]) -> dict[str, Any]:
+def view(state: dict[str, Any], revision: int, preferences: Iterable[str], *, goals: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """The whole workspace for the owner's page: the week, its shopping list, what is unknown, and the recorded progress."""
+    available_goals = list(goals)[:MAX_GOALS]
     rules = constraints(state, preferences)
     exclusions = [row["group"] for row in rules]
     start = None if state["week_start"] is None else date.fromisoformat(state["week_start"])
@@ -483,7 +692,7 @@ def view(state: dict[str, Any], revision: int, preferences: Iterable[str]) -> di
         ]
         activities = [
             {**{k: a[k] for k in ("id", "name", "minutes", "approved_by", "approved_on")}, "recorded": _recorded(state, on, a["id"])}
-            for a in state["routine"]
+            for a in state.get("week_routine", state["routine"])
             if a["weekday"] == on.weekday()
         ]
         days.append({"day": number, "date": on.isoformat(), "meals": meals, "activities": activities})
@@ -506,7 +715,7 @@ def view(state: dict[str, Any], revision: int, preferences: Iterable[str]) -> di
         "unknown_labels": [food for food in foods if checks[food] == "unknown"],
         "conflicts": [food for food in foods if checks[food] == "conflict"],
         "suitability_confirmed": False,
-        "labels": [{"food": food, "source": row["source"], "added_on": row["added_on"]} for food, row in sorted(state["labels"].items())],
+        "labels": [{"food": food, "source": row["source"], "added_on": row["added_on"], "text": row["text"]} for food, row in sorted(state["labels"].items())],
         "pantry": [
             {"food": key.split("|")[0], "unit": key.split("|")[1], "amount": from_milli(row["milli"]), "counted_on": row["counted_on"]}
             for key, row in sorted(state["pantry"].items())
@@ -522,9 +731,22 @@ def view(state: dict[str, Any], revision: int, preferences: Iterable[str]) -> di
         ],
         "routine": [dict(a) for a in state["routine"]],
         "progress": _progress(state, start),
+        "archive": _archive_rows(state),
+        "goals": available_goals,
+        "preparation": _preparation_view(state, available_goals),
     }
 
 
+def _preparation_view(state: dict[str, Any], goals: list[dict[str, Any]]) -> dict[str, Any] | None:
+    saved = state.get("preparation")
+    if saved is None:
+        return None
+    goal = saved.get("goal")
+    selected = None if goal is None else next((g for g in goals if g["goal_id"] == goal["goal_id"] and g["version"] == goal["version"]), None)
+    return {**saved, "goal_current": goal is None or selected is not None, "goal": selected}
+
+
 def _recorded(state: dict[str, Any], on: date, identity: str) -> dict[str, Any] | None:
-    row = state["log"].get(f"{on.isoformat()}|{identity}")
+    key = f"{on.isoformat()}|{identity}"
+    row = state.get("week_log", {}).get(key, state["log"].get(key))
     return None if row is None else {"done": row["done"], "minutes": row["minutes"]}

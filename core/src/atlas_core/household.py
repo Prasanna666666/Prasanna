@@ -19,7 +19,9 @@ from datetime import date
 from typing import Any, Protocol
 
 from . import meal_week
+from .energy_rooms import EnergyRooms
 from .errors import CoreError
+from .household_quote import validate_reviewed_quote
 from .memory import OWNER_KINDS, PERSON_TOPIC, MemoryPort
 
 WEEK, PROJECTS = "week", "projects"
@@ -78,6 +80,8 @@ def _adds_up(quote: dict[str, Any]) -> bool | None:
     base, tax = sum(parts), quote["tax_minor"]
     if quote["tax_included"] is False:
         return bool(quote["total_minor"] == base)
+    if quote["tax_included"] is True and tax is not None:
+        return bool(quote["total_minor"] == base + tax)
     allowed = {base} if tax is None else {base, base + tax}
     return True if quote["total_minor"] in allowed else None if tax is None else False
 
@@ -130,6 +134,7 @@ def _scope(items: list[str]) -> list[str]:
 
 
 def _new_quote(state: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    validate_reviewed_quote(body)
     includes, excludes = _scope(body["includes"]), _scope(body["excludes"])
     if {i.casefold() for i in includes} & {e.casefold() for e in excludes}:
         raise CoreError("invalid_request")
@@ -138,7 +143,7 @@ def _new_quote(state: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": identity,
         "supplier": _line(body["supplier"]),
-        "source": _line(body["source"]),
+        "source": body["source"] if body.get("evidence") else _line(body["source"]),
         "source_date": _real_day(body["source_date"]),
         "currency": body["currency"],
         **{name: body[name] for name in FIGURES},
@@ -147,6 +152,7 @@ def _new_quote(state: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         "valid_until": _real_day(body["valid_until"]),
         "includes": includes,
         "excludes": excludes,
+        **({"evidence": body["evidence"]} if body.get("evidence") else {}),
     }
 
 
@@ -183,25 +189,44 @@ class Household:
     """The owner's two workspaces. `preferences` reads the owner's own saved preference statements each time, so a corrected or deleted
     preference changes the constraints at once."""
 
-    def __init__(self, store: WorkspaceStore, today: Callable[[], date], preferences: Callable[[], list[str]]) -> None:
+    def __init__(
+        self,
+        store: WorkspaceStore,
+        today: Callable[[], date],
+        preferences: Callable[[], list[str]],
+        energy_rooms: EnergyRooms | None = None,
+        *,
+        meal_prepare: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None = None,
+        meal_goals: Callable[[], list[dict[str, Any]]] | None = None,
+    ) -> None:
         self._store, self._today, self._preferences = store, today, preferences
+        self._energy_rooms = energy_rooms
+        self._meal_prepare, self._meal_goals = meal_prepare, meal_goals or (list)
 
     def _load(self, name: str) -> tuple[int, dict[str, Any]]:
         revision, state = self._store.household(name)
         return revision, state if state is not None else meal_week.empty() if name == WEEK else {"projects": [], "next": 1}
 
     def read(self, name: str) -> dict[str, Any]:
+        if name == "energy_rooms":
+            if self._energy_rooms is None:
+                raise CoreError("not_found")
+            return self._energy_rooms.read()
         return self._view(name, *self._load(name))
 
     def _view(self, name: str, revision: int, state: dict[str, Any]) -> dict[str, Any]:
         if name == WEEK:
-            return meal_week.view(state, revision, self._preferences())
+            return meal_week.view(state, revision, self._preferences(), goals=self._meal_goals())
         return {
             "revision": revision,
             "projects": [{**p, "quotes": [_quote_view(q) for q in p["quotes"]], "comparison": compare_quotes(p["quotes"])} for p in state["projects"]],
         }
 
     def change(self, name: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        if name == "energy_rooms":
+            if self._energy_rooms is None:
+                raise CoreError("not_found")
+            return self._energy_rooms.change(body, owner_active)
         if any(isinstance(value, float) for value in body.values()):  # JSON 2.0 passes as an integer; every number kept here is a whole one
             raise CoreError("invalid_request")
         revision, stored = self._load(name)
@@ -209,7 +234,10 @@ class Household:
             raise CoreError("conflict")
         state = copy.deepcopy(stored)
         if name == WEEK:
-            meal_week.change(state, body, self._today(), self._preferences())
+            preferences, goals = self._preferences(), self._meal_goals()
+            meal_week.change(state, body, self._today(), preferences, goals=goals, prepare=self._meal_prepare, owner_active=owner_active)
+            if not owner_active() or (body["op"] == "propose" and (preferences != self._preferences() or goals != self._meal_goals())):
+                raise CoreError("conflict")
         else:
             change_projects(state, body)
         saved = self._store.save_household(name, revision, state, owner_active)
@@ -225,3 +253,15 @@ def owner_preferences(memory: MemoryPort | None) -> list[str]:
         return []
     rows = memory.search("", category="preference", limit=None)["items"]
     return [r["text"] for r in rows if r.get("provenance", {}).get("kind") in OWNER_KINDS and not (r.get("topic") or "").startswith(PERSON_TOPIC)]
+
+
+def owner_goals(memory: MemoryPort | None) -> list[dict[str, Any]]:
+    """Only current owner-authored goal identities/versions are selectable by the meal planner; none is selected by default."""
+    if memory is None:
+        return []
+    rows = memory.search("", category="goal", limit=meal_week.MAX_GOALS)["items"]
+    return [
+        {"goal_id": r["memory_id"], "version": r["version"], "text": r["text"]}
+        for r in rows
+        if r.get("provenance", {}).get("kind") in OWNER_KINDS and not (r.get("topic") or "").startswith(PERSON_TOPIC)
+    ]

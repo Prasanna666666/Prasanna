@@ -15,6 +15,8 @@ from urllib.parse import quote
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS
 
+from atlas_core.meal_week import MAX_ARCHIVE
+
 ROUTE = "/week"
 WEEK_API = "/v1/household/week"
 MAX_FORM = 24 * 1024
@@ -28,22 +30,24 @@ WHY = {
     "fits_your_preferences": "No conflict found with your preferences",
     "variety": "For variety",
     "you_chose_it": "You chose it",
+    "local_model_choice": "Selected by your local model from eligible recipes",
 }
 OPS = frozenset(
     {
-        "propose", "avoid", "meal", "servings", "eaten", "swap", "label", "unlabel", "recipe", "pantry", "bought", "activity", "remove_activity", "record",
+        "propose", "reopen", "avoid", "meal", "servings", "eaten", "swap", "label", "unlabel", "recipe", "pantry", "bought", "activity", "remove_activity", "record",
     }
 )  # fmt: skip
-WHOLE = frozenset({"revision", "servings", "day", "minutes", "weekday"})
-FLAGS = frozenset({"eaten", "bought", "done", "approved"})
+WHOLE = frozenset({"revision", "servings", "day", "minutes", "weekday", "archive_id"})
+FLAGS = frozenset({"eaten", "bought", "done", "approved", "use_model"})
 _INGREDIENT = re.compile(r"\s*([^,|]{1,60}?)\s*,\s*([0-9]{1,6}(?:\.[0-9]{1,3})?)\s*(g|ml|piece|pieces)\s*")
 REFUSED = {
     "conflict": "Nothing was changed. Either this page was out of date, or the food conflicts with a preference you gave. The current plan is shown.",
-    "invalid_request": "Nothing was changed. Check the amount, the date and the unit, then try again.",
+    "invalid_request": "Nothing was changed. Check the amount, date, unit or preserved history limit before trying again.",
     "not_found": "Nothing was changed. That part of the plan is no longer there.",
 }
 DONE = {
-    "propose": "Your week is ready. Change anything you like.",
+    "propose": "Your week is ready. Review and change anything you like.",
+    "reopen": "A preserved revision is open. The plan it replaced is kept in history.",
     "avoid": "Saved what to leave out. Prepare the week again to replace meals that conflict.",
     "meal": "Meal changed, and the shopping amounts with it.",
     "servings": "Servings changed, and the shopping amounts with them.",
@@ -218,17 +222,56 @@ def _rules(plan: dict[str, Any]) -> str:
 def _prepare(plan: dict[str, Any], today: date) -> str:
     start = plan["week_start"] or (today + timedelta(days=-today.weekday() % 7)).isoformat()
     served = next((meal["servings"] for day in plan["days"] for meal in day["meals"]), 2)
+    goals = "".join(f"<option value='{_e(goal['goal_id'])}|{goal['version']}'>{_e(goal['text'])}</option>" for goal in plan.get("goals", []))
     fields = (
         f"<label>Week starts <input type='date' name='week_start' required value='{_e(start)}'></label>"
         f"<label>Servings a meal <input type='number' name='servings' min='1' max='20' required value='{served}'></label>"
+        f"<label>Optional saved goal <select name='goal_hint'><option value=''>No goal selected</option>{goals}</select></label>"
+        "<label><input type='checkbox' name='use_model' value='1' checked> Use your local model to help choose recipes</label>"
         f"<button type='submit'>{'Prepare again' if plan['state'] == 'planned' else 'Prepare my week'}</button>"
     )
+    current = plan.get("preparation")
+    summary = ""
+    if current:
+        messages = {
+            "local_model": "Local model favoured eligible recipes. Amounts and restrictions are checked by code.",
+            "not_requested": "The recipe rules prepared this plan without the local model.",
+            "model_unavailable": "Local model unavailable; the recipe rules prepared this plan.",
+            "candidate_limit": "Recipe candidates exceed the local model review limit; recipe rules prepared this plan.",
+            "invalid_choice": "The local model did not return valid recipe choices; recipe rules prepared this plan.",
+        }
+        selected = current.get("goal")
+        goal_note = (
+            f" Goal selected: {_e(selected['text'])}."
+            if selected
+            else (" The selected goal is no longer in the current goal list; review this plan again." if not current["goal_current"] else "")
+        )
+        chosen = f" Favoured recipes: {_e(', '.join(current['recipes']))}." if current["recipes"] else ""
+        summary = f"<p><strong>{_e(messages.get(current['method'], 'Preparation method unavailable.'))}</strong>{goal_note}{chosen}</p>"
     note = (
-        "Preparing again replaces the meals below. Your labels, recipes, routine and progress stay."
+        "Preparing again keeps the previous plan and eaten marks in history. Review dietary labels and substitutions before using the plan."
         if plan["state"] == "planned"
-        else ("Atlas fills the week from its starter recipes and yours, leaving out what you do not eat. Nothing is ordered.")
+        else "Atlas uses eligible starter and owner recipes only. Your approved activity is not prescribed by the model. Nothing is ordered."
     )
-    return f"<section class='card'><h2>Prepare a week</h2>{_form('propose', plan['revision'], fields)}<p><small>{note}</small></p></section>"
+    return f"<section class='card'><h2>Prepare a week</h2>{_form('propose', plan['revision'], fields)}{summary}<p><small>{note}</small></p></section>"
+
+
+def _history(plan: dict[str, Any]) -> str:
+    revisions = plan.get("archive", [])
+    if not revisions:
+        return ""
+    rows = "".join(
+        f"<li><strong>{_e(row['week_start'])}</strong> · Revision {row['archive_id']} · "
+        f"{row['meals_eaten']} of {row['meals_planned']} meals marked eaten. "
+        + _form("reopen", plan["revision"], "<button type='submit'>Open this revision</button>", archive_id=row["archive_id"])
+        + "</li>"
+        for row in reversed(revisions)
+    )
+    return (
+        "<section class='card'><h2>Earlier meal plans</h2><p>Each previous plan is preserved, including same-week revisions. Opening one keeps your current plan in history.</p>"
+        + f"<p class='note'>{len(revisions)} of {MAX_ARCHIVE} preserved revisions. At the limit, replacing a plan is refused rather than deleting history.</p>"
+        + f"<ul>{rows}</ul></section>"
+    )
 
 
 def _progress(plan: dict[str, Any]) -> str:
@@ -284,6 +327,7 @@ def _labels(plan: dict[str, Any]) -> str:
     )
     rows = "".join(
         f"<li><strong>{_e(r['food'])}</strong> <small>from {_e(r['source'])}, added {_e(r['added_on'])}</small>"
+        + (f"<details><summary>Owner-entered label evidence</summary><p>{_e(r['text'])}</p></details>" if r.get("text") else "")
         + _form("unlabel", plan["revision"], "<button type='submit'>Remove</button>", food=r["food"])
         + "</li>"
         for r in plan["labels"]
@@ -334,7 +378,7 @@ def render(plan: dict[str, Any], today: date, notice: str = "", opened: str = ""
     )
     left = sum(row["remaining"] != "0" for row in plan["shopping"])
     shop = f"<section class='card wide' id='shopping'><h2>Shopping for this week</h2><p>{left} still to buy. <a href='/household#shopping'>Open the household list</a></p>{shopping_rows(plan, ROUTE + '/bought')}</section>"
-    return f"{said}{top}{clash}{_days(plan, today, opened)}<div class='panels'>{shop}{_progress(plan)}{side}</div>"
+    return f"{said}{top}{clash}{_days(plan, today, opened)}<div class='panels'>{shop}{_progress(plan)}{_history(plan)}{side}</div>"
 
 
 def _html(body: str) -> bytes:
@@ -370,6 +414,13 @@ def body_of(op: str, form: dict[str, str]) -> dict[str, Any]:
     body: dict[str, Any] = {"op": op}
     for name, raw in form.items():
         value = raw.strip()
+        if name == "goal_hint":
+            if value:
+                identity, separator, version = value.rpartition("|")
+                if not separator or not identity or not version.isdigit():
+                    raise ValueError(name)
+                body["goal_id"], body["goal_version"] = identity, int(version)
+            continue
         if op == "avoid" and name.startswith("group_"):
             continue
         if name in WHOLE:

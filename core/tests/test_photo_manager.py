@@ -436,7 +436,7 @@ def test_a_scan_with_no_key_is_bounded_and_can_be_cancelled(folder, monkeypatch)
     stop = threading.Event()
     stop.set()
     cancelled = ap.catalogued(folder, budget=None, cancel=stop)
-    assert read == [] and cancelled.cancelled and cancelled.waiting == 5
+    assert read == [] and cancelled.cancelled and cancelled.waiting == 0 and not cancelled.coverage_complete and cancelled.checked_entries == 0
 
 
 def test_a_cancelled_scan_keeps_what_it_read_and_the_next_run_reads_only_the_rest(folder, monkeypatch):
@@ -502,3 +502,162 @@ def test_a_filter_with_more_names_than_the_first_page_still_offers_every_name():
     names = [f"album {n:02d}" for n in range(45)]
     found = ap._chips("Albums", "album", names, {})
     assert "<details>" in found and "Show all 45" in found and "album 44" in found
+
+
+def test_old_aperture_index_is_reused_in_pages_without_opening_originals(folder, web, monkeypatch):
+    import hashlib
+    import sqlite3
+
+    import atlas_photo_legacy
+
+    db = folder / "Aperture" / "data" / "aperture.db"
+    db.parent.mkdir(parents=True)
+    names = ("porto.jpg", "sea.jpg")
+    with sqlite3.connect(db) as connection:
+        connection.executescript("""
+        PRAGMA user_version=15;
+        CREATE TABLE items(id INTEGER PRIMARY KEY, path TEXT, rel_path TEXT, kind TEXT, size INTEGER, mtime REAL, width INTEGER, height INTEGER, taken_at TEXT, taken_exif INTEGER, gps_lat REAL, gps_lon REAL, place TEXT, sha256 TEXT, meta_done INTEGER, missing INTEGER, error TEXT);
+        CREATE TABLE file_metadata(item_id INTEGER PRIMARY KEY, sha256 TEXT);
+        """)
+        for number, name in enumerate(names, 1):
+            path = folder / name
+            st = path.stat()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            connection.execute(
+                "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    number,
+                    "/Volumes/OldMac/" + name,
+                    name,
+                    "image",
+                    st.st_size,
+                    st.st_mtime,
+                    480,
+                    320,
+                    "2025-07-14 10:00:00",
+                    1,
+                    None,
+                    None,
+                    "",
+                    None,
+                    1,
+                    0,
+                    None,
+                ),
+            )
+            connection.execute("INSERT INTO file_metadata VALUES(?,?)", (number, digest))
+    original = db.read_bytes()
+    monkeypatch.setattr(atlas_photo_legacy, "MAX_ROWS", 1)
+    monkeypatch.setattr(ap, "_row", lambda *_: pytest.fail("view must reuse old index first, not read original pixels"))
+    first = web.get("/photos/index")
+    assert "Historical Aperture catalogue version 15: 1 matching saved record" in first and "Load next saved historical catalogue batch" in first
+    assert catalogue(folder) == [names[0]]
+    status, _, _ = web.call("POST", "/photos/import-catalogue")
+    assert status == 303 and catalogue(folder) == sorted(names) and db.read_bytes() == original
+    assert "Load next saved historical catalogue batch" not in web.get("/photos/index")
+
+
+def test_stop_before_and_during_directory_traversal_and_bounded_locked_view(folder, monkeypatch):
+    stop = threading.Event()
+    stop.set()
+    result = ap.catalogued(folder, budget=None, cancel=stop, progress=lambda _: pytest.fail("visited after Stop"))
+    assert result.cancelled and result.checked_entries == 0 and not result.coverage_complete
+    stop.clear()
+    result = ap.catalogued(folder, budget=None, cancel=stop, progress=lambda count: stop.set() if count == 2 else None)
+    assert result.cancelled and result.checked_entries == 2 and not result.coverage_complete
+    atlas_cache_box.deactivate()
+    monkeypatch.setattr(ap, "VIEW_ENTRY_LIMIT", 2)
+    bounded = ap.catalogued(folder, budget=None)
+    assert bounded.checked_entries == 2 and not bounded.coverage_complete and "key unavailable" in bounded.catalogue_notice
+
+
+def test_duplicate_pages_and_review_keeps_only_the_displayed_members(folder, web, monkeypatch):
+    shutil.copy(folder / "sea.jpg", folder / "sea-copy.jpg")
+    monkeypatch.setattr(ap, "MAX_GROUPS", 1)
+    page = html.unescape(web.get("/photos/duplicates"))
+    assert "Page 1 of 2" in page and "Next groups" in page and "radio" in page
+    next_page = html.unescape(web.get("/photos/duplicates?page=2"))
+    assert "Page 2 of 2" in next_page and "Previous groups" in next_page
+    # Display a group of two; a third file appears before the review. The new
+    # file must not be added silently to the chosen group.
+    page = next(p for p in (page, next_page) if "porto copy.jpg" in p)
+    digest = re.search(r"name='group' value='([0-9a-f]{64})'", page).group(1)
+    shutil.copy(folder / "porto.jpg", folder / "porto-new.jpg")
+    status, body, _ = web.act(("action", "duplicates-review"), ("group", digest), ("keep", "porto.jpg"), ("member", "porto.jpg"), ("member", "porto copy.jpg"))
+    assert status == 200 and "porto copy.jpg" in body and "porto-new.jpg" not in body and "Keeping porto.jpg" in body
+    (folder / "porto.jpg").unlink()
+    assert "changed" in confirm(web, body) and (folder / "porto copy.jpg").is_file() and (folder / "porto-new.jpg").is_file()
+
+
+def test_map_and_saved_model_curator_are_visual_local_and_reviewed(folder, web):
+    photos = {p.file: p for p in ap.catalogued(folder).photos}
+    rows = ap._rows(folder)
+    rows["porto.jpg"].update(place="Porto, PT", lat=41.15, lon=-8.61)
+    ap._save_rows(folder, rows)
+    places = web.get("/photos/places")
+    assert "Offline approximate GPS map" in places and "Porto, PT" in places and "photos/index?place=Porto" in places
+    assert "http://" not in places and "https://" not in places
+    first, second = photos["porto.jpg"], photos["sea.jpg"]
+    # Synthetic saved image model features only, no fresh model inference.
+    ap.save_cache(folder, {first.digest: {"clip": [1.0] + [0.0] * 511}, second.digest: {"clip": [0.99, 0.1] + [0.0] * 510}}, {first.digest, second.digest})
+    page = html.unescape(web.get("/photos/curator"))
+    assert "Possible visual album" in page and "no fresh inference or downloads" in page and "similarity" in page
+    assert ap.photo_albums(folder) == {}
+    fields = [
+        ("action", "curator-album"),
+        ("album", "Reviewed suggestions"),
+        ("f", first.file),
+        ("f", second.file),
+        ("basis", first.digest + ":" + first.file),
+        ("basis", second.digest + ":" + second.file),
+    ]
+    assert "No file was moved" in unquote(web.act(*fields)[2])
+    assert set(ap.photo_albums(folder)["Reviewed suggestions"]) == {first.digest, second.digest}
+    save(folder / second.file, scene(9))
+    assert "changed" in unquote(web.act(*fields)[2])
+    assert set(ap.photo_albums(folder)["Reviewed suggestions"]) == {first.digest, second.digest}
+
+
+def test_unknown_historical_format_does_not_fall_back_to_original_reads(folder, web, monkeypatch):
+    import sqlite3
+
+    db = folder / "Aperture" / "data" / "aperture.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as connection:
+        connection.execute("PRAGMA user_version=999")
+    before = db.read_bytes()
+    monkeypatch.setattr(ap, "_row", lambda *_: pytest.fail("unknown old format must not trigger indexing"))
+    page = web.get("/photos/index")
+    assert "Historical catalogue format not supported" in page and catalogue(folder) == [] and db.read_bytes() == before
+
+
+def test_real_discovery_stop_is_responsive_on_photo_page(folder, web, monkeypatch):
+    import atlas_index
+
+    entered, release = threading.Event(), threading.Event()
+    real_walk = ap._walk_catalogue
+
+    def held_walk(base, result, limit, stopped, progress):
+        def held_progress(count):
+            progress(count)
+            if count == 1:
+                entered.set()
+                assert release.wait(5)
+
+        yield from real_walk(base, result, limit, stopped, held_progress)
+
+    monkeypatch.setattr(ap, "_walk_catalogue", held_walk)
+    assert atlas_index.start_scan(folder, web.site.scan, use_clip=False)
+    try:
+        assert entered.wait(5)
+        page = web.get("/photos/index")
+        assert "1 directory entries visited" in page and "Stop scan" in page
+        status, _, _ = web.call("POST", "/photos/stop")
+        assert status == 303 and web.site.scan.stop_requested.is_set()
+    finally:
+        release.set()
+    for _ in range(500):
+        if web.site.scan.snapshot()["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert web.site.scan.snapshot()["status"] == "stopped" and web.site.scan.snapshot()["visited"] == 1

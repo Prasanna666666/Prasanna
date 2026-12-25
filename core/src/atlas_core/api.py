@@ -43,6 +43,7 @@ from .service import (
     GoalPort,
     HeatingSchedulePort,
     HouseholdPort,
+    InvoiceMonitorPort,
     LocationPort,
     MemoryPort,
     ModelChoicePort,
@@ -91,9 +92,14 @@ CONSENT = re.compile(
 )  # API 1.1 only, and only when the Core was given a consent service
 H_NONCE_NAME = "x-atlas-nonce"
 NEWS_FILE = "/v1/interests/news-file"
+NEWS_PREPARE = "/v1/interests/news-brief"
 NEWS_BRIEFING = "/v1/interests/news"
 WELLNESS_PLAN = "/v1/health/wellness-plan"
-HOUSEHOLD = {"/v1/household/week": ("week", "WeekPlan"), "/v1/household/projects": ("projects", "HouseholdProjects")}  # UC-065, UC-066
+HOUSEHOLD = {
+    "/v1/household/week": ("week", "WeekPlan"),
+    "/v1/household/projects": ("projects", "HouseholdProjects"),
+    "/v1/home/energy-rooms": ("energy_rooms", "EnergyRooms"),
+}  # UC-052, UC-065, UC-066
 MEDICATION_LOG = "/v1/health/medication-log"
 MEDICATION_REMOVE = "/v1/health/medication-log/remove"
 HEALTH_IMPORT = "/v1/health/import-csv"
@@ -101,6 +107,7 @@ HEALTH_EXPORT = "/v1/health/import/apple-export"
 HEALTH_ENTRY = "/v1/health/readings"  # API 1.1, owner-entered measurements only
 DIAGNOSTICS = "/v1/diagnostics"  # API 1.1, owner-only content-free readiness checks
 TRIP_PACKING_IMPORT = "/v1/travel/packing-import/preview"
+TRAVEL_RESEARCH = "/v1/travel/research"
 TRIP_COMPARE = "/v1/travel/compare"  # API 1.1, owner-supplied values only
 WALL_TIME = "/v1/calendar/resolve-local-time"  # API 1.1, owner-only preview; never books anything
 COMPUTE = "/v1/compute"  # API 1.1 only
@@ -161,6 +168,7 @@ FINANCE_BILL_PAYMENT = "/v1/finance/bill-payment"
 FINANCE_MONTH_EVIDENCE = "/v1/finance/month-evidence"
 FINANCE_ARCHIVE = "/v1/finance/archive"
 FINANCE_REVIEW = "/v1/finance/review"  # UC-017: exceptions, dates and currencies, and a scenario over the owner's assumptions; reads only
+FINANCE_REVIEW_SOURCE = "/v1/finance/review/source"  # UC-017 selected exact original paper lines only
 FINANCE_REVIEW_DECIDE = "/v1/finance/review/decide"  # UC-017: one owner decision about one exception
 FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Finance source
 CHANGES, CHANGES_SEEN, CHANGES_PAGE = "/v1/changes", "/v1/changes/seen", "/v1/changes/page"  # owner-only API 1.1 routes
@@ -214,6 +222,7 @@ OCCASION_PATHS = frozenset(
 MEMORY_PATHS = frozenset(
     {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a memory store key
+PRACTICE = "/v1/practice"  # UC-064, local owner only; ephemeral
 GOALS, GOAL_SAVE, GOAL_CHANGE = "/v1/goals", "/v1/goals/save", "/v1/goals/change"  # UC-051: owner only, API 1.1, needs the memory store
 MEMORY_PROPOSE, MEMORY_PROPOSAL_DECIDE = "/v1/memory/propose", "/v1/memory/propose/decide"  # PRD-P05: owner only; nothing is saved until the owner accepts
 PURCHASE_PREVIEW = "/v1/shopping/purchase-preview"
@@ -380,6 +389,7 @@ class _ApiPorts(TypedDict, total=False):
     briefing: BriefingPort | None
     briefing_authority: Callable[[], Callable[[], bool]]
     watchers: WatchersPort | None
+    invoice_monitor: InvoiceMonitorPort | None
     obligations: Callable[[], list[dict[str, Any]]] | None
     places: LocationPort | None
     place_fix: Callable[[dict[str, Any]], None] | None
@@ -443,6 +453,7 @@ class CoreApi:
         self._goals, self._fact_proposals = ports.get("goals"), ports.get("fact_proposals")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._obligations = ports.get("obligations")
+        self._invoice_monitor = ports.get("invoice_monitor")
         self._places, self._place_fix = ports.get("places"), ports.get("place_fix")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
         self._briefing_mail_mark = ports.get("briefing_mail_mark")
@@ -541,6 +552,8 @@ class CoreApi:
         handlers.update({p: lambda: self._backup_route(request, path, client) for p in BACKUP_PATHS})
         handlers.update({p: lambda: self._briefing_route(request, path, client) for p in BRIEFING_PATHS})
         handlers.update({p: lambda: self._watcher_route(request, path, client) for p in WATCHER_PATHS})
+        handlers["/v1/invoice-monitor"] = lambda: self._invoice_monitor_route(request, client)
+        handlers["/v1/invoice-monitor/settings"] = lambda: self._invoice_monitor_route(request, client)
         handlers.update({p: lambda: self._place_route(request, path, client) for p in PLACE_PATHS})
         if path in SPACES:
             return self._space_items(request, path, client)
@@ -580,6 +593,7 @@ class CoreApi:
             DIAGNOSTICS: lambda: self._diagnostic_status(request, client),
             HOST_PRESSURE: lambda: self._host_pressure_report(request, client),
             TRIP_COMPARE: lambda: self._trip_compare(request, client),
+            TRAVEL_RESEARCH: lambda: self._travel_research(request, client),
             BOOKING_PREVIEW: lambda: self._travel_booking_preview(request, client),
             PURCHASE_PREVIEW: lambda: self._shopping_purchase_preview(request, client),
             "/v1/calendar/local-targets": lambda: self._local_calendar_targets(request, client),
@@ -588,6 +602,7 @@ class CoreApi:
             "/v1/interests/x-live/read": lambda: self._x_live(request, client, preview=False),
             NEWS_BRIEFING: lambda: self._news_briefing(request, client),
             NEWS_FILE: lambda: self._news_file(request, client),
+            NEWS_PREPARE: lambda: self._news_prepare(request, client),
         }
 
     def _library_handlers(self, request: Request, client: str) -> dict[str, Callable[[], Response]]:
@@ -603,6 +618,7 @@ class CoreApi:
             FINANCE_ARCHIVE: lambda: self._finance_archive(request, client),
             FINANCE_REVIEW: lambda: self._finance_review(request, client, "FinanceReviewRequest", "FinanceReview"),
             FINANCE_REVIEW_DECIDE: lambda: self._finance_review(request, client, "FinanceReviewDecision", "FinanceReviewReceipt"),
+            FINANCE_REVIEW_SOURCE: lambda: self._finance_review(request, client, "FinancePaperSourceRequest", "FinancePaperSource"),
             FINANCE_BILL_PAYMENT: lambda: self._bill_payment(request, client),
             "/v1/investments/connected": lambda: self._connected_portfolio(request, client),
             FINANCE_ENTRY: lambda: self._write_finance_entry(request, client, remove=False),
@@ -626,6 +642,7 @@ class CoreApi:
             CONNECTORS: lambda: self._connector_list(request, client),
             HOME_ENERGY: lambda: self._home_energy(request, client),
             "/v1/actions/policy": lambda: self._reversible_policy(request, client),
+            PRACTICE: lambda: self._practice_route(request, client),
             GOAL_PREVIEW: lambda: self._goal_preview(request, client),
             GOALS: lambda: self._goal_list(request, client),
             GOAL_SAVE: lambda: self._goal_write(request, client, change=False),
@@ -1085,6 +1102,54 @@ class CoreApi:
         body = self._json_body(request)
         validate("NewsFileRequest", body, "1.1")
         return self._owner_reply(client, self._service.news_file_preview(body["feed"], self._clock()), "NewsFilePreview")
+
+    def _travel_research(self, request: Request, client: str) -> Response:
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("TravelResearchRequest", body, "1.1")
+        web = self._web
+        generation = web.permission_generation() if web is not None else None
+
+        def current() -> bool:
+            return self._active_local_owner(client) and (generation is None or (web is not None and web.permission_generation() == generation))
+
+        def read(url: str) -> dict[str, Any]:
+            if web is None:
+                raise CoreError("not_found")
+            return web.read(url, request_active=current)
+
+        result = self._service.travel_research(body, read, self._picked_text_answer, current)
+        reply = self._owner_reply(client, result, "TravelResearchResult")
+        reply.delivery_guard = lambda: self._check_current_read(current)
+        reply.delivery_guard()
+        return reply
+
+    def _news_prepare(self, request: Request, client: str) -> Response:
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("NewsDeskRequest", body, "1.1")
+        web = self._web
+        generation = web.permission_generation() if web is not None and body["urls"] else None
+
+        def current() -> bool:
+            return self._active_local_owner(client) and (generation is None or (web is not None and web.permission_generation() == generation))
+
+        def public(url: str) -> dict[str, Any]:
+            if web is None:
+                raise CoreError("not_found")
+            return web.read(url, as_feed=True, request_active=current)
+
+        result = self._service.news_model_briefing(body, self._clock(), public, self._picked_text_answer, current)
+        reply = self._owner_reply(client, result, "NewsDeskBriefing")
+        reply.delivery_guard = lambda: self._check_current_read(current)
+        reply.delivery_guard()
+        return reply
 
     def _x_live(self, request: Request, client: str, *, preview: bool) -> Response:
         def owner_active() -> bool:
@@ -1847,6 +1912,24 @@ class CoreApi:
         validate("CalendarWindowsRequest", body, "1.1")
         return self._deliver_active_read(self._reply(200, self._calendar_plan(body), "CalendarWindowsPreview", "1.1"), client)
 
+    def _practice_route(self, request: Request, client: str) -> Response:
+        """UC-064: one ephemeral owner practice, no durable tasks, source search or external action."""
+
+        def current() -> bool:
+            return self._active_local_owner(client)
+
+        self._check_current_read(current)
+        if request.method not in ("GET", "POST") or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request) if request.method == "POST" else None
+        if body is not None:
+            validate("PracticeRequest", body, "1.1")
+        result, valid = self._service.practice(client, body, current)
+        reply = self._owner_reply(client, result, "PracticeState")
+        reply.delivery_guard = lambda: self._check_current_read(lambda: current() and valid())
+        reply.delivery_guard()
+        return reply
+
     def _goal_list(self, request: Request, client: str) -> Response:
         """UC-051: the owner's goals with their progress and evidence, read now under the current grants."""
         if not self._active_local_owner(client):
@@ -2597,6 +2680,25 @@ class CoreApi:
         validate("WatcherSettings", body, "1.1")
         result = self._watchers.configure(body, owner_active=lambda: self._active_local_owner(client))
         return self._owner_reply(client, result, "WatcherList")
+
+    def _invoice_monitor_route(self, request: Request, client: str) -> Response:
+        """Owner-reviewed plan settings and current receipt on the signed local Core."""
+        port = self._invoice_monitor
+        if port is None:
+            raise CoreError("not_found")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if request.target == "/v1/invoice-monitor/settings" and request.method == "POST":
+            body = self._json_body(request)
+            validate("InvoiceMonitorSettings", body, "1.1")
+            port.configure(body, client, lambda: self._active_local_owner(client))
+        elif request.target != "/v1/invoice-monitor" or request.method != "GET":
+            raise CoreError("invalid_request")
+        data, current = port.view()
+        reply = self._owner_reply(client, data, "InvoiceMonitorView")
+        reply.delivery_guard = lambda: self._check_current_read(lambda: self._active_local_owner(client) and current())
+        reply.delivery_guard()
+        return reply
 
     def _place_route(self, request: Request, path: str, client: str) -> Response:
         """UC-037: the place reminders (GET), one owner change, or one browser position (POST). Owner client only; no position is kept."""

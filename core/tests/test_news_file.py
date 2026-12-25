@@ -54,6 +54,8 @@ def test_rss_deduplicates_but_will_not_choose_between_conflicting_titles_for_the
     assert result["entry_count"] == 2 and result["accepted"] == 1
     result = imported_feed(sample.format(item.format("One") + item.format("Two")), NOW)
     assert result["entry_count"] == 2 and result["accepted"] == 0
+    assert [row["title"] for row in result["conflicts"][0]["variants"]] == ["One", "Two"]
+    assert result["conflicts_omitted"] == 0
 
 
 def test_saved_news_preserves_distinct_public_article_ids_but_not_tracking_or_unknown_parameters():
@@ -122,3 +124,12 @@ def test_recent_or_disputed_entries_after_one_hundred_are_checked_before_ranking
     assert result["entry_count"] == 107 and result["accepted"] == 105 and len(result["headlines"]) == 25 and result["omitted"] == 80
     assert result["headlines"][0]["title"] == "Most recent reported story"
     assert not any(row["source_url"].endswith("/0") for row in result["headlines"])
+
+
+def test_conflicting_source_display_cap_reports_omitted_groups_and_variants():
+    item = "<item><title>{}</title><link>https://example.invalid/news/{}</link><pubDate>Sun, 13 Dec 2026 10:00:00 +0000</pubDate></item>"
+    rows = [item.format(f"Version {v}", i) for i in range(13) for v in range(4)]
+    result = imported_feed("<rss><channel>" + "".join(rows) + "</channel></rss>", NOW)
+    assert result["accepted"] == 0 and result["headlines"] == []
+    assert len(result["conflicts"]) == 12 and result["conflicts_omitted"] == 1
+    assert all(len(conflict["variants"]) == 3 and conflict["omitted_variants"] == 1 for conflict in result["conflicts"])

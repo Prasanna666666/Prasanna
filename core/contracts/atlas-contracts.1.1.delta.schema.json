@@ -102,7 +102,12 @@
     "HandoffRevoked",
     "HandoffList",
     "HandoffRead",
+    "NewsDeskRequest",
+    "NewsDeskBriefing",
+    "TravelResearchRequest",
+    "TravelResearchResult",
     "NewsFileRequest",
+    "NewsConflictEvidence",
     "NewsFilePreview",
     "IndexRebuildRequest",
     "IndexRebuildReceipt",
@@ -327,7 +332,19 @@
     "HealthHistoryRequest",
     "HealthHistoryPage",
     "HealthOriginalRequest",
-    "HealthOriginal"
+    "HealthOriginal",
+    "InvoiceMonitorSettings",
+    "InvoiceMonitorView",
+    "PracticeRequest",
+    "PracticeEvidence",
+    "PracticeTurn",
+    "PracticeSession",
+    "PracticeState",
+    "EnergyRooms",
+    "EnergyRoomsChange",
+    "HouseholdQuoteEvidence",
+    "FinancePaperSourceRequest",
+    "FinancePaperSource"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -359,7 +376,25 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 20
+            },
+            "use_model": {
+              "type": "boolean"
+            },
+            "goal_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "goal_version": {
+              "type": "integer",
+              "minimum": 1
             }
+          },
+          "dependentRequired": {
+            "goal_id": [
+              "goal_version"
+            ],
+            "goal_version": [
+              "goal_id"
+            ]
           }
         },
         {
@@ -862,6 +897,30 @@
               "maximum": 600
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "revision",
+            "archive_id"
+          ],
+          "properties": {
+            "op": {
+              "const": "reopen"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "archive_id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
         }
       ]
     },
@@ -1021,7 +1080,8 @@
                         "uses_food_at_home",
                         "fits_your_preferences",
                         "variety",
-                        "you_chose_it"
+                        "you_chose_it",
+                        "local_model_choice"
                       ]
                     },
                     "eaten": {
@@ -1303,6 +1363,10 @@
               "added_on": {
                 "type": "string",
                 "format": "date"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,2000}$"
               }
             }
           }
@@ -1534,6 +1598,134 @@
               }
             }
           }
+        },
+        "goals": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "goal_id",
+              "version",
+              "text"
+            ],
+            "properties": {
+              "goal_id": {
+                "$ref": "#/$defs/Opaque"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,2000}$"
+              }
+            }
+          }
+        },
+        "archive": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "archive_id",
+              "week_start",
+              "meals_planned",
+              "meals_eaten"
+            ],
+            "properties": {
+              "archive_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "week_start": {
+                "type": "string",
+                "format": "date"
+              },
+              "meals_planned": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 21
+              },
+              "meals_eaten": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 21
+              }
+            }
+          }
+        },
+        "preparation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "goal",
+                "goal_current",
+                "recipes"
+              ],
+              "properties": {
+                "method": {
+                  "enum": [
+                    "local_model",
+                    "not_requested",
+                    "model_unavailable",
+                    "invalid_choice",
+                    "candidate_limit"
+                  ]
+                },
+                "goal": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "goal_id",
+                        "version",
+                        "text"
+                      ],
+                      "properties": {
+                        "goal_id": {
+                          "$ref": "#/$defs/Opaque"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "text": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000-\\u001f]{1,2000}$"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "goal_current": {
+                  "type": "boolean"
+                },
+                "recipes": {
+                  "type": "array",
+                  "maxItems": 80,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+                  }
+                }
+              }
+            }
+          ]
         }
       },
       "description": "UC-065: the owner's week: meals, exact shopping amounts, unknown labels, the owner-approved activity and what the owner recorded. Owner client only; it makes no suitability or clinical claim."
@@ -1623,6 +1815,9 @@
             "excludes"
           ],
           "properties": {
+            "evidence": {
+              "$ref": "#/$defs/HouseholdQuoteEvidence"
+            },
             "op": {
               "const": "quote"
             },
@@ -1943,6 +2138,9 @@
                     "unknown"
                   ],
                   "properties": {
+                    "evidence": {
+                      "$ref": "#/$defs/HouseholdQuoteEvidence"
+                    },
                     "id": {
                       "type": "string",
                       "pattern": "^quote-[1-9][0-9]{0,8}$"
@@ -7946,6 +8144,10 @@
                           "adds_up",
                           "differs"
                         ]
+                      },
+                      "statement_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._-]{1,120}$"
                       }
                     }
                   }
@@ -13750,6 +13952,498 @@
         }
       }
     },
+    "NewsDeskRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "feeds",
+        "urls",
+        "interest",
+        "days"
+      ],
+      "properties": {
+        "feeds": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24000
+          }
+        },
+        "urls": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "format": "uri"
+          }
+        },
+        "interest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      }
+    },
+    "NewsDeskBriefing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "as_of",
+        "interest",
+        "days",
+        "status",
+        "requested",
+        "read",
+        "coverage",
+        "headlines",
+        "model_candidates",
+        "extracts",
+        "source_reports",
+        "conflict_evidence"
+      ],
+      "properties": {
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "interest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "status": {
+          "enum": [
+            "verified_quotes",
+            "not_verified",
+            "model_unavailable",
+            "no_evidence"
+          ]
+        },
+        "requested": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "read": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entries",
+            "omitted",
+            "outside_date",
+            "duplicate_occurrences",
+            "conflicts",
+            "outside_display",
+            "outside_interest",
+            "conflicts_omitted"
+          ],
+          "properties": {
+            "entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "outside_date": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "duplicate_occurrences": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "conflicts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "outside_display": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "outside_interest": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "conflicts_omitted": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "headlines": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "published",
+              "source_url"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{24}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 250
+              },
+              "reported_date_kind": {
+                "enum": [
+                  "published",
+                  "updated"
+                ]
+              },
+              "published": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source_url": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 500
+              },
+              "publisher_category": {
+                "enum": [
+                  "announcement",
+                  "analysis",
+                  "rumour"
+                ]
+              },
+              "publisher_excerpt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 480
+              },
+              "reported_updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "model_candidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "extracts": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "quote"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{24}$"
+              },
+              "quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500
+              }
+            }
+          }
+        },
+        "source_reports": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "number",
+              "state"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "file",
+                  "public"
+                ]
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
+              },
+              "state": {
+                "enum": [
+                  "read",
+                  "unavailable"
+                ]
+              },
+              "entries": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "returned": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "conflict_evidence": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/NewsConflictEvidence"
+          }
+        }
+      }
+    },
+    "NewsConflictEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "variants",
+        "omitted_variants"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{24}$"
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "published",
+              "source_url"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{24}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 250
+              },
+              "reported_date_kind": {
+                "enum": [
+                  "published",
+                  "updated"
+                ]
+              },
+              "published": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source_url": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 500
+              },
+              "publisher_category": {
+                "enum": [
+                  "announcement",
+                  "analysis",
+                  "rumour"
+                ]
+              },
+              "publisher_excerpt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 480
+              },
+              "reported_updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "omitted_variants": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "TravelResearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sources"
+      ],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "url"
+            ],
+            "properties": {
+              "category": {
+                "enum": [
+                  "route",
+                  "lodging",
+                  "entry_rules",
+                  "vegetarian",
+                  "accessibility"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 500
+              }
+            }
+          }
+        }
+      }
+    },
+    "TravelResearchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "sources",
+        "extracts"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "verified_quotes",
+            "not_verified",
+            "no_evidence",
+            "model_unavailable"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "category",
+              "url",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[1-5]$"
+              },
+              "category": {
+                "enum": [
+                  "route",
+                  "lodging",
+                  "entry_rules",
+                  "vegetarian",
+                  "accessibility"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048
+              },
+              "state": {
+                "enum": [
+                  "read",
+                  "not_usable",
+                  "unavailable"
+                ]
+              },
+              "retrieved_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "published_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "content_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "excerpt": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "partial": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "extracts": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "quote"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[1-5]$"
+              },
+              "quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500
+              }
+            }
+          }
+        }
+      }
+    },
     "NewsFilePreview": {
       "type": "object",
       "additionalProperties": false,
@@ -13829,6 +14523,17 @@
           "type": "integer",
           "minimum": 0,
           "description": "Headlines accepted but left out of headlines[] after the display limit; never silent."
+        },
+        "conflicts": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/NewsConflictEvidence"
+          }
+        },
+        "conflicts_omitted": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -23622,6 +24327,863 @@
         }
       ],
       "description": "The original of one imported Health reading, opened only while its file and row still match the import. Owner client only. It gives no medical advice."
+    },
+    "InvoiceMonitorSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "horizon_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "duration_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90
+        },
+        "zone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*$"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "enabled": {
+              "const": true
+            }
+          },
+          "required": [
+            "horizon_days",
+            "duration_days",
+            "zone"
+          ]
+        },
+        {
+          "properties": {
+            "enabled": {
+              "const": false
+            }
+          },
+          "maxProperties": 1
+        }
+      ],
+      "description": "Explicit owner enable or disable of the already-authorized watched invoice due-date-only plan."
+    },
+    "InvoiceMonitorView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "watcher_ready",
+        "status",
+        "plan",
+        "last_check",
+        "receipts"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "watcher_ready": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "disabled",
+            "history_unavailable",
+            "scope_changed",
+            "stopped",
+            "no_receipt",
+            "last_receipt",
+            "receipt_unavailable"
+          ]
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "horizon_days",
+                "stop_after",
+                "zone"
+              ],
+              "properties": {
+                "horizon_days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "stop_after": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "zone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*$"
+                }
+              }
+            }
+          ]
+        },
+        "last_check": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Timestamp"
+            }
+          ]
+        },
+        "receipts": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "reason",
+              "next_step",
+              "source_id",
+              "version_sha256",
+              "locator",
+              "dated"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 180
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "next_step": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "source_id": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+              },
+              "version_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "locator": {
+                "type": "string",
+                "maxLength": 180
+              },
+              "dated": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        }
+      }
+    },
+    "PracticeRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "kind",
+            "goal"
+          ],
+          "properties": {
+            "operation": {
+              "const": "start"
+            },
+            "kind": {
+              "enum": [
+                "interview",
+                "negotiation",
+                "difficult conversation"
+              ]
+            },
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "selected": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/EvidenceRef"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "session_id",
+            "revision",
+            "answer"
+          ],
+          "properties": {
+            "operation": {
+              "const": "reply"
+            },
+            "session_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "answer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "adjustment": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 500
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "session_id",
+            "revision",
+            "notes"
+          ],
+          "properties": {
+            "operation": {
+              "const": "notes"
+            },
+            "session_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "notes": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "session_id",
+            "revision"
+          ],
+          "properties": {
+            "operation": {
+              "const": "end"
+            },
+            "session_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        }
+      ]
+    },
+    "PracticeEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference",
+        "excerpt",
+        "label"
+      ],
+      "properties": {
+        "reference": {
+          "$ref": "#/$defs/EvidenceRef"
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "PracticeTurn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question",
+        "feedback",
+        "draft_notes",
+        "answer",
+        "adjustment",
+        "cited"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "feedback": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "draft_notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "adjustment": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "cited": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/PracticeEvidence"
+          }
+        },
+        "note_suggestions": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Unverified optional coaching suggestions, separate from checked evidence note material."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "question": {
+                "const": ""
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "answer": {
+                "const": ""
+              },
+              "adjustment": {
+                "const": ""
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PracticeSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "revision",
+        "setup",
+        "turns",
+        "notes",
+        "selected_evidence",
+        "finished"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "setup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "goal"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "interview",
+                "negotiation",
+                "difficult conversation"
+              ]
+            },
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        },
+        "turns": {
+          "type": "array",
+          "maxItems": 9,
+          "items": {
+            "$ref": "#/$defs/PracticeTurn"
+          }
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "selected_evidence": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/PracticeEvidence"
+          }
+        },
+        "finished": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "finished": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "turns": {
+                "minItems": 9,
+                "maxItems": 9,
+                "prefixItems": [
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "question": {
+                        "const": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "turns": {
+                "maxItems": 8,
+                "items": {
+                  "properties": {
+                    "question": {
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PracticeState": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "const": "idle"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "session"
+          ],
+          "properties": {
+            "state": {
+              "const": "active"
+            },
+            "session": {
+              "$ref": "#/$defs/PracticeSession"
+            }
+          }
+        }
+      ]
+    },
+    "EnergyRooms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "state",
+        "review",
+        "assignments"
+      ],
+      "properties": {
+        "held_assignments": {
+          "type": "array",
+          "maxItems": 264,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "device",
+              "room",
+              "reviewed_on",
+              "link_version"
+            ],
+            "properties": {
+              "device": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$"
+              },
+              "room": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "reviewed_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "link_version": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          },
+          "description": "Previous-owner-reviewed bridge labels held for manual review only, never active room data."
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "review_required",
+            "unavailable"
+          ]
+        },
+        "review": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assignments": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "device",
+              "room",
+              "reviewed_on"
+            ],
+            "properties": {
+              "device": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$"
+              },
+              "room": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "reviewed_on": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-052: signed owner-only room labels for the current home meter link, never sent or logged. Owner-reviewed labels stay encrypted locally; changed link requires new review. Not a provider claim."
+    },
+    "EnergyRoomsChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "review",
+        "op",
+        "device",
+        "room",
+        "reviewed"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "review": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "assign",
+            "remove"
+          ]
+        },
+        "device": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "reviewed": {
+          "const": true
+        }
+      },
+      "description": "UC-052: only the current owner can explicitly assign or remove one device room label on a reviewed current link, at the exact workspace revision. No device action."
+    },
+    "HouseholdQuoteEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filename",
+        "sha256",
+        "lines"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[^/\\\\\\u0000-\\u001f]{1,200}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 9,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "field",
+              "locator",
+              "excerpt"
+            ],
+            "properties": {
+              "field": {
+                "type": "string",
+                "enum": [
+                  "supplier",
+                  "currency",
+                  "total_minor",
+                  "labour_minor",
+                  "materials_minor",
+                  "other_minor",
+                  "tax_minor",
+                  "tax_included"
+                ]
+              },
+              "locator": {
+                "type": "string",
+                "pattern": "^[^\\u0000-\\u001f]{1,100}$"
+              },
+              "excerpt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-066: exact source file byte digest and reviewed extracted lines, owner-only encrypted local quote evidence, never sent or logged."
+    },
+    "FinancePaperSourceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "version"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "description": "One owner-selected Finance paper and exact reviewed text version."
+    },
+    "FinancePaperSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "version",
+        "path",
+        "lines"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "text",
+              "truncated"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "Exact extracted or owner-reviewed lines used in the Finance review, only while the original file's current bytes match the index; locator relative to the granted document folder. Not a native file rendering."
     }
   }
 }

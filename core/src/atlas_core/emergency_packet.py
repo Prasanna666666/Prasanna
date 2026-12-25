@@ -8,6 +8,7 @@ import getpass
 import os
 import stat
 import sys
+import tempfile
 import unicodedata
 import warnings
 from collections.abc import Sequence
@@ -46,7 +47,12 @@ def open_packet(packet: bytes, code: str) -> str:
 
 
 def _plain_text(instructions: str) -> bool:
-    return bool(instructions.strip()) and not any(unicodedata.category(char) in {"Cc", "Cf"} and char not in "\n\r\t" for char in instructions)
+    # Preserve the two joining controls used by ordinary Persian/Indic writing and emoji.
+    # Other format controls (including bidi overrides) remain disallowed.
+    joiners = "\u200c\u200d"
+    if not instructions.translate(str.maketrans("", "", joiners)).strip():
+        return False
+    return not any(unicodedata.category(char) in {"Cc", "Cf"} and char not in "\n\r\t" + joiners for char in instructions)
 
 
 def seal_packet(instructions: str) -> tuple[bytes, str]:
@@ -66,6 +72,28 @@ def read_packet(file: Path, code: str) -> str:
         return open_packet(stream.read(_PACKET_LIMIT + 1), code)
 
 
+def _save_new_packet(file: Path, packet: bytes) -> None:
+    """Publish a complete encrypted snapshot atomically, never replacing an existing file."""
+    pending: Path | None = None
+    try:
+        # A private sibling guarantees the eventual link is on the same filesystem.
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=".atlas-emergency-", dir=file.parent, delete=False) as stream:
+            pending = Path(stream.name)
+            if stream.write(packet) != len(packet):
+                raise OSError("incomplete packet write")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(pending, file, follow_symlinks=False)  # publication fails if the destination already exists
+    finally:
+        if pending is not None:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                # A filesystem that refuses cleanup may retain an encrypted temporary file;
+                # it must not conceal a successful, complete publication or replace any file.
+                print("Could not remove the encrypted temporary file.", file=sys.stderr)
+
+
 def _write(file: Path) -> int:
     """The owner types the instructions, reviews the exact text, and only then saves it to a new file."""
     print("Type the emergency instructions. End with a line holding only a full stop.", file=sys.stderr)
@@ -79,11 +107,7 @@ def _write(file: Path) -> int:
         if input("Type save to write the encrypted packet: ") != "save":
             print("Nothing was saved.", file=sys.stderr)
             return 1
-        descriptor = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(packet)
-            stream.flush()
-            os.fsync(stream.fileno())
+        _save_new_packet(file, packet)
     except (OSError, ValueError, EOFError):
         print(_UNSAVED, file=sys.stderr)
         return 1

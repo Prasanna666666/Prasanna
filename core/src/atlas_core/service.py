@@ -89,14 +89,18 @@ from .legacy_vault import unlocked_legacy_vault
 from .mail_compose import ComposeError, DraftStore
 from .memory import OWNER_KINDS, MemoryPort
 from .migration import MigrationError, legacy_packing_preview
+from .news_briefing_model import FeedPort, QuotePort
+from .news_briefing_model import prepare as prepare_news_briefing
 from .news_desk import briefing_payload
 from .orchestrator import supervise
 from .policy import PermissionRevoked, PermitToken, PolicyEngine, PolicyViolation
 from .public_parser import ParserUnavailable, parse_feed
 from .records import Record
+from .rehearsal import PracticeCoach, PracticeSessions
 from .review import run_review
 from .rules import load_rules
 from .tasks import STEPS, TERMINAL, TaskStore, never_published
+from .travel_research import prepare as prepare_travel_research
 from .trip_compare import compare_trips
 from .values import LanguageIn
 from .wall_time import WallTimeError, resolve_wall_time
@@ -336,6 +340,13 @@ class WatchersPort(Protocol):
 
     def listing(self) -> dict[str, Any]: ...
     def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+
+
+class InvoiceMonitorPort(Protocol):
+    """Owner-only reviewed invoice due-date monitor, no new source or action port."""
+
+    def configure(self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def view(self) -> tuple[dict[str, Any], Callable[[], bool]]: ...
 
 
 class LocationPort(Protocol):
@@ -749,6 +760,12 @@ class TaskService:
         labels = self._labels = SourceLabels(deps.sources)
         self._retrieval, self._builder = GatedRetrieval(labels), ContextBuilder(labels)
         self._model = GatedModel(deps.model, labels, deps.policy, deps.clock)
+        self._practice = PracticeSessions(PracticeCoach(deps.sources, deps.policy, deps.model, deps.clock))
+
+    def practice(self, owner: str, body: dict[str, Any] | None, owner_current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        if not owner_current():
+            raise CoreError("forbidden")
+        return self._practice.view(owner) if body is None else self._practice.request(owner, body, owner_current)
 
     # -- submitting, cancelling, recovering ------------------------------------------------------------------------------------------------
     def device_may_ask(self, sources: list[str]) -> bool:
@@ -2489,6 +2506,17 @@ class TaskService:
     @staticmethod
     def news_briefing(today: date) -> dict[str, Any]:
         return briefing_payload(today)
+
+    @staticmethod
+    def travel_research(
+        body: dict[str, Any], read: Callable[[str], dict[str, Any]], quotes: Callable[..., dict[str, Any]] | None, current: Callable[[], bool]
+    ) -> dict[str, Any]:
+        return prepare_travel_research(body, read, quotes, current)
+
+    def news_model_briefing(
+        self, body: dict[str, Any], now: datetime, public: FeedPort, quotes: QuotePort | None, current: Callable[[], bool]
+    ) -> dict[str, Any]:
+        return prepare_news_briefing(body, now, lambda text: self.news_file_preview(text, now), public, quotes, current)
 
     @staticmethod
     def news_file_preview(text: str, now: datetime) -> dict[str, Any]:

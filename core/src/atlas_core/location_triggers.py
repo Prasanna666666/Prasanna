@@ -51,6 +51,7 @@ class Trigger:
     on: str  # arrive | leave
     enabled: bool = False
     inside: bool | None = None  # unknown until the first fix
+    notice_grant: str | None = None  # an enable session, never sent or persisted with a position
 
 
 def _coordinate(value: Any, limit: float) -> float:
@@ -93,24 +94,30 @@ class LocationTriggers:
             if not by_owner or trigger is None or acknowledged_version != DISCLOSURE_VERSION:
                 return False
             self._acknowledged = acknowledged_version
-            self._triggers[trigger_id] = replace(trigger, enabled=True, inside=None)
+            self._triggers[trigger_id] = replace(trigger, enabled=True, inside=None, notice_grant=secrets.token_urlsafe(24))
             return True
 
     def disable(self, trigger_id: str) -> None:
         with self._lock:
             trigger = self._triggers.get(trigger_id)
             if trigger is not None:
-                self._triggers[trigger_id] = replace(trigger, enabled=False, inside=None)
+                self._triggers[trigger_id] = replace(trigger, enabled=False, inside=None, notice_grant=None)
 
     def turn_off(self) -> None:
         """The owner turns the feature off: every trigger is disabled and the acknowledgement is withdrawn."""
         with self._lock:
-            self._triggers = {k: replace(t, enabled=False, inside=None) for k, t in self._triggers.items()}
+            self._triggers = {k: replace(t, enabled=False, inside=None, notice_grant=None) for k, t in self._triggers.items()}
             self._acknowledged = None
 
     def wants_location(self) -> bool:
         with self._lock:
             return self._acknowledged == DISCLOSURE_VERSION and any(t.enabled for t in self._triggers.values())
+
+    def permits_notice(self, trigger_id: str, grant: str | None) -> bool:
+        """A crossing belongs only to the same continuously enabled session, including held notices."""
+        with self._lock:
+            trigger = self._triggers.get(trigger_id)
+            return bool(self._acknowledged == DISCLOSURE_VERSION and trigger and trigger.enabled and grant and trigger.notice_grant == grant)
 
     def fix(self, lat: float, lon: float, accuracy_m: float) -> list[Notification]:
         """A location fix from the device. Returns the notifications for crossings; the fix itself is not kept."""
@@ -127,7 +134,11 @@ class LocationTriggers:
                 self._triggers[key] = replace(trigger, inside=inside)
                 if crossed and (inside if trigger.on == "arrive" else not inside):
                     self._fired += 1
-                    out.append(Notification("custom", trigger.trigger_id, "normal", f"location:{self._run}:{trigger.trigger_id}:{self._fired}"))
+                    out.append(
+                        Notification(
+                            "custom", trigger.trigger_id, "normal", f"location:{self._run}:{trigger.trigger_id}:{self._fired}", grant_id=trigger.notice_grant
+                        )
+                    )
         return out
 
     def status(self) -> dict[str, Any]:

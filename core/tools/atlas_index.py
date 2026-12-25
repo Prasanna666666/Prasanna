@@ -23,16 +23,21 @@ from pathlib import Path
 
 import atlas_cache_box as cache_box
 from atlas_photos import (
+    ALLOWED,
     CACHE_DIR,
+    MAX_PHOTO_BYTES,
     Photo,
+    WorkspaceError,
     _clip_vectors,
+    _inside,
     _ocr_for,
+    _sha,
+    _taken,
     catalogued,
     duplicates,
     events,
     load_cache,
     save_cache,
-    search,
 )
 from PIL import Image, ImageFilter, ImageStat
 
@@ -72,10 +77,15 @@ class LabelError(ValueError):
     """The label cannot be saved; the message says why and is shown to the owner."""
 
 
-def _photo_for(folder: Path, file: str) -> Photo:
-    for photo in search(folder).photos:
-        if photo.file == file:
-            return photo
+def _photo_for(folder: Path, file: str) -> str:
+    """Digest of only the explicitly selected readable photo, never a library traversal."""
+    try:
+        path = _inside(folder, file)
+        if path.suffix.lower() in ALLOWED and path.is_file() and path.stat().st_size <= MAX_PHOTO_BYTES:
+            _taken(path)  # check it is a supported image
+            return _sha(path)
+    except (OSError, WorkspaceError, ValueError):
+        pass
     raise LabelError("That photo is not in the folder any more. Check the file name.")
 
 
@@ -86,7 +96,7 @@ def change_label(folder: Path, file: str, text: str, add: bool) -> None:
         raise LabelError("A label needs some text.")
     if len(label) > MAX_LABEL_CHARS:
         raise LabelError(f"A label can be at most {MAX_LABEL_CHARS} characters.")
-    digest = _photo_for(folder, file).digest
+    digest = _photo_for(folder, file)
     labels = load_labels(folder)
     current = labels.get(digest, [])
     if add and label not in current:
@@ -104,7 +114,13 @@ def change_label(folder: Path, file: str, text: str, add: bool) -> None:
 class ScanJob:
     """State of the scan, read by the page. Thread-safe."""
 
-    status: str = "idle"  # idle | running | done | stopped | failed
+    status: str = "idle"  # idle | running | done | partial | stopped | failed
+    phase: str = "indexing"
+    visited: int = 0
+    metadata_done: int = 0
+    metadata_total: int = 0
+    remaining_known: int = 0
+    coverage_complete: bool = True
     total: int = 0
     done: int = 0
     computed: int = 0  # photos that needed new work
@@ -123,6 +139,12 @@ class ScanJob:
         with self.lock:
             return {
                 "status": self.status,
+                "phase": self.phase,
+                "visited": self.visited,
+                "metadata_done": self.metadata_done,
+                "metadata_total": self.metadata_total,
+                "remaining_known": self.remaining_known,
+                "coverage_complete": self.coverage_complete,
                 "total": self.total,
                 "done": self.done,
                 "computed": self.computed,
@@ -137,7 +159,7 @@ class ScanJob:
 
     def _eta(self) -> int | None:
         """Seconds left, from the rate measured so far in this run; None until enough of the run has been measured."""
-        if self.status != "running" or self.done < min(ETA_AFTER_PHOTOS, self.total) or self.done == 0:
+        if self.status != "running" or self.phase != "indexing" or self.done < min(ETA_AFTER_PHOTOS, self.total) or self.done == 0:
             return None
         elapsed = self.clock() - self.began_at
         if elapsed < ETA_AFTER_SECONDS:
@@ -155,6 +177,9 @@ class ScanJob:
                 return False
             self.status, self.done, self.computed, self.reused, self.error = "running", 0, 0, 0, ""
             self.finished = ""
+            self.phase, self.visited, self.remaining_known, self.coverage_complete = "indexing", 0, 0, True
+            self.total, self.unreadable, self.skipped = 0, 0, 0
+            self.metadata_done, self.metadata_total = 0, 0
             self.started = datetime.now(UTC).isoformat(timespec="seconds")
             self.began_at = self.clock()
             self.stop_requested.clear()
@@ -183,12 +208,29 @@ def _meta(path: Path) -> dict:
 def run_scan(folder: Path, job: ScanJob, use_clip: bool) -> None:
     """Scan every photo in the folder: fill in what is missing, save in chunks, stop when asked. Blocking; run in a thread."""
     try:
-        result = catalogued(folder, budget=None, cancel=job.stop_requested)  # UC-026: the scan the owner starts also completes the saved catalogue
+        job.update(phase="catalogue")
+        result = catalogued(
+            folder,
+            budget=None,
+            cancel=job.stop_requested,
+            progress=lambda count: job.update(visited=count),
+            reading=lambda done, total: job.update(phase="metadata", metadata_done=done, metadata_total=total),
+        )
         photos = result.photos
-        job.update(total=len(photos), unreadable=len(result.unreadable), skipped=len(result.skipped))
+        job.update(
+            total=len(photos),
+            unreadable=len(result.unreadable),
+            skipped=len(result.skipped),
+            remaining_known=result.waiting,
+            coverage_complete=result.coverage_complete,
+        )
         if result.cancelled:  # stopped while the catalogue was being read: what was read is kept, nothing more is read
             job.update(status="stopped", finished=datetime.now(UTC).isoformat(timespec="seconds"))
             return
+        if cache_box.locked() or not result.coverage_complete or result.waiting or result.state == "unavailable":
+            job.update(status="partial", finished=datetime.now(UTC).isoformat(timespec="seconds"))
+            return
+        job.update(phase="indexing", began_at=job.clock())
         cache = load_cache(folder)
         present = {p.digest for p in photos}
         for start in range(0, len(photos), CHUNK):

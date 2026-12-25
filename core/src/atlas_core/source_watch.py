@@ -306,6 +306,14 @@ class SourceWatchers:
                 and self._binding(source) == grant
             )
 
+    def preparation_binding(self, source: str) -> tuple[str, str] | None:
+        """Internal metadata only: a current owner-opted-in preparation token and grant."""
+        with self._lock:
+            entry = self._state.get(source)
+            grant = None if self._binding is None else self._binding(source)
+            token = None if entry is None else entry.get("prepare_token")
+            return (grant, token) if grant and token and self.preparation_current(source, grant, token) else None
+
     def _finish(self, entry: dict[str, Any], now: datetime) -> bool:
         if not self._ended(entry, now):
             return False

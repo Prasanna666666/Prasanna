@@ -76,13 +76,18 @@ def review(speech: SpeechInput | None, form: dict[str, str]) -> tuple[int, dict[
         return 409, {"status": "refused", "code": "recogniser_unavailable"}
     draft_id = form.get("draft_id", "")[:64]
     text = form.get("text")
+    correction = (text if text is not None else "") if form.get("edited") == "1" else (text or None)
     try:
-        result = speech.review(draft_id, text or None, confirmed=form.get("confirmed") == "1")
+        result = speech.review(draft_id, correction, confirmed=form.get("confirmed") == "1")
     except CoreError as error:
         code = str(error)
         refusal = {"status": "refused", "code": code if code in {"not_found", "conflict", "invalid_request"} else "conflict"}
         if text and len(" ".join(text.split())) > MAX_TEXT_CHARS:
             refusal["message"] = f"The correction is longer than {MAX_TEXT_CHARS} characters. Nothing was used. Go back and shorten it."
+        elif code == "conflict":
+            refusal["message"] = "Please check the marked words or correct the transcript before accepting."
+        elif code == "invalid_request":
+            refusal["message"] = "The edited transcript is empty or invalid. Nothing was used; edit it and try again."
         return (404 if code == "not_found" else 409), refusal
     return 200, {"status": "accepted", **result}
 
@@ -100,3 +105,180 @@ def review_location(speech: SpeechInput | None, form: dict[str, str]) -> str | N
 
 def read_json(payload: tuple[int, dict[str, Any]]) -> bytes:
     return json.dumps(payload[1]).encode("utf-8")
+
+
+def discard(speech: SpeechInput | None, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
+    """Remove one local draft. Idempotent; no text is returned."""
+    if speech is None:
+        return 409, {"status": "refused", "code": "recogniser_unavailable"}
+    speech.discard(form.get("draft_id", "")[:64])
+    return HTTP_OK, {"status": "discarded"}
+
+
+def voice_panel(speech: SpeechInput | None) -> str:
+    """Contextual Home control; its accepted draft changes only the ordinary editable composer."""
+    if speech is None or not speech.available:
+        return "<p role='status'>Voice unavailable on this computer. Type instead.</p>"
+    return (
+        "<section class='card' id='atlas-voice' aria-label='Voice input'><h2>Voice</h2>"
+        "<p>Microphone off until Start. Closing this panel discards any active recording. Audio is read locally; nothing is sent to chat.</p>"
+        "<button type='button' id='v-start'>Start recording</button> <button type='button' id='v-stop' disabled>Stop and transcribe</button> "
+        "<button type='button' id='v-cancel' disabled>Cancel</button> <button type='button' id='v-read' disabled>Read captured recording</button>"
+        "<p role='status' id='v-status' aria-live='polite'></p><div id='v-review' hidden><p id='v-heard'></p>"
+        "<label>Reviewed transcript <textarea id='v-text' maxlength='2000' rows='3'></textarea></label>"
+        "<label id='v-confirm-line' hidden><input type='checkbox' id='v-confirm'>I checked the marked words</label>"
+        "<button type='button' id='v-accept'>Add reviewed text to question</button> <button type='button' id='v-drop'>Discard transcript</button></div></section>"
+        "<script>" + VOICE_PANEL_SCRIPT + "</script>"
+    )
+
+
+VOICE_PANEL_SCRIPT = r"""
+(function () {
+  'use strict';
+  const p = document.getElementById('atlas-voice');
+  if (!p) return;
+  const el = id => p.querySelector('#v-' + id);
+  const start = el('start'), stop = el('stop'), cancel = el('cancel'), read = el('read'), accept = el('accept');
+  const outer = p.closest('details.voice-tools');
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const supported = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && AC);
+  let state = 'idle', serial = 0, stream, ctx, source, proc, mute, timer;
+  let frames = [], count = 0, rate = 0, cap = 0, clip = null, draft = '', original = '';
+
+  function status(s) { el('status').textContent = s; }
+  function set(s) {
+    state = s;
+    start.disabled = !supported || s !== 'idle';
+    stop.disabled = s !== 'recording';
+    cancel.disabled = !['permission', 'recording', 'captured', 'reading'].includes(s);
+    read.disabled = s !== 'captured';
+  }
+  function release() {
+    clearTimeout(timer);
+    if (proc) proc.onaudioprocess = null;
+    [source, proc, mute].forEach(n => { if (n) try { n.disconnect(); } catch (_) {} });
+    source = proc = mute = null;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    if (ctx) try { ctx.close().catch(() => {}); } catch (_) {}
+    ctx = null;
+  }
+  function wipe() { frames = []; count = 0; clip = null; }
+  function cancelClip() {
+    serial++; set('idle'); release(); wipe();
+    status('Recording discarded. Microphone off.');
+  }
+  function wav() {
+    const buf = new ArrayBuffer(44 + count * 2), v = new DataView(buf);
+    const word = (n, s) => { for (let i = 0; i < s.length; i++) v.setUint8(n+i, s.charCodeAt(i)); };
+    word(0, 'RIFF'); v.setUint32(4, buf.byteLength-8, true);
+    word(8, 'WAVE'); word(12, 'fmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate*2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    word(36, 'data'); v.setUint32(40, count*2, true);
+    let n = 44;
+    for (const f of frames) for (const x of f) { v.setInt16(n, x, true); n += 2; }
+    return new Blob([buf], {type:'audio/wav'});
+  }
+  function captured(explicit) {
+    if (state !== 'recording') return;
+    set('stopping'); release();
+    if (!count) { wipe(); set('idle'); status('No recording. Type instead.'); return; }
+    clip = wav(); frames = []; count = 0;
+    if (explicit) transcribe();
+    else { set('captured'); status('Limit reached. Microphone off; read or discard.'); }
+  }
+  async function begin() {
+    if (!supported || state !== 'idle') return;
+    const mine = ++serial; wipe(); set('permission'); status('Waiting for microphone permission…');
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({audio:true, video:false});
+      if (mine !== serial || state !== 'permission') { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s; ctx = new AC(); await ctx.resume();
+      if (mine !== serial || state !== 'permission') return;
+      rate = ctx.sampleRate;
+      if (!ctx.createScriptProcessor || !Number.isFinite(rate) || rate <= 0) throw Error();
+      cap = Math.min(Math.floor(rate*60), Math.floor((20971520-44)/2));
+      source = ctx.createMediaStreamSource(stream); proc = ctx.createScriptProcessor(4096,1,1);
+      mute = ctx.createGain(); mute.gain.value = 0;
+      proc.onaudioprocess = e => {
+        if (state !== 'recording') return;
+        const f = e.inputBuffer.getChannelData(0), n = Math.min(f.length,cap-count), out = new Int16Array(n);
+        for (let i=0;i<n;i++) { const x=Math.max(-1,Math.min(1,f[i]||0)); out[i]=Math.round(x*(x<0?32768:32767)); }
+        frames.push(out); count += n;
+        if (count >= cap) captured(false);
+      };
+      source.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+      stream.getTracks().forEach(t => t.addEventListener('ended', () => { if (state === 'recording') captured(false); }, {once:true}));
+      set('recording'); status('Recording. Stop or Cancel.'); timer=setTimeout(() => captured(false),60000);
+    } catch (_) {
+      if (mine === serial) { release(); wipe(); set('idle'); status('Microphone unavailable or denied. Type instead.'); }
+    }
+  }
+  async function discardId(id) {
+    if (!id) return;
+    try {
+      await fetch('/voice/discard',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({draft_id:id}),credentials:'same-origin',keepalive:true});
+    } catch (_) {}
+  }
+  function clearDraft() {
+    draft = original = ''; el('review').hidden = true; el('text').value = '';
+    el('heard').replaceChildren(); el('confirm').checked = false; el('confirm-line').hidden = true;
+  }
+  async function transcribe() {
+    if (!clip || clip.size > 20971520) return;
+    const mine = ++serial; set('reading'); release(); status('Reading locally…');
+    try {
+      const r = await fetch('/voice/listen',{method:'POST',headers:{'Content-Type':'audio/wav'},body:clip,credentials:'same-origin'}), j = await r.json();
+      if (mine !== serial) { if (j.draft_id) discardId(j.draft_id); return; }
+      if (j.status !== 'needs_review') {
+        set('idle'); status(j.message || 'Could not hear a request. Type instead.');
+        if (j.text) { const q = document.createElement('blockquote'); q.textContent = j.text; el('status').appendChild(q); }
+        return;
+      }
+      draft = j.draft_id; original = j.text; el('text').value = original; el('heard').replaceChildren();
+      (j.segments||[]).forEach((w,i) => {
+        if (i) el('heard').appendChild(document.createTextNode(' '));
+        const n = document.createElement((j.uncertain||[]).includes(i)?'mark':'span');
+        n.textContent = w.text; el('heard').appendChild(n);
+      });
+      el('confirm-line').hidden = !(j.confirm&&j.confirm.length);
+      el('review').hidden = false; set('review'); status('Review before adding to chat.');
+    } catch (_) {
+      if (mine === serial) { set('idle'); status('Local recognition unavailable. Type instead.'); }
+    } finally { if (mine === serial) wipe(); }
+  }
+  async function use() {
+    if (state !== 'review') return;
+    const q = document.querySelector('#home-ask input[name=q]'), text = el('text').value, edited = text !== original;
+    if (!q || !text.trim() || text.length>2000 || ((q.value.trim()?q.value.trimEnd()+' ':'')+text.trim()).length>2000) {
+      status('Question would be empty or too long; edit it first.'); return;
+    }
+    if (!el('confirm-line').hidden && !edited && !el('confirm').checked) { status('Check marked words or correct them first.'); return; }
+    const before = q.value, was = q.readOnly, mine = serial; q.readOnly=true; accept.disabled=true;
+    try {
+      const f = new URLSearchParams({draft_id:draft,text,edited:edited?'1':'0'});
+      if (el('confirm').checked) f.set('confirmed','1');
+      const r = await fetch('/voice/review',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:f,credentials:'same-origin'}), j = await r.json();
+      if (mine !== serial) return;
+      if (j.status !== 'accepted') { status(j.message || 'Review not accepted.'); return; }
+      const prefix = q.value.trim()?q.value.trimEnd()+' ':'';
+      if (q.value !== before && (prefix+j.text).length>2000) {
+        clearDraft(); set('idle'); status('Question changed; copy the accepted text yourself: '+j.text); return;
+      }
+      q.value = prefix+j.text; q.dispatchEvent(new Event('input',{bubbles:true}));
+      clearDraft(); set('idle'); status('Reviewed voice added. Send when ready.'); q.focus();
+    } catch (_) { status('Review unavailable. Question unchanged.'); }
+    finally { q.readOnly=was; accept.disabled=false; }
+  }
+  start.onclick=begin; stop.onclick=()=>captured(true); cancel.onclick=cancelClip; read.onclick=transcribe; accept.onclick=use;
+  el('drop').onclick=()=>{const id=draft;serial++;clearDraft();set('idle');discardId(id);status('Transcript closed.');};
+  const recordingStates = ['permission','recording','captured','reading'];
+  if (outer) outer.addEventListener('toggle',()=>{if(!outer.open&&recordingStates.includes(state))cancelClip();});
+  window.addEventListener('pagehide',()=>{const id=draft;serial++;set('idle');release();wipe();clearDraft();discardId(id);status('Microphone off.');});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&recordingStates.includes(state))cancelClip();});
+  set('idle');
+  if (!supported) status('Microphone unavailable in this browser; type instead.');
+})();
+"""

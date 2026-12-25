@@ -1,0 +1,344 @@
+import Foundation
+import SwiftUI
+import AtlasMacClient
+
+/// A verified paired-device connection must be supplied by the future private
+/// transport/pairing integration. No owner key, arbitrary host or credential
+/// is selected by this app.
+struct MobileSession: Sendable {
+    let client: NativeCoreClient
+    let allowedSources: Set<String>
+
+    init(verifiedConnection: any SignedAtlasCoreConnection, allowedSources: Set<String>) {
+        let scope = allowedSources.intersection(["documents", "mail"])
+        self.allowedSources = scope
+        self.client = NativeCoreClient(connection: verifiedConnection, role: .pairedDevice(allowedSources: scope))
+    }
+}
+
+enum MobileDestination: String, CaseIterable, Identifiable {
+    case chat = "Chat", today = "Today", history = "History", activity = "Activity"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .chat: return "bubble.left.and.bubble.right"
+        case .today: return "sun.max"
+        case .history: return "clock.arrow.circlepath"
+        case .activity: return "list.bullet.rectangle"
+        }
+    }
+}
+
+enum MobileLinkState: Equatable {
+    case unavailable, checking, authorized, failed(String)
+    var text: String {
+        switch self {
+        case .unavailable: return "Private Mac connection not configured in this build."
+        case .checking: return "Checking the paired connection…"
+        case .authorized: return "Paired connection verified for the current read."
+        case .failed(let reason): return reason
+        }
+    }
+}
+
+struct MobileTurn: Identifiable {
+    let id: UUID
+    let request: TaskRequest
+    var task: TaskRecord?
+    var answer: AnswerEnvelope?
+    var issue: String?
+    var abandoned = false
+    var question: String { request.objective }
+    var pending: Bool { !abandoned && (task.map { !$0.state.terminal } ?? true) }
+    var taskID: String? { task?.taskId }
+}
+
+@MainActor
+final class MobileState: ObservableObject {
+    @Published var draft = ""
+    @Published var selectedSources: Set<String> = []
+    @Published var temporary = false
+    @Published var attachment: MobileAttachment?
+    @Published var attachmentNotice: String?
+    @Published private(set) var linkState: MobileLinkState = .unavailable
+    @Published private(set) var turns: [MobileTurn] = []
+    @Published private(set) var handoffs: HandoffList?
+    @Published private(set) var handoffAnswer: ContinuitySnapshot?
+    @Published private(set) var handoffExpiry: Date?
+    @Published private(set) var handoffNotice: String?
+    @Published private(set) var isSubmitting = false
+    @Published private(set) var isReadingHandoff = false
+    @Published private(set) var citationText: String?
+    @Published private(set) var citationNotice: String?
+    @Published private var currentConversationStart = 0
+
+    private let session: MobileSession?
+    private var workEpoch: UInt64 = 0
+    private var handoffEpoch: UInt64 = 0
+    private var citationEpoch: UInt64 = 0
+    private var foreground = true
+
+    init(session: MobileSession? = nil) {
+        self.session = session
+    }
+
+    var allowedSources: [String] { session?.allowedSources.sorted() ?? [] }
+    var isAuthorized: Bool { linkState == .authorized && foreground }
+    var currentTurns: ArraySlice<MobileTurn> { turns.dropFirst(currentConversationStart) }
+    var unresolvedTurn: MobileTurn? { turns.last(where: { $0.pending }) }
+    var canSend: Bool {
+        isAuthorized && !isSubmitting && attachment == nil && unresolvedTurn == nil
+            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && draft.unicodeScalars.count <= 4000 && !selectedSources.isEmpty
+            && selectedSources.isSubset(of: Set(allowedSources))
+    }
+    var hasConnectionInput: Bool { session != nil }
+
+    func changeSource(_ source: String, include: Bool) {
+        guard allowedSources.contains(source) else { return }
+        if include { selectedSources.insert(source) } else { selectedSources.remove(source) }
+    }
+
+    func newChat() {
+        guard unresolvedTurn == nil, !isSubmitting else { return }
+        currentConversationStart = turns.count
+        draft = ""
+        temporary = false
+        attachment = nil
+        attachmentNotice = nil
+        clearCitation()
+    }
+
+    func refreshConnection() async {
+        guard foreground, let session else { linkState = .unavailable; return }
+        handoffEpoch &+= 1
+        let epoch = handoffEpoch
+        handoffs = nil
+        handoffAnswer = nil
+        handoffExpiry = nil
+        isReadingHandoff = false
+        handoffNotice = nil
+        linkState = .checking
+        do {
+            let result = try await session.client.handoffs()
+            guard foreground, handoffEpoch == epoch else { return }
+            handoffs = result
+            linkState = .authorized
+        } catch {
+            guard handoffEpoch == epoch else { return }
+            invalidateDisplays(reason: errorMessage(error))
+        }
+    }
+
+    /// Retain the same typed payload/key if a connection is interrupted. Never
+    /// duplicate an uncertain request using a new idempotency key.
+    func send() async {
+        guard canSend else { return }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prior: String?
+        if let latest = currentTurns.last?.task, latest.state.hasAnswer { prior = latest.taskId }
+        else { prior = nil }
+        let request = TaskRequest(objective: text, sourceScope: selectedSources.sorted(), followUpOf: prior, temporary: temporary)
+        let id = UUID()
+        turns.append(MobileTurn(id: id, request: request, task: nil, answer: nil, issue: nil))
+        draft = ""
+        await submit(id)
+    }
+
+    func retryUnconfirmed(_ id: UUID) async {
+        guard isAuthorized, !isSubmitting, let turn = turn(id), turn.task == nil, !turn.abandoned else { return }
+        await submit(id)
+    }
+
+    func leaveUnconfirmed(_ id: UUID) {
+        guard !isSubmitting, turn(id)?.task == nil else { return }
+        update(id) {
+            $0.abandoned = true
+            $0.issue = "Left unconfirmed. The Core may have received it; no cancellation was sent."
+        }
+    }
+
+    private func submit(_ id: UUID) async {
+        guard foreground, isAuthorized, let session, let current = turn(id), current.task == nil, !isSubmitting else { return }
+        workEpoch &+= 1
+        let epoch = workEpoch
+        isSubmitting = true
+        update(id) { $0.issue = nil }
+        do {
+            let accepted = try await session.client.submit(current.request)
+            // Even if we went to the background, keep only the opaque receipt
+            // so that no second submission is needed on return.
+            update(id) { $0.task = accepted }
+            isSubmitting = false
+            guard foreground, isAuthorized, workEpoch == epoch else { return }
+            await monitor(id, epoch: epoch)
+        } catch {
+            isSubmitting = false
+            update(id) { $0.issue = errorMessage(error) }
+            guard foreground, isAuthorized, workEpoch == epoch else { return }
+            invalidateIfConnectionLost(error)
+        }
+    }
+
+    func refreshTask(_ id: UUID) async {
+        guard foreground, isAuthorized, turn(id)?.taskID != nil else { return }
+        workEpoch &+= 1
+        await monitor(id, epoch: workEpoch)
+    }
+
+    private func monitor(_ id: UUID, epoch: UInt64) async {
+        guard let session, let taskID = turn(id)?.taskID else { return }
+        // Bounded foreground polling of an existing task, not new tasks or
+        // background work. Report the Core's real phase; do not fabricate ETA.
+        for _ in 0..<20 {
+            guard foreground, isAuthorized, workEpoch == epoch, !Task.isCancelled else { return }
+            do {
+                let current = try await session.client.task(taskID)
+                guard foreground, isAuthorized, workEpoch == epoch else { return }
+                update(id) { $0.task = current; $0.issue = nil; $0.answer = nil }
+                if current.state.hasAnswer {
+                    let answer = try await session.client.answer(taskID)
+                    guard foreground, isAuthorized, workEpoch == epoch else { return }
+                    update(id) { $0.answer = answer }
+                    return
+                }
+                if current.state.terminal { return }
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            } catch is CancellationError { return }
+            catch {
+                guard foreground, isAuthorized, workEpoch == epoch else { return }
+                update(id) { $0.answer = nil; $0.issue = errorMessage(error) }
+                invalidateIfConnectionLost(error)
+                return
+            }
+        }
+        update(id) { $0.issue = "Still waiting for the Core. You can refresh or ask it to stop." }
+    }
+
+    /// Only tasks submitted on this device are stoppable. Shared handoffs are
+    /// read-only and never pass through this method.
+    func stop(_ id: UUID) async {
+        guard foreground, isAuthorized, let session, let own = turn(id), own.pending, let taskID = own.taskID else { return }
+        workEpoch &+= 1
+        let epoch = workEpoch
+        do {
+            let result = try await session.client.cancel(taskID)
+            guard foreground, isAuthorized, workEpoch == epoch else { return }
+            update(id) { $0.task = result; $0.answer = nil; $0.issue = nil }
+            if !result.state.terminal { await monitor(id, epoch: epoch) }
+        } catch {
+            guard foreground, isAuthorized, workEpoch == epoch else { return }
+            update(id) { $0.issue = errorMessage(error) }
+            invalidateIfConnectionLost(error)
+        }
+    }
+
+    func openHandoff(_ taskID: String) async {
+        guard isAuthorized, let session,
+              let entry = handoffs?.handoffs.first(where: { $0.taskId == taskID }),
+              let expiry = timestamp(entry.expiresAt), expiry > Date() else {
+            handoffAnswer = nil; handoffExpiry = nil
+            handoffNotice = "This share expired or is no longer available."; return
+        }
+        handoffEpoch &+= 1
+        let epoch = handoffEpoch
+        handoffAnswer = nil
+        handoffExpiry = nil
+        handoffNotice = nil
+        isReadingHandoff = true
+        defer { if epoch == handoffEpoch { isReadingHandoff = false } }
+        let continuity = ContinuitySession(core: session.client, selection: .readOnlyHandoff(taskID: taskID, expiresAt: entry.expiresAt))
+        let snapshot = await continuity.resume()
+        guard foreground, isAuthorized, epoch == handoffEpoch else { return }
+        guard snapshot.freshness == .current, Date() < expiry else {
+            handoffNotice = "The shared task is no longer current or available."
+            return
+        }
+        handoffAnswer = snapshot
+        handoffExpiry = expiry
+    }
+
+    func closeHandoff() {
+        handoffEpoch &+= 1
+        handoffAnswer = nil
+        handoffExpiry = nil
+        handoffNotice = nil
+        isReadingHandoff = false
+    }
+
+    func openCitation(_ id: UUID, index: Int) async {
+        guard isAuthorized, let session, let own = turn(id), let taskID = own.taskID,
+              let citations = own.answer?.citations, citations.indices.contains(index) else { return }
+        citationEpoch &+= 1
+        let epoch = citationEpoch
+        citationText = nil
+        citationNotice = "Checking the cited source…"
+        do {
+            let result = try await session.client.passage(taskID: taskID, index: index)
+            guard foreground, citationEpoch == epoch else { return }
+            citationText = result.text
+            citationNotice = nil
+        } catch {
+            guard citationEpoch == epoch else { return }
+            citationNotice = errorMessage(error)
+            invalidateIfConnectionLost(error)
+        }
+    }
+
+    func clearCitation() {
+        citationEpoch &+= 1
+        citationText = nil
+        citationNotice = nil
+    }
+
+    /// No local answer/history cache or background remote polling. The system
+    /// switcher is obscured by the view, and answers are re-read when needed.
+    func pauseForeground() {
+        foreground = false
+        workEpoch &+= 1
+        handoffEpoch &+= 1
+        closeHandoff()
+        handoffs = nil
+        clearCitation()
+        for index in turns.indices { turns[index].answer = nil }
+    }
+
+    func resumeForeground() async {
+        foreground = true
+        await refreshConnection()
+        if isAuthorized, let id = unresolvedTurn?.id, turn(id)?.taskID != nil {
+            await refreshTask(id)
+        } else if isAuthorized, let last = currentTurns.last, last.task?.state.hasAnswer == true {
+            await refreshTask(last.id)
+        }
+    }
+
+    private func invalidateIfConnectionLost(_ error: Error) {
+        if let native = error as? NativeCoreError,
+           [.unavailable, .permission, .unsupportedVersion].contains(native) {
+            invalidateDisplays(reason: errorMessage(error))
+        }
+    }
+
+    private func invalidateDisplays(reason: String) {
+        linkState = .failed(reason)
+        workEpoch &+= 1
+        handoffEpoch &+= 1
+        handoffs = nil
+        handoffAnswer = nil
+        handoffExpiry = nil
+        isReadingHandoff = false
+        handoffNotice = reason
+        clearCitation()
+        for index in turns.indices { turns[index].answer = nil }
+    }
+
+    private func turn(_ id: UUID) -> MobileTurn? { turns.first { $0.id == id } }
+    private func update(_ id: UUID, _ change: (inout MobileTurn) -> Void) {
+        guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
+        change(&turns[index])
+    }
+    private func errorMessage(_ error: Error) -> String {
+        (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request."
+    }
+}

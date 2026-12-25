@@ -70,6 +70,7 @@ _DATE = {
 _ENDS = frozenset({"end date", "ends on", "einddatum"})
 _INVOICE_PAID = frozenset({"paid on", "date paid", "betaald op"})  # an invoice's own payment date; its due date is never one
 _DATE_KIND = {"receipt": "payment_date", "invoice": "due_date", "contract": "start_date"}
+ORIGINAL_LINE_LIMIT = 4096
 QUOTE = 200  # characters of one document line shown; a longer line is cut and said to be cut
 _SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR"}  # "$" is several currencies, so it is not read as one
 _NUMBER = r"[0-9]{1,3}(?:,[0-9]{3})+\.[0-9]{2}|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{2}|[0-9]{1,12}(?:[.,][0-9]{2})?"
@@ -177,6 +178,26 @@ def read_paper(source_id: str, version: str, name: str, text: str) -> Paper | No
         lines=tuple(line[3] for line in used),
         truncated=any(len(e) > QUOTE for e in excerpts),
     )
+
+
+def original_lines(paper: Paper, text: str, relative_path: str) -> dict[str, Any]:
+    """The labelled spans the matching code used, now copied without whitespace normalisation.
+
+    The caller has already checked the indexed version against its original bytes and permission.
+    Text is extracted/owner-reviewed text, not an assertion about PDF layout or the file encoding.
+    """
+    lines = text.split("\n")
+    if any(not 1 <= number <= len(lines) for number in paper.lines):
+        raise CoreError("conflict")
+    return {
+        "source_id": paper.source_id,
+        "version": paper.version,
+        "path": relative_path,
+        "lines": [
+            {"number": number, "text": lines[number - 1][:ORIGINAL_LINE_LIMIT], "truncated": len(lines[number - 1]) > ORIGINAL_LINE_LIMIT}
+            for number in paper.lines
+        ],
+    }
 
 
 def read_papers(sources: Iterable[tuple[str, str, str, str]], complete: bool) -> Papers:
@@ -482,10 +503,17 @@ def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Not
     claimed = {t.record_id for t in linked.values()}
     free = [t for t in expenses if t.record_id not in claimed]
     exact = {
-        p.source_id: [] if noted[p.source_id][0] in ("linked", "settled", "manual") else _exact(p, [t for t in free if t.currency == p.currency]) for p in mine
+        p.source_id: []
+        if noted[p.source_id][0] == "linked" or (noted[p.source_id][0] in ("settled", "manual") and noted[p.source_id][2] == p.version)
+        else _exact(p, [t for t in free if t.currency == p.currency])
+        for p in mine
     }
     wanted = Counter(t.record_id for found in exact.values() for t in found)
-    taken = {found[0].record_id for found in exact.values() if len(found) == 1 and wanted[found[0].record_id] == 1}
+    taken = {
+        found[0].record_id
+        for source_id, found in exact.items()
+        if noted[source_id][0] not in ("manual", "settled", "linked") and len(found) == 1 and wanted[found[0].record_id] == 1
+    }
     out = []
     for p in mine:
         decision, _, evidence, _ = noted[p.source_id]
@@ -495,7 +523,7 @@ def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Not
             state, reason = "settled", "no_payment_expected"
         elif decision == "linked" and tx is not None and evidence == _link_evidence(p, tx):
             state, reason, records = "confirmed", "confirmed_by_owner", [tx]
-        elif decision in ("linked", "settled"):
+        elif decision in ("linked", "settled") or (decision == "manual" and evidence != p.version):
             state, reason = "needs_review", "evidence_changed"
         elif len(found) == 1 and wanted[found[0].record_id] == 1:
             state, reason, records = "matched", "matched_exactly", found
@@ -565,8 +593,8 @@ def _contract_state(
     """The state and reason of one contract, with the paid, missing and shared lists that state leaves in place."""
     if decision == "settled" and evidence == p.version:
         return "settled", "no_payment_expected", [], [], []
-    if decision in ("settled", "linked") and not ok:
-        return "needs_review", "evidence_changed", [], missing, []
+    if (decision in ("settled", "linked") and not ok) or (decision == "manual" and evidence != p.version):
+        return "needs_review", "evidence_changed", [], missing, shared
     if shared:
         return "open", "overlapping_contracts", paid, missing, shared
     if not paid:
@@ -594,11 +622,11 @@ def _contract_items(papers: list[Paper], txs: list[Tx], notes: Notes, today: str
             owners.setdefault(tx.record_id, set()).add(p.source_id)
 
     def claims(p: Paper) -> list[Tx]:
-        _, _, tx, ok = links[p.source_id]
+        decision, evidence, tx, ok = links[p.source_id]
         payee = _payee_key(tx.merchant if tx is not None and ok else p.payee)
         amount = tx.amount if tx is not None and ok else p.amount
-        if links[p.source_id][0] in ("manual", "settled") or not payee:
-            return []  # a settled contract is the owner's decision that it claims no payment: it must not block another contract
+        if (decision in ("settled", "manual") and evidence == p.version) or not payee:
+            return []  # only the CURRENT settled/manual review releases this payment; changed terms still contend
         found = (
             t
             for t in expenses.values()
@@ -668,6 +696,7 @@ def _balance(checks: list[StatementCheck], currency: str, until: str) -> dict[st
         "amount": str(latest.closing),
         "as_of": latest.end,
         "checked": "not_checked" if _unverified(latest) else "adds_up" if latest.matched else "differs",
+        **({"statement_id": latest.statement_id} if latest.statement_id is not None else {}),
     }
 
 

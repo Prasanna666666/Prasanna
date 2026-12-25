@@ -1058,7 +1058,7 @@ class RecordStore:
                 if saved.version != current.version + 1 or saved.record != after:
                     raise StoreError("conflict")
 
-            check = confirm if fields and "packing_checklist" in fields else None
+            check = confirm if fields and {"packing_checklist", "itinerary_plan"} & fields.keys() else None
             return self._write("update", _dump(current.record), after, False, current.version + 1, origin, also=check)
 
     def delete(self, record_id: str, expected_version: int, origin: str = "owner", *, domain: str | None = None) -> int:

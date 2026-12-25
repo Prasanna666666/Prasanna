@@ -41,6 +41,7 @@ import atlas_compare_web as compare_web  # noqa: E402
 import atlas_connections_web as connections_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
+import atlas_emergency_web  # noqa: E402
 import atlas_finance_review_web as finance_review_web  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
 import atlas_goal_web  # noqa: E402
@@ -49,7 +50,10 @@ import atlas_health_dossier_web as health_dossier_web  # noqa: E402
 import atlas_health_history_web as health_history_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
+import atlas_host_plan  # noqa: E402
+import atlas_host_web  # noqa: E402
 import atlas_household_web  # noqa: E402
+import atlas_independent_web  # noqa: E402
 import atlas_letter_web  # noqa: E402
 import atlas_library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
@@ -57,12 +61,18 @@ import atlas_mail_connect_web as mail_connect_web  # noqa: E402
 import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
+import atlas_next_workspaces  # noqa: E402
 import atlas_occasions_web  # noqa: E402
+import atlas_photo_curator  # noqa: E402
 import atlas_photos  # noqa: E402
+import atlas_recovery_web  # noqa: E402
+import atlas_rehearsal_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
+import atlas_task_activity_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
+import atlas_trip_packet_web  # noqa: E402
 import atlas_voice_web as voice_web  # noqa: E402
 import atlas_week_web  # noqa: E402
 from atlas_index import (  # noqa: E402
@@ -125,6 +135,8 @@ CALENDAR_CREATE = "/calendar/create"
 PHOTO_PAGES = {  # UC-026: the photo manager's pages and their titles
     "/photos/view": "Photo",
     "/photos/duplicates": "Compare duplicates",
+    "/photos/places": "Photo places",
+    "/photos/curator": "Photo curator",
     "/photos/trash": "Photo trash",
     "/photos/changes": "Recent photo changes",
 }
@@ -165,6 +177,11 @@ class Site:
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
         # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
+        self.host_contact = atlas_host_web.HostContact()
+        self.host_plan: atlas_host_plan.HostPlan | None = None
+        self.recovery_verification = atlas_recovery_web.Verification()
+        self.trip_packet = atlas_trip_packet_web.Workflow()
+        self.emergency = atlas_emergency_web.Workflow()  # UC-045: one transient reviewed snapshot
         self.staged = attach_web.Staged()  # DOC-02: files attached to a question not yet asked, in memory only
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
         self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
@@ -212,6 +229,9 @@ class Site:
 
     def close(self) -> None:
         self.browsing.close()
+        self.recovery_verification.close()
+        self.trip_packet.close()
+        self.emergency.close()
         if self._pinned is not None:
             os.close(self._pinned[0])
             self._pinned = None
@@ -222,9 +242,15 @@ def label_text(photo, labels: dict) -> str:
     return f"<br>label: {html.escape(', '.join(own))}" if own else ""
 
 
-def _all_photos(site) -> list:
+def _photo_catalogue(site):
     with site.lock:
-        return atlas_photos.catalogued(site.photos).photos  # the saved catalogue first: only new and changed files are read
+        if site.scan.snapshot()["status"] == "running":
+            return atlas_photos.saved_catalogue(site.photos)  # never block foreground on the scan lock
+        return atlas_photos.catalogued(site.photos)
+
+
+def _all_photos(site) -> list:
+    return _photo_catalogue(site).photos
 
 
 def _today() -> date:
@@ -254,6 +280,9 @@ def photo_coverage(result) -> str:
         f"{result.waiting} new photo(s) are not in the catalogue yet. Scan all photos to add them." if result.waiting else "",
         f"{len(result.unreadable)} file(s) could not be read as a picture." if result.unreadable else "",
         f"{len(result.skipped)} file(s) are too large." if result.skipped else "",
+        "Only a bounded/partial portion was checked. Other files may remain." if not result.coverage_complete else "",
+        f"{result.saved_only} existing saved record(s) were not rechecked on this visit; review current files before changes." if result.saved_only else "",
+        result.catalogue_notice,
     ]
     return f"<p role='status'>{html.escape(' '.join(p for p in parts if p))}</p>" if any(parts) else ""
 
@@ -278,8 +307,14 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
         f" · {job['done']} of {job['total']} photos checked · {job['computed']} worked on · {job['reused']} already saved"
         f" · unreadable {job['unreadable']} · too large {job['skipped']}</p>"
     )
-    if running:
+    if running and job["phase"] == "catalogue":
+        status_html = f"<p role='status'>Scan: running · {job['visited']} directory entries visited. Total is not known yet; Stop works during discovery.</p>"
+    elif running and job["phase"] == "metadata":
+        status_html = f"<p role='status'>Scan: running · {job['metadata_done']} of {job['metadata_total']} new or changed photo metadata records read. Stop works between files.</p>"
+    elif running:
         status_html += f"<p role='status'>{html.escape(time_left(job['eta_seconds']))}</p>"
+    if job["status"] == "partial":
+        status_html += f"<p role='status'>Scan incomplete; {job['remaining_known']} discovered photos still waiting, and unvisited entries may remain.</p>"
     if job["started"]:
         finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
         status_html += f"<p><small>Started {html.escape(job['started'])}{finished}</small></p>"
@@ -292,7 +327,9 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
         else "<form method='post' action='/photos/scan'><button type='submit'>Scan all photos</button></form>"
     )
     with site.lock:
-        library = atlas_photos.catalogued(site.photos)
+        library = atlas_photos.saved_catalogue(site.photos) if running else atlas_photos.catalogued(site.photos)
+    if library.legacy_more and not running:
+        controls = "<form method='post' action='/photos/import-catalogue'><button type='submit'>Load next saved historical catalogue batch</button></form><p>Use saved rows first before starting a full scan.</p>"
     photos = library.photos
     records = build_records(site.photos, photos)
     counts = summarize(records, photos, job["unreadable"], job["skipped"])
@@ -513,6 +550,17 @@ class Handler(BaseHTTPRequestHandler):
         model = link.fetch("/v1/model-choice") if link is not None else None  # PRD-4-06: Auto or the owner's eligible model
         # UC-L07: an optional public lookup, beside (never instead of) the local answer
         panel = lookup + (home_web.lookup_controls(task_id) if internet else "")
+        practice_state = link.fetch(atlas_rehearsal_web.CORE_PATH) if link is not None else None
+        answer = (
+            link.task(task_id, "answer")
+            if link is not None and chat_web.TASK_ID.fullmatch(task_id) and practice_state and practice_state.get("state") == "idle"
+            else None
+        )
+        practice, practicing = atlas_rehearsal_web.remote_card(practice_state, answer, task_id)
+        if practicing:
+            core_html = (core_html or "") + practice
+        else:
+            panel += _fold("Practice a conversation", practice)
         panel += _fold("Index and sources", self._index_panel())  # UC-039: index progress
         if not draft:  # UC-013: accepted speech, put in the editable question box. A draft the owner sent back (a model switch) is the latest words
             draft = query["draft"][0][:2000] if "draft" in query else held_draft
@@ -628,6 +676,8 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         extra = finance_web.watch_notice(self.site.core_fetch)  # FIN-02: the watcher's notice stays in the open
         extra += atlas_goals_web.today_line(link)  # UC-051: the goal step that matters most now
+        extra += "<p class='more-links'><a href='/projects'>Projects and career</a></p>"
+        extra += "<p class='more-links'><a href='/today/decision'>Compare a decision</a> · <a href='/news'>News briefing</a> · <a href='/today/rewind'>Life Rewind</a></p>"
         if link is not None:  # UC-014 / UC-029: the daily briefing, read on each visit
             extra += _fold("Daily briefing", atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)))
         if link is not None:  # WRK-01: the connected work service's project status, read on each visit
@@ -642,7 +692,16 @@ class Handler(BaseHTTPRequestHandler):
         storage = link.fetch("/v1/storage") if link is not None else None
         index = link.fetch("/v1/index/status") if link is not None else None
         places = link.fetch("/v1/location-triggers") if link is not None else None
-        self._send(200, atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index, places))
+        self._send(
+            200,
+            atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index, places),
+        )
+
+    def _places_status(self) -> None:
+        link = self.site.core_link
+        current = link.fetch("/v1/location-triggers") if link is not None else None
+        active = current is not None and current.get("wants_location") is True
+        self._send(200 if current is not None else 503, b'{"wants_location":true}' if active else b'{"wants_location":false}', "application/json")
 
     def _places_post(self, path: str) -> None:
         """UC-037: one place-reminder form, or one position from the Settings page; the Core makes every check."""
@@ -656,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
         target = "/v1/location-triggers/fix" if fix else "/v1/location-triggers/settings"
         reply = link.post(target, body) if link is not None and body is not None else None
         if fix:
-            return self._send(204 if reply is not None else 400, b"", "text/plain")
+            return self._send(204 if reply is not None and reply.get("wants_location") is True else 409, b"", "text/plain")
         text = "Saved." if reply is not None else "The Core did not change the place reminder."
         self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(text)})
 
@@ -1012,6 +1071,24 @@ class Handler(BaseHTTPRequestHandler):
         today = datetime.now().astimezone().date()
         return self._send(200, atlas_letter_web.handle(path, {key: str(value) for key, value in form.items()}, self.site.core_link, today))
 
+    def _practice_post(self, path: str) -> None:
+        link = self.site.core_link
+        try:
+            form = read_form(self, atlas_rehearsal_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._home({}, block="<p role='alert'>That practice input was not understood; nothing changed.</p>")
+        task_id = str(form.get("home_task", ""))
+        query = {"task": [task_id]} if chat_web.TASK_ID.fullmatch(task_id) else {}
+        try:
+            body = atlas_rehearsal_web.wire_post(path, form)
+        except (ValueError, KeyError, TypeError):
+            return self._home(query, block="<p role='alert'>That practice input was not understood; nothing changed.</p>")
+        result = link.post(atlas_rehearsal_web.CORE_PATH, body) if link is not None else None
+        notice = (
+            "" if result is not None else "<p role='alert'>Practice could not be updated. Check the local model or current selected sources and try again.</p>"
+        )
+        return self._home(query, block=notice)
+
     def _home_record_post(self, path: str) -> None:
         """UC-005 mark as seen; UC-031 search, pin, archive and delete past questions."""
         try:
@@ -1088,6 +1165,8 @@ class Handler(BaseHTTPRequestHandler):
             form = {key: str(value) for key, value in read_form(self).items()}
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if path not in (travel_web.TICK_PATH, travel_web.UNDO_PATH):
+            return self._send(*travel_web.trip_action(self.site.core_link, path, form))
         handle = travel_web.tick if path == travel_web.TICK_PATH else travel_web.undo
         self._send(*handle(self.site.core_link, form))
 
@@ -1185,13 +1264,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.history_page(self.site.core_link))
         if parts.path == "/house":  # HOM-01, UC-019, UC-052
             return self._send(
-                200, home_web.house_page(self.site.core_link, query.get("tariff", [""])[0][:12], compare_tariff=query.get("compare", [""])[0][:12])
+                200,
+                home_web.house_page(
+                    self.site.core_link, query.get("tariff", [""])[0][:12], compare_tariff=query.get("compare", [""])[0][:12], energy_query=query
+                ),
             )
         if parts.path == "/capabilities":  # UC-032
             return self._send(200, home_web.capabilities_page(self.site.core_link))
         if parts.path in atlas_briefing_web.GET_PAGES:
             return self._send(200, atlas_briefing_web.get(parts.path, query, self.site.core_link))
-        if self._household_get(parts.path, query) or self._wired_get(parts.path, query):
+        if (
+            atlas_independent_web.get(self, parts.path, query)
+            or atlas_next_workspaces.get(self, parts.path, query)
+            or self._household_get(parts.path, query)
+            or self._wired_get(parts.path, query)
+        ):
             return None
         if parts.path != "/":
             return self._send(404, b"Not found", "text/plain")
@@ -1255,7 +1342,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok() or not self._cookie_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
-        if parts.path in ("/photos/scan", "/photos/stop", "/photos/label"):
+        if atlas_independent_web.post(self, parts.path, read_form) or atlas_next_workspaces.post(self, parts.path, read_form):
+            return None
+        if parts.path in ("/photos/scan", "/photos/stop", "/photos/label", "/photos/import-catalogue"):
             return self.photos_post(parts.path)
         if parts.path in WORKSPACE_POSTS:
             return self._workspace_post(parts.path)
@@ -1293,12 +1382,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._briefing_post(parts.path)
         if parts.path in connections_web.POST_PATHS:
             return self._connections_post(parts.path)
+        if parts.path in atlas_rehearsal_web.POST_PATHS:
+            return self._practice_post(parts.path)
         if parts.path in home_web.POST_PATHS:
             return self._home_record_post(parts.path)
         if parts.path == "/voice/listen":
             return self._voice_listen()
         if parts.path == "/voice/review":
             return self._voice_review()
+        if parts.path == "/voice/discard":
+            return self._voice_discard()
         if parts.path == "/compute":  # PRD-Q10
             return self._compute_post()
         if parts.path == "/recommendation/act":  # PRD-P09
@@ -1394,8 +1487,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, b"The form is too large or not valid. Nothing was used.", "text/plain")
         status, answer = voice_web.review(self.site.speech, form)
-        if status == HTTP_OK:
-            return self._send(303, b"", "text/plain", {"Location": voice_web.composer_location(str(answer["text"]))})
+        if status == HTTP_OK and self.headers.get("Accept") != "application/json":
+            return self._home({}, draft=str(answer["text"]))
+        self._send(status, voice_web.read_json((status, answer)), "application/json")
+
+    def _voice_discard(self) -> None:
+        try:
+            form = read_form(self, voice_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        status, answer = voice_web.discard(self.site.speech, form)
         self._send(status, voice_web.read_json((status, answer)), "application/json")
 
     def _chat_stop(self) -> None:
@@ -1504,6 +1605,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if path in WORKSPACE_PAGES:
             self._workspace_get(path, query)
+        elif path == "/places/status":
+            self._places_status()
         elif path == health_dossier_web.ROUTE:
             self._health_dossier(path, health_dossier_web.from_query(query))
         elif path == attach_web.PREVIEW:
@@ -1552,7 +1655,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, mail_web.drafts_page(self.site.mail, mail_web.purge_attachment_text(self.site.mail)))
         elif path == "/mail/draft/delete":
             self._mail_delete_post()
-        elif path in ("/actions/undo", "/actions/approve", "/actions/decline", "/actions/decisions") or path.startswith("/actions/bulk/"):
+        elif path in ("/actions/undo", "/actions/approve", "/actions/decline", "/actions/decisions", atlas_task_activity_web.STOP_PATH) or path.startswith(
+            "/actions/bulk/"
+        ):
             self._actions_post(path)
         else:
             return False
@@ -1573,6 +1678,17 @@ class Handler(BaseHTTPRequestHandler):
         """The names in the documents folder, to link a receipt, a manual or a quote. No file is opened."""
         return self.site.files() if self.site.docs is not None and self.site.folder_unchanged() else []
 
+    def _household_document(self, name: str) -> attach_web.Attached:
+        """One explicitly selected original, read only under the current Documents permission."""
+        if not chat_web._documents_allowed(self.site.core_link):
+            raise ValueError("Documents are not allowed now, so no original was read.")
+        if name not in self._document_names():
+            raise ValueError("The selected original is no longer in your documents folder.")
+        item = attach_web.from_folder(self.site, name)
+        if not chat_web._documents_allowed(self.site.core_link):
+            raise ValueError("Documents permission was withdrawn; no original is shown.")
+        return item
+
     def _household_post(self, path: str) -> None:
         """UC-065 / UC-066: one owner change to the week, an item, the shopping list or a project."""
         try:
@@ -1580,7 +1696,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         if path in atlas_household_web.POSTS:
-            return self._send(200, atlas_household_web.handle(path, form, self.site.core_link, self._document_names(), _today()))
+            return self._send(200, atlas_household_web.handle(path, form, self.site.core_link, self._document_names(), _today(), read=self._household_document))
         body, target = atlas_week_web.handle(path, form, self.site.core_link, _today())
         if target:
             return self._send(303, b"", "text/plain", {"Location": target})
@@ -1674,14 +1790,15 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         cursor, receipt = query.get("cursor", [""])[0][:64], query.get("receipt", [""])[0][:16]  # one named receipt, when linked to
         receipts = None if link is None else link.receipts_page("", receipt) if receipt else link.receipts_page(cursor)
-        self._actions_send(receipts, query.get("notice", [""])[0][:200])
+        self._actions_send(receipts, query.get("notice", [""])[0][:200], selected_task=query.get("task", [""])[0][:64])
 
-    def _actions_send(self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "") -> None:
+    def _actions_send(self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "", selected_task: str = "") -> None:
         """The Actions page: the approval queue (PRD-4-01), the receipts, the decision history and the bulk forms."""
         link = self.site.core_link
         approvals = home_web.approvals_panel(link) if link is not None else ""
         decisions = home_web.decisions_panel(link, search) if link is not None else ""
-        self._send(200, home_web.actions_page(link is not None, receipts, notice, bulk, approvals, decisions))
+        tasks = atlas_task_activity_web.panel(link, selected_task)
+        self._send(200, home_web.actions_page(link is not None, receipts, notice, bulk, approvals, decisions, tasks=tasks))
 
     def _actions_post(self, path: str) -> None:
         """UC-015 undo, and the UC-035 bulk steps. Each is one signed Core call; the page then shows the Core's answer."""
@@ -1690,6 +1807,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         link = self.site.core_link
+        if path == atlas_task_activity_web.STOP_PATH:
+            task = form.get("task", "")[:64]
+            text = atlas_task_activity_web.stop(link, task)
+            return self._send(303, b"", "text/plain", {"Location": "/actions?" + urlencode({"task": task, "notice": text})})
         if path in ("/actions/approve", "/actions/decline"):
             text = home_web.decide(link, form, approve=path == "/actions/approve")
             return self._send(303, b"", "text/plain", {"Location": "/actions?" + urlencode({"notice": text})})
@@ -1737,7 +1858,16 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/photos/changes":
                 body = atlas_photos.changes_view(site.photos, site.photo_change)
             elif path == "/photos/duplicates":
-                body = atlas_photos.duplicates_view(_all_photos(site), load_labels(site.photos))
+                library = _photo_catalogue(site)
+                body = photo_coverage(library) + atlas_photos.duplicates_view(library.photos, load_labels(site.photos), view)
+            elif path == "/photos/places":
+                library = _photo_catalogue(site)
+                body = photo_coverage(library) + atlas_photo_curator.places(library.photos)
+            elif path == "/photos/curator":
+                library = _photo_catalogue(site)
+                body = photo_coverage(library) + atlas_photo_curator.curator(
+                    site.photos, library.photos, {k: v for k, v in (view or {}).items() if k in ("album", "year", "place", "folder", "event")}
+                )
             elif path == "/photos/view":
                 body = atlas_photos.photo_view(site.photos, _all_photos(site), load_labels(site.photos), view or {})
         except atlas_photos.WorkspaceError as error:
@@ -1782,14 +1912,22 @@ class Handler(BaseHTTPRequestHandler):
         def back(notice: str) -> None:
             self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
 
+        if path == "/photos/import-catalogue":
+            if self.site.scan.snapshot()["status"] == "running" or self.site.photo_change.running:
+                return back("Wait for the current photo job before loading a saved catalogue batch.")
+            return back(atlas_photos.import_legacy(self.site.photos))
         if path == "/photos/scan":
-            if self.site.photo_change.running:
-                return back("A photo change is still running. Wait for it, then scan.")
-            started = start_scan(self.site.photos, self.site.scan, use_clip=self.site.save_topics)
-            return back("Scan started. It saves as it goes and can be stopped." if started else "A scan is already running.")
+            if atlas_photos.legacy_has_more(self.site.photos):
+                notice = "Use the remaining saved historical catalogue batches before starting a full scan."
+            elif self.site.photo_change.running:
+                notice = "A photo change is still running. Wait for it, then scan."
+            else:
+                started = start_scan(self.site.photos, self.site.scan, use_clip=self.site.save_topics)
+                notice = "Scan started. It saves as it goes and can be stopped." if started else "A scan is already running."
+            return back(notice)
         if path == "/photos/stop":
             self.site.scan.stop_requested.set()
-            return back("Stopping after the current chunk. Finished work is kept.")
+            return back("Stopping at the next safe point. Finished work is kept.")
         try:
             form = read_form(self)
             change_label(self.site.photos, form.get("file", ""), form.get("label", ""), add=form.get("action") == "add")
@@ -1891,6 +2029,15 @@ def _drafts(docs: Path) -> mail_web.MailSite | None:
         return None
 
 
+def _existing_host_plan(options, docs: Path, photos: Path | None) -> atlas_host_plan.HostPlan | None:
+    """Review-only plan from the existing local Core link; never installs anything."""
+    socket = Path(options.core_socket).resolve()
+    key = Path(options.core_key).resolve()
+    if socket.name != "core.sock" or key != socket.parent / "website.key":
+        return None
+    return atlas_host_plan.HostPlan(Path(sys.executable).absolute(), socket.parent, Path(__file__).resolve(), docs, photos)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
@@ -1926,6 +2073,7 @@ def main() -> int:
         except atlas_core_link.LinkError as error:
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
+        site.host_plan = _existing_host_plan(options, docs, photos)
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     link = f"http://{HOST}:{PORT}/?token={site.token}"

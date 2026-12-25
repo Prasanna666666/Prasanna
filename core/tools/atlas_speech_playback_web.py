@@ -1,0 +1,119 @@
+"""UC-060 local playback controls embedded next to an ordinary Home answer.
+
+Only a host-qualified installed offline voice enables the control. The owner
+chooses playback, not a model or page. The local binary response is held as an
+object URL only until playback ends or the owner stops it; the text remains.
+"""
+
+from __future__ import annotations
+
+from html import escape
+
+from atlas_core.speech_playback import MAX_WAV_BYTES
+
+PLAY = "/voice/playback"
+STOP = "/voice/playback/stop"
+
+
+def playback_controls(available: bool, conversation_id: str, answer_id: str) -> str:
+    """The host supplies its current verified answer identifiers, never arbitrary text or a provider URL."""
+    if not available:
+        return "<p class='muted'>Local speech playback is unavailable on this computer. You can still read and type.</p>"
+    return (
+        f"<section class='card atlas-playback' aria-label='Hear this answer' data-conversation='{escape(conversation_id, quote=True)}' "
+        f"data-answer='{escape(answer_id, quote=True)}' data-max-bytes='{MAX_WAV_BYTES}'>"
+        "<button type='button' class='play-answer'>Hear answer</button>"
+        "<button type='button' class='stop-answer' disabled>Stop playback</button>"
+        "<p role='status' class='playback-status' aria-live='polite'>Text is always available.</p>"
+        "<audio controls preload='none' hidden aria-label='Local spoken answer'></audio></section>"
+        "<script>" + PLAYBACK_SCRIPT + "</script>"
+    )
+
+
+PLAYBACK_SCRIPT = r"""
+(function () {
+  'use strict';
+  const panel = document.currentScript.previousElementSibling;
+  if (!panel || !panel.classList.contains('atlas-playback')) return;
+  const play = panel.querySelector('.play-answer'), stop = panel.querySelector('.stop-answer');
+  const audio = panel.querySelector('audio'), status = panel.querySelector('.playback-status');
+  const maxBytes = Number(panel.dataset.maxBytes);
+  let generation = 0, operation = '', controller = null, objectUrl = null;
+  let stopping = false;
+
+  function say(text) { status.textContent = text; }
+  function operationId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('');
+  }
+  async function notifyStop(id) {
+    if (!id) return;
+    try {
+      await fetch('/voice/playback/stop', {method:'POST',
+        headers:{'Content-Type':'application/x-www-form-urlencoded'},credentials:'same-origin',keepalive:true,
+        body:new URLSearchParams({operation_id:id})});
+    } catch (_) {} // the sound on this device has already stopped, regardless of the backend
+  }
+  function clearSound() {
+    stopping = true;
+    audio.pause();
+    audio.removeAttribute('src'); audio.load(); audio.hidden = true;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+    stopping = false;
+  }
+  function halt(message) {
+    generation++;
+    const old = operation;
+    operation = '';
+    if (controller) controller.abort();
+    controller = null;
+    clearSound();
+    if (window.__atlasActivePlayback === halt) window.__atlasActivePlayback = null;
+    stop.disabled = true; play.disabled = false;
+    say(message || 'Playback stopped. Your conversation is unchanged.');
+    notifyStop(old);
+  }
+  async function hear() {
+    if (operation) return;
+    if (window.__atlasActivePlayback) window.__atlasActivePlayback('Playback interrupted by another answer.');
+    let id;
+    try { id = operationId(); } catch (_) { say('Local playback is unavailable in this browser. Read the answer instead.'); return; }
+    const mine = ++generation;
+    operation = id;
+    window.__atlasActivePlayback = halt;
+    controller = new AbortController();
+    play.disabled = true; stop.disabled = false; say('Preparing local spoken answer…');
+    try {
+      const r = await fetch('/voice/playback',{method:'POST',
+        headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'audio/wav'},
+        body:new URLSearchParams({conversation_id:panel.dataset.conversation,answer_id:panel.dataset.answer,operation_id:id}),
+        credentials:'same-origin',signal:controller.signal});
+      if (mine !== generation) return;
+      if (!r.ok || !(r.headers.get('Content-Type')||'').toLowerCase().startsWith('audio/wav')) {
+        halt('Local speech playback is unavailable. The text is still available.'); return;
+      }
+      const blob = await r.blob();
+      if (mine !== generation) return;
+      if (!blob.size || blob.size > maxBytes) { halt('Local speech output is unavailable or too long. Read the answer instead.'); return; }
+      objectUrl = URL.createObjectURL(blob);
+      audio.src = objectUrl; audio.hidden = false;
+      say('Local speech is ready. Press Play if the browser requires it.');
+      try {
+        await audio.play();
+      } catch (_) {
+        if (mine === generation) say('Audio is ready. Press Play on the local audio control, or keep reading.');
+      }
+    } catch (_) {
+      if (mine === generation) halt('Local speech playback is unavailable. Read the answer instead.');
+    }
+  }
+  play.addEventListener('click',hear);
+  stop.addEventListener('click',()=>halt());
+  audio.addEventListener('playing',()=>{if(operation) say('Playing locally. Stop at any time.');});
+  audio.addEventListener('pause',()=>{if(operation && !stopping) say('Paused. Use Play or Stop, or continue reading.');});
+  audio.addEventListener('ended',()=>{if(operation) halt('Playback complete. Your conversation is unchanged.');});
+  audio.addEventListener('error',()=>{if(operation && !stopping) halt('Audio could not be played locally. Read the answer instead.');});
+  window.addEventListener('pagehide',()=>{if(operation) halt();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&operation) halt();});
+})();
+"""

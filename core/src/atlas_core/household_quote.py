@@ -1,0 +1,91 @@
+"""UC-066: extract explicitly labelled quote facts without guessing or converting currency."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from decimal import Decimal
+from typing import Any
+
+from .errors import CoreError
+
+MONEY_FIELDS = {
+    "total": "total_minor",
+    "total incl vat": "total_minor",
+    "total including tax": "total_minor",
+    "total excl vat": "total_minor",
+    "total excluding tax": "total_minor",
+    "labour": "labour_minor",
+    "materials": "materials_minor",
+    "other costs": "other_minor",
+    "tax": "tax_minor",
+    "vat": "tax_minor",
+}
+TAX_INCLUDED = {"total incl vat": True, "total including tax": True, "total excl vat": False, "total excluding tax": False}
+AMOUNT = re.compile(r"([A-Z]{3}) ([0-9]{1,9}(?:\.[0-9]{1,2})?)\Z")
+LINE = re.compile(r"\s*([^:]{1,40}):\s*(.*?)\s*\Z")
+MAX_TEXT = 48_000
+MAX_EXCERPT = 400
+MAX_FIELDS = 9
+MIN_PRINTABLE = 32
+MAX_SUPPLIER = 120
+
+
+def facts(text: str, where: Callable[[int], str]) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Only labelled complete rows. Conflicting repeated labels are left unknown; currencies must agree."""
+    if len(text) > MAX_TEXT:
+        raise CoreError("invalid_request")
+    candidates: dict[str, list[tuple[Any, dict[str, str]]]] = {}
+    currency: set[str] = set()
+    offset = 0
+
+    def add(field: str, value: Any, raw: str, at: int) -> None:
+        candidates.setdefault(field, []).append((value, {"field": field, "locator": where(at), "excerpt": raw}))
+
+    for raw in text.splitlines(keepends=True):
+        line = raw.rstrip("\r\n")
+        match = LINE.fullmatch(line)
+        if match and len(line) <= MAX_EXCERPT and not any(ord(ch) < MIN_PRINTABLE and ch != "\t" for ch in line):
+            label, value = match[1].casefold().strip(), match[2]
+            amount = AMOUNT.fullmatch(value) if label in MONEY_FIELDS else None
+            if amount:
+                currency.add(amount[1])
+                add("currency", amount[1], line, offset)
+                add(MONEY_FIELDS[label], int(Decimal(amount[2]) * 100), line, offset)
+                if label in TAX_INCLUDED:
+                    add("tax_included", TAX_INCLUDED[label], line, offset)
+            elif label == "supplier" and value and len(value) <= MAX_SUPPLIER:
+                add("supplier", " ".join(value.split()), line, offset)
+            elif label == "currency" and re.fullmatch(r"[A-Z]{3}", value):
+                currency.add(value)
+                add("currency", value, line, offset)
+        offset += len(raw)
+    if len(currency) > 1:
+        raise CoreError("conflict")
+    fields, evidence = {}, []
+    for field, entries in candidates.items():
+        first, proof = entries[0]
+        if all(value == first for value, _ in entries):
+            fields[field] = first
+            evidence.append(proof)
+    if "total_minor" not in fields:
+        fields.pop("tax_included", None)
+        evidence = [row for row in evidence if row["field"] != "tax_included"]
+    return fields, evidence
+
+
+def validate_reviewed_quote(body: dict[str, Any]) -> None:
+    """The owner-signed recorded facts must agree with the exact selected excerpt lines. Only the website reopens original bytes."""
+    source = body.get("evidence")
+    if source is None:
+        return
+    if source["filename"] != body["source"] or len(source["lines"]) > MAX_FIELDS:
+        raise CoreError("invalid_request")
+    proof = {row["field"]: row for row in source["lines"]}
+    if len(proof) != len(source["lines"]):
+        raise CoreError("invalid_request")
+    for field in ("supplier", "currency", "total_minor", "labour_minor", "materials_minor", "other_minor", "tax_minor", "tax_included"):
+        row = proof.get(field)
+        parsed, _ = facts(row["excerpt"], lambda _offset: "line") if row else ({}, [])
+        if body.get(field) != parsed.get(field):
+            raise CoreError("invalid_request")

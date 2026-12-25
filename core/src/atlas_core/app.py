@@ -63,13 +63,14 @@ from .documents import ARRIVAL_BATCH, BackgroundYield, DocumentIndex, OCRWorker
 from .documents import SCHEMA_VERSION as documents_schema
 from .domain_answer import answer_domain_question, stored_lines
 from .egress import EgressGateway
+from .energy_rooms import EnergyRooms
 from .errors import CoreError
 from .events import SafeLog
 from .evidence import StoredSource
 from .fact_proposals import FactProposals
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, currently_confirmed_bills, transactions, unusual
 from .finance_entry import owner_finance_entry
-from .finance_review import MAX_PAPERS, PAPER_WORDS, Papers, decide, read_papers, review
+from .finance_review import MAX_PAPERS, PAPER_WORDS, Papers, decide, original_lines, read_paper, read_papers, review
 from .folder_lock import take as take_folder_lock
 from .goals import GoalBook
 from .health import status_payload
@@ -77,9 +78,10 @@ from .health_calc import HEALTH_DOMAIN
 from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
 from .health_export import health_original as open_health_original
 from .heating_schedule import HeatingSchedule
-from .household import Household, owner_preferences
+from .household import Household, owner_goals, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, Router, Signals
+from .invoice_monitor_control import InvoiceMonitorControl
 from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
@@ -105,7 +107,7 @@ from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
 from .service import Deps, OccasionsAdapter, ResearchGate, TaskService
-from .source_watch import EXTERNAL_PREFIX, SourceWatchers
+from .source_watch import EXTERNAL_PREFIX, MAX_PREPARED_ITEMS, SourceWatchers
 from .statement_reconcile import reconcile_statement
 from .storage import StorageReport, cache_bytes, pressure_of
 from .storage import report as storage_report
@@ -121,6 +123,7 @@ from .workspace import Workspace
 from .x_timeline import TimelineSession
 
 INDEX_SLICE = 20
+MAX_FINANCE_SOURCE_PATH = 1024
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
@@ -458,6 +461,20 @@ class Core:
             self._recorded_payments,
             lambda: c.clock().astimezone(c.timezone).date(),
         )
+        document_index = self.indexes.get(load_rules().document_index_source)
+        self.invoice_monitor = (
+            None
+            if document_index is None
+            else InvoiceMonitorControl(
+                c.data_dir,
+                lambda: self.source_watch.preparation_binding(load_rules().document_index_source),
+                self.source_watch.preparation_current,
+                lambda owner: self.clients.is_owner(owner),  # noqa: PLW0108 - registry is constructed after task services
+                document_index.fingerprints,
+                document_index.get,
+                c.clock,
+            )
+        )
         self.gateway = Gateway(
             models,
             Router(c.manifest.entries()),
@@ -787,7 +804,21 @@ class Core:
             heating_schedule=self.heating_schedule,
             household=None
             if self.edits is None
-            else Household(self.edits, lambda: self.clock().astimezone(c.timezone).date(), lambda: owner_preferences(self.memory)),
+            else Household(
+                self.edits,
+                lambda: self.clock().astimezone(c.timezone).date(),
+                lambda: owner_preferences(self.memory),
+                EnergyRooms(
+                    self.edits,
+                    lambda: self._watcher_binding(EXTERNAL_PREFIX + "home"),
+                    self.connectors.home_energy,
+                    lambda: self.clock().astimezone(c.timezone).date(),
+                )
+                if self.connectors is not None
+                else None,
+                meal_prepare=lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
+                meal_goals=lambda: owner_goals(self.memory),
+            ),
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
             x_timeline=c.x_timeline,
@@ -808,6 +839,7 @@ class Core:
             briefing_authority=self._briefing_reply_authority,
             briefing_mail_mark=None if self.priority_briefing_mail is None else self.priority_briefing_mail.mark,
             watchers=self.source_watch,
+            invoice_monitor=self.invoice_monitor,
             obligations=self.obligations.items,
             places=self.places,
             place_fix=self._place_fix,
@@ -1096,15 +1128,59 @@ class Core:
         papers = read_papers(sources, not more and len(sources) == len(idents) and bool(index.coverage()["complete"]))
 
         def current() -> bool:
-            return kind in self.access.retain_granted({kind: grant})
+            # Matching depends on every candidate paper already read. Recheck that exact bounded
+            # snapshot before delivering it or committing a review, not a new scan of the folder.
+            return (
+                kind in self.access.retain_granted({kind: grant})
+                and all((fresh := index.get(ident)) is not None and fresh.version_sha256 == version for ident, version, _, _ in sources)
+                and kind in self.access.retain_granted({kind: grant})
+            )
 
-        return (papers, current) if current() else (Papers(), lambda: True)
+        if kind not in self.access.retain_granted({kind: grant}):
+            return Papers(), lambda: True
+        return papers, current
+
+    def _finance_paper_original(self, body: dict[str, Any]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Only the chosen finance paper, at its reviewed text version, while the original still matches."""
+        kind = load_rules().document_index_source
+        index, grant = self.indexes.get(kind), self.access.grant_id(kind)
+        if not isinstance(index, DocumentIndex):
+            raise CoreError("not_found")
+        if grant is None:
+            raise CoreError("source_denied")
+        source_id, version = body["source_id"], body["version"]
+        source = index.get(source_id)
+        if source is None or source.version_sha256 != version:
+            raise CoreError("conflict")
+        path = index.reveal_path(source_id, version)
+        if path is None:
+            raise CoreError("conflict")
+        paper = read_paper(source_id, version, source.title or "", source.text)
+        if paper is None:
+            raise CoreError("not_found")
+        relative = Path(path).relative_to(index.scanner.root).as_posix()
+        if not relative.isprintable() or len(relative) > MAX_FINANCE_SOURCE_PATH:
+            raise CoreError("not_found")
+        result = original_lines(paper, source.text, relative)
+
+        def current() -> bool:
+            return (
+                kind in self.access.retain_granted({kind: grant})
+                and index.reveal_path(source_id, version) == path
+                and kind in self.access.retain_granted({kind: grant})
+            )
+
+        if not current():
+            raise CoreError("conflict")
+        return result, current
 
     def _finance_review(self, body: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
         """UC-017: the Finance review workspace, or one owner decision in it. Finance and Documents are each read under their own grant."""
         configured = self.config.records.get(MONEY_DOMAIN)
         if configured is None or not isinstance(configured[0], StoredRecords):
             raise CoreError("not_found")
+        if "source_id" in body:
+            return self._finance_paper_original(body)
         papers, papers_current = self._money_papers()
         today = self.clock().astimezone(self.config.timezone).date()
         if "decision" not in body:
@@ -1282,7 +1358,7 @@ class Core:
     def _place_fix(self, body: dict[str, Any]) -> None:
         """UC-037: a crossing becomes one content-free notification; it names no action and the position is not kept."""
         for n in self.places.fix(body["lat"], body["lon"], body["accuracy_m"]):
-            self.notifications.offer(Notification("place_reminder", n.record_id, n.priority, n.dedupe_key))
+            self.notifications.offer(Notification("place_reminder", n.record_id, n.priority, n.dedupe_key, grant_id=n.grant_id))
 
     def watch(self) -> int:
         """One round of the watchers: what needs the owner's attention becomes a content-free notification, kept durably and offered once (quiet hours hold
@@ -1296,6 +1372,8 @@ class Core:
         return delivered + self._watch_unusual_spending()
 
     def _notification_grant_current(self, kind: str, record: str, grant: str | None) -> bool:
+        if kind == "place_reminder":
+            return self.places.permits_notice(record, grant)
         if kind == "source_changed":
             return grant is not None and self._watcher_binding(record) == grant and self.source_watch.permits_notification(record)
         if kind == "unusual_transaction":
@@ -1608,6 +1686,9 @@ class Core:
         if self._host_pressure == "normal":
             with contextlib.suppress(OSError):
                 self.briefing.tick()
+        if self.invoice_monitor is not None and self._host_pressure == "normal" and not self._foreground_requested():
+            with contextlib.suppress(OSError):
+                self.invoice_monitor.tick(self._foreground_requested)
         if self.heating_schedule is not None and self._host_pressure == "normal" and not self._foreground_requested():
             with contextlib.suppress(OSError):
                 self.heating_schedule.tick()
@@ -1620,6 +1701,8 @@ class Core:
     def _prepare_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str]) -> None:
         if source == load_rules().document_index_source:
             self.obligations.note(grant, raw_refs)
+            if self.invoice_monitor is not None:
+                self.invoice_monitor.note(grant, rule, raw_refs, left_out=len(raw_refs) >= MAX_PREPARED_ITEMS)
         day = self.clock().astimezone(self.config.timezone).strftime("%Y%m%d")
         self.service.enqueue_watch_review(source, grant, rule, raw_refs, day)
 

@@ -58,3 +58,51 @@ def test_stories_left_out_by_the_briefing_cap_are_counted_never_silently_dropped
     shown = briefing(AS_OF)[1]
     assert len(shown) == min(MAX_STORIES, len(every))
     assert briefing_payload(AS_OF)["omitted"] == len(every) - len(shown)
+
+
+def test_identical_editorial_claims_with_different_event_keys_share_one_source_list():
+    article = {
+        "key": "later-key",
+        "title": "Synthetic field study",
+        "published": "2026-12-11",
+        "topic": "models",
+        "changed": "The publisher announced a study.",
+        "matters": "The methodology matters.",
+        "sources": [{"url": "https://openai.com/index/fixture", "publisher": "Example", "role": "announcement"}],
+    }
+    duplicate = {
+        **article,
+        "key": "earlier-key",
+        "sources": [{"url": "https://blog.google/fixture", "publisher": "Context", "role": "analysis"}],
+    }
+    (story,) = _stories([article, duplicate])
+    assert story.key == "earlier-key"
+    assert [s.role for s in story.sources] == ["announcement", "analysis"]
+    assert _stories([duplicate, article]) == (story,)
+    assert len(_stories([article, {**duplicate, "changed": "A different reported claim", "sources": article["sources"]}])) == 2
+
+
+def test_conflicting_role_for_one_editorial_source_is_not_silently_called_an_announcement():
+    article = {
+        "key": "fixture",
+        "title": "Synthetic news",
+        "published": "2026-12-11",
+        "topic": "models",
+        "changed": "A new result",
+        "matters": "Review the evidence",
+        "sources": [{"url": "https://openai.com/index/fixture", "publisher": "Example", "role": "announcement"}],
+    }
+    conflicting = {**article, "sources": [{**article["sources"][0], "role": "analysis"}]}
+    assert _stories([article, conflicting]) == ()
+    assert _stories([conflicting, article]) == ()
+
+
+def test_topic_preferences_apply_to_payload_before_the_cap():
+    from atlas_core.contracts import validate
+    from atlas_core.news_desk import briefing_payload
+
+    result = briefing_payload(AS_OF, follow=frozenset({"models"}))
+    assert [row["topic"] for row in result["stories"]] == ["models"]
+    assert result["omitted"] == 0
+    assert briefing_payload(AS_OF, follow=frozenset({"models"}), mute=frozenset({"models"}))["stories"] == []
+    validate("NewsBriefingResponse", result, "1.1")

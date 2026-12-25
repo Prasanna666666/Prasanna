@@ -11,6 +11,7 @@ import html
 from pathlib import Path
 from typing import Any
 
+from atlas_host_recovery_web import panel as host_panel
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -177,11 +178,105 @@ def _storage_card(storage: dict[str, Any] | None, index: dict[str, Any] | None =
     )
 
 
-PLACE_SCRIPT = (
-    "<script>if(navigator.geolocation){navigator.geolocation.watchPosition(function(p){var c=p.coords;fetch('/places/fix',{method:'POST',"
-    "headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({lat:c.latitude,lon:c.longitude,accuracy_m:c.accuracy})});},"
-    "function(){},{enableHighAccuracy:false});}</script>"
-)
+PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser permission and the current reminder status…</p>
+<script>(() => {
+  const state = document.getElementById('place-source-state');
+  let watch = null, generation = 0, halted = false, checking = false, sending = false;
+  const source = navigator.geolocation;
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('atlas-place-reminders') : null;
+  function stop(message, terminal = false) {
+    generation++;
+    if (watch !== null) source.clearWatch(watch);
+    watch = null;
+    if (terminal) halted = true;
+    state.textContent = message;
+  }
+  async function current() {
+    try {
+      const response = await fetch('/places/status', {cache: 'no-store'});
+      return response.ok && (await response.json()).wants_location === true;
+    } catch (_) { return false; }
+  }
+  function denied() {
+    stop('Browser permission is off. No position is being read. Turn reminders on again after allowing your browser.', true);
+    if (channel) channel.postMessage('off');
+    // A browser permission revocation also turns the Core reminders off; never silently restart.
+    fetch('/places', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({action: 'turn_off'})}).catch(() => {});
+  }
+  async function position(p) {
+    if (halted || document.hidden || watch === null || sending) return;
+    sending = true;
+    const token = generation;
+    try {
+      if (!await current()) {
+        stop('Reminders are off or Atlas is unavailable. No position is being read.', true);
+        return;
+      }
+      if (token !== generation || halted || document.hidden) return;
+      const c = p.coords;
+      const reply = await fetch('/places/fix', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: new URLSearchParams({lat: c.latitude, lon: c.longitude, accuracy_m: c.accuracy})});
+      if (!reply.ok) stop('Atlas did not accept the position. No position is being read.', true);
+      else if (token === generation) state.textContent = 'Browser permission granted. Watching only while this Settings page is visible.';
+    } catch (_) { stop('Atlas is unavailable. No position is being read.', true); }
+    finally { sending = false; }
+  }
+  async function check() {
+    if (halted || document.hidden || checking) return;
+    checking = true;
+    const token = generation;
+    try {
+      if (!await current()) {
+        stop('Reminders are off or Atlas is unavailable. No position is being read.', true);
+        return;
+      }
+      if (token !== generation || halted || document.hidden || watch !== null) return;
+      if (!source) {
+        stop('This browser does not support location. No position is being read.', true);
+        return;
+      }
+      if (navigator.permissions) {
+        try {
+          const permission = await navigator.permissions.query({name: 'geolocation'});
+          if (token !== generation || halted || document.hidden) return;
+          if (permission.state === 'denied') { denied(); return; }
+          permission.onchange = () => { if (permission.state === 'denied') denied(); };
+        } catch (_) { /* browser will still request its own permission */ }
+      }
+      if (token !== generation || halted || document.hidden) return;
+      state.textContent = 'Waiting for browser location permission or a position…';
+      try {
+        watch = source.watchPosition(position, error => {
+          if (error.code === 1) denied();
+          else stop('Browser location is unavailable. Reopen Settings to retry. No position is being read.', true);
+        }, {enableHighAccuracy: false});
+      } catch (_) { stop('Browser location is unavailable. No position is being read.', true); }
+    } finally { checking = false; }
+  }
+  if (channel) channel.onmessage = event => {
+    if (event.data === 'off') stop('Reminders changed in another tab. Refresh Settings to check.', true);
+  };
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    if (form.getAttribute('action') !== '/places') return;
+    const action = form.querySelector('[name="action"]');
+    if (action && (action.value === 'disable' || action.value === 'turn_off')) {
+      stop('Turning reminders off…', true);
+      if (channel) channel.postMessage('off');
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stop('Location paused while Settings is hidden.');
+    else void check();
+  });
+  window.addEventListener('pagehide', () => {
+    stop('Location paused.', true);
+    if (channel) channel.close();
+  });
+  void check();
+  setInterval(check, 2000);
+})()</script>"""
 
 
 def place_body(form: dict[str, str]) -> dict[str, Any] | None:
@@ -210,7 +305,7 @@ def fix_body(form: dict[str, str]) -> dict[str, float] | None:
 def _places_card(places: dict[str, Any] | None) -> str:
     """UC-037: the disclosure, then add, enable, disable and turn off. The browser is asked for a position only while a reminder is on."""
     if places is None:
-        return "<p class='muted'>Place reminders are unavailable: the Core is not connected.</p>"
+        return "<p class='muted'>Place reminders are unavailable: the Core is not connected. No location is being read.</p>"
     version = _e(places.get("disclosure_version"))
     rows = ""
     for t in places.get("triggers", []):
@@ -232,7 +327,7 @@ def _places_card(places: dict[str, Any] | None) -> str:
         "<label>When I <select name='on'><option>arrive</option><option>leave</option></select></label> "
         "<button type='submit'>Add place</button></form>"
         "<form method='post' action='/places'><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>"
-        f"{PLACE_SCRIPT if places.get('wants_location') else ''}"
+        f"{PLACE_SCRIPT if places.get('wants_location') else '<p role=status>Reminders are off. No location is being read.</p>'}"
     )
 
 
@@ -282,7 +377,13 @@ def settings_page(
         "<p class='muted'>Apps, services and devices: what each may read or change, and how to connect or disconnect it.</p>"
         "<p><a class='btn ghost' href='/connections'>Open connections</a></p></section>"
         f"<section class='card'><h2>Internet</h2>{internet_card}</section>"
+        f"{host_panel(getattr(site, 'core_link', None))}"
+        "<p><a class='btn ghost' href='/host'>Review private host launch plan</a></p>"
         f"<section class='card'><h2>Backups</h2>{_backup_card(backup)}</section>"
+        "<section class='card'><h2>Recovery</h2><p class='muted'>Check a backup and prepare for replacement without changing live data.</p>"
+        "<p><a class='btn ghost' href='/recovery'>Backup and recovery</a></p></section>"
+        "<section class='card'><h2>Emergency packet</h2><p class='muted'>Review and save a private encrypted snapshot for someone you trust.</p>"
+        "<p><a class='btn ghost' href='/emergency'>Prepare packet</a></p></section>"
         f"<section class='card'><h2>Storage</h2>{_storage_card(storage, index)}</section>"
         f"<section class='card'><h2>Place reminders</h2>{_places_card(places)}</section>"
         "<section class='card'><h2>Privacy and sources</h2>"

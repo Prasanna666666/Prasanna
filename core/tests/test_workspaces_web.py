@@ -101,7 +101,9 @@ def test_duplicates_trash_needs_a_single_use_review_and_restores(web):
     compare = server.get("/photos/duplicates")
     digest = re.search(r"name='group' value='([0-9a-f]{64})'", compare).group(1)
     assert "8 x 8 pixels" in compare
-    status, review, _ = server.act(("action", "duplicates-review"), ("group", digest), ("keep", "beach.png"))
+    status, review, _ = server.act(
+        ("action", "duplicates-review"), ("group", digest), ("keep", "beach.png"), ("member", "beach.png"), ("member", "beach_copy.png")
+    )
     assert status == 200 and "beach_copy.png" in review and "beach_copy.png" in files(photos)
     confirm = (("action", "confirm"), token(review))
     server.act(*confirm)
