@@ -2,8 +2,8 @@
 
 Atlas prepares; the owner decides. Look-alike records, unusual charges, statements that do not add up, past-due bills, and receipts, invoices and
 contracts with no recorded payment are listed as exceptions. A receipt or invoice is matched by code only when exactly one recorded expense has its
-payee, amount and currency near its date and no other document of that kind claims it; everything less certain is a candidate the owner confirms or
-corrects. Nothing is merged, deleted, paid or traded, currencies are never added together, and a balance is only what a statement states.
+payee, amount and currency on the same day and no other document of that kind claims it; a payment on another date is a candidate the owner
+confirms or corrects. Nothing is merged, deleted, paid or traded, currencies are never added together, and a balance is only what a statement states.
 
 A document's figures are read from labelled lines only. A missing, repeated or ambiguous figure is reported as unread, never guessed.
 Every decision is bound to a digest of exactly what was shown, so a decision about something that has since changed is refused.
