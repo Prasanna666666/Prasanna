@@ -29,6 +29,8 @@ MAX_EARLIER = 10
 MAX_TITLE = 200
 DUE_SOON_DAYS = 7
 QUESTION_GOAL, QUESTION_MILESTONE, QUESTION_DONE = 100, 120, 40  # characters of each part of the prepared question
+QUESTION_LIMIT = 500  # the chat's limit for one question: a longer question is refused, never cut
+QUESTION_EVIDENCE = 160  # characters of the owner's linked source words that may be put in the question
 
 
 class GoalMemory(Protocol):
@@ -72,7 +74,8 @@ def _short(text: str, limit: int) -> str:
 
 
 def next_step_question(goal: dict[str, Any], milestone_id: str | None) -> str:
-    """The ordinary question Atlas asks the local model to prepare a next step. It uses only the owner's own words from this goal."""
+    """The ordinary question Atlas asks the local model to prepare a next step. It uses the owner's own words from this goal and the passages the owner has
+    linked to the milestone while their source is still allowed and unchanged. A link whose source is no longer allowed is never used."""
     chosen = next((item for item in goal["milestones"] if item["milestone_id"] == milestone_id), None)
     done = [_short(item["title"], QUESTION_DONE) for item in goal["milestones"] if item["state"] == "done"][-2:]
     about = f"my goal: {_short(goal['text'], QUESTION_GOAL)}."
@@ -80,7 +83,11 @@ def next_step_question(goal: dict[str, Any], milestone_id: str | None) -> str:
         return f"Using my records, what should the first milestone be for {about}"
     due = f" It is due {chosen['due']}." if chosen["due"] else ""
     finished = f" Already done: {'; '.join(done)}." if done else ""
-    return f"Using my records, what is the next step to finish “{_short(chosen['title'], QUESTION_MILESTONE)}”? It is a milestone of {about}{due}{finished}"
+    text = f"Using my records, what is the next step to finish “{_short(chosen['title'], QUESTION_MILESTONE)}”? It is a milestone of {about}{due}{finished}"
+    lead, tail = " The sources I linked to it say: “", "”."
+    words = " ".join(link["preview"]["text"] for link in chosen["evidence"] if link["state"] == "current")
+    room = min(QUESTION_EVIDENCE, QUESTION_LIMIT - len(text) - len(lead) - len(tail))
+    return f"{text}{lead}{_short(words, room)}{tail}" if words and room > 1 else text
 
 
 class GoalBook:

@@ -248,6 +248,57 @@ def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world
     assert world.core.memory._conn.execute("SELECT count(*) FROM goal_plans").fetchone()[0] == 0
 
 
+def test_the_prepared_step_question_carries_the_words_of_an_allowed_linked_source(world):
+    """UC-051 / UC-058, R85 item 13: the next step is prepared from the owner's permitted evidence, not from the priority alone."""
+    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    task = world.goal()["prepared"]["task_id"]
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    goal = world.goal()
+    evidence = form_of(world.page("/goals"), "/goals/evidence") | {
+        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
+    }
+    assert "Evidence linked." in world.post("/goals/evidence", evidence | {"change": "link_evidence"})
+
+    seen = len(world.seen)
+    world.post("/goals/prepare", form_of(world.page("/goals"), "/goals/prepare"))
+    task = world.goal()["prepared"]["task_id"]
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    asked = [context.question for context in world.seen[seen:]]
+    assert asked and any(DEPOSIT in question and GOAL[:20] in question for question in asked)
+    assert world.goal()["prepared"]["milestone_id"] == goal["milestones"][0]["milestone_id"]
+
+
+def test_a_source_the_owner_no_longer_allows_is_never_put_in_the_prepared_question(world):
+    """UC-051 / UC-058, R85 item 13: linked words of a withdrawn source are not used to prepare anything."""
+    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    for _ in range(400):
+        if world.link.task(world.goal()["prepared"]["task_id"], "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    goal = world.goal()
+    evidence = form_of(world.page("/goals"), "/goals/evidence") | {
+        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
+    }
+    world.post("/goals/evidence", evidence | {"change": "link_evidence"})
+    grant = next(g for g in world.link.fetch("/v1/consent")["grants"] if g["source_type"] == "documents" and not g.get("revoked"))
+    world.world.client().withdraw(grant["grant_id"])
+
+    goal = world.goal()
+    assert goal["milestones"][0]["evidence"][0]["state"] == "unavailable"
+    assert DEPOSIT not in next_step_question(goal, goal["milestones"][0]["milestone_id"])
+    seen = len(world.seen)
+    world.post("/goals/prepare", form_of(world.page("/goals"), "/goals/prepare"))
+    assert all(DEPOSIT not in context.question for context in world.seen[seen:])
+
+
 # ---- PRD-P05: a fact proposed from feedback ------------------------------------------------------------------------------------------------------
 def test_a_fact_from_feedback_is_saved_and_used_only_after_the_owner_accepts(world):
     _, page = world.ask(FIRST)
@@ -333,3 +384,16 @@ def test_pointed_words_over_the_offered_limit_are_not_clipped_and_the_owners_wor
 class _Memory:
     def get(self, memory_id):
         raise AssertionError("no fact is used")
+
+
+def test_the_question_uses_only_current_linked_words_and_stays_within_the_question_limit():
+    """UC-051, R85 item 13: a unit check of the question alone. A withdrawn link carries no words, and a long passage is cut, never sent over the limit."""
+    long_words = "The deposit was paid in full. " * 80
+    current = {"state": "current", "preview": {"text": long_words, "truncated": False}}
+    unavailable = {"state": "unavailable", "source_type": "documents", "linked_at": "2026-12-01T00:00:00+00:00"}
+    milestone = {"milestone_id": "m1", "title": PAID, "due": None, "state": "open", "evidence": [current, unavailable]}
+    goal = {"text": GOAL, "milestones": [milestone]}
+    question = next_step_question(goal, "m1")
+    assert "The deposit was paid in full." in question and len(question) <= 500
+    lone = next_step_question({"text": GOAL, "milestones": [{**milestone, "evidence": [unavailable]}]}, "m1")
+    assert "sources I linked" not in lone and "The deposit" not in lone
