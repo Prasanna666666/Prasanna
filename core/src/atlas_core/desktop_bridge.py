@@ -114,6 +114,10 @@ class DesktopSession:
         remaining = max(0, int(self._until - self._clock())) if state == "on" else 0
         return {"state": state, "expires_in": remaining, "chosen": [{"app": a, "window": w} for a, w in self._chosen]}
 
+    def allows(self, app: str, window: str) -> bool:
+        """Whether the session is on and this app window is one the owner chose. Used before any desktop step."""
+        return self._state() == "on" and (app, window) in self._chosen
+
     def windows(self) -> dict:
         """The chosen windows that are open now. Nothing is listed while the session is off or expired."""
         state = self.status()

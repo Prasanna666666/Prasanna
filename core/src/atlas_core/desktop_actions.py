@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from .actions import ActionGateway, ActionNotPerformed, ActionSpec
-from .desktop_bridge import QUERY_TIMEOUT, DesktopError, mac_windows
+from .desktop_bridge import QUERY_TIMEOUT, DesktopError, DesktopSession, mac_windows
 
 MAX_TEXT_CHARS = 500
 MAX_NAME_CHARS = 200
@@ -92,11 +92,15 @@ def register_desktop_actions(
     gateway: ActionGateway,
     driver: DesktopDriver | None = None,
     lister: Callable[[], list[dict[str, str]]] = mac_windows,
+    session: DesktopSession | None = None,
 ) -> None:
-    """Register desktop.click and desktop.type. Each step re-checks that the app's window is still open before it runs."""
+    """Register desktop.click and desktop.type. Each step re-checks that the app's window is still open before it runs.
+    With a DSK-01 session, a step only runs while the session is on and the window is one the owner chose."""
     real = driver or MacDriver()
 
     def _window_open(app: str, window: str) -> None:
+        if session is not None and not session.allows(app, window):
+            raise ActionNotPerformed("outside_desktop_session")
         try:
             rows = lister()
         except DesktopError as error:
