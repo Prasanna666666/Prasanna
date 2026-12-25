@@ -499,11 +499,21 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
         name = "not reported"
         if isinstance(model, dict):
             reason = model.get("route_reason")
-            why = f", chosen as {_e(str(reason).replace('_', ' '))}" if reason else ""
+            why = f", {_e(str(reason).replace('_', ' '))}" if reason else ""
             name = f"{_e(model.get('model_id'))} (role: {_e(model.get('role'))}, runtime: {_e(model.get('runtime'))}{why})"
     version = "not reported: the answer's model record holds no version"  # PRD-4-06: said, not invented
+    selection = activity.get("model_selection")
+    if not called:
+        chosen = "none"
+    elif selection == "owner":  # PRD-4-06: the model the owner picked, named apart from the model that ran
+        chosen = f"{_e(activity.get('selected_model') or 'not reported')}: You chose this model"
+    elif selection == "auto":
+        chosen = "Auto: Atlas chose this model"
+    else:
+        chosen = "not reported"
     rows = [
-        ("Model used", name),
+        ("Selected model", chosen),
+        ("Effective model", name),
         ("Model version", version if called else "none"),
         ("Local execution", ran),
         ("Answer-writing model calls", _count(activity.get("model_calls"))),
@@ -521,9 +531,7 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
         of = "" if total.get("total") is None else f" of {_e(total['total'])}"
         items = f", {_e(total.get('searched'))}{of} items checked" if total else ""
         searched.append(f"{_e(entry.get('source_type'))}: {_e(entry.get('passages'))} passages retrieved, {_e(entry.get('cited'))} cited{items}")
-    if activity.get("model_selection") in ("auto", "owner"):
-        rows.insert(1, ("Model choice", "Auto: Atlas chose this model" if activity["model_selection"] == "auto" else "You chose this model"))  # PRD-4-06
-    rows.append(("Searched", "; ".join(searched) or "no source record is available"))
+    rows.append(("Tool and search evidence", "; ".join(searched) or "no source record is available"))  # counts per permitted source, never the query words
     rows.append(("Extra searches the model asked for", _count(activity.get("model_searches"))))
     failed = sum(item.get("count", 0) for item in (answer.get("coverage") or {}).get("failed") or [])
     rows.append(("Items that could not be read", _count(failed)))

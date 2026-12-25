@@ -17,7 +17,16 @@ from .answer import AnswerInput, build_envelope
 from .attachment_review import REVIEW_DISPLAY_CHARS, ReviewedAttachment
 from .errors import CoreError
 from .evidence import StoredSource
-from .gate import ModelGateway, ModelUnavailable, SourceLabels, answer_ephemeral_source, answer_ephemeral_sources, task_mode
+from .gate import (
+    ModelGateway,
+    ModelUnavailable,
+    SourceLabels,
+    answer_ephemeral_source,
+    answer_ephemeral_sources,
+    pinned_model_choice,
+    task_mode,
+    usage_numbers,
+)
 from .policy import PURPOSE, PolicyEngine, PolicyViolation
 from .rules import Rules, load_rules
 
@@ -188,10 +197,33 @@ def answer_picked_text(
     authority: Callable[[], bool],
     model: ModelGateway,
     clock: Callable[[], datetime],
+    choice: str | None = None,
 ) -> dict[str, Any]:
-    """The owner-selected text is the sole evidence, not a path or a durable document designation."""
+    """The owner-selected text is the sole evidence, not a path or a durable document designation. `choice` is the owner's model choice ("auto" or a model id)
+    the question is asked under (PRD-4-06); the reply names the model that wrote the answer and what was measured, never text."""
     _check_reviewed_text(text, original_sha256)
-    return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=False)
+    with task_mode(None, choice=choice):
+        return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=False)
+
+
+_ROUTE_REASONS = ("primary_model", "deep_model", "fallback_model", "memory_fallback")  # the closed gateway reasons the Details may name
+
+
+def _model_details(draft: Any, sources: list[dict[str, Any]]) -> dict[str, Any]:
+    """PRD-4-06: the model that wrote the answer (id, role, runtime, routing reason), its measured counts and the owner's choice. Counts and names only."""
+    if getattr(draft, "identity", None) is None:
+        return {}
+    model = dict(zip(("model_id", "role", "runtime"), draft.identity, strict=True))
+    if draft.route_reason in _ROUTE_REASONS:
+        model["route_reason"] = draft.route_reason
+    activity: dict[str, Any] = {"model_calls": 1, "model_searches": 0, "sources": sources}
+    activity.update(usage_numbers(draft.metrics or {}))
+    choice = pinned_model_choice()
+    if isinstance(choice, str) and choice:
+        activity["model_selection"] = "auto" if choice == "auto" else "owner"
+        if choice != "auto":
+            activity["selected_model"] = choice
+    return {"model": model, "activity": activity}
 
 
 _OFFLINE_SAMPLE_TEXT = "The Maple Lantern invoice total is 14.27 EUR."
@@ -279,9 +311,11 @@ def _snapshot_quotes(
         raise CoreError("source_denied")
     quotes = list(dict.fromkeys(cite["quote"] for cite in envelope["citations"] if cite.get("quote", "").strip()))
     if envelope["verification"]["status"] != "verified" or not quotes:
-        return {"status": "not_verified", "original_sha256": original_sha256, "quotes": []}
+        return {"status": "not_verified", "original_sha256": original_sha256, "quotes": [], **({} if provider else _model_details(draft, []))}
     # Return only source-exact extracts. A generated paraphrase is not evidence that the underlying message says it.
-    return {"status": "verified_quotes", "original_sha256": original_sha256, "quotes": quotes[:MAX_SECTIONS]}
+    sources = [{"source_type": kind, "passages": len(context.passages), "cited": len(envelope["citations"])}]
+    details = {} if provider else _model_details(draft, sources)  # the owner's own file question only; the provider reply keeps its contract
+    return {"status": "verified_quotes", "original_sha256": original_sha256, "quotes": quotes[:MAX_SECTIONS], **details}
 
 
 @dataclass(frozen=True)

@@ -331,7 +331,7 @@ MODEL_SCRIPT = """
     function add(name,value){var h=document.createElement('input');h.type='hidden';h.name=name;h.value=value;picker.appendChild(h);}
     Array.prototype.forEach.call(document.querySelectorAll('[form="home-ask"]'),function(el){
       if(!el.name||el.name==='choice'||el.name==='q')return;
-      if(el.type==='hidden'||((el.type==='checkbox'||el.type==='radio')&&el.checked))add(el.name,el.value);
+      if(el.tagName==='TEXTAREA'||el.type==='hidden'||((el.type==='checkbox'||el.type==='radio')&&el.checked))add(el.name,el.value);
     });
     var q=ask.querySelector("input[name='q']");
     if(q)add('draft',q.value);
@@ -342,12 +342,12 @@ MODEL_SCRIPT = """
 
 def model_return(form: dict[str, str], message: str) -> str:
     """PRD-4-06: where a model choice sends the owner back. The same conversation (the question it follows), the file on the question, the typed
-    question (as far as the Home page keeps it) and the Temporary tick are kept; a malformed conversation id is dropped."""
+    question as the owner last left it (the composer's draft, even empty) and the Temporary tick are kept; a malformed conversation id is dropped."""
     where: dict[str, str] = {key: str(form[key]) for key in ("attached", "file") if form.get(key)}
     if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", str(form.get("task", ""))):
         where["task"] = str(form["task"])
-    if form.get("draft"):
-        where["draft"] = str(form["draft"])[:2000]
+    if "draft" in form:  # the question box as the owner left it, even empty: an older draft held with the file must not come back
+        where["draft"] = str(form["draft"] or "")[:2000]
     if form.get("temporary"):
         where["temporary"] = "1"
     where["notice"] = message[:200]

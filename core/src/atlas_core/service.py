@@ -2795,6 +2795,8 @@ def _activity(saved: Mapping[str, Any], envelope: Mapping[str, Any], *, with_sou
     choice = saved.get("model_choice")
     if calls and isinstance(choice, str) and choice:
         out["model_selection"] = "auto" if choice == "auto" else "owner"  # PRD-4-06: Auto, or the one model the owner chose
+        if choice != "auto":
+            out["selected_model"] = choice  # PRD-4-06: the owner's choice, named apart from `model` (the model that ran)
     if with_sources:
         found: dict[str, set[str]] = {kind: set() for kind in saved.get("coverage_types", [])}
         for passage in [*saved.get("passages", []), *saved.get("skill_passages", [])]:

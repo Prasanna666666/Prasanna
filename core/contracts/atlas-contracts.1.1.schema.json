@@ -553,6 +553,84 @@
       },
       "description": "Propose one typed action as the owner. It runs at once if it needs no approval (everything outside PRD 4.4's four categories), otherwise it answers `needs_approval` with the exact payload and an approval id; the owner approves that id and proposes the SAME action and payload again with it. Owner client only."
     },
+    "AnswerActivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_calls",
+        "model_searches"
+      ],
+      "description": "Per-answer details: counts and measured numbers only. An absent number was not reported by the runtime. No text.",
+      "properties": {
+        "model_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "model_searches": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selected_model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "description": "PRD-4-06: the model the owner chose explicitly (its model_id); present only with model_selection `owner`. The model that ran is `model`."
+        },
+        "model_selection": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "owner"
+          ],
+          "description": "PRD-4-06: `auto` when the Core chose the model for this answer, `owner` when the owner chose one eligible model explicitly. Present only when a model wrote the answer."
+        },
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_token_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generation_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokens_per_second": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_type",
+              "passages",
+              "cited"
+            ],
+            "properties": {
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "passages": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cited": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
     "AnswerEnvelope": {
       "type": "object",
       "additionalProperties": false,
@@ -767,77 +845,7 @@
           }
         },
         "activity": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "model_calls",
-            "model_searches"
-          ],
-          "description": "Per-answer details: counts and measured numbers only. An absent number was not reported by the runtime. No text.",
-          "properties": {
-            "model_calls": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "model_searches": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "model_selection": {
-              "type": "string",
-              "enum": [
-                "auto",
-                "owner"
-              ],
-              "description": "PRD-4-06: `auto` when the Core chose the model for this answer, `owner` when the owner chose one eligible model explicitly. Present only when a model wrote the answer."
-            },
-            "input_tokens": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "output_tokens": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "first_token_ms": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "generation_ms": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "tokens_per_second": {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            "sources": {
-              "type": "array",
-              "maxItems": 16,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "source_type",
-                  "passages",
-                  "cited"
-                ],
-                "properties": {
-                  "source_type": {
-                    "$ref": "#/$defs/SourceType"
-                  },
-                  "passages": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "cited": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              }
-            }
-          }
+          "$ref": "#/$defs/AnswerActivity"
         }
       },
       "allOf": [
@@ -5450,6 +5458,12 @@
         "original_sha256": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelDescriptor"
+        },
+        "activity": {
+          "$ref": "#/$defs/AnswerActivity"
         },
         "quotes": {
           "type": "array",

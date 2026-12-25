@@ -4,13 +4,22 @@ model, its role, runtime and routing reason, and the measured total duration (or
 
 from __future__ import annotations
 
-from urllib.parse import parse_qs, urlsplit
+import re
+import uuid
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import atlas_chat_web
 import atlas_home_web
+import atlas_photos
 import pytest
+import test_home_attachment as _home_tests  # the real Home server, the fixture and the synthetic picture helpers
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_app import World
+from test_home_attachment import QUESTION, TOTAL, attached, drawn, raw
+from test_model_choice import _ask, _start, owner  # the Core helpers of the choice tests (synthetic documents, stub models)
+from test_site_sessions import CHROMIUM
+
+from atlas_core import contracts
 
 TASK = "task-20251225-ab12"
 PICK = {"choice": "primary-1", "task": TASK, "attached": "tok123", "file": "notes.txt", "draft": "and the boiler?", "temporary": "1"}
@@ -61,10 +70,15 @@ def test_the_details_name_the_selected_and_effective_model_and_the_measured_dura
             "first_token_ms": 310,
             "generation_ms": 1900,
             "tokens_per_second": 21.05,
+            "selected_model": "deep-1",
+            "sources": [{"source_type": "documents", "passages": 3, "cited": 1}],
         },
     }
     html = atlas_chat_web._details(answer, record)
     assert "You chose this model" in html and "deep-1" in html and "role: deep" in html and "runtime: stub" in html
+    assert "<dt>Selected model</dt><dd>deep-1: You chose this model</dd>" in html  # PRD-4-06: the choice and the model that ran are two lines
+    assert "<dt>Effective model</dt><dd>deep-1 (role: deep, runtime: stub, deep model)</dd>" in html
+    assert "<dt>Tool and search evidence</dt>" in html and "documents: 3 passages retrieved, 1 cited" in html
     assert "deep model" in html  # the routing reason, in words
     assert "Total duration" in html and "2.5 s" in html  # measured by the Core clock, question to last update
     assert "Input tokens" in html and "120" in html and "Output tokens" in html and "40" in html
@@ -81,6 +95,8 @@ def test_the_details_say_unavailable_when_the_duration_or_speed_was_not_measured
     assert "Total duration" in html and "unavailable" in html
     assert "Generation speed" in html and "unavailable" in html  # two calls: no single speed is stated
     assert "Input tokens" in html and "unavailable" in html
+    assert "<dt>Selected model</dt><dd>Auto: Atlas chose this model</dd>" in html  # the choice was recorded as Auto; the model that ran is the effective one
+    assert "<dt>Tool and search evidence</dt><dd>no source record is available" in html  # an explicit unavailable state, never an empty list
 
 
 class _Site:
@@ -90,10 +106,10 @@ class _Site:
     mail_connect = None
 
 
+home = _home_tests.home  # the fixture: the real Handler and signed Core socket
+
+
 # -- the Core: two distinct eligible models in one conversation, each answer keeps its own model ----------------------------------------------
-
-
-from test_model_choice import _ask, _start, owner  # noqa: E402 - the Core helpers of the choice tests (synthetic documents, stub models)
 
 
 @pytest.fixture
@@ -105,16 +121,144 @@ def world(tmp_path):
     w.close()
 
 
-def test_two_distinct_eligible_models_answer_in_one_conversation_and_each_answer_keeps_its_model(world):
+def _follow_up(world, core, first: str) -> tuple[str, dict]:
+    """A real follow-up: the same request the Home page sends (`follow_up_of` the shown conversation), signed and answered by the Core."""
+    question, scope = world.question("en-total")
+    client = world.client()
+    record = client.post_json(
+        "/v1/tasks",
+        {
+            "objective": question,
+            "source_scope": scope,
+            "budget": {"max_seconds": 120, "max_retries": 1},
+            "idempotency_key": uuid.uuid4().hex,
+            "follow_up_of": first,
+        },
+    )
+    task_id = str(record["task_id"])
+    client.result(task_id)
+    return task_id, core.service.answer_v11(task_id)
+
+
+def test_two_distinct_eligible_models_answer_a_follow_up_in_one_conversation_and_each_answer_keeps_its_model(world):
     core = _start(world)
     owner(world).set_mode("research")
     assert {m["model_id"] for m in owner(world).model_choice()["eligible"]} == {"deep-1", "primary-1"}  # two distinct descriptors
     owner(world).set_model_choice("deep-1")
     first, before = _ask(world, core)  # a question about the documents (a source)
     owner(world).set_model_choice("primary-1")
-    second, after = _ask(world, core)  # the follow-up, after the switch
+    second, after = _follow_up(world, core, first)  # the follow-up, after the switch, in the SAME conversation
+    assert core.service.conversation_marks(second) == {"conversation_id": first}  # the follow-up continues the conversation of the first question
     assert before["model"]["model_id"] == "deep-1" and after["model"]["model_id"] == "primary-1"
     assert before["model"]["role"] == "deep" and after["model"]["role"] == "primary"
     assert core.service.answer_v11(first) == before  # the earlier answer, its model and its evidence are unchanged
     assert after["activity"]["model_selection"] == "owner" and after["activity"]["model_calls"] == 1
     assert {item["task_id"] for item in owner(world).conversations()["items"]} == {first, second}
+
+
+# -- the attachment answer and the kept draft through a model switch (PRD-4-06 on the Home page) ----------------------------------------------
+
+
+def test_a_model_switch_keeps_the_edited_question_and_the_corrected_picture_words(home, monkeypatch):
+    _, _, web = home
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    token, _ = attached(web, "letter.png", drawn("Repair invoice"))  # the question box holds QUESTION when the file is attached
+    edited = "What did the repair cost in all?"
+    # what the Home page posts when the owner changes the model: the picker's choice, and what MODEL_SCRIPT copies from the composer
+    form = {"choice": "auto", "attached": token, "draft": edited, "attached_text": TOTAL}
+    status, where, _ = raw(web, "POST", "/model-choice", urlencode(form), "application/x-www-form-urlencoded")
+    assert status == 303 and where.startswith("/home?")
+    page = web.call("GET", where)
+    assert f"value='{edited}'" in page and f"value='{QUESTION}'" not in page  # the owner's latest words, not the ones held at attach
+    assert f"name='attached' value='{token}'" in page  # the file stays on the question
+    assert f">{TOTAL}</textarea>" in page  # and the OCR correction survives the switch
+
+
+def test_a_cleared_question_box_stays_cleared_through_a_model_switch(home, monkeypatch):
+    _, _, web = home
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    token, _ = attached(web, "letter.png", drawn("Repair invoice"))
+    status, where, _ = raw(web, "POST", "/model-choice", urlencode({"choice": "auto", "attached": token, "draft": ""}), "application/x-www-form-urlencoded")
+    assert status == 303
+    page = web.call("GET", where)
+    assert f"value='{QUESTION}'" not in page  # the earlier text held at attach time does not come back
+
+
+def test_a_model_switch_keeps_the_conversation_the_next_question_follows(home):
+    _, _, web = home
+    status, asked, _ = raw(web, "POST", "/chat", urlencode({"q": QUESTION}), "application/x-www-form-urlencoded")
+    assert status == 303 and "task=" in asked, asked  # an ordinary question starts a conversation
+    task_id = re.search(r"task=([A-Za-z0-9_-]{8,64})", asked).group(1)
+    page = web.call("GET", asked)
+    assert f"name='follow' value='{task_id}'" in page
+    status, where, _ = raw(
+        web, "POST", "/model-choice", urlencode({"choice": "auto", "task": task_id, "draft": "and the boiler?"}), "application/x-www-form-urlencoded"
+    )
+    assert status == 303 and f"task={task_id}" in where
+    after = web.call("GET", where)
+    assert f"name='follow' value='{task_id}'" in after  # the next question still follows the same conversation
+    assert f"name='task' value='{task_id}'" in after  # and the picker carries it again
+    assert "value='and the boiler?'" in after
+
+
+def test_a_model_switch_in_a_real_browser_keeps_the_edited_question_and_the_corrected_words(home, tmp_path, monkeypatch):
+    """The owner edits the question box and a picture's words, then changes the model: both come back on the page, in a real browser."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    if not CHROMIUM:
+        pytest.skip("chromium is not installed")
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    _, core, web = home
+    base = f"http://127.0.0.1:{web.server.server_port}"
+    (tmp_path / "letter.png").write_bytes(drawn("Repair invoice"))
+    edited = "What did the repair cost in all?"
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=CHROMIUM)
+        page = browser.new_page()
+        page.goto(f"{base}/?token={web.site.token}")
+        with page.expect_navigation():
+            page.locator("#attach-file").set_input_files(str(tmp_path / "letter.png"))
+        page.locator("input[name=q]").fill(edited)
+        page.locator("textarea[name=attached_text]").fill(TOTAL)  # the owner corrects the words read from the picture
+        page.locator("select[name=choice]").select_option("primary-1")
+        with page.expect_navigation():
+            page.get_by_role("button", name="Use this model").click()
+        assert page.locator("input[name=q]").input_value() == edited  # the latest question box text, not the one held at attach
+        assert page.locator("textarea[name=attached_text]").input_value() == TOTAL  # the OCR correction survives the switch
+        assert page.locator(".attached").count() == 1  # and the file stays on the question
+        browser.close()
+    assert core.model_choice.get() == "primary-1"
+
+
+def test_an_attachment_answer_shows_the_normal_details_with_the_selected_and_effective_model(home):
+    _, _, web = home
+    token, _ = attached(web, "repair.txt", LETTER_TEXT.encode())
+    answer = web.call("POST", "/chat", {"q": QUESTION, "attached": token})
+    assert f">{TOTAL}</span>" in answer  # the exact quote, as before
+    assert "<details class='activity'><summary>Details</summary>" in answer  # the same Details block as an ordinary answer
+    assert "<dt>Selected model</dt><dd>Auto: Atlas chose this model</dd>" in answer  # the choice the question was asked under
+    assert "<dt>Effective model</dt><dd>primary-1 (role: primary, runtime: stub, primary model)</dd>" in answer  # the model that wrote it
+    assert "<dt>Tool and search evidence</dt><dd>documents: 1 passages retrieved, 1 cited</dd>" in answer  # the file's permitted source counts
+    assert "<dt>Answer-writing model calls</dt><dd>1</dd>" in answer
+    assert "Exact quotes from this file only" in answer  # the file's own note stays
+
+
+def test_an_attachment_answer_under_an_owner_choice_says_the_owner_chose_the_model(home):
+    _world, core, web = home
+    core.model_choice.set("primary-1")  # the owner's explicit choice (an eligible local model), set through the Core
+    token, _ = attached(web, "repair.txt", LETTER_TEXT.encode())
+    answer = web.call("POST", "/chat", {"q": QUESTION, "attached": token})
+    assert "<dt>Selected model</dt><dd>primary-1: You chose this model</dd>" in answer
+    assert "<dt>Effective model</dt><dd>primary-1 (role: primary, runtime: stub, primary model)</dd>" in answer
+
+
+LETTER_TEXT = "Synthetic repair invoice.\n" + TOTAL + "\nPlease pay by 2027-03-01.\n"
+
+
+def test_the_task_activity_names_the_owner_choice_apart_from_the_model_that_ran(world):
+    core = _start(world)
+    _auto, auto = _ask(world, core)
+    assert "selected_model" not in auto["activity"] and auto["activity"]["model_selection"] == "auto"  # Auto names no selected model
+    owner(world).set_model_choice("primary-1")
+    _task, answer = _ask(world, core)
+    assert answer["activity"]["selected_model"] == answer["model"]["model_id"] == "primary-1"  # the choice, and the model that ran
+    contracts.validate("AnswerEnvelope", answer, "1.1")  # the 1.1 contract names both, and nothing else new

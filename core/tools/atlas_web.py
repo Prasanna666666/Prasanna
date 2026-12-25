@@ -514,7 +514,8 @@ class Handler(BaseHTTPRequestHandler):
         # UC-L07: an optional public lookup, beside (never instead of) the local answer
         panel = lookup + (home_web.lookup_controls(task_id) if internet else "")
         panel += _fold("Index and sources", self._index_panel())  # UC-039: index progress
-        draft = draft or held_draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
+        if not draft:  # UC-013: accepted speech, put in the editable question box. A draft the owner sent back (a model switch) is the latest words
+            draft = query["draft"][0][:2000] if "draft" in query else held_draft
         record = link.task(task_id, "") if link is not None and chat_web.TASK_ID.fullmatch(task_id) else None
         follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
         notice = " ".join(part for part in (query.get("notice", [""])[0][:200], trouble) if part)
@@ -946,12 +947,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain", {"Location": "/home?notice=" + quote(text)})
 
     def _model_choice_post(self) -> None:
-        """PRD-4-06: the owner chooses Auto or one eligible local model for the next question. The Core checks eligibility; a refused choice changes nothing."""
+        """PRD-4-06: the owner chooses Auto or one eligible local model for the next question. The Core checks eligibility; a refused choice changes nothing.
+        The question box and a picture's corrected words are kept with the file on the question, so a switch of model loses neither."""
         try:
-            form = read_form(self)
+            form = read_form(self, attach_web.MAX_FORM)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         choice = str(form.get("choice", ""))
+        held = self.site.staged.get(str(form.get("attached", ""))) if form.get("attached") else None
+        if held is not None:
+            held.draft = str(form.get("draft", ""))[:2000]
+            held.temporary = bool(form.get("temporary"))
+            if held.picture and "attached_text" in form:
+                cleaned = str(form["attached_text"]).replace("\r\n", "\n").replace("\x00", "").strip()
+                held.corrected = None if cleaned == held.reading.text.strip() else cleaned
         link = self.site.core_link
         reply = link.post("/v1/model-choice", {"choice": choice}) if link is not None and re.fullmatch(r"auto|[A-Za-z0-9._:-]{1,64}", choice) else None
         if reply is None:

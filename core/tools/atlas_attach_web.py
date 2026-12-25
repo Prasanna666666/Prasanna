@@ -469,9 +469,11 @@ def answer(link: Any, item: Attached, question: str, corrected: str | None = Non
     if reply is None:
         return asked + _alert(f"The Core did not answer: it was refused or no local model is available. {item.name} is still attached."), False
     quotes = [str(q) for q in reply.get("quotes") or [] if str(q).strip() and str(q) in text]
+    # PRD-4-06: the same Details as an ordinary answer (the model that wrote it, its counts, the file's source record); the reply holds no text
+    details = chat_web._details(reply, {})
     if reply.get("status") != "verified_quotes" or reply.get("original_sha256") != digest or not quotes:
-        return asked + _alert(f"No answer is shown: Atlas could not verify an exact quote from {item.name}. It is still attached."), False
-    return asked + _quotes(item, quotes, text, whole), True
+        return asked + _alert(f"No answer is shown: Atlas could not verify an exact quote from {item.name}. It is still attached.") + details, False
+    return asked + _quotes(item, quotes, text, whole) + details, True
 
 
 def _quotes(item: Attached, quotes: list[str], text: str, whole: bool) -> str:
