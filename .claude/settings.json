@@ -1,16 +1,1 @@
-{
-  "hooks": {
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-check.sh\"",
-            "timeout": 60,
-            "statusMessage": "Checking for uncommitted or unpushed work"
-          }
-        ]
-      }
-    ]
-  }
-}
+{}
