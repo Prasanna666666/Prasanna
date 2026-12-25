@@ -99,3 +99,16 @@ def test_the_dossier_links_each_reading_to_the_same_original_opening(page):
     opening = re.search(r"href='([^']*reading=" + re.escape(record_id) + r"[^']*#evidence)'>Open original", document)
     assert opening is not None
     assert html.unescape(opening.group(1)) == link
+
+
+def test_the_page_says_when_the_same_reading_is_in_other_rows_of_the_export():
+    """UC-018 (R101): a repeated reading names how many other rows carry it, and a single row says nothing extra."""
+    import atlas_health_history_web as web
+
+    repeated = web._original({"state": "ready", "file": "export.xml", "row": 2, "attributes": {"value": "5.25"}, "duplicates": 2})
+    single = web._original({"state": "ready", "file": "export.xml", "row": 2, "attributes": {"value": "5.25"}, "duplicates": 0})
+    once = web._original({"state": "ready", "file": "export.xml", "row": 2, "attributes": {"value": "5.25"}, "duplicates": 1})
+
+    assert "The same reading also appears in 2 other rows of this export; the row shown is the first of them." in repeated
+    assert "The same reading also appears in 1 other row of this export" in once
+    assert "also appears" not in single

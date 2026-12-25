@@ -141,7 +141,16 @@ def _parse(
                     raise CoreError("conflict")  # shorten the selected date range, never silently truncate the import
                 records.append(result)
                 if origins is not None and position is not None:
-                    origins[result.record_id] = {"kind": "apple_health_export", "member": member, "row": position, "digest": _row_digest(element.attrib)}
+                    if result.record_id in origins:  # the same reading again in another row: the first row stays the locator, and the count says so
+                        origins[result.record_id]["duplicates"] += 1
+                    else:
+                        origins[result.record_id] = {
+                            "kind": "apple_health_export",
+                            "member": member,
+                            "row": position,
+                            "digest": _row_digest(element.attrib),
+                            "duplicates": 0,
+                        }
             else:
                 omitted[result] += 1
         if stack:
@@ -294,4 +303,4 @@ def health_original(store: Any, record_id: str, permitted: Callable[[], bool]) -
     name = Path(origin["path"]).name
     shown = {key: attributes[key] for key in SHOWN_ATTRIBUTES if key in attributes and SHOWN_TEXT.fullmatch(attributes[key])}
     file = name if re.fullmatch(r"[^\x00-\x1f/\\]{1,255}", name) else "Apple Health export"
-    return {"state": "ready", "file": file, "row": origin["row"] + 1, "attributes": shown}
+    return {"state": "ready", "file": file, "row": origin["row"] + 1, "attributes": shown, "duplicates": int(origin.get("duplicates", 0))}

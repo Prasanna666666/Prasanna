@@ -60,7 +60,7 @@ def imported(health, tmp_path):  # noqa: F811
 def test_an_imported_reading_opens_its_own_row_of_the_unchanged_file_end_to_end(imported):
     world, core, source, target = imported
     record_id = _reading_id(source, "Blood glucose")
-    assert _original(world, core, record_id) == (200, {"state": "ready", "file": "export.xml", "row": 2, "attributes": SHOWN})
+    assert _original(world, core, record_id) == (200, {"state": "ready", "file": "export.xml", "row": 2, "attributes": SHOWN, "duplicates": 0})
     status, result = _original(world, core, record_id)
     assert status == 200 and "startDate" in result["attributes"] and "sourceName" not in result["attributes"]
     assert str(target) not in json.dumps(result)  # the stored path is never shown
@@ -157,7 +157,7 @@ def test_a_zip_export_opens_the_member_it_came_from(health, tmp_path):  # noqa: 
     world.enable(core, "health")
     assert _import(world, core, target)[1]["imported"] == 2
     record_id = _reading_id(source, "Blood glucose")
-    assert _original(world, core, record_id) == (200, {"state": "ready", "file": "selected.zip", "row": 2, "attributes": SHOWN})
+    assert _original(world, core, record_id) == (200, {"state": "ready", "file": "selected.zip", "row": 2, "attributes": SHOWN, "duplicates": 0})
     target.write_bytes(target.read_bytes()[:-1] + b"x")
     assert _original(world, core, record_id) == (200, {"state": "changed"})
 
@@ -193,3 +193,21 @@ def test_a_csv_reading_says_its_text_is_not_kept_and_an_entry_has_no_file(health
 def test_a_row_digest_is_the_same_for_the_same_attributes_only():
     assert _row_digest({"a": "1", "b": "2"}) == _row_digest({"b": "2", "a": "1"})
     assert _row_digest({"a": "1"}) != _row_digest({"a": "2"})
+
+
+def test_a_reading_repeated_in_other_rows_opens_the_first_row_and_says_how_many_more(health, tmp_path):  # noqa: F811
+    """UC-018 (R101): equal readings from different rows share one record id. The original shown is the first row, and the page says the
+    same reading appears in other rows, so the owner is never shown one copy as if it were the only one."""
+    world, core, source, _store_path, _store_key = health
+    repeated = f"{GLUCOSE}\n  {GLUCOSE}\n  {GLUCOSE}"
+    target = tmp_path / "export.xml"
+    target.write_text(XML.replace(GLUCOSE, repeated), encoding="utf-8")
+    world.enable(core, "health")
+    status, result = _import(world, core, target)
+    assert status == 200 and result["imported"] == 2  # three equal rows are one reading, imported once
+    record_id = _reading_id(source, "Blood glucose")
+
+    status, original = _original(world, core, record_id)
+
+    assert status == 200 and original["state"] == "ready" and original["row"] == 2
+    assert original["duplicates"] == 2 and original["attributes"] == SHOWN

@@ -540,6 +540,13 @@ def original_for(post: Post | None, history: dict[str, Any] | None, choice: Choi
     return answer if answer is not None else {"state": "no_answer"}
 
 
+def _same_again(count: object) -> str:
+    """UC-018: the same reading in other rows of the export is said, not hidden; the row shown is the first of them."""
+    if not isinstance(count, int) or count <= 0:
+        return ""
+    return f" The same reading also appears in {count} other row{'s' if count != 1 else ''} of this export; the row shown is the first of them."
+
+
 def _original(original: dict[str, Any] | None) -> str:
     """The original of the chosen reading: its own row as the file holds it when the file still matches, otherwise the state and why."""
     if original is None:
@@ -548,7 +555,7 @@ def _original(original: dict[str, Any] | None) -> str:
         facts = "".join(f"<dt>{text(ORIGINAL_LABELS.get(key, key))}</dt><dd>{text(value)}</dd>" for key, value in original["attributes"].items())
         return (
             f"<section class='original' id='original'><h4>Original record</h4><p>Record {text(original['row'])} in {text(original['file'])}, "
-            f"unchanged since Atlas imported it. This is the row as the file holds it.</p><dl>{facts}</dl></section>"
+            f"unchanged since Atlas imported it. This is the row as the file holds it.{_same_again(original.get('duplicates', 0))}</p><dl>{facts}</dl></section>"
         )
     words = ORIGINAL_WORDS.get(str(original.get("reason") or original.get("state")), ORIGINAL_WORDS["no_answer"])
     return f"<section class='original' id='original'><h4>Original record</h4><p>{text(words)}</p></section>"

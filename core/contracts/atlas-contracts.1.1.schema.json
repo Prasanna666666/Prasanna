@@ -10628,6 +10628,11 @@
                   "pattern": "^[^\\u0000-\\u001f]{0,200}$"
                 }
               }
+            },
+            "duplicates": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many other rows of the same export carry this same reading; the row shown is the first of them."
             }
           },
           "description": "The owner's own file still matches what was imported: this is the Record element it came from, as its own attributes."
