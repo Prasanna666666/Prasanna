@@ -129,14 +129,14 @@ def _publisher_category(node: Element) -> str | None:
     return next(iter(recognized)) if len(recognized) == 1 else None
 
 
-def _item(node: Element, now: datetime) -> dict[str, str] | None:
+def _item(node: Element, now: datetime, *, windowed: bool = True) -> dict[str, str] | None:
     fields = _children(node)
     title = _text(fields.get("title"))
     date_field = next((name for name in ("published", "pubDate", "updated") if name in fields), "")
     published = _published(_text(fields.get(date_field)))
     link = fields.get("link")
     url = _article_url((link.get("href") or _text(link)) if link is not None else "")
-    if not title or len(title) > MAX_TITLE or not url or len(url) > MAX_URL or published is None or not now - MAX_AGE <= published <= now:
+    if not title or len(title) > MAX_TITLE or not url or len(url) > MAX_URL or published is None or (windowed and not now - MAX_AGE <= published <= now):
         return None
     result = {
         "id": hashlib.sha256(url.encode()).hexdigest()[:24],
@@ -169,13 +169,16 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
         raise ValueError("invalid feed")
     candidates = [child for child in parent if _tag(child) in ("item", "entry")]
     variants: dict[str, list[dict[str, str]]] = {}
+    in_window: set[str] = set()  # ids of rows inside the 30-day window; out-of-window rows still take part in conflict detection
     for node in candidates:  # the 24 KB envelope already bounds work; later entries can change deduplication and recency
-        row = _item(node, now)
+        row = _item(node, now, windowed=False)
         if row is not None:
             found = variants.setdefault(row["id"], [])
             if row not in found:
                 found.append(row)
-    shown = [items[0] for items in variants.values() if len(items) == 1]
+            if now - MAX_AGE <= datetime.fromisoformat(row["published"]) <= now:
+                in_window.add(row["id"])
+    shown = [items[0] for key, items in variants.items() if len(items) == 1 and key in in_window]
     disputed = [items for items in variants.values() if len(items) > 1]
     shown.sort(key=lambda r: (r["published"], r["id"]), reverse=True)
     result = {"entry_count": len(candidates), "accepted": len(shown), "headlines": shown[:MAX_DISPLAY], "omitted": max(0, len(shown) - MAX_DISPLAY)}

@@ -58,6 +58,18 @@ def test_rss_deduplicates_but_will_not_choose_between_conflicting_titles_for_the
     assert result["conflicts_omitted"] == 0
 
 
+def test_a_conflicting_variant_outside_the_date_window_is_not_silently_dropped():
+    fresh = "<item><title>Model X launches</title><link>https://news.example.invalid/x</link><pubDate>Sat, 13 Dec 2026 10:00:00 +0000</pubDate></item>"
+    stale = "<item><title>Model X delayed</title><link>https://news.example.invalid/x</link><pubDate>Wed, 4 Nov 2026 10:00:00 +0000</pubDate></item>"  # 40 days before NOW: outside the window
+    sample = "<rss><channel>{}</channel></rss>"
+    for feed in (fresh + stale, stale + fresh):  # the outcome must not depend on feed order
+        result = imported_feed(sample.format(feed), NOW)
+        assert result["entry_count"] == 2
+        assert result["accepted"] == 0 and result["headlines"] == []  # both sides withheld, never one side kept
+    same = imported_feed(sample.format(fresh + fresh), NOW)
+    assert same["entry_count"] == 2 and same["accepted"] == 1  # an identical duplicate is deduplicated, not a conflict
+
+
 def test_saved_news_preserves_distinct_public_article_ids_but_not_tracking_or_unknown_parameters():
     def item(title, link, date_field="published", stamp="2026-12-13T10:00:00Z"):
         return f'<entry><title>{title}</title><link href="{link}"/><{date_field}>{stamp}</{date_field}></entry>'
