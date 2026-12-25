@@ -106,7 +106,7 @@ def _coverage(
     return out
 
 
-def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -> str:
+def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str], standalone: bool = False) -> str:
     readings = history["readings"]
     newest = readings[::-1][:LISTED_READINGS]
     kept = [row for row in newest if row["record_id"] not in left_out]
@@ -128,7 +128,7 @@ def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -
     rows = "".join(
         f"<tr><td>{moment(row['observed_at'])}</td><td>{text(row['value'])} {text(choice.unit)}</td><td>{text(row['basis'])}</td>"
         f"<td>{text(SOURCES.get(row.get('source', ''), 'not named'))}</td><td>{text(MARKS[row['quality']][0]) if 'quality' in row else ''}</td>"
-        f"<td>{_opened(row, choice)}</td><td>{text(row['record_id'])}</td></tr>"
+        f"<td>{_opened(row, choice, standalone)}</td><td>{text(row['record_id'])}</td></tr>"
         for row in kept
     )
     table = (
@@ -140,7 +140,12 @@ def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -
 
 
 def _document(
-    parts: list[tuple[Choice, dict[str, Any]]], form: dict[str, str], medicines: list[dict[str, Any]], events: list[dict[str, Any]], coverage: str
+    parts: list[tuple[Choice, dict[str, Any]]],
+    form: dict[str, str],
+    medicines: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+    coverage: str,
+    standalone: bool = False,
 ) -> str:
     """The dossier itself: the same text in the review and in the file."""
     view = parts[0][0] if parts else None
@@ -158,7 +163,7 @@ def _document(
             for row in events
         )
         out += f"<h2>Appointments</h2><ul>{lines}</ul>"
-    out += "".join(_measure_part(history, choice, left_out) for choice, history in parts)
+    out += "".join(_measure_part(history, choice, left_out, standalone) for choice, history in parts)
     if medicines:
         lines = "".join(
             f"<li>{text(row['recorded_at'][:10])}: {text(row['name'])}{', ' + text(row['note']) if row.get('note') else ''} (record {text(row['id'])})</li>"
@@ -247,10 +252,13 @@ def from_query(query: dict[str, list[str]]) -> dict[str, str]:
     return {target: query[name][0][:400] for name, target in names.items() if query.get(name)}
 
 
-def _opened(row: dict[str, Any], choice: Choice) -> str:
-    """The same opening as the Health page's evidence for this reading: the original, or why it cannot be opened. An owner entry has no file."""
+def _opened(row: dict[str, Any], choice: Choice, standalone: bool = False) -> str:
+    """The same opening as the Health page's evidence for this reading: the original, or why it cannot be opened. An owner entry has no file.
+    The saved file has no Atlas route to follow, so it says the original is kept in Atlas instead of linking to a route that is not there."""
     if row.get("source") == "owner_entry":
         return "Entered by you"
+    if standalone:
+        return "Original kept in Atlas only"
     return f"<a href='{text(choice.href('evidence', reading=row['record_id']))}'>Open original</a>"
 
 
@@ -291,6 +299,7 @@ def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fet
         (len(wanted_events), len(events), calendar is not None),
     )
     document = _document(parts, form, medicines, events, coverage) if chosen else ""
+    file_document = _document(parts, form, medicines, events, coverage, standalone=True) if chosen else ""
     digest = hashlib.sha256(document.encode()).hexdigest() if chosen and not unread else ""
     notice = "Something you chose could not be read, so the dossier cannot be saved yet. Update the review." if unread else ""
     if not notice and parts and parts[0][0].notice:
@@ -303,7 +312,7 @@ def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fet
         else:
             file = (
                 f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Appointment dossier</title><style>{_FILE_CSS}</style></head>"
-                f"<body><h1>Appointment dossier</h1>{document}</body></html>"
+                f"<body><h1>Appointment dossier</h1>{file_document}</body></html>"
             )
             return file.encode(), {"Content-Disposition": f'attachment; filename="appointment-dossier-{today.isoformat()}.html"'}
     shown = f"<p class='notice' role='status'>{notice}</p>" if notice else ""
