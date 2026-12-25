@@ -142,7 +142,16 @@ class DeviceDirectory:
     def devices(self) -> list[dict[str, str | bool | None]]:
         # The durable signing registry is authoritative even when the optional display timestamp wasn't saved.
         with self._lock:
-            return [{"device_id": i, **d, "revoked": not self._registry.is_active(i)} for i, d in sorted(self._devices.items()) if self._registry.known(i)]
+            return [
+                {
+                    "device_id": i,
+                    **d,
+                    "revoked": not self._registry.is_active(i),
+                    "last_ok_at": seen.isoformat() if (seen := self._registry.last_ok(i)) is not None else None,
+                }
+                for i, d in sorted(self._devices.items())
+                if self._registry.known(i)
+            ]
 
     def revoke(self, by_client: str, device_id: str) -> None:
         with self._lock:

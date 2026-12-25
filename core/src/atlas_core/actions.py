@@ -468,6 +468,7 @@ class ActionGateway:
         # (action, key) -> (payload hash, outcome, time), oldest change first: the intents and outcomes of executed actions (ATLAS-ACT-019)
         self._idem: dict[tuple[str, str], tuple[str, Outcome, str | None]] = idempotency.load() if idempotency is not None else {}
         self._revoked: set[str] = set()
+        self._withheld: set[str] = set()  # CON-01: connector actions the owner did not permit when connecting
         self.audit: list[AuditEntry] = list(history or [])  # a history loaded from disk continues the same chain
         self.prompts = 0  # approvals asked of the owner; reversible local work never moves it
 
@@ -522,9 +523,11 @@ class ActionGateway:
         with self._lock:
             self._revoked.add(connector)
 
-    def allow_connector(self, connector: str) -> None:
-        """The owner connected it again: its actions are accepted again (a connector that was never connected has no credentials, so they fail rather than act)."""
+    def allow_connector(self, connector: str, withheld: frozenset[str] = frozenset()) -> None:
+        """The owner connected it again: its actions are accepted again (a connector that was never connected has no credentials, so they fail rather than act).
+        `withheld` names the actions the owner did not permit for this link (CON-01): they are refused before any approval is asked for."""
         with self._lock:
+            self._withheld = {name for name in self._withheld if name.partition(".")[0] != connector} | withheld
             self._revoked.discard(connector)
 
     # -- audit ------------------------------------------------------------------------------------------------------------------------------
@@ -736,6 +739,8 @@ class ActionGateway:
                 return self._refuse(name, "invalid", digest)
             if spec.connector in self._revoked:
                 return self._refuse(name, "connector_revoked", digest)
+            if name in self._withheld:
+                return self._refuse(name, "scope_not_permitted", digest)
             seen = self._idem.get((name, idempotency_key))
             if seen is not None:
                 return seen[1] if seen[0] == digest else self._refuse(name, "idempotency_conflict", digest)

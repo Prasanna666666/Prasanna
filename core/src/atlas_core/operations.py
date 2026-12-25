@@ -423,7 +423,14 @@ class DeviceOperations:
     def listing(self) -> dict[str, Any]:
         return {
             "devices": [
-                {"device_id": d["device_id"], "label": d["label"] or "", "paired_at": d["paired_at"], "revoked": d["revoked"], "revoked_at": d["revoked_at"]}
+                {
+                    "device_id": d["device_id"],
+                    "label": d["label"] or "",
+                    "paired_at": d["paired_at"],
+                    "revoked": d["revoked"],
+                    "revoked_at": d["revoked_at"],
+                    "last_ok_at": d["last_ok_at"],
+                }
                 for d in self._directory.devices()
             ]
         }

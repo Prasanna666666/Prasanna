@@ -1,8 +1,9 @@
 """The mail pages of the local website: search, sort and filter mail (with attachment text), keep drafts, and approve a send.
 
 Everything shown is escaped. A send needs the owner's approval on the page for that exact message, and it happens once.
-When no mail source is connected on this computer, the mail pages say so. The normally launched website connects encrypted drafts only:
-it reads no mail. It has no permitted way to send (`SENDER` is None), and the drafts page says sending is unavailable.
+When no mail source is connected on this computer, the mail pages say so. The normally launched website keeps encrypted drafts and, once the
+owner connects Gmail, searches it on demand (`atlas_mail_gmail_web`). It has no permitted way to send (`SENDER` is None), and says so. Attachment
+text stays off (`ATTACHMENT_TEXT_QUALIFIED` is False) until the separate attachment package has passed its independent qualification (G-O18).
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ MAX_MESSAGE_FIELD = 2000
 PREVIEW_LINES = 200
 DRAFTS_KEY_NAME = "website-drafts"  # the Keychain item for the drafts key, separate from every other store's
 SENDER: mc.Sender | None = None  # MAIL-06: no permitted way to send exists (the Gmail sign-in is read only), so sending is unavailable
+ATTACHMENT_TEXT_QUALIFIED = False  # MAIL-03 / MAIL-04: only the independent G-O18 qualification may turn this on; there is no option for it
+ATTACHMENT_KEY_NAME = "website-attachments"  # the Keychain item for the attachment text key
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
@@ -57,6 +60,13 @@ def drafts_only(root: Path, items: KeychainItems | None = None, sender: mc.Sende
         gateway = ActionGateway(idempotency=IdempotencyFile(root / "sends.journal"))
         mc.register_send(gateway, sender)
     return MailSite(messages=None, index=None, drafts=drafts, gateway=gateway)
+
+
+def attachment_index(root: Path, items: KeychainItems | None = None) -> ms.AttachmentIndex | None:
+    """MAIL-04: the encrypted attachment text store with its own Keychain key; None while attachment text is not qualified."""
+    if not ATTACHMENT_TEXT_QUALIFIED:
+        return None
+    return ms.AttachmentIndex(root, bytes.fromhex((items or KeychainItems()).secret(ATTACHMENT_KEY_NAME)))
 
 
 def _e(value: Any) -> str:
@@ -87,17 +97,6 @@ NOT_CONNECTED = empty_state(
 )
 
 
-GMAIL_CONNECTED = (
-    empty_state(
-        "Gmail is connected on this computer",
-        "Search it from the chat box on Home: tick Also look in my Gmail and type, for example, emails about the boiler. Nothing is indexed here.",
-        "/home",
-        "Open Home",
-        PLUG,
-    )
-    + "<p><a href='/mail/connect'>Disconnect or reconnect Gmail</a></p>"
-)
-
 MAIL_PAGE_NOT_CONNECTED = (
     empty_state(
         "Mail is not connected on this computer",
@@ -110,11 +109,17 @@ MAIL_PAGE_NOT_CONNECTED = (
 )
 
 
-def search_page(mail: MailSite | None, params: dict[str, list[str]], *, gmail: bool = False) -> bytes:
-    def first(key: str, default: str = "") -> str:
-        return (params.get(key) or [default])[0][:MAX_MESSAGE_FIELD]
+def first_value(params: dict[str, list[str]], key: str, default: str = "") -> str:
+    return (params.get(key) or [default])[0][:MAX_MESSAGE_FIELD]
 
-    form = (
+
+def search_form(params: dict[str, list[str]]) -> str:
+    """The one mail search form: words, order, dates, sender and attachments."""
+
+    def first(key: str, default: str = "") -> str:
+        return first_value(params, key, default)
+
+    return (
         "<form method='get' action='/mail'>"
         f"<label>Search <input type='search' name='q' value='{_e(first('q'))}' size='40'></label> "
         "<label>Sort by <select name='sort'>"
@@ -129,12 +134,19 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]], *, gmail: b
         f"<label><input type='checkbox' name='attachments' value='1'{' checked' if first('attachments') == '1' else ''}> has attachments</label> "
         "<button type='submit'>Search</button></form>"
     )
+
+
+def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
+    def first(key: str, default: str = "") -> str:
+        return first_value(params, key, default)
+
+    form = search_form(params)
     if mail is None or mail.messages is None:
-        return _page("Mail", GMAIL_CONNECTED if gmail else MAIL_PAGE_NOT_CONNECTED)
+        return _page("Mail", MAIL_PAGE_NOT_CONNECTED)
     query = first("q").strip()
     if not query:
         return _page("Mail", form + "<p>Type words to search mail and attachment text. Use quotes for exact phrases and - to leave a word out.</p>")
-    if not all(_valid_day(first(k)) for k in ("since", "until")):
+    if not all(valid_day(first(k)) for k in ("since", "until")):
         return _page("Mail", form + _notice("Search not run: a date is not a valid day."))
     try:
         result = ms.run(
@@ -169,7 +181,7 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]], *, gmail: b
     return _page("Mail", form + total + f"<ol>{shown}</ol>" + note)
 
 
-def _valid_day(value: str) -> bool:
+def valid_day(value: str) -> bool:
     if not value:
         return True
     if not _ISO_DAY.match(value):
@@ -204,6 +216,11 @@ def attachment_preview(mail: MailSite | None, message_id: str, name: str) -> byt
         entries = _entries(mail, message)
     except OSError:
         return _page("Attachment", _notice("Attachments could not be read on this computer."))
+    return entry_page(entries, name)
+
+
+def entry_page(entries: list[dict[str, Any]], name: str) -> bytes:
+    """One attachment's kept text, or why there is none."""
     entry = next((e for e in entries if e["name"] == name[:MAX_MESSAGE_FIELD]), None)
     if entry is None:
         return _page("Attachment", _notice("No such attachment in this message."))
@@ -220,7 +237,7 @@ def attachment_preview(mail: MailSite | None, message_id: str, name: str) -> byt
 def purge_attachment_text(mail: MailSite | None) -> str:
     """Remove every stored attachment text from the encrypted index. Messages are not touched."""
     if mail is None or mail.index is None:
-        return "Mail is not connected on this computer."
+        return "Mail is not connected on this computer, or attachment text is off. No attachment text is kept."
     removed = mail.index.clear()
     return f"Attachment text removed: {removed} file(s)."
 

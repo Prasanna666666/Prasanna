@@ -6,6 +6,7 @@ import secrets
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
@@ -86,6 +87,10 @@ class ProviderMailConnect:
             if pending is not None and (pending.owner, pending.provider) == (owner, provider) and pending.status == "waiting":
                 return "waiting"
             return "connected" if self._sessions.connected(owner, provider) else "not_connected"
+
+    def last_ok(self, owner: str, provider: str) -> datetime | None:
+        """UC-027: when the provider last answered the current sign-in; None when it is not connected."""
+        return self._sessions.last_ok(owner, provider)
 
     def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
         """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""

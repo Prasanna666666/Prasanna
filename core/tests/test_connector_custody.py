@@ -194,3 +194,21 @@ def test_signed_connector_recovery_never_exports_a_wire_token_or_allows_a_paired
         assert endpoint.checks == [LINK.address]
     finally:
         world.close()
+
+
+def test_a_restored_connection_keeps_the_scopes_the_owner_allowed_and_a_damaged_choice_allows_nothing(tmp_path):
+    hub, _ = _hub(tmp_path, "first", _SyntheticEndpoint())
+    hub.link("travel", {"address": LINK.address, "token": TOKEN}, reads=["itineraries"], writes=[])
+    file = tmp_path / "narrow.atlasconnection"
+    saved = hub.protect_connection("travel", file, PHRASE, owner_active=lambda: True)
+    fresh, store = _hub(tmp_path, "second", _SyntheticEndpoint())
+    back = fresh.reconnect_protected_connection(file, PHRASE, saved["review_sha256"], LINK.address, owner_active=lambda: True)
+    assert back["permitted_reads"] == ["itineraries"] and back["permitted_writes"] == []
+    with pytest.raises(CoreError, match="source_denied"):
+        fresh.read("travel", "bookings")
+    with pytest.raises(CoreError, match="invalid_request"):
+        fresh.link("travel", {"address": LINK.address, "token": TOKEN}, reads=["issues"])
+    name = "connector-travel"
+    store.set(name, store.get(name).replace('"_reads": ["itineraries"]', '"_reads": "itineraries"'))
+    with pytest.raises(CoreError, match="source_denied"):
+        fresh.read("travel", "itineraries")

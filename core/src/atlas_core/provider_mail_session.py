@@ -6,6 +6,7 @@ import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from time import monotonic
 
 from .provider_mail_oauth import MailCredentials
@@ -36,6 +37,7 @@ class ProviderMailSession:
         self._mail, self._clock = mail, clock
         self._links: dict[str, _Link] = {}
         self._selected: dict[str, _Result] = {}
+        self._last_ok: dict[str, datetime] = {}  # UC-027: when the provider last answered the current link
         self._lock = threading.Lock()
 
     def install(self, owner: str, credentials: MailCredentials, *, owner_current: Callable[[], bool]) -> None:
@@ -52,6 +54,7 @@ class ProviderMailSession:
             if old is not None:
                 self._forget_results(old)
             self._links[credentials.provider] = _Link(owner, secrets.token_hex(16), credentials)
+            self._last_ok[credentials.provider] = datetime.now(UTC)
 
     def close(self) -> None:
         with self._lock:
@@ -63,6 +66,10 @@ class ProviderMailSession:
             self._prune(self._clock())
             link = self._links.get(provider)
             return link is not None and link.owner == owner
+
+    def last_ok(self, owner: str, provider: str) -> datetime | None:
+        """When the provider last answered this owner's current link (its sign-in, a search or a read); None without a link."""
+        return self._last_ok.get(provider) if self.connected(owner, provider) else None
 
     def disconnect(self, owner: str, provider: str) -> None:
         with self._lock:
@@ -100,6 +107,7 @@ class ProviderMailSession:
         selection = self._mail.search(provider, credentials.access_token, credentials.scope, link.generation, phrase, current=current)
         if not current():
             raise OSError("mail_connection_unavailable")
+        self._last_ok[provider] = datetime.now(UTC)
         key = secrets.token_hex(16)
         with self._lock:
             now = self._clock()

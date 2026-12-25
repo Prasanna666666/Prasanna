@@ -180,6 +180,7 @@ HEATING_FIELDS = frozenset({"id", "version", "expected_tenths_c", "target_tenths
 HEATING_KEY = re.compile(r"web-heat-[A-Za-z0-9_-]{16,64}")
 SEED_BYTES = 32
 CONNECTOR_ID = re.compile(r"[a-z_]{3,30}")  # UC-027: the two ids the website may revoke
+CONNECTOR_SCOPE = re.compile(r"[a-z_]{3,40}")
 DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 APPROVAL_ID = re.compile(r"[0-9a-f]{16}")
@@ -330,6 +331,37 @@ class CoreLink:
             return None
         try:
             value = self._client.post_json(f"/v1/connectors/{connector_id}/disconnect", {})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def connect_connector(self, connector_id: str, address: str, token: str, reads: list[str], writes: list[str]) -> dict[str, Any] | None:
+        """CON-01: connect one catalogue entry with exactly the scopes the owner ticked, through the signed owner route. The token goes to the
+        Core's secret store only; it is never kept, logged or shown here."""
+        scopes = [*reads, *writes]
+        if not CONNECTOR_ID.fullmatch(connector_id) or not scopes or not all(CONNECTOR_SCOPE.fullmatch(s) for s in scopes):
+            return None
+        body = {"fields": {"address": address, "token": token}, "permitted_reads": reads, "permitted_writes": writes}
+        try:
+            value = self._client.post_json(f"/v1/connectors/{connector_id}/connect", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def check_connector(self, connector_id: str) -> dict[str, Any] | None:
+        """UC-027: ask one connected service whether its sign-in still works. It reads none of the owner's data."""
+        if not CONNECTOR_ID.fullmatch(connector_id):
+            return None
+        try:
+            value = self._client.post_json(f"/v1/connectors/{connector_id}/check", {})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def pairing_offer(self) -> dict[str, Any] | None:
+        """UC-027: open one pairing offer (single use, five minutes) for a device the owner has at hand. The Core keeps only its hash."""
+        try:
+            value = self._client.open_pairing_offer()
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

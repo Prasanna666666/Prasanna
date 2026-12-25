@@ -37,6 +37,7 @@ PALETTE_ITEMS = (
     ("Meals and activity", "/week"),
     ("Household", "/household"),
     ("Signed-in sites", "/sites"),
+    ("Connections", "/connections"),
 )
 
 

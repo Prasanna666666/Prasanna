@@ -31,6 +31,7 @@ _MAX_PASSPHRASE_BYTES = 512
 _NONCE_BYTES = 12
 _TAG_BYTES = 16
 _HEADER_BYTES = len(_MAGIC) + SCRYPT_SALT_BYTES + _NONCE_BYTES
+_MAX_SCOPES = 20
 _CONNECTOR = re.compile(r"[a-z][a-z0-9_]{0,40}")
 _HOST = re.compile(r"[a-z0-9.:-]{1,255}")
 
@@ -42,6 +43,8 @@ class ArchivedConnection:
     connector: str
     address: str = field(repr=False)
     token: str = field(repr=False)
+    reads: tuple[str, ...] | None = None  # CON-01: the scopes the owner allowed; None in a file made before they could be chosen
+    writes: tuple[str, ...] | None = None
 
 
 def _phrase(phrase: str) -> None:
@@ -49,8 +52,17 @@ def _phrase(phrase: str) -> None:
         raise CoreError("invalid_request")
 
 
+def _scopes(value: dict[str, object], name: str) -> tuple[str, ...] | None:
+    found = value.get(name)
+    if found is None:
+        return None
+    if not isinstance(found, list) or len(found) > _MAX_SCOPES or not all(isinstance(s, str) and _CONNECTOR.fullmatch(s) for s in found):
+        raise CoreError("invalid_request")
+    return tuple(found)
+
+
 def _checked(value: object, allowed: frozenset[str]) -> ArchivedConnection:
-    if not isinstance(value, dict) or set(value) != {"connector", "address", "token"}:
+    if not isinstance(value, dict) or set(value) - {"reads", "writes"} != {"connector", "address", "token"}:
         raise CoreError("invalid_request")
     connector, address, token = (value[k] for k in ("connector", "address", "token"))
     if not isinstance(connector, str) or not _CONNECTOR.fullmatch(connector) or connector not in allowed:
@@ -81,15 +93,20 @@ def _checked(value: object, allowed: frozenset[str]) -> ArchivedConnection:
             raise ValueError
     except ValueError:
         raise CoreError("invalid_request") from None
-    return ArchivedConnection(connector, address, token)
+    return ArchivedConnection(connector, address, token, _scopes(value, "reads"), _scopes(value, "writes"))
+
+
+def _payload(connection: ArchivedConnection) -> dict[str, object]:
+    payload: dict[str, object] = {"connector": connection.connector, "address": connection.address, "token": connection.token}
+    kept = {"reads": connection.reads, "writes": connection.writes}
+    return payload | {name: list(scopes) for name, scopes in kept.items() if scopes is not None}
 
 
 def _wrap(connection: ArchivedConnection, phrase: str) -> bytes:
     salt, nonce = secrets.token_bytes(SCRYPT_SALT_BYTES), secrets.token_bytes(_NONCE_BYTES)
     key, _ = _derive(phrase, salt)
     header = _MAGIC + salt + nonce
-    payload = {"connector": connection.connector, "address": connection.address, "token": connection.token}
-    return header + AESGCM(key).encrypt(nonce, json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode(), header)
+    return header + AESGCM(key).encrypt(nonce, json.dumps(_payload(connection), separators=(",", ":"), ensure_ascii=False).encode(), header)
 
 
 def _read(path: Path) -> bytes:
@@ -162,7 +179,7 @@ def save(
     _phrase(phrase)
     if destination.suffix.lower() != _SUFFIX or not current():
         raise CoreError("forbidden")
-    checked = _checked({"connector": connection.connector, "address": connection.address, "token": connection.token}, allowed)
+    checked = _checked(_payload(connection), allowed)
     try:
         with _recovery_destination(destination) as (target, parent), tempfile.TemporaryDirectory(prefix=".atlas-connection-", dir=target.parent) as work:
             staged = Path(work) / "checked"

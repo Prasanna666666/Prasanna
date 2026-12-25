@@ -91,7 +91,7 @@ class Website:
     def page(self, path, form=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=30)
         headers = {"Host": "127.0.0.1", "Cookie": f"{atlas_web.COOKIE}={self.site.token}", "Content-Type": "application/x-www-form-urlencoded"}
-        conn.request("GET" if form is None else "POST", path, None if form is None else urlencode(form), headers)
+        conn.request("GET" if form is None else "POST", path, form if form is None or isinstance(form, str) else urlencode(form), headers)
         response = conn.getresponse()
         body = response.read().decode()
         location = response.getheader("Location")
@@ -100,6 +100,11 @@ class Website:
             return self.page(location)
         assert response.status == 200, (path, response.status)
         return body
+
+    def card(self, ident):
+        """One card of the Connections page, or an empty string."""
+        found = re.search(rf"<section class='card' id='{ident}'>.*?</section>", self.page("/connections"), re.S)
+        return found.group(0) if found else ""
 
     def arm_schedule(self):
         """Arm 21.5 C for Thursday 19:31 (one minute after the reference time) from the Energy page."""
@@ -201,13 +206,14 @@ def test_uc043_a_changed_account_is_not_bound_and_nothing_made_for_the_old_one_r
     assert refused["state"] == "not_connected" and refused["problem"] == "identity_changed"
     shown = web.page("/capabilities")
     assert "<li>home: <strong>Not connected</strong></li>" in shown
-    assert "<h3>Home and devices</h3>" in shown and "The account changed:" in shown and "synthetic-account" not in shown
+    card = web.card("home")
+    assert "<h3>Home and devices</h3>" in card and "The account changed:" in card and "synthetic-account" not in web.page("/connections")
     assert "No home bridge is connected." in web.page("/house")
     assert "Not changed: connector revoked." in web.page("/house/set", held)
     web.slot_arrives()
     assert web.home.applied == 0
     web.connector("home", "connect")  # the owner's explicit second connect
-    assert "The account changed:" not in web.page("/capabilities")
+    assert "The account changed:" not in web.page("/connections")
     assert HELD in web.page("/house")  # the old account's schedule does not pass to the new one
     web.slot_arrives()
     assert web.home.applied == 0
@@ -229,46 +235,100 @@ def test_uc027_the_inventory_shows_a_permission_taken_back_and_the_revocation(we
 
 
 def test_uc027_the_owner_sees_each_connected_app_with_its_scopes_and_disconnects_it_from_the_page(web):
-    assert "No app is connected." in web.page("/capabilities")
+    assert "No app is connected." in web.page("/connections")
     web.connector("home", "connect")
     web.connector("weather", "connect")
     held = web.previewed()
-    shown = web.page("/capabilities")
-    assert "<h3>Home and devices</h3><p>State: <strong>Connected</strong>. Can read: device state, energy, environment." in shown
-    assert "Set a thermostat target temperature: does not ask; it can be undone" in shown
-    assert "Unlock a door or disable an alarm: asks you each time" in shown
-    assert hidden(shown, "/capabilities/disconnect") == {"connector": "home"}
+    shown, card = web.page("/connections"), web.card("home")
+    assert "<h3>Home and devices</h3><p class='state ok'><strong>Connected</strong>" in card
+    assert "<h4>Can read</h4><ul><li>Device state</li><li>Energy</li><li>Environment</li></ul>" in card
+    assert "Set a thermostat target temperature: does not ask; it can be undone" in card
+    assert "Unlock a door or disable an alarm: asks you each time" in card
+    assert "Last successful check: 1" in card and "none since" not in card
+    assert hidden(card, "/connections/disconnect") == {"connector": "home"}
     assert "synthetic-account" not in shown and CREDENTIALS["address"] not in shown
 
-    done = web.page("/capabilities/disconnect", {"connector": "home"})
+    done = web.page("/connections/disconnect", {"connector": "home"})
 
     assert "<h2>Receipt</h2><p>Home and devices: disconnected." in done
-    assert "<h3>Home and devices</h3>" not in done and "value='weather'" in done
-    assert "<li>home: <strong>Not connected</strong></li>" in done
+    assert "<strong>Not connected</strong>" in web.card("home") and "/connections/disconnect" not in web.card("home")
+    assert "<strong>Connected</strong>" in web.card("weather")
+    assert "<li>home: <strong>Not connected</strong></li>" in web.page("/capabilities")
     assert "Not changed: connector revoked." in web.page("/house/set", held)
-    assert "did not confirm" in web.page("/capabilities/disconnect", {"connector": "../devices"})
+    assert "did not confirm" in web.page("/connections/disconnect", {"connector": "../devices"})
 
 
-def test_uc027_the_owner_sees_enrolled_devices_and_revokes_one_from_the_page(web):
-    offer = web.client.open_pairing_offer()
+def test_con01_the_owner_connects_from_the_card_with_only_the_ticked_scopes(web):
+    form = web.card("home")
+    assert "Set a thermostat target temperature" in form and " checked" not in form  # nothing is ticked for the owner
+    fields = {"connector": "home", **CREDENTIALS}
+    assert "tick at least one thing" in web.page("/connections/connect", fields)
+    assert "<strong>Not connected</strong>" in web.card("home")
+    assert "did not accept" in web.page("/connections/connect", fields | {"read": "messages"})  # not a scope of this service
+    assert "<strong>Not connected</strong>" in web.card("home")
+
+    done = web.page("/connections/connect", fields | {"read": "device_state"})
+
+    assert "Home and devices: connected." in done and "Allowed to read: device state. Allowed to change: nothing." in done
+    assert "synthetic" not in done.split("id='home'")[0] and CREDENTIALS["address"] not in done
+    card = web.card("home")
+    assert "Energy (you did not allow this)" in card and "Set a thermostat target temperature (you did not allow this)" in card
+    assert "710 Wh" not in web.page("/house")  # the energy report was not allowed, so it is not read
+    held = web.previewed()
+    assert "Not changed" in web.page("/house/set", held) and web.home.applied == 0  # nor may the thermostat be changed
+    asked = web.client.act("home.unlock_door", {"id": "front"})
+    assert asked["status"] == "refused" and asked["code"] == "scope_not_permitted"  # refused before any approval is asked for
+
+    _restart(web)  # the choice survives a restart
+    web.connector("home", "check")
+    assert "Energy (you did not allow this)" in web.card("home")
+    assert web.client.act("home.unlock_door", {"id": "front"})["code"] == "scope_not_permitted"
+
+    both = urlencode([*fields.items(), ("read", "device_state"), ("read", "energy"), ("write", "set_heating_target")])
+    assert "Allowed to change: Set a thermostat target temperature." in web.page("/connections/connect", both)  # the owner's relink widens it
+    assert "Target set to 21.0 C." in web.page("/house/set", web.previewed()) and web.home.applied == 1
+
+
+def test_uc027_a_failed_check_and_a_refused_relink_are_said_as_they_are(web):
+    web.connector("home", "connect")
+    web.home.verdict = "unreachable"
+    checked = web.page("/connections/check", {"connector": "home"})
+    assert "the check failed. The service did not answer." in checked and "<strong>Needs attention</strong>" in web.card("home")
+    web.home.verdict = "ok"
+    assert "Home and devices: the service answered at" in web.page("/connections/check", {"connector": "home"})
+    web.home.verdict = "unauthorised"
+    refused = web.page("/connections/connect", {"connector": "home", **CREDENTIALS, "read": "energy"})
+    assert "Home and devices: not connected, and any earlier sign-in for it was removed." in refused
+    assert "<strong>Not connected</strong>" in web.card("home")
+    assert "The Core did not run that check." in web.page("/connections/check", {"connector": "home"})
+
+
+def test_uc027_the_owner_pairs_a_device_sees_it_and_revokes_it_from_the_page(web):
+    assert "No device is paired." in web.page("/connections")
+    opened = web.page("/connections/pair", {})
+    code = re.search(r"Code: <code>([^<]+)</code>", opened).group(1)
+    assert "No device is paired." in opened and code not in web.page("/connections")  # shown once
     key = Ed25519PrivateKey.generate()
     phone = atlas_client.AtlasClient(str(web.world.sock), key, "new-phone-0001", clock=web.world.clock)
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
-    phone.pair_device(offer["code"], "new-phone-0001", "<Synthetic> phone", public, "nonce-abcdefgh")
+    phone.pair_device(code, "new-phone-0001", "<Synthetic> phone", public, "nonce-abcdefgh")
+    assert "Last successful request: none since Atlas started" in web.card("new-phone-0001")
     assert phone.get("/v1/index/status") is not None
 
-    shown = web.page("/capabilities")
-    assert "<h3>&lt;Synthetic&gt; phone (new-phone-0001)</h3>" in shown and "<strong>Active</strong>" in shown
-    assert hidden(shown, "/capabilities/revoke-device") == {"device": "new-phone-0001"}
+    card = web.card("new-phone-0001")
+    assert "<h3>&lt;Synthetic&gt; phone (new-phone-0001)</h3>" in card and "<strong>Active</strong>" in card
+    assert "Last successful request: 1" in card
+    assert hidden(card, "/connections/revoke-device") == {"device": "new-phone-0001"}
 
-    done = web.page("/capabilities/revoke-device", {"device": "new-phone-0001"})
+    done = web.page("/connections/revoke-device", {"device": "new-phone-0001"})
 
     assert "<h2>Receipt</h2><p>Device new-phone-0001: revoked." in done
-    assert "<strong>Revoked</strong>: 2" in done and "action='/capabilities/revoke-device'" not in done
+    card = web.card("new-phone-0001")
+    assert "<strong>Revoked</strong>" in card and "Revoked: 1" in card and "action=" not in card
     with pytest.raises(atlas_client.ClientError):
         phone.get("/v1/index/status")
-    assert "did not revoke that device" in web.page("/capabilities/revoke-device", {"device": "unknown-device-1"})
-    assert "did not revoke that device" in web.page("/capabilities/revoke-device", {"device": "client-mac-0001"})  # the last owner stays
+    assert "did not revoke that device" in web.page("/connections/revoke-device", {"device": "unknown-device-1"})
+    assert "did not revoke that device" in web.page("/connections/revoke-device", {"device": "client-mac-0001"})  # the last owner stays
 
 
 def _restart(web):
@@ -284,20 +344,20 @@ def _restart(web):
 def test_uc032_signed_capability_screen_across_restart(web):
     web.connector("home", "connect")
     shown = web.page("/capabilities")
-    assert "<li>home: <strong>Connected</strong></li>" in shown and "State: <strong>Connected</strong>" in shown
-    assert "The account changed:" not in shown
+    assert "<li>home: <strong>Connected</strong></li>" in shown and "<strong>Connected</strong>" in web.card("home")
+    assert "The account changed:" not in web.card("home")
     web.home.account_name = "synthetic-account-b"
     refused = web.connector("home", "connect")
     assert refused["state"] == "not_connected" and refused["problem"] == "identity_changed"
     shown = web.page("/capabilities")
-    assert "<li>home: <strong>Not connected</strong></li>" in shown and "The account changed:" in shown
-    assert "State: <strong>Connected</strong>" not in shown and "synthetic-account" not in shown
+    assert "<li>home: <strong>Not connected</strong></li>" in shown and "The account changed:" in web.card("home")
+    assert "<strong>Connected</strong>" not in web.card("home") and "synthetic-account" not in web.page("/connections")
     _restart(web)
     shown = web.page("/capabilities")
-    assert "<li>home: <strong>Not connected</strong></li>" in shown and "The account changed:" in shown  # still said after a restart
+    assert "<li>home: <strong>Not connected</strong></li>" in shown and "The account changed:" in web.card("home")  # still said after a restart
     web.connector("home", "connect")  # the owner's explicit connect to the new account
     shown = web.page("/capabilities")
-    assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in shown
+    assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in web.card("home")
     _restart(web)
     shown = web.page("/capabilities")
-    assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in shown
+    assert "<li>home: <strong>Connected</strong></li>" in shown and "The account changed:" not in web.card("home")

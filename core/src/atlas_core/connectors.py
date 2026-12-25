@@ -19,7 +19,7 @@ import re
 import threading
 import urllib.parse
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -191,6 +191,8 @@ class ConnectorHub:
         self._entries = catalogue()
         default = RestProfileAdapter()
         self._adapters: dict[str, Adapter] = dict.fromkeys(self._entries, default) | {"github_work": GitHubIssuesAdapter()} | dict(adapters or {})
+        self._default_adapter = default
+        self._last_ok: dict[str, str] = {}  # UC-027: when each current link last answered a check, in this run only
         self._health: dict[str, str] = {}
         self._read_generation: dict[str, int] = {}
         for entry in self._entries.values():
@@ -250,6 +252,30 @@ class ConnectorHub:
         current = self._link_snapshot(connector_id)
         return current[0] if current else None
 
+    def _permitted(self, connector_id: str) -> tuple[frozenset[str], frozenset[str]]:
+        """CON-01: the read scopes and writes the owner allowed for the current link. A link made before scopes could be chosen has all of them; a
+        damaged choice allows nothing."""
+        entry = self._entries[connector_id]
+        reads, writes = frozenset(entry.read_scopes), frozenset(w["name"] for w in entry.writes)
+        if self._link_snapshot(connector_id) is None:
+            return frozenset(), frozenset()
+        data = json.loads(self._secrets.get(f"connector-{connector_id}") or "{}")
+
+        def chosen(name: str, full: frozenset[str]) -> frozenset[str]:
+            if name not in data:
+                return full
+            kept = data[name]
+            return full & frozenset(k for k in kept if isinstance(k, str)) if isinstance(kept, list) else frozenset()
+
+        return chosen("_reads", reads), chosen("_writes", writes)
+
+    def _adapter_kind(self, connector_id: str) -> str:
+        """CON-01: which registered, typed adapter serves an entry; nothing else can."""
+        adapter = self._adapters[connector_id]
+        if adapter is self._default_adapter:
+            return "atlas_profile"
+        return "github_issues" if isinstance(adapter, GitHubIssuesAdapter) else "registered"
+
     def _state(self, connector_id: str) -> str:
         if self._credentials(connector_id) is None:
             return "not_connected"
@@ -260,6 +286,7 @@ class ConnectorHub:
 
     def _describe(self, entry: Entry) -> dict[str, Any]:
         state = self._state(entry.id)
+        reads, writes = self._permitted(entry.id)
         return {
             "id": entry.id,
             "title": entry.title,
@@ -275,6 +302,10 @@ class ConnectorHub:
             "retention": entry.retention,
             "failure": entry.failure,
             "fields": [{"name": name, "secret": secret} for name, secret in FIELDS],
+            "adapter": self._adapter_kind(entry.id),
+            "permitted_reads": [scope for scope in entry.read_scopes if scope in reads],
+            "permitted_writes": [w["name"] for w in entry.writes if w["name"] in writes],
+            "last_ok_at": self._last_ok.get(entry.id),
         }
 
     @staticmethod
@@ -289,8 +320,14 @@ class ConnectorHub:
         *,
         owner_active: Callable[[], bool] = lambda: True,
         only_unlinked_verified: bool = False,
+        reads: Collection[str] | None = None,
+        writes: Collection[str] | None = None,
     ) -> dict[str, Any]:
+        """`reads` and `writes` are the scopes the owner allows this link (CON-01); None means every scope the catalogue lists for it."""
         entry = self._entry(connector_id)
+        if not set(reads or ()) <= set(entry.read_scopes) or not set(writes or ()) <= {w["name"] for w in entry.writes}:
+            raise CoreError("invalid_request")
+        limits = {name: sorted(set(kept)) for name, kept in (("_reads", reads), ("_writes", writes)) if kept is not None}
         credentials = {name: str(fields.get(name, "")) for name, _secret in FIELDS}
         if not credentials["address"] or not credentials["token"]:
             raise CoreError("invalid_request")
@@ -319,10 +356,11 @@ class ConnectorHub:
             self._health[connector_id] = "unverified"
             self._gateway.revoke_connector(connector_id)
             self._invalidate_reads(connector_id)
-            record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {})
+            record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {}) | limits
             self._secrets.set(f"connector-{connector_id}", json.dumps(record))
             self._revoked.discard(connector_id)
             self._account_changed.discard(connector_id)
+            self._last_ok.pop(connector_id, None)
             self._apply(connector_id, verdict)
             return self._describe(entry)
 
@@ -333,10 +371,11 @@ class ConnectorHub:
         with self._authority_lock:
             snapshot = self._link_snapshot(connector)
             revision = self._link_revision.get(connector, 0)
+            reads, writes = self._permitted(connector)
         if snapshot is None or not snapshot[1]:
             raise CoreError("source_denied")
         fields, _ = snapshot
-        selected = connector_custody.ArchivedConnection(connector, fields["address"], fields["token"])
+        selected = connector_custody.ArchivedConnection(connector, fields["address"], fields["token"], tuple(sorted(reads)), tuple(sorted(writes)))
 
         def current() -> bool:
             with self._authority_lock:
@@ -373,6 +412,8 @@ class ConnectorHub:
             {"address": address, "token": previous.token},
             only_unlinked_verified=True,
             owner_active=lambda: owner_active() and connector_custody.review_is_current(path, review),
+            reads=previous.reads,
+            writes=previous.writes,
         )
 
     def _check_verdict(self, connector_id: str, credentials: Mapping[str, str], adapter: Adapter | None = None) -> str:
@@ -391,7 +432,10 @@ class ConnectorHub:
         """The one place a health result changes authority: `ok` enables the connector's actions, anything else revokes them at once."""
         self._health[connector_id] = verdict
         if verdict == "ok":
-            self._gateway.allow_connector(connector_id)
+            self._last_ok[connector_id] = self._clock().isoformat()
+            allowed = self._permitted(connector_id)[1]
+            withheld = frozenset(f"{connector_id}.{w['name']}" for w in self._entries[connector_id].writes if w["name"] not in allowed)
+            self._gateway.allow_connector(connector_id, withheld)
         else:
             self._gateway.revoke_connector(connector_id)
             self._invalidate_reads(connector_id)
@@ -439,6 +483,7 @@ class ConnectorHub:
             self._link_revision[connector_id] = self._link_revision.get(connector_id, 0) + 1
             self._health[connector_id] = "unauthorised"
             self._gateway.revoke_connector(connector_id)
+            self._last_ok.pop(connector_id, None)
             self._revoked.add(connector_id)  # CON-02: holds for this run before any storage call can fail
             try:
                 self._secrets.delete(f"connector-{connector_id}")
@@ -505,6 +550,9 @@ class ConnectorHub:
 
         if snapshot is None or not still_current():
             raise CoreError("source_denied")
+        reads = self._permitted(connector_id)[0]
+        if not reads or (scope in self._entries[connector_id].read_scopes and scope not in reads):
+            raise CoreError("source_denied")  # CON-01: the owner did not allow this link to read it (the revision mark needs any one read)
         result = adapter.read(scope, snapshot[0].copy())
         if not still_current():
             raise CoreError("source_denied")
@@ -809,6 +857,8 @@ class ConnectorHub:
             current = self._link_snapshot(entry.id)
             if current is None or self._health.get(entry.id) != "ok" or (reversible and not current[1]):
                 raise ActionNotPerformed("not_connected")
+            if write["name"] not in self._permitted(entry.id)[1]:
+                raise ActionNotPerformed("scope_not_permitted")
             credentials, link = current
             if name == "home.set_heating_target":
                 return self._set_heating(payload, current)

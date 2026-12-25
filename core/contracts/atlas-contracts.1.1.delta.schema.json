@@ -5895,6 +5895,26 @@
             "address",
             "token"
           ]
+        },
+        "permitted_reads": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{3,40}$"
+          },
+          "description": "The read scopes the owner allows. Absent: every scope of the catalogue entry."
+        },
+        "permitted_writes": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{3,40}$"
+          },
+          "description": "The writes the owner allows. Absent: every write of the catalogue entry."
         }
       },
       "description": "The owner connects an integration with the address of the service and an access token. The token is stored in the secret store and is never returned, logged or audited."
@@ -6302,6 +6322,44 @@
               }
             }
           }
+        },
+        "adapter": {
+          "enum": [
+            "atlas_profile",
+            "github_issues",
+            "registered"
+          ],
+          "description": "The registered typed adapter that serves this entry."
+        },
+        "permitted_reads": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{3,40}$"
+          }
+        },
+        "permitted_writes": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{3,40}$"
+          }
+        },
+        "last_ok_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last successful check of the current link in this run of the Core, or null."
         }
       },
       "description": "One connector as the owner sees it: what it can read, what it can change and whether each change asks the owner, how it behaves offline, what is kept and how a failure is reported. Credentials are never part of it."
@@ -6813,6 +6871,18 @@
                     "type": "null"
                   }
                 ]
+              },
+              "last_ok_at": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When a signed request of this device was last accepted in this run of the Core, or null."
               }
             }
           }

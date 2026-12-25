@@ -21,11 +21,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from html import escape
 from typing import Any, NamedTuple
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import atlas_chat_web as chat_web
 from atlas_mail_connect_web import OWNER
-from atlas_mail_web import _page
+from atlas_mail_web import _notice, _page, entry_page, first_value, search_form, valid_day
 
 from atlas_core import mail_search as ms
 from atlas_core.chat_plan import ToolRequest
@@ -322,7 +322,19 @@ def _excerpt(text: str, patterns: list[re.Pattern[str]]) -> str:
     return text[start : start + EXCERPT]
 
 
-def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ask: bool = False) -> str:
+def _attachment_lines(message: dict[str, Any], hits: list[dict[str, str]]) -> str:
+    """MAIL-03: the exact attachment lines that matched, each with a link to the text kept for that attachment."""
+    rows = ""
+    for hit in hits:
+        link = urlencode({"ticket": message["ticket"], "n": message["position"], "name": hit["attachment"]})
+        rows += (
+            f"<p><small>Attachment {_e(hit['attachment'])}</small><br><span class='quote' style='white-space: pre-wrap'>{_e(hit['line'])}</span> "
+            f"<a href='/mail/attachment?{_e(link)}'>Preview</a></p>"
+        )
+    return rows
+
+
+def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ask: bool = False, attachments: list[dict[str, str]] | None = None) -> str:
     """One result: the stored From header, then exact text, with a quoted or forwarded earlier email kept apart. No author is inferred for it."""
     body, ticket = message["body"], message["ticket"]
     runs = body_runs(body)
@@ -337,14 +349,14 @@ def _cited(message: dict[str, Any], patterns: list[re.Pattern[str]], ask: bool =
         passages = "<p><small>This message's text could not be read, so it was not searched.</small></p>"
     return (
         f"<li><strong>{_e(message['subject'])}</strong><br><small>Stored sender (From header): {_e(message['sender'] or 'not recorded')}"
-        f" · {_e(message['date'][:10] or 'no date')} · Gmail message ID {_e(message['id'])}</small>{passages}"
+        f" · {_e(message['date'][:10] or 'no date')} · Gmail message ID {_e(message['id'])}</small>{passages}{_attachment_lines(message, attachments or [])}"
         f"<a href='/mail/gmail/read?ticket={quote(ticket)}&amp;n={message['position']}'>Open message</a>"
         + (f" · <a href='/mail/gmail/ask?ticket={quote(ticket)}&amp;n={message['position']}'>Ask about this message</a>" if ask and message["body"] else "")
         + "</li>"
     )
 
 
-def _coverage(found: Lookup) -> str:
+def _coverage(found: Lookup, attachments: bool = False) -> str:
     more = " Gmail has or may have more matches than were read; use more specific words." if found.partial else ""
     stopped = f" {found.stopped}" if found.stopped else ""
     older = (
@@ -353,9 +365,14 @@ def _coverage(found: Lookup) -> str:
         else ""
     )
     lost = f" {found.unread} time(s) a returned message could not be read, so it was not searched." if found.unread else ""
+    kept = (
+        "their attachment text was searched on this computer and is kept there encrypted"
+        if attachments
+        else "attachment text was not searched (it is off until its separate safety check has passed) and nothing was indexed"
+    )
     return (
         f"<p><small>{len(found.messages)} message(s) read, only those Gmail returned for {len(found.queries)} search(es), at most 8 messages each; "
-        f"attachment text was not searched and nothing was indexed.{more}{stopped}{older}{lost}</small></p>"
+        f"{kept}.{more}{stopped}{older}{lost}</small></p>"
     )
 
 
@@ -403,8 +420,22 @@ def _keep(picks: Picks | None, messages: list[dict[str, Any]], question: str) ->
         del picks[next(iter(picks))]
 
 
-def request_block(connect: object, request: ms.MailRequest, ticked: bool, picks: Picks | None = None, question: str = "") -> str:  # noqa: PLR0911
-    """MAIL-01 / MAIL-02 from the question box: say how the request was understood and, only with the owner's tick, search Gmail by those rules."""
+def _not_searched(skipped: list[dict[str, str]]) -> str:
+    """MAIL-03: every attachment that was not read, or only in part, with the reason."""
+    rows = "".join(f"<li>{_e(row['attachment'])}: {_e(row['reason'].replace('_', ' '))}</li>" for row in skipped[:MAX_PICKS])
+    return f"<h3>Attachments not fully searched</h3><ul>{rows}</ul>" if rows else ""
+
+
+def request_block(  # noqa: PLR0911 - one page part; each return is a refusal or the result
+    connect: object,
+    request: ms.MailRequest,
+    ticked: bool,
+    picks: Picks | None = None,
+    question: str = "",
+    index: ms.AttachmentIndex | None = None,
+) -> str:
+    """MAIL-01 / MAIL-02 from the question box: say how the request was understood and, only with the owner's tick, search Gmail by those rules.
+    With an `index` (qualified attachment text only) the attachments of the messages read are searched too (MAIL-03, MAIL-04)."""
     heading = "<h2>Your mail request</h2>"
     if request.problem:
         return heading + _alert(f"{request.problem} Nothing was searched and nothing was sent to Gmail.")
@@ -417,29 +448,96 @@ def request_block(connect: object, request: ms.MailRequest, ticked: bool, picks:
     try:
         operators = _operators(request.sender, request.since, request.until)
         found = _lookup(connect, phrase, _narrowed(phrase, operators) if operators else "")
+    except (OSError, ValueError) as error:
+        return heading + _alert(_notice_for(error))
+    try:
         result = ms.run(
             found.messages,
             ms.Query(request.words, request.excluded),
+            index,
             sort=request.sort,
             descending=request.descending,
             filters=ms.Filters(since=request.since, until=request.until, sender=request.sender, with_attachments=request.with_attachments),
         )
     except ms.MailSearchError as error:
         return heading + _alert(f"Search not run: {error.code.replace('_', ' ')}.")
-    except (OSError, ValueError) as error:
-        return heading + _alert(_notice_for(error))
+    except (OSError, ValueError):
+        return heading + _alert("The attachment text could not be read or kept on this computer. Nothing is shown.")
     by_id = {message["id"]: message for message in found.messages}
     patterns = ms.Query((), ()).patterns(request.words)
     _keep(picks, [by_id[hit["id"]] for hit in result["hits"]], question)
-    rows = "".join(_cited(by_id[hit["id"]], patterns, picks is not None) for hit in result["hits"])
+    rows = "".join(_cited(by_id[hit["id"]], patterns, picks is not None, hit["attachment_hits"]) for hit in result["hits"])
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
     if not found.current():  # the connection was withdrawn while the messages were read: show nothing of them
         return heading + _alert(FAILED["mail_connection_unavailable"])
     return (
         f"{heading}{_sent(found)}"
         f"<p>{result['total']} match(es) among {len(found.messages)} message(s) read. No answer was written by a model.</p>{listing}"
-        f"<p><small>The rules were applied only to the messages read.</small></p>{_coverage(found)}"
+        f"<p><small>The rules were applied only to the messages read.</small></p>{_not_searched(result['not_searched'])}{_coverage(found, index is not None)}"
     )
+
+
+def _page_request(params: dict[str, list[str]]) -> ms.MailRequest:
+    """The Mail page's form as the same rules a typed request becomes."""
+    query, sender = first_value(params, "q").strip(), first_value(params, "sender").strip()
+    since, until = first_value(params, "since"), first_value(params, "until")
+    if not all(valid_day(day) for day in (since, until)):
+        return ms.MailRequest(problem="A date is not a valid day.")
+    try:
+        words = ms.parse_query(query) if query else ms.Query((), ())
+    except ms.MailSearchError as error:
+        return ms.MailRequest(problem=f"Search not run: {error.code.replace('_', ' ')}.")
+    if not words.words and not sender:
+        return ms.MailRequest(problem="Type a word the message must hold, or a sender.")
+    sort = first_value(params, "sort", "date")
+    return ms.MailRequest(
+        words.words,
+        words.excluded,
+        sender or None,
+        since or None,
+        until or None,
+        first_value(params, "attachments") == "1",
+        sort if sort in ms.SORTS else "date",
+        first_value(params, "order", "desc") != "asc",
+    )
+
+
+def mail_page(connect: object, params: dict[str, list[str]], picks: Picks, index: ms.AttachmentIndex | None) -> bytes:
+    """MAIL-01, MAIL-03: the Mail page of a connected Gmail. Nothing is sent until the owner presses Search; the form says what is sent."""
+    body = (
+        "<p>Gmail is connected on this computer. Pressing Search sends your words (or the sender), and any dates, to Gmail; every rule is then applied "
+        "on this computer to the messages it returns.</p>" + search_form(params)
+    )
+    if first_value(params, "q").strip() or first_value(params, "sender").strip():
+        body += request_block(connect, _page_request(params), True, picks, "", index)
+    if index is None:
+        body += "<p><small>Attachment text is off: it waits for its separate safety check. Messages with attachments can still be found.</small></p>"
+    else:
+        body += "<form method='post' action='/mail/purge'><button type='submit' class='ghost'>Delete kept attachment text</button></form>"
+    links = (
+        "<p class='pill-row'><a href='/mail/connect'>Disconnect or reconnect Gmail</a><a href='/connections'>All connections</a>"
+        "<a href='/home'>Ask in the Home chat box</a></p>"
+    )
+    return _page("Mail", body + links)
+
+
+def attachment_page(connect: object, index: ms.AttachmentIndex | None, params: dict[str, list[str]]) -> bytes:
+    """MAIL-03 / MAIL-04: one attachment's kept text. The picked message is fetched again, so a changed message is read again, never shown stale."""
+    ticket, number = first_value(params, "ticket")[:200], first_value(params, "n")
+    position = int(number) if number.isdecimal() and len(number) <= 3 else 0  # noqa: PLR2004
+    if index is None:
+        return _page("Attachment", _notice("Attachment text is off on this computer. Nothing was read."))
+    try:
+        identity, raw, fence = connect.original(OWNER, PROVIDER, ticket, position, owner_current=lambda: True)  # type: ignore[attr-defined]
+    except (OSError, ValueError) as error:
+        return _page("Attachment", _notice(_notice_for(error)))
+    try:
+        entries = index.ensure(identity, hashlib.sha256(raw).hexdigest(), raw)
+    except OSError:
+        return _page("Attachment", _notice("Attachments could not be read on this computer."))
+    if not fence():
+        return _page("Attachment", _notice(FAILED["mail_connection_unavailable"]))
+    return entry_page(entries, first_value(params, "name"))
 
 
 def question_words(question: str) -> list[str]:

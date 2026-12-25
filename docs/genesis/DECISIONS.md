@@ -1310,3 +1310,10 @@ The owner asked for every page to be reviewed and redrawn, not only Home. Recomm
 ## 24 Dec 2026 — A question with no literal hit is planned; Sources name the file (CHAT-01, PRD-Q05, UC-L09)
 
 Reviewer decision (PR #8 comments 8041263694 and 8043497968): no literal hit is not proof of no evidence. An ordinary Home question from the owner is now planned by the local model even when its own words found nothing, but only while a source is permitted and a model the task's mode may use is imported and verifies; otherwise no model is called. The plan is checked against the permitted sources, and when nothing is found the answer stays the fixed no-source text. Saved facts and earlier turns behave as before. Sources show the cited document's real name and place. The name comes from the existing owner-only reveal of exactly the cited version, not from a new field on the answer: `core/tests/test_document_reveal.py` requires that an answer carries no file name, and that rule stands. A paired device still learns no file names.
+
+## 24 Dec 2026 — Mail pages connected in the launcher; one Connections page (MAIL-03, MAIL-04, MAIL-06, CON-01, UC-027)
+
+- The launched website's Mail page searches the connected Gmail when the owner presses Search (recommended option: the page keeps its filters; nothing is sent when it opens). Attachment text stays off in the product: `ATTACHMENT_TEXT_QUALIFIED` is False, has no option, and may be set only by the independent G-O18 qualification. When on, the text is kept encrypted with its own Keychain key, and disconnecting Gmail deletes it.
+- Sending stays unavailable: no send permission is asked for, and tests use a fake sender.
+- Connecting a service needs the owner's tick for each scope; none is ticked beforehand. The Core keeps the choice and refuses the rest, a write before any approval is asked for (tighten only: a link made without a choice keeps every catalogue scope, as before).
+- Connected apps and devices moved from the capability page to `/connections`, so there is one place for them.

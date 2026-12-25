@@ -41,7 +41,7 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="the stand-in `securi
 
 
 @contextmanager
-def launched(tmp_path: Path, security: str, setup: str = ""):
+def launched(tmp_path: Path, security: str, setup: str = "", options: tuple[str, ...] = ()):
     """The real `main()`; only the port differs. Yields (request function, documents folder)."""
     tools = tmp_path / "bin"
     tools.mkdir(exist_ok=True)
@@ -58,7 +58,7 @@ def launched(tmp_path: Path, security: str, setup: str = ""):
     }
     docs, log = tmp_path / "docs", tmp_path / "web.log"
     with log.open("w", encoding="utf-8") as sink:
-        process = subprocess.Popen([sys.executable, "-c", runner, "--docs", str(docs)], stdout=sink, stderr=subprocess.STDOUT, env=env)
+        process = subprocess.Popen([sys.executable, "-c", runner, "--docs", str(docs), *options], stdout=sink, stderr=subprocess.STDOUT, env=env)
 
     def request(method: str, path: str, cookie: str = "", form: dict[str, str] | None = None) -> tuple[int, dict[str, str], str]:
         connection = HTTPConnection("127.0.0.1", port, timeout=30)
@@ -80,8 +80,8 @@ def launched(tmp_path: Path, security: str, setup: str = ""):
         cookie = request("GET", f"{link.path}?{link.query}")[1]["Set-Cookie"].split(";")[0]
 
         def call(method: str, path: str, form: dict[str, str] | None = None) -> tuple[int, str]:
-            status, _, page = request(method, path, cookie, form)
-            return status, page
+            status, headers, page = request(method, path, cookie, form)
+            return status, headers.get("Location", "") if status == 303 else page
 
         yield call, docs
     finally:

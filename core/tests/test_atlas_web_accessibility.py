@@ -36,6 +36,7 @@ PAGES = [
     "/mail/drafts",
     "/apple",
     "/mail/connect",
+    "/connections",
     "/mail/gmail",
     "/voice",
     "/consent",

@@ -1697,7 +1697,7 @@ class CoreApi:
         if move == "connect":
             body = self._json_body(request)
             validate("ConnectRequest", body, "1.1")
-            done = port.link(connector_id, body["fields"], owner_active=owner_active)
+            done = port.link(connector_id, body["fields"], owner_active=owner_active, reads=body.get("permitted_reads"), writes=body.get("permitted_writes"))
         else:
             operation = port.check if move == "check" else port.unlink
             done = operation(connector_id, owner_active=owner_active)

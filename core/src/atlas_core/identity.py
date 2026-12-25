@@ -162,6 +162,7 @@ class ClientRegistry:
     def __init__(self, rules: Rules | None = None, path: Path | None = None) -> None:
         self._rules = rules or load_rules()
         self._clients: dict[str, _Client] = {}
+        self._last_ok: dict[str, datetime] = {}
         self._nonces = NonceCache(self._rules.limit("nonce_ttl_seconds"), path.with_suffix(".nonces") if path is not None else None)
         self._path, self._lock = path, threading.Lock()
         self._request_client: ContextVar[VerifiedClient | None] = ContextVar("atlas-request-client", default=None)
@@ -272,7 +273,12 @@ class ClientRegistry:
             raise CoreError("unauthenticated")
         if self._clients.get(client_id) is not client or client.revoked:
             raise CoreError("forbidden")
+        self._last_ok[client_id] = now
         return VerifiedClient(client_id, client)
+
+    def last_ok(self, client_id: str) -> datetime | None:
+        """UC-027: when this client's signed request was last accepted, in this run only."""
+        return self._last_ok.get(client_id)
 
     def _fresh(self, stamp: str, now: datetime) -> bool:
         try:

@@ -10,7 +10,7 @@ import contextlib
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -252,7 +252,15 @@ class ConnectorsPort(Protocol):
     """What the API needs for connectors (implemented by `connectors.ConnectorHub`)."""
 
     def listing(self) -> dict[str, Any]: ...
-    def link(self, connector_id: str, fields: Mapping[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def link(
+        self,
+        connector_id: str,
+        fields: Mapping[str, str],
+        *,
+        owner_active: Callable[[], bool] = lambda: True,
+        reads: Collection[str] | None = None,
+        writes: Collection[str] | None = None,
+    ) -> dict[str, Any]: ...
     def check(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def unlink(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
