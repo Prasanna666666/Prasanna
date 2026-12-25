@@ -169,11 +169,21 @@ class ClientRegistry:
         if path is not None and path.exists():
             for client_id, row in json.loads(path.read_text()).items():
                 self._clients[client_id] = _Client(Ed25519PublicKey.from_public_bytes(base64.b64decode(row["key"])), bool(row["revoked"]), bool(row["owner"]))
+                if row.get("last_ok"):
+                    self._last_ok[client_id] = datetime.fromisoformat(row["last_ok"])  # UC-027: the last accepted request survives a restart
 
     def _save(self) -> None:
         if self._path is None:
             return
-        rows = {i: {"key": base64.b64encode(c.key.public_bytes_raw()).decode(), "owner": c.owner, "revoked": c.revoked} for i, c in self._clients.items()}
+        rows = {
+            i: {
+                "key": base64.b64encode(c.key.public_bytes_raw()).decode(),
+                "owner": c.owner,
+                "revoked": c.revoked,
+                "last_ok": self._last_ok[i].isoformat() if i in self._last_ok else None,
+            }
+            for i, c in self._clients.items()
+        }
         write_durably(self._path, json.dumps(rows))
 
     def register(self, client_id: str, public_key: Ed25519PublicKey, *, owner: bool = False) -> None:
@@ -273,7 +283,9 @@ class ClientRegistry:
             raise CoreError("unauthenticated")
         if self._clients.get(client_id) is not client or client.revoked:
             raise CoreError("forbidden")
-        self._last_ok[client_id] = now
+        with self._lock:
+            self._last_ok[client_id] = now
+            self._save()
         return VerifiedClient(client_id, client)
 
     def last_ok(self, client_id: str) -> datetime | None:
