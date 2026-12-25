@@ -231,11 +231,11 @@ def _today() -> date:
     return datetime.now().astimezone().date()
 
 
-def read_form(handler, limit: int = MAX_FORM_BYTES) -> dict:
+def read_form(handler, limit: int = MAX_FORM_BYTES, keep_blank: bool = False) -> dict:
     length = int(handler.headers.get("Content-Length", "0") or 0)
     if length <= 0 or length > limit:
         raise ValueError("The form is empty or too large.")
-    return {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode("utf-8", "replace")).items()}
+    return {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=keep_blank).items()}
 
 
 def time_left(seconds: int | None) -> str:
@@ -951,7 +951,8 @@ class Handler(BaseHTTPRequestHandler):
         """PRD-4-06: the owner chooses Auto or one eligible local model for the next question. The Core checks eligibility; a refused choice changes nothing.
         The question box and a picture's corrected words are kept with the file on the question, so a switch of model loses neither."""
         try:
-            form = read_form(self, attach_web.MAX_FORM)
+            # keep_blank: an emptied words box is submitted as attached_text= and must clear the correction, not vanish as an absent field
+            form = read_form(self, attach_web.MAX_FORM, keep_blank=True)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         choice = str(form.get("choice", ""))

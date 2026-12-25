@@ -287,6 +287,49 @@ def test_a_cleared_ocr_correction_stays_cleared_through_a_model_switch(home, mon
     assert "tota1" in page  # the words read from the picture are back
 
 
+def test_an_emptied_ocr_box_clears_a_saved_correction_through_a_model_switch(home, monkeypatch):
+    """The owner empties the picture's words box (a submitted empty field, not an absent one) and switches model: the saved correction is cleared."""
+    _, _, web = home
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    token, _ = attached(web, "letter.png", drawn("Repair invoice"))
+    edited = "What did the repair cost in all?"
+    status, _where, _ = raw(
+        web,
+        "POST",
+        "/model-choice",
+        urlencode({"choice": "auto", "attached": token, "draft": edited, "attached_text": TOTAL}),
+        "application/x-www-form-urlencoded",
+    )
+    assert status == 303
+    status, where, _ = raw(
+        web,
+        "POST",
+        "/model-choice",
+        urlencode({"choice": "auto", "attached": token, "draft": edited, "attached_text": ""}),
+        "application/x-www-form-urlencoded",
+    )
+    assert status == 303
+    page = web.call("GET", where)
+    assert f">{TOTAL}</textarea>" not in page  # the saved correction does not come back after the box was emptied
+    assert f"value='{edited}'" in page  # the conversation draft is kept
+    assert f"name='attached' value='{token}'" in page  # and the file stays on the question
+
+
+def test_an_absent_ocr_box_keeps_a_saved_correction_through_a_model_switch(home, monkeypatch):
+    """A switch that does not submit the words box at all keeps the correction already saved with the file."""
+    _, _, web = home
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    token, _ = attached(web, "letter.png", drawn("Repair invoice"))
+    status, _where, _ = raw(
+        web, "POST", "/model-choice", urlencode({"choice": "auto", "attached": token, "draft": "", "attached_text": TOTAL}), "application/x-www-form-urlencoded"
+    )
+    assert status == 303
+    status, where, _ = raw(web, "POST", "/model-choice", urlencode({"choice": "auto", "attached": token, "draft": ""}), "application/x-www-form-urlencoded")
+    assert status == 303
+    page = web.call("GET", where)
+    assert f">{TOTAL}</textarea>" in page  # the correction is still there
+
+
 def test_an_attachment_answer_reports_the_measured_total_duration_not_unavailable(home):
     _, _, web = home
     token, _ = attached(web, "repair.txt", LETTER_TEXT.encode())
