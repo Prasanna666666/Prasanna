@@ -61,6 +61,24 @@ def test_invalid_room_edit_refused_and_previous_bridge_labels_survive_new_mappin
     assert store.state["held"][0]["binding"] == "link-one"
 
 
+def test_returning_to_an_earlier_bridge_after_a_recorded_switch_needs_review():
+    """UC-052: switch A -> B -> A with no save between must not re-activate A's labels without review."""
+    store = Store()
+    binding = ["link-one"]
+    rooms = EnergyRooms(store, lambda: binding[0], report, lambda: date(2026, 12, 17))
+    current = rooms.read()
+    body = {"revision": current["revision"], "review": current["review"], "device": "living", "room": "Living", "reviewed": True, "op": "assign"}
+    rooms.change(body, lambda: True)
+
+    binding[0] = "link-two"
+    rooms.observe()  # the bridge switch is recorded when the binding changes
+    binding[0] = "link-one"
+    back = rooms.read()
+    assert back["state"] == "review_required" and back["assignments"] == []
+    assert [row["room"] for row in back["held_assignments"]] == ["Living"]
+    assert store.state["binding"] == "link-two" and store.state["assignments"] == []
+
+
 @pytest.mark.parametrize("missing", ["revision", "review", "device", "room"])
 def test_a_request_missing_a_key_is_invalid_request_not_an_internal_error(missing):
     """UC-052: a malformed owner request is refused with invalid_request whatever key is absent."""

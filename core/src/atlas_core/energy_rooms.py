@@ -59,6 +59,21 @@ class EnergyRooms:
             ],
         }
 
+    def observe(self) -> None:
+        """Record a bridge switch when it is seen: the earlier labels move to held history under their own identity, so returning to them later needs review."""
+        binding = self._binding()
+        if binding is None:
+            return
+        revision, state = self._store.household(WORKSPACE)
+        if state is None or state.get("binding") == binding or not state.get("assignments"):
+            return
+        self._store.save_household(
+            WORKSPACE,
+            revision,
+            {"binding": binding, "assignments": [], "held": self._history(state, binding)},
+            lambda: self._binding() == binding,
+        )
+
     def change(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
         revision, state = self._store.household(WORKSPACE)
         binding = self._binding()
