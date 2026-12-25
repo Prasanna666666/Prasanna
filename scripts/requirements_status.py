@@ -121,6 +121,29 @@ EXPLICIT = {
     "SCR-05": ["core/src/atlas_core/packing.py", "core/src/atlas_core/records.py", "core/src/atlas_core/migration.py"],
     "SKL-01": ["core/src/atlas_core/skill_calls.py", "core/src/atlas_core/skill_registry.py", "core/src/atlas_core/service.py"],
     "UC-L21": ["core/src/atlas_core/wall_time.py", "core/src/atlas_core/service.py", "core/tools/atlas_calendar_web.py"],
+    "UC-026": ["core/tools/atlas_web.py", "core/tools/atlas_index.py"],
+    "UC-065": [
+        "core/src/atlas_core/meal_week.py",
+        "core/src/atlas_core/household.py",
+        "core/src/atlas_core/api.py",
+        "core/src/atlas_core/app.py",
+        "core/src/atlas_core/recordstore.py",
+        "core/tools/atlas_core_link.py",
+        "core/tools/atlas_week_web.py",
+        "core/tools/atlas_web.py",
+    ],
+    "UC-066": [
+        "core/src/atlas_core/household.py",
+        "core/src/atlas_core/meal_week.py",
+        "core/src/atlas_core/recordstore.py",
+        "core/src/atlas_core/briefing.py",
+        "core/src/atlas_core/api.py",
+        "core/src/atlas_core/app.py",
+        "core/tools/atlas_household_web.py",
+        "core/tools/atlas_core_link.py",
+        "core/tools/atlas_web.py",
+    ],
+    "SCR-03": ["core/src/atlas_core/meal_week.py", "core/tools/atlas_week_web.py"],
 }
 for _ident in ("UC-017", "SCR-04", "FIN-01", "FIN-04", "UC-L23", "PRD-Q10", "PRD-O02"):
     EXPLICIT[_ident] = ["core/src/atlas_core/finance_review.py"]
