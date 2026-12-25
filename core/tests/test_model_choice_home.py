@@ -315,6 +315,20 @@ def test_an_emptied_ocr_box_clears_a_saved_correction_through_a_model_switch(hom
     assert f"name='attached' value='{token}'" in page  # and the file stays on the question
 
 
+def test_an_emptied_ocr_box_on_a_question_clears_a_saved_correction_and_asks_nothing(home, monkeypatch):
+    """PRD-4-06: the owner empties the picture's words box and asks: the emptied box clears the saved correction, so no answer is written from the old words."""
+    _, _, web = home
+    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
+    token, _ = attached(web, "letter.png", drawn("Repair invoice"))
+    status, _where, _ = raw(
+        web, "POST", "/model-choice", urlencode({"choice": "auto", "attached": token, "draft": "", "attached_text": TOTAL}), "application/x-www-form-urlencoded"
+    )
+    assert status == 303
+    answer = web.call("POST", "/chat", {"q": QUESTION, "attached": token, "attached_text": ""})
+    assert "<section class='answer'>" not in answer  # no answer from the cleared (empty) words
+    assert f">{TOTAL}</span>" not in answer  # the old saved correction is not quoted
+
+
 def test_an_absent_ocr_box_keeps_a_saved_correction_through_a_model_switch(home, monkeypatch):
     """A switch that does not submit the words box at all keeps the correction already saved with the file."""
     _, _, web = home

@@ -777,7 +777,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat_post(self) -> None:  # noqa: PLR0911, PLR0912  (one branch per way of asking)
         try:
-            form = read_form(self, attach_web.MAX_FORM)
+            # keep_blank: an emptied words box is submitted as attached_text= and must clear the saved correction, not vanish as an absent field (PRD-4-06)
+            form = read_form(self, attach_web.MAX_FORM, keep_blank=True)
         except ValueError:
             return self._send(400, b"The question is too large or not valid.", "text/plain")
         question = str(form.get("q", ""))
