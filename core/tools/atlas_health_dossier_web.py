@@ -254,11 +254,12 @@ def from_query(query: dict[str, list[str]]) -> dict[str, str]:
 
 def _opened(row: dict[str, Any], choice: Choice, standalone: bool = False) -> str:
     """The same opening as the Health page's evidence for this reading: the original, or why it cannot be opened. An owner entry has no file.
-    The saved file has no Atlas route to follow, so it says the original is kept in Atlas instead of linking to a route that is not there."""
+    The saved file has no Atlas route to follow, so it says where to check the original in Atlas. It never claims the original is saved in Atlas:
+    an export's file may be elsewhere, a CSV is not kept, and a locator may be missing."""
     if row.get("source") == "owner_entry":
         return "Entered by you"
     if standalone:
-        return "Open in Atlas to see the original"
+        return "Check original availability in Atlas"
     return f"<a href='{text(choice.href('evidence', reading=row['record_id']))}'>Open original</a>"
 
 

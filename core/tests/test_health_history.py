@@ -301,7 +301,12 @@ def test_the_dossier_is_saved_only_as_the_owner_reviewed_it(health):
     kind, body = download(web, signed)
     assert kind.startswith("attachment;") and "71.625 kg" in body and "Synthetic tablet" in body and "<form" not in body
     assert "Open original" in review and "href='/health?" in review  # the in-app review keeps its link to the original
-    assert "Open in Atlas to see the original" in body and "Open original" not in body and "href='/health" not in body  # the saved file has no route to follow
+    assert (
+        "Check original availability in Atlas" in body and "Open original" not in body and "href='/health" not in body
+    )  # the saved file has no route to follow
+    assert (
+        "Original kept in Atlas" not in body and "<th>Record</th>" in body and re.search(r"<td>[^<]+</td></tr>", body)
+    )  # the record id column stays, no custody claimed
     kind, body = download(web, {**signed, "questions": "Something else"})
     assert kind == "" and "changed since you read the dossier" in body
     source.import_owner_health([reading("w9", "2026-09-01T07:00:00+00:00", "71.0")], lambda commit: (commit(), True)[1])
