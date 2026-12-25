@@ -1326,3 +1326,7 @@ Reviewer decision (PR #8 comments 8041263694 and 8043497968): no literal hit is 
 - **"Prepare the next step" is one ordinary question to the local model over allowed sources.** It changes nothing. The owner links a source from the answer or adds a milestone.
 - **A fact is proposed only when the owner sends feedback on an ordinary answer.** The proposal must be an exact quote of the owner's words; without a usable model reply the owner's own words are shown and labelled so. It is held in memory only for 30 minutes, ends at a restart, can be used once, and is saved only after the owner accepts it. It can correct only a fact that the answer used.
 - **A temporary chat is refused as a base for anything saved:** facts, proposals, goal evidence and prepared steps. It still shows the allowed sources it read.
+
+## 24 Dec 2026 — A file attached to a question is not a folder permission, and is not kept
+
+DOC-02, UC-048. Recommended option taken: choosing one file for one question is the owner's own act, so it needs no Documents permission, is held only in the website's memory for at most 30 minutes, and is dropped once the question is answered. Save to Documents is a separate button and never replaces a file. Files already in the documents folder are still read only while Documents are allowed. The original behind an unpaid invoice on Today is named by the Core from its source id and version (`POST /v1/evidence/attention-source`), never by the file name in the line; when the Core cannot confirm it, the page says the source is unavailable.

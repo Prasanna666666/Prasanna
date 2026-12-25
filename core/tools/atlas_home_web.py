@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
-from atlas_chat_web import compare_controls, file_ask_controls, filter_controls
+import atlas_attach_web as attach_web
+from atlas_chat_web import compare_controls, filter_controls
 from atlas_core_link import draft_digest
 from atlas_mail_gmail_web import home_controls as mail_controls
 from atlas_shell import MARK, _icon, close_shell, empty_state, open_shell
@@ -90,8 +91,22 @@ HOME_CSS = """
 .home .pick:hover{border-color:var(--muted)}
 .home .pick:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:3px}
 .home .pick .picked{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.home .device-row form:has(input:invalid) button{display:none}
-.home .device-row form button{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.home .device-row{order:-1}
+.home .device-row button[hidden]{display:none}
+.home .ask-card{display:flex;flex-direction:column}
+.home .ask-card.drop{border-color:var(--accent);outline:2px dashed var(--accent);outline-offset:3px}
+.home .ask-card>[role=alert]{order:-1;margin:4px 8px}
+.home .attached{order:-1;display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin:2px 2px 6px;padding:10px;border-radius:16px;background:var(--surface-2)}
+.home .attached .thumb{flex:0 0 auto;display:grid;place-items:center;width:72px;height:72px;border-radius:11px;overflow:hidden;background:var(--accent-soft);color:var(--accent);font-size:.8rem}
+.home .attached .thumb img{width:100%;height:100%;object-fit:cover}
+.home .attached .about{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.home .attached p{margin:2px 0;font-size:.88rem}
+.home .attached .excerpt{color:var(--muted)}
+.home .attached summary{font-size:.84rem;font-weight:600;cursor:pointer;color:var(--accent);padding:4px 0}
+.home .attached pre{max-height:32vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+.home .attached textarea{font-size:.95rem;min-height:6rem}
+.home .attached .acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.84rem}
+.home .attached .acts button{flex:0 0 auto;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:.84rem;font-weight:600}
 .home .device-row button[disabled]{color:var(--muted);border-style:dashed;cursor:not-allowed;filter:none;transform:none}
 .home .device-row small{max-width:118px;font-size:.74rem;line-height:1.25}
 .home .send-row{margin-left:auto}
@@ -219,7 +234,7 @@ START_NOTE = (  # PRD-Q05: what runs when, said where the owner asks
 )
 
 
-def _conversation_controls(follow: str, temporary: bool) -> str:
+def _conversation_controls(follow: str, temporary: bool, ticked: bool = False) -> str:
     """PRD-P04, part of the one Ask form: the next question follows the shown one, and a temporary chat is an explicit choice with an explicit end."""
     hidden = f"<input type='hidden' form='home-ask' name='follow' value='{_e(follow)}'>" if follow else ""
     if temporary:
@@ -230,39 +245,39 @@ def _conversation_controls(follow: str, temporary: bool) -> str:
             "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End temporary chat</a></p>"
         )
     new = "<p class='sr'>Your next question follows this one.</p>" if follow else ""
-    return (
-        f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'> Temporary chat (reads and saves no saved facts)</label></p>"
-    )
+    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'{' checked' if ticked else ''}> Temporary chat (reads and saves no saved facts)</label></p>"
 
 
 DEVICE_REASON = "needs permission on this computer"  # the Core has no permission report yet, so camera and microphone stay disabled
 CLIP = "M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.6 1.6 0 0 1-2.3-2.3l7.5-7.5"
 CAMERA = "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z"
 MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
-# The chosen file's name beside the picker. Without the script the picker and the Attach button still work.
-PICKED_SCRIPT = """
+# A chosen, dropped or pasted file goes onto the question at once, with the words already typed. Without the script the Attach button does it.
+ATTACH_SCRIPT = """
 (function(){
-  var pick=document.querySelector('.pick input[type=file]'),out=document.querySelector('.picked');if(!pick||!out)return;
-  function show(){out.textContent=pick.files.length?pick.files[0].name:'File';}
-  pick.addEventListener('change',show);show();
+  var pick=document.getElementById('attach-file'),go=document.getElementById('attach-go'),form=document.getElementById('home-ask');
+  var card=document.querySelector('.ask-card'),name=document.querySelector('.picked');
+  if(!pick||!go||!form||!form.requestSubmit)return;
+  go.hidden=true;
+  function send(){if(!pick.files.length)return;name.textContent='Attaching '+pick.files[0].name;form.requestSubmit(go);}
+  function has(e){return e.dataTransfer&&Array.prototype.indexOf.call(e.dataTransfer.types,'Files')>=0;}
+  pick.addEventListener('change',send);
+  window.addEventListener('pageshow',function(){pick.value='';name.textContent='Attach';});
+  document.addEventListener('dragover',function(e){if(has(e)){e.preventDefault();card.classList.add('drop');}});
+  document.addEventListener('dragleave',function(e){if(!e.relatedTarget)card.classList.remove('drop');});
+  document.addEventListener('drop',function(e){if(!has(e))return;e.preventDefault();card.classList.remove('drop');
+    if(e.dataTransfer.files.length){pick.files=e.dataTransfer.files;send();}});
+  document.addEventListener('paste',function(e){var f=e.clipboardData&&e.clipboardData.files;if(f&&f.length){e.preventDefault();pick.files=f;send();}});
 })();
 """
-ATTACH_TYPES = ".txt,.md,.pdf,.docx"  # the same types the documents folder accepts (DOC-02)
 
 
-def attach_control(docs_ready: bool) -> str:
-    """The attach control: one file goes through the documents upload (the same reviewed route as Settings) and is opened for a question.
-    Nothing is read until the owner asks about it. Without a documents folder it is shown disabled with the reason."""
-    if not docs_ready:
-        return (
-            f"<button type='button' disabled aria-describedby='attach-why'>{_icon(CLIP)}Attach file</button>"
-            " <small id='attach-why'>choose a documents folder in Settings first</small>"
-        )
+def attach_control() -> str:
+    """The attach control, part of the one question form. The file is read into memory for this question only; saving it is a separate button."""
     return (
-        "<form method='post' action='/documents/upload?return=home' enctype='multipart/form-data' aria-label='Attach a file'>"
-        f"<label class='pick'>{_icon(CLIP)}<span class='picked'>File</span>"
-        f"<input class='sr' type='file' name='file' accept='{ATTACH_TYPES}' required aria-label='File to attach'></label>"
-        "<button type='submit'>Attach file</button></form>"
+        f"<label class='pick'>{_icon(CLIP)}<span class='picked'>Attach</span><input class='sr' type='file' id='attach-file' name='attach' form='home-ask' "
+        f"accept='{attach_web.ACCEPT}' aria-label='Attach a file, screenshot or photo'></label>"
+        "<button type='submit' id='attach-go' form='home-ask' formaction='/attach' formenctype='multipart/form-data'>Attach file</button>"
     )
 
 
@@ -300,9 +315,12 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     filters: dict[str, str] | None = None,
     follow: str = "",
     temporary: bool = False,
+    attached: str = "",
+    tick_temporary: bool = False,
 ) -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
-    public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box."""
+    public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box.
+    `attached` is the file on this question (atlas_attach_web), shown inside the same composer."""
     alert = f"<p class='notice' role='status'>{_e(notice)}</p>" if notice else ""
     index_button = (
         "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>"
@@ -322,7 +340,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     if connected:
         files = getattr(site, "files", None)
         names = files() if files is not None and site.docs is not None else []
-        search = filter_controls(filters or {}) + file_ask_controls(names) + compare_controls(names)
+        search = filter_controls(filters or {}) + attach_web.picker(names) + compare_controls(names)
         exact = compute_controls()
     elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
         search = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
@@ -342,23 +360,23 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     )
     new = "<a class='new' href='/home'>New chat</a>" if follow and not temporary else ""
     # Ask is the first submit button of the question form in page order, so the Enter key asks; the tools' own submit buttons come after it.
-    agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected else ""
+    agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected and not attached else ""
     page = (
-        f"<div class='home{'' if core_html else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
+        f"<div class='home{'' if core_html or attached else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
         f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav>{switch}</header>"
         f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'></form>"
-        f"<div class='ask-row'><div class='device-row'>{attach_control(getattr(site, 'docs', None) is not None)}{device_controls()}</div>"
-        f"<div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div></div></div>"
+        f"<div class='ask-row'><div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div>"
+        f"<div class='device-row'>{attach_control()}{device_controls()}</div></div>{attached}</div>"
         f"<div class='ask-foot'><details class='tools'{' open' if filters else ''}><summary>Files and tools</summary><div class='tools-body'>{tools}</div></details>"
-        f"<div class='composer-note'>{_conversation_controls(follow, temporary)}</div></div></div>"
-        f"{'' if core_html or draft else _starters()}</div>"
+        f"<div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
+        f"{'' if core_html or draft or attached else _starters()}</div>"
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
-        "<body>" + open_shell("home") + page + close_shell() + f"<script>{PICKED_SCRIPT}</script></body></html>"
+        "<body>" + open_shell("home") + page + close_shell() + f"<script>{ATTACH_SCRIPT}</script></body></html>"
     )
     return html.encode()
 

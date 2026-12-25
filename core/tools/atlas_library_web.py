@@ -5,20 +5,23 @@ says, including coverage: a search that has not read every document is labelled 
 rendered unless the Core answered; `None` means the caller should fall back to the local search of the same folder.
 
 The Documents page (`/documents`) is the record browser over the same chosen folder: collections, one selected record with its original
-text beside facts found in that text by fixed patterns, and "Ask about this". Files are read only while the documents source is allowed;
+text (or picture and the words read in it) beside facts found in that text by fixed patterns, a comparison of two, and "Ask about this". Files are read only while the documents source is allowed;
 a collection is a saved list of names and never moves or changes a file.
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
+import atlas_attach_web as attach_web
 import atlas_cache_box as cache_box
 import atlas_chat_web as chat_web
 from atlas_shell import close_shell, open_shell
@@ -65,6 +68,10 @@ def render(query: str, reply: dict[str, Any]) -> str:
 
 ROUTE = "/documents"
 COLLECTION_PATH = "/documents/collection"
+PICTURE_PATH = "/documents/picture"
+PICTURES_SHOWN, PREVIEWED = 60, 4
+SHOWN = 100_000  # characters of one document put on the page
+COMPARED_LINES, CONTEXT = 3_000, 2
 COLLECTIONS_FILE = (".atlas-cache", "collections.json")  # collection name -> document names
 MAX_NAME = 40
 MAX_SELECTION_BYTES = 256 * 1024  # a multi-select form names many files
@@ -92,19 +99,41 @@ def collections(folder: Path) -> dict[str, list[str]]:
     return data if isinstance(data, dict) else {}
 
 
-def collection_post(site: Any, form: dict[str, str]) -> str:
-    """Add the selected document to a collection or take it out. Returns where to go next."""
-    name, file, action = form.get("collection", "").strip(), form.get("file", ""), form.get("action", "")
-    back = {"f": file}
+def pictures(site: Any) -> list[str]:
+    """The pictures directly in the documents folder, such as a photographed letter; the newest PICTURES_SHOWN of them."""
+    found = []
+    for path in Path(site.docs).iterdir():
+        if path.suffix.lower() in attach_web.PICTURE_SUFFIXES and not path.name.startswith(".") and path.is_file() and not path.is_symlink():
+            found.append((path.stat().st_mtime, path.name))
+    return [name for _, name in sorted(found, reverse=True)[:PICTURES_SHOWN]]
+
+
+def picture(site: Any, name: str) -> bytes:
+    """A preview of one picture in the documents folder, made from its pixels; empty when it may not or cannot be shown."""
+    if not chat_web._documents_allowed(site.core_link) or Path(name).suffix.lower() not in attach_web.PICTURE_SUFFIXES:
+        return b""
     try:
-        if not site.folder_unchanged() or file not in site.files():
+        return attach_web.jpeg(attach_web.open_picture(attach_web.folder_bytes(site, (name,)))[1])
+    except (ValueError, OSError):
+        return b""
+
+
+def collection_post(site: Any, form: dict[str, list[str]]) -> str:
+    """Add the selected documents to a collection or take them out. Returns where to go next. No file is moved or changed."""
+    name, action = (form.get(key, [""])[0].strip() for key in ("collection", "action"))
+    chosen = set(form.get("file", []))
+    back = {"f": form.get("open", form.get("file", [""]))[0]}
+    try:
+        if not site.folder_unchanged() or not chosen <= {*site.files(), *pictures(site)}:
             raise ValueError("That document is not in your documents folder.")
+        if not chosen:
+            raise ValueError("Select at least one document first.")
         if not 0 < len(name) <= MAX_NAME or not name.isprintable() or action not in ("add", "remove"):
             raise ValueError(f"Give a collection name of 1 to {MAX_NAME} characters.")
         with site.lock:
             saved = collections(site.docs)
             members = set(saved.get(name, []))
-            members = members | {file} if action == "add" else members - {file}
+            members = members | chosen if action == "add" else members - chosen
             if members:
                 saved[name] = sorted(members)
                 back["c"] = name if action == "add" else ""
@@ -130,28 +159,145 @@ def key_facts(text: str) -> list[tuple[str, str, int]]:
     return found
 
 
-def _record(site: Any, name: str, saved: dict[str, list[str]]) -> str:
+def _read(site: Any, name: str) -> tuple[attach_web.Attached | None, str]:
+    """(the file as read now, or why it was not read). The original is only opened for reading."""
     try:
-        text, digest = chat_web.document_text(site.docs, name)
-        info = (Path(site.docs) / name).stat()
+        return attach_web.from_folder(site, name), ""
     except (ValueError, OSError) as error:
-        reason = str(error) if isinstance(error, ValueError) else "The file could not be read."
+        return None, str(error) if isinstance(error, ValueError) else "The file could not be read."
+
+
+def _shown_text(item: attach_web.Attached) -> str:
+    """The extracted or recognised text beside its original, with what was not read and how sure the recogniser was of each line."""
+    reading = item.reading
+    note = f"<p role='status'>{_e(reading.note)}</p>" if reading.note else ""
+    if not item.text:
+        scan = "<p><a href='/attachments/review'>Review text recognised in scanned documents</a></p>" if Path(item.name).suffix.lower() == ".pdf" else ""
+        return note + scan
+    if reading.words:
+        rows = "".join(
+            f"<li>{_e(text)} <small>{'hard to read, check it' if score < attach_web.LOW_CONFIDENCE else 'read clearly'} ({score:.2f})</small></li>"
+            for text, score in reading.words
+        )
+        return f"{note}<ol class='read-lines'>{rows}</ol><p><small>To correct a word, use Ask about this: the words can be edited before you ask.</small></p>"
+    cut = "<p><small>Only the first part is shown. Open the original to see the rest.</small></p>" if len(item.text) > SHOWN else ""
+    return f"{note}<pre>{_e(item.text[:SHOWN])}</pre>{cut}"
+
+
+def _record(site: Any, name: str, saved: dict[str, list[str]]) -> str:
+    item, reason = _read(site, name)
+    if item is None:
         return f"<section class='card'><h2>{_e(name)}</h2><p role='alert'>{_e(reason)}</p></section>"
-    facts = "".join(f"<li><strong>{_e(k)}:</strong> {_e(v)} <small>(line {n})</small></li>" for k, v, n in key_facts(text))
-    modified = datetime.fromtimestamp(info.st_mtime, UTC).date().isoformat()
+    facts = "".join(f"<li><strong>{_e(k)}:</strong> {_e(v)} <small>(line {n})</small></li>" for k, v, n in key_facts(item.text))
+    modified = datetime.fromtimestamp((Path(site.docs) / name).stat().st_mtime, UTC).date().isoformat()
     inside = [c for c, members in saved.items() if name in members]
+    seen = f"<section class='card'><h3>Original picture</h3><img src='{PICTURE_PATH}?f={quote(name)}' alt='{_e(name)}'></section>" if item.picture else ""
     return (
-        f"<h2>{_e(name)}</h2><p><a class='btn' href='/home?{_e(urlencode({'file': name}))}'>Ask about this</a></p>"
-        "<div style='display:flex;flex-wrap:wrap;gap:12px'>"
-        "<section class='card' style='flex:2 1 320px;min-width:0'><h3>Original text</h3>"
-        f"<pre style='white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto'>{_e(text)}</pre></section>"
-        "<section class='card' style='flex:1 1 220px'><h3>Key facts</h3>"
-        f"<p>Type: {_e(Path(name).suffix.lower())}<br>Size: {info.st_size} bytes<br>Modified: {modified}<br>Version: {digest[:12]}</p>"
-        f"<ul>{facts or '<li>No date, amount or email address was found in the text.</li>'}</ul>"
+        f"<h2>{_e(name)}</h2><p><a class='btn' href='/home?{_e(urlencode({'file': name}))}'>Ask about this</a></p><div class='doc-record'>{seen}"
+        f"<section class='card'><h3>{'Words read in the picture' if item.picture else 'Original text'}</h3>{_shown_text(item)}</section>"
+        "<section class='card'><h3>Key facts</h3>"
+        f"<p>Type: {_e(Path(name).suffix.lower())}<br>Size: {len(item.data)} bytes<br>Modified: {modified}<br>"
+        f"Version: {hashlib.sha256(item.data).hexdigest()[:12]}</p>"
+        f"<ul class='facts'>{facts or '<li>No date, amount or email address was found in the text.</li>'}</ul>"
         f"<p>In collections: {_e(', '.join(inside) or 'none')}</p>"
         f"<form method='post' action='{COLLECTION_PATH}'><input type='hidden' name='file' value='{_e(name)}'>"
         f"<label>Collection <input name='collection' maxlength='{MAX_NAME}' required></label> "
         "<button name='action' value='add'>Add</button> <button name='action' value='remove'>Remove</button></form></section></div>"
+    )
+
+
+def _only(mine: list[tuple[str, str, int]], other: list[tuple[str, str, int]]) -> str:
+    known = {(kind, value) for kind, value, _ in other}
+    rows = "".join(f"<li><strong>{_e(k)}:</strong> {_e(v)} <small>(line {n})</small></li>" for k, v, n in mine if (k, v) not in known)
+    return f"<ul class='facts'>{rows or '<li>None.</li>'}</ul>"
+
+
+def _differences(left: list[str], right: list[str]) -> str:
+    """The two texts line by line, side by side; runs of equal lines are folded to their first and last."""
+    rows: list[str] = []
+
+    def row(kind: str, a: int | None, b: int | None) -> None:
+        one = "<td></td><td></td>" if a is None else f"<td class='n'>{a + 1}</td><td>{_e(left[a])}</td>"
+        two = "<td></td><td></td>" if b is None else f"<td class='n'>{b + 1}</td><td>{_e(right[b])}</td>"
+        rows.append(f"<tr{' class=changed' if kind != 'equal' else ''}>{one}{two}</tr>")
+
+    for kind, a1, a2, b1, b2 in SequenceMatcher(None, left, right, autojunk=False).get_opcodes():
+        if kind == "equal" and a2 - a1 > 2 * CONTEXT + 1:
+            for n in range(CONTEXT):
+                row(kind, a1 + n, b1 + n)
+            rows.append(f"<tr><td colspan='4'><small>{a2 - a1 - 2 * CONTEXT} lines are the same</small></td></tr>")
+            for n in range(CONTEXT, 0, -1):
+                row(kind, a2 - n, b2 - n)
+            continue
+        for n in range(max(a2 - a1, b2 - b1)):
+            row(kind, a1 + n if a1 + n < a2 else None, b1 + n if b1 + n < b2 else None)
+    return "".join(rows)
+
+
+def compare_two(site: Any, names: list[str]) -> str:
+    """Two selected files side by side, compared by code: changed lines, and dates and amounts found in only one. No model is used."""
+    if len(names) != 2:  # noqa: PLR2004 - a comparison is of two
+        return "<p role='alert'>Select exactly two documents to compare.</p>"
+    items = []
+    for name in names:
+        item, reason = _read(site, name)
+        if item is None or not item.text:
+            why = reason or (item.reading.note if item is not None else "")
+            return f"<p role='alert'>{_e(name)} was not compared. {_e(why or 'It has no text.')}</p>"
+        items.append(item)
+    left, right = (item.text.splitlines() for item in items)
+    cut = max(len(left), len(right)) > COMPARED_LINES
+    left, right = left[:COMPARED_LINES], right[:COMPARED_LINES]
+    facts = [key_facts(item.text) for item in items]
+    notes = "".join(f"<p role='status'>{_e(item.name)}: {_e(item.reading.note)}</p>" for item in items if item.reading.note)
+    notes += f"<p role='status'>Only the first {COMPARED_LINES} lines of each were compared.</p>" if cut else ""
+    same = "<p role='status'>The text that was read is the same in both.</p>" if left == right and not cut else ""
+    one, two = (_e(item.name) for item in items)
+    return (
+        f"<section class='compared'><h2>{one} and {two}</h2>{notes}{same}<div class='doc-record'>"
+        f"<section class='card'><h3>Only in {one}</h3>{_only(facts[0], facts[1])}</section>"
+        f"<section class='card'><h3>Only in {two}</h3>{_only(facts[1], facts[0])}</section></div>"
+        f"<div class='diff' tabindex='0' role='region' aria-label='Line by line comparison'><table><colgroup><col class='n'><col><col class='n'><col></colgroup><thead><tr><th colspan='2'>{one}</th><th colspan='2'>{two}</th></tr></thead>"
+        f"<tbody>{_differences(left, right)}</tbody></table></div><p><small>Compared line by line on this computer. Neither file was changed.</small></p></section>"
+    )
+
+
+DOCUMENTS_CSS = """
+ul.shelf>li{position:relative}
+ul.shelf .mark-doc{position:absolute;top:12px;right:14px;z-index:1;padding:6px}
+ul.shelf img{width:100%;height:84px;object-fit:cover;object-position:left top;border-radius:8px}
+.select-bar{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:0 0 18px}
+.doc-record{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;align-items:start}
+.doc-record img{aspect-ratio:auto;object-fit:contain;border-radius:var(--radius-s)}
+.doc-record pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
+.doc-record .card{overflow-wrap:anywhere}
+.read-lines{padding-left:1.6em}
+.diff{overflow:auto;max-height:70vh}
+.diff table{width:100%;table-layout:fixed;min-width:560px}
+.diff td{vertical-align:top;overflow-wrap:anywhere;padding:4px 10px}
+.diff .n{width:52px;color:var(--muted);font-variant-numeric:tabular-nums}
+.diff tr.changed td:not(:empty){background:var(--mark);color:var(--mark-ink)}
+"""
+
+
+def _shelf_item(name: str, collection: str, current: bool, picked: bool, is_picture: bool) -> str:
+    mark = " aria-current='true'" if current else ""
+    small = f"<img src='{PICTURE_PATH}?f={quote(name)}' alt='' loading='lazy'>" if is_picture else ""
+    return (
+        f"<li><label class='mark-doc'><input type='checkbox' name='file' value='{_e(name)}'{' checked' if picked else ''}><span class='visually-hidden'>Select {_e(name)}</span></label>"
+        f"<a href='{ROUTE}?{_e(urlencode({'c': collection, 'f': name}))}'{mark}>"
+        f"<small>{_e(Path(name).suffix.lstrip('.').upper())}</small>{small}{_e(name)}</a></li>"
+    )
+
+
+def _select_bar(collection: str) -> str:
+    """What can be done with the ticked documents."""
+    return (
+        f"<div class='select-bar quiet-tools' role='group' aria-label='Selected documents'><input type='hidden' name='c' value='{_e(collection)}'>"
+        "<button name='view' value='preview'>Preview selected</button><button name='view' value='compare'>Compare two</button>"
+        f"<label>Collection <input name='collection' maxlength='{MAX_NAME}'></label>"
+        f"<button name='action' value='add' formmethod='post' formaction='{COLLECTION_PATH}'>Add selected</button>"
+        f"<button name='action' value='remove' formmethod='post' formaction='{COLLECTION_PATH}'>Take selected out</button></div>"
     )
 
 
@@ -168,34 +314,26 @@ def browser_page(site: Any, query: dict[str, list[str]]) -> bytes:
             saved = collections(site.docs)
         except ValueError as error:
             saved, body = {}, body + f"<p role='alert'>{_e(error)}</p>"
-        names = site.files()
+        photos = pictures(site)
+        names = [*site.files(), *photos]
         shown = [n for n in names if not collection or n in saved.get(collection, [])]
+        picked = [n for n in dict.fromkeys(query.get("file", [])) if n in names]
+        view = query.get("view", [""])[0]
         chips = "".join(f"<a href='{ROUTE}?c={quote(c)}'>{_e(c)} ({len(set(m) & set(names))})</a> " for c, m in sorted(saved.items()))
-        current = " aria-current='true'"
-        rows = "".join(
-            f"<li><a href='{ROUTE}?{_e(urlencode({'c': collection, 'f': n}))}'{current if n == chosen else ''}><small>{_e(Path(n).suffix.lstrip('.').upper())}</small>{_e(n)}</a></li>"
-            for n in shown
-        )
-        body += (
-            f"<nav class='pill-row' aria-label='Collections'><a href='{ROUTE}'>All documents ({len(names)})</a> {chips}</nav>"
-            f"<ul class='shelf' aria-label='Documents'>{rows or '<li>No documents here.</li>'}</ul>"
-        )
-        if chosen in names:
+        rows = "".join(_shelf_item(n, collection, n == chosen, n in picked, n in photos) for n in shown)
+        body += f"<nav class='pill-row' aria-label='Collections'><a href='{ROUTE}'>All documents ({len(names)})</a> {chips}</nav>"
+        if view == "compare":
+            body += compare_two(site, picked)
+        elif view == "preview":
+            body += "".join(_record(site, n, saved) for n in picked[:PREVIEWED]) or "<p role='alert'>Select at least one document first.</p>"
+            body += f"<p role='status'>Only the first {PREVIEWED} selected are shown.</p>" if len(picked) > PREVIEWED else ""
+        elif chosen in names:
             body += _record(site, chosen, saved)
+        body += (
+            f"<form method='get' action='{ROUTE}'>{_select_bar(collection) if shown else ''}"
+            f"<ul class='shelf' aria-label='Documents'>{rows or '<li>No documents here.</li>'}</ul></form>"
+        )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>Atlas documents</title><style>{CSS}</style></head><body>{open_shell('search')}<h1>Documents</h1>{body}{close_shell()}</body></html>"
+        f"<title>Atlas documents</title><style>{CSS}{DOCUMENTS_CSS}</style></head><body>{open_shell('search')}<h1>Documents</h1>{body}{close_shell()}</body></html>"
     ).encode()
-
-
-def ask_card(site: Any, name: str) -> str:
-    """Home with one document attached: the question goes to the existing one-file Ask."""
-    if not site.folder_unchanged() or name not in site.files():
-        return "<p role='alert'>That document is not in your documents folder.</p>"
-    head = f"<section class='card'><h2>About {_e(name)}</h2><p><a href='{ROUTE}?f={quote(name)}'>Back to the document</a></p>"
-    if site.core_link is None:
-        return head + "<p role='status'>Connect the Core to ask a question about this document. Nothing was read.</p></section>"
-    return (
-        head + f"<form method='post' action='/file/ask'><input type='hidden' name='file' value='{_e(name)}'>"
-        "<label>Question <input name='question' required maxlength='500'></label> <button type='submit'>Ask about this document</button></form></section>"
-    )

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
+import json
 import re
 import sys
 from datetime import UTC, datetime
@@ -13,6 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_briefing_web
+import atlas_client
 import atlas_core_link
 from conftest import KEY
 from test_domains import FINANCE
@@ -20,6 +23,9 @@ from test_invoice_attention_contract import INVOICE, _poll
 from test_operations_api import OpsWorld
 from test_web_compare_and_filters import Website
 
+from atlas_core.api import Request
+from atlas_core.documents import source_id_for
+from atlas_core.identity import sign_request
 from atlas_core.records import InMemoryRecords
 from atlas_core.rules import load_rules
 
@@ -102,19 +108,22 @@ def test_an_invoice_line_whose_document_no_longer_states_its_amount_says_so_and_
         def fetch(self, path):
             return listing if path == "/v1/attention" else None
 
+        def post(self, path, body):
+            return {"record_id": body["record_id"], "path": "/docs/bill.txt", "content_sha256": "a" * 64}
+
     shown = []
 
-    def document(name):
-        shown.append(name)
-        return (INVOICE.replace("412.30", "999.99"), "digest")
+    def document(path, content_sha256):
+        shown.append((path, content_sha256))
+        return INVOICE.replace("412.30", "999.99")
 
     page = atlas_briefing_web.today_source(Core(), {"kind": ["documents"], "id": ["doc-1"]}, document).decode()
-    assert shown == ["bill.txt"]
+    assert shown == [("/docs/bill.txt", "a" * 64)]
     assert "The document has changed since this line was made" in page and "Built from this line" in page
     assert "999.99" not in page and "Amount due" not in page and "<pre" not in page
     assert "Nothing was paid or sent." in page
 
-    def gone(name):
+    def gone(path, content_sha256):
         raise ValueError("That document is not in your documents folder.")
 
     page = atlas_briefing_web.today_source(Core(), {"kind": ["documents"], "id": ["doc-1"]}, gone).decode()
@@ -193,9 +202,16 @@ def _invoice_listing(title: str = INVOICE_LINE, *, ident: str = "doc-1", key: st
 class _Core:
     """A Core stub whose attention listing is answered in turn: the last listing repeats."""
 
-    def __init__(self, *listings):
+    def __init__(self, *listings, path="/docs/bill.txt"):
         self.listings = list(listings)
         self.reads = 0
+        self.path, self.asked = path, []
+
+    def post(self, path, body):
+        """The Core names the original of one record and version, or refuses (None)."""
+        assert path == "/v1/evidence/attention-source"
+        self.asked.append((body["record_id"], body["key"]))
+        return None if self.path is None else {"record_id": body["record_id"], "path": self.path, "content_sha256": "a" * 64}
 
     def fetch(self, path):
         if path != "/v1/attention":
@@ -211,9 +227,10 @@ def _source(core, ident, document, kind="documents"):
 def _document(text):
     names = []
 
-    def read(name):
-        names.append(name)
-        return (text, "digest")
+    def read(path, content_sha256):
+        assert content_sha256 == "a" * 64
+        names.append(path)
+        return text
 
     return read, names
 
@@ -231,7 +248,7 @@ def test_a_document_with_the_same_file_name_but_a_different_payee_date_or_amount
     core = _Core(_invoice_listing())
     read, names = _document(other_text)
     page = _source(core, "doc-1", read)
-    assert names == ["bill.txt"]  # the one named file is read, and nothing it says is shown
+    assert names == ["/docs/bill.txt"]  # the one named file is read, and nothing it says is shown
     assert "The document has changed since this line was made" in page and "Built from this line" in page
     assert "<pre" not in page and "Amount due" not in page and "Other Power" not in page and "1412.30" not in page
 
@@ -244,31 +261,23 @@ def test_a_document_is_not_the_source_of_a_different_record_listed_under_another
     assert "This invoice is not on Today now" in page and "<pre" not in page and "Amount due" not in page
 
 
-@pytest.mark.parametrize(
-    "title",
-    [
-        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: archive.zip/bill.txt",
-        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: mail.eml!bill.txt",
-        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: ../bill.txt",
-        "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: .hidden.txt",
-    ],
-)
-def test_a_nested_source_without_verified_provenance_shows_no_text(title):
-    core = _Core(_invoice_listing(title))
+@pytest.mark.parametrize("name", ["archive.zip/bill.txt", "mail.eml!bill.txt", "../bill.txt", ".hidden.txt", "bill.txt"])
+def test_a_source_the_core_does_not_confirm_is_unavailable_and_its_named_file_is_never_read(name):
+    """The name in the line is only shown: without the Core's exact source id and version nothing is opened by that name."""
+    core = _Core(_invoice_listing(INVOICE_LINE.replace("bill.txt", name)), path=None)
     read, names = _document(INVOICE)
     page = _source(core, "doc-1", read)
-    assert names == []  # a nested or non-plain name is never read as if it were the owner's file
-    assert "nested or not a file in your documents folder" in page and "Built from this line" in page
+    assert core.asked == [("doc-1", "invoice:doc-1:aaaaaaaaaaaaaaaa")]
+    assert names == [] and "The source is unavailable" in page and "Built from this line" in page
     assert "<pre" not in page and "Amount due" not in page
 
 
-def test_a_line_cut_at_the_Core_length_limit_shows_no_text_because_its_source_name_may_be_incomplete():
-    cut = "Synthetic Energy: EUR 412.30 due 2030-01-05; no recorded payment found. Source: invoice-2030-01-05-synthetic-energy-long-name"
-    cut = cut + "-" * (200 - len(cut))  # the Core's cap: its name may be a prefix of another file's name
-    core = _Core(_invoice_listing(cut))
+def test_a_line_whose_file_name_was_cut_still_opens_by_its_source_id():
+    cut = INVOICE_LINE.replace("bill.txt", "invoice-" + "x" * 200)[:200]
+    core = _Core(_invoice_listing(cut), path="/docs/invoice-long.txt")
     read, names = _document(INVOICE)
     page = _source(core, "doc-1", read)
-    assert names == [] and "<pre" not in page
+    assert names == ["/docs/invoice-long.txt"] and "Amount due: EUR 412.30" in page
 
 
 def test_the_record_version_must_still_be_the_listed_one_after_the_document_is_read():
@@ -276,7 +285,7 @@ def test_the_record_version_must_still_be_the_listed_one_after_the_document_is_r
     core = _Core(_invoice_listing(), _invoice_listing(key="invoice:doc-1:bbbbbbbbbbbbbbbb"))
     read, names = _document(INVOICE)
     page = _source(core, "doc-1", read)
-    assert names == ["bill.txt"]
+    assert names == ["/docs/bill.txt"]
     assert "The record has changed since this line was made" in page and "<pre" not in page and "Amount due" not in page
 
 
@@ -284,66 +293,70 @@ def test_the_exact_payee_date_and_amount_with_the_listed_version_still_shows_the
     core = _Core(_invoice_listing())
     read, names = _document(INVOICE)
     page = _source(core, "doc-1", read)
-    assert names == ["bill.txt"]
+    assert names == ["/docs/bill.txt"]
     assert "Read just now from your document." in page and "Amount due: EUR 412.30" in page and "<pre" in page
 
 
-# ---- R76: the file name is an exact identity only when no other listed source shares it ----
+# ---- DOC-02 / R76: nested and same-named files are told apart by the Core's source id and version, over the real socket ----
 
 
-def _listing(*rows: tuple[str, str]) -> dict:
-    """An attention listing with one unpaid invoice per (record id, title) pair."""
-    return {
-        "items": [
-            {
-                "kind": "unpaid_invoice",
-                "record_id": ident,
-                "title": title,
-                "priority": "normal",
-                "key": f"invoice:{ident}:aaaaaaaaaaaaaaaa",
-                "due_on": "2030-01-05",
-                "area": "documents",
-            }
-            for ident, title in rows
-        ]
-    }
+@pytest.fixture
+def same_names(tmp_path):
+    finance = InMemoryRecords("finance", FINANCE)
+    world = OpsWorld(tmp_path, records={"finance": (finance, KEY + "fin")})
+    world.clock.now = datetime(2029, 12, 20, 11, tzinfo=UTC)
+    kind = load_rules().document_index_source
+    core = world.build()
+    core.start()
+    web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
+    try:
+        world.enable(core, kind)
+        world.enable(core, "finance")
+        core.source_watch.configure({"watcher_id": kind, "prepare_review": True})
+        _poll(world, core, kind)
+        _poll(world, core, kind)
+        for folder, mark in (("home", "Reference: HOME-1"), ("office", "Reference: OFFICE-2")):
+            (world.docs / folder).mkdir()
+            (world.docs / folder / "bill.txt").write_text(INVOICE + mark + "\n", encoding="utf-8")
+        _poll(world, core, kind)
+        yield world, core, kind, web
+    finally:
+        web.close()
+        core.close()
+        world.close()
 
 
-def test_two_documents_with_the_same_basename_in_different_folders_show_no_text():
-    """Both folders' files are listed under the one basename: the name cannot say which document the line came from, so no text is shown."""
-    core = _Core(_listing(("doc-1", INVOICE_LINE), ("doc-2", INVOICE_LINE)))
-    read, names = _document(INVOICE)
-    page = _source(core, "doc-1", read)
-    assert names == []  # the file is not read at all
-    assert "The source identity is unavailable" in page and "Built from this line" in page
-    assert "<pre" not in page and "Amount due" not in page and "Read just now from your document." not in page
-    assert "Nothing was paid or sent." in page
+def test_two_nested_files_with_one_name_each_open_to_their_own_exact_text(same_names):
+    world, _, _, web = same_names
+    rows = [r for r in world.client().get("/v1/attention")["items"] if r["kind"] == "unpaid_invoice"]
+    assert len(rows) == 2 and rows[0]["title"] == rows[1]["title"]  # the lines alone cannot tell them apart
+    pages = {row["record_id"]: web.call("GET", f"/today/source?kind=documents&id={row['record_id']}") for row in rows}
+    for folder, mark, other in (("home", "HOME-1", "OFFICE-2"), ("office", "OFFICE-2", "HOME-1")):
+        page = pages[source_id_for(f"{folder}/bill.txt")]
+        assert mark in page and other not in page and "Read just now from your document." in page
 
 
-def test_a_same_basename_source_whose_line_is_cut_or_unparseable_also_blocks_the_text():
-    """A listed line that cannot be read in full may name the same file, so it counts as sharing the name. A fully read line with another name does not."""
-    truncated = (
-        "P" * 150
-    ) + ": EUR 99.00 due 2030-02-01; no recorded payment found. Source: bil"  # over the Core's length cap: its name is cut to a prefix of bill.txt
-    core = _Core(_listing(("doc-1", INVOICE_LINE), ("doc-3", truncated)))
-    read, names = _document(INVOICE)
-    page = _source(core, "doc-1", read)
-    assert names == [] and "<pre" not in page and "The source identity is unavailable" in page
+def test_the_core_names_an_original_only_for_the_listed_version_the_owner_and_a_current_grant(same_names):
+    world, core, kind, _ = same_names
+    client, path = world.client(), "/v1/evidence/attention-source"
+    row = next(r for r in client.get("/v1/attention")["items"] if r["record_id"] == source_id_for("home/bill.txt"))
+    body = {"record_id": row["record_id"], "key": row["key"]}
+    original = world.docs / "home" / "bill.txt"
+    raw = original.read_bytes()
+    assert client.post_json(path, body) == {"record_id": row["record_id"], "path": str(original), "content_sha256": hashlib.sha256(raw).hexdigest()}
 
+    def refused(sent) -> str:
+        with pytest.raises(atlas_client.ClientError) as error:
+            client.post_json(path, sent)
+        return error.value.code
 
-def test_a_single_unambiguous_top_level_document_still_shows_its_text_next_to_other_listed_sources():
-    """Another invoice with a different file name does not make this one ambiguous."""
-    other = "Other Power: EUR 99.00 due 2030-02-01; no recorded payment found. Source: other-invoice.txt"
-    core = _Core(_listing(("doc-1", INVOICE_LINE), ("doc-4", other)))
-    read, names = _document(INVOICE)
-    page = _source(core, "doc-1", read)
-    assert names == ["bill.txt"]
-    assert "Read just now from your document." in page and "Amount due: EUR 412.30" in page and "<pre" in page
-    assert "source identity is unavailable" not in page
-
-
-def test_a_single_unambiguous_top_level_document_shows_its_text_on_its_own():
-    core = _Core(_listing(("doc-1", INVOICE_LINE)))
-    read, names = _document(INVOICE)
-    page = _source(core, "doc-1", read)
-    assert names == ["bill.txt"] and "Amount due: EUR 412.30" in page and "<pre" in page
+    assert refused(body | {"key": row["key"][:-1] + ("0" if row["key"][-1] != "0" else "1")}) == "conflict"  # another version
+    assert refused(body | {"record_id": source_id_for("office/bill.txt")}) == "conflict"  # another document's version
+    device = json.dumps(body).encode()
+    signed = sign_request(world.device_key, "phone-device-0001", "POST", path, device, world.clock(), version="1.1")
+    assert core.api.handle(Request("POST", path, signed, device)).status == 403  # not the owner
+    original.write_bytes(raw + b"changed")
+    assert refused(body) == "conflict"
+    original.write_bytes(raw)
+    core.designation.withdraw(kind, "withdraw-for-attention-source")
+    assert refused(body) == "source_denied"

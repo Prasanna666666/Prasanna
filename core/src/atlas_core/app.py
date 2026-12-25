@@ -763,6 +763,7 @@ class Core:
             calendar_plan=self._calendar_windows if self.edits is not None else None,
             native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
             reveal_source=self._reveal_document,
+            attention_source=self._attention_document,
             diagnostics=lambda: status_payload(self, c.disk_usage),
             host_pressure=self._set_host_pressure,
             reconcile_statement=self._reconcile_statement,
@@ -812,6 +813,22 @@ class Core:
         if self.service.passage(task_id, index)["evidence"] != cited or kind not in self.access.retain_granted({kind: grant}):
             raise CoreError("source_denied")
         return path
+
+    def _attention_document(self, record_id: str, key: str) -> dict[str, str]:
+        """The original of one listed invoice, by the Core's source id and version; a changed, removed or unlisted version is a conflict."""
+        kind = load_rules().document_index_source
+        source, grant = self.indexes.get(kind), self.access.grant_id(kind)
+        if not isinstance(source, DocumentIndex):
+            raise CoreError("not_found")
+        if grant is None:
+            raise CoreError("source_denied")
+        version = self.obligations.version(record_id, key)
+        path = None if version is None else source.original_path(record_id, version)
+        if kind not in self.access.retain_granted({kind: grant}):
+            raise CoreError("source_denied")
+        if version is None or path is None:
+            raise CoreError("conflict")
+        return {"record_id": record_id, "path": path, "content_sha256": version}
 
     def _calendar_windows(self, request: dict[str, Any]) -> dict[str, Any]:
         if self.edits is None:

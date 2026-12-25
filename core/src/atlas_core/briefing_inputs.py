@@ -248,6 +248,15 @@ class Obligations:
                     state[ident] = [sha, grant]
             save_json_state(self._file, dict(list(state.items())[-MAX_TRACKED:]))
 
+    def version(self, ident: str, key: str) -> str | None:
+        """The content hash of the document version behind one listed invoice, or None when `key` is not the kept version's or it is not readable now."""
+        with self._lock:
+            sha, grant = self._load().get(ident, ("", ""))
+        if not sha or key != _key(ident, sha) or not self._watching(grant):
+            return None
+        seen = self._read(ident, sha)
+        return None if seen is None or extract(seen[1]) is None else sha
+
     def items(self) -> list[dict[str, Any]]:
         """Attention items for unresolved obligations. Without permitted, consistent payment records nothing is claimed as unpaid."""
         with self._lock:
@@ -269,11 +278,16 @@ class Obligations:
                 "title": _title(item, names[ident]),
                 "due_on": item.due.isoformat(),  # the invoice's own due day, a calendar date (the Today strip counts it)
                 "priority": "urgent" if item.due < today else "normal",
-                "key": f"invoice:{ident}:{state[ident][0][:16]}",
+                "key": _key(ident, state[ident][0]),
                 "area": load_rules().document_index_source,
             }
             for ident, item in unpaid(found, txs)
         ]
+
+
+def _key(ident: str, sha: str) -> str:
+    """The listed line's identity: the document's source id and the version it was read from."""
+    return f"invoice:{ident}:{sha[:16]}"
 
 
 def _title(item: Obligation, name: str) -> str:

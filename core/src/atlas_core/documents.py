@@ -1627,6 +1627,17 @@ class DocumentIndex(IndexStore):
             return None
         else:
             relative, original = PurePosixPath(row["rel_path"]), source_id
+        return self._vetted_path(relative, original)
+
+    def original_path(self, source_id: str, content_sha: str) -> str | None:
+        """The original behind one source id while its bytes on disk are still exactly the version `content_sha` names; None otherwise."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM docs WHERE source_id=? AND content_sha=?", (source_id, content_sha)).fetchone()
+        return None if row is None or not self._current(row) else self._vetted_path(PurePosixPath(row["rel_path"]), source_id)
+
+    def _vetted_path(self, relative: PurePosixPath, original: str) -> str | None:
         if relative.is_absolute() or ".." in relative.parts or source_id_for(str(relative)) != original:
             return None
         path = str(self.scanner.root.joinpath(*relative.parts))

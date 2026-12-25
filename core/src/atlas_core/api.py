@@ -116,6 +116,7 @@ GOAL_PREVIEW = "/v1/goals/preview"
 _MAX_GOAL_PREVIEW_BYTES = 80_000
 CALENDAR_PLAN = "/v1/calendar/windows/preview"
 REVEAL_FILE = "/v1/evidence/reveal-file"
+ATTENTION_SOURCE = "/v1/evidence/attention-source"  # API 1.1, owner only: the original behind one listed invoice, by source id and version
 HOME_SCHEDULE = "/v1/home/heating-schedule"
 HOME_SCHEDULE_STOP = "/v1/home/heating-schedule/stop"
 HOME_DEVICES = "/v1/home/devices"
@@ -396,6 +397,7 @@ class _ApiPorts(TypedDict, total=False):
     calendar_plan: Callable[[dict[str, Any]], dict[str, Any]] | None
     native_calendar_targets: Callable[[Callable[[], bool]], dict[str, object]] | None
     reveal_source: Callable[[str, int, str], str] | None
+    attention_source: Callable[[str, str], dict[str, str]] | None
     host_pressure: Callable[[str], dict[str, Any]] | None
     reconcile_statement: Callable[[bytes, date], dict[str, Any]] | None
     account_review: Callable[[bool | None], dict[str, bool]] | None
@@ -458,6 +460,7 @@ class CoreApi:
         self._calendar_plan = ports.get("calendar_plan")
         self._native_calendar_targets = ports.get("native_calendar_targets")
         self._reveal_source = ports.get("reveal_source")
+        self._attention_source = ports.get("attention_source")
         self._statement_reconcile = ports.get("reconcile_statement")
         self._account_review_port = ports.get("account_review")
         self._research_settings_port = ports.get("research_settings")
@@ -626,6 +629,7 @@ class CoreApi:
             MEMORY_PROPOSAL_DECIDE: lambda: self._fact_proposal(request, client, decide=True),
             CALENDAR_PLAN: lambda: self._calendar_windows(request, client),
             REVEAL_FILE: lambda: self._reveal_file(request, client),
+            ATTENTION_SOURCE: lambda: self._attention_original(request, client),
             TRAVEL_WORKFLOW_PREVIEW: lambda: self._travel_workflow(request, client, apply=False),
             TRAVEL_WORKFLOW_APPLY: lambda: self._travel_workflow(request, client, apply=True),
             PLAN_PREVIEW: lambda: self._plan_route(request, client, run=False),
@@ -1770,6 +1774,17 @@ class CoreApi:
         validate("RevealDocumentRequest", body, "1.1")
         path = self._reveal_source(body["task_id"], body["citation_index"], body["expected_version"])
         return self._deliver_active_read(self._reply(200, {"path": path}, "RevealDocumentResult", "1.1"), client)
+
+    def _attention_original(self, request: Request, client: str) -> Response:
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if self._attention_source is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        validate("AttentionSourceRequest", body, "1.1")
+        return self._owner_reply(client, self._attention_source(body["record_id"], body["key"]), "AttentionSourceResult")
 
     def _local_calendar_targets(self, request: Request, client: str) -> Response:
         def owner_active() -> bool:

@@ -503,6 +503,33 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/evidence/attention-source:
+    post:
+      operationId: attentionSource
+      summary: Resolve the exact original behind one listed unpaid invoice, by its source id and version, for the signed local owner.
+      x-atlas-status: served by the Core for a signed local owner in API 1.1
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/AttentionSourceRequest
+      responses:
+        '200':
+          description: Local file path and content hash of the still-current version the listed line names
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/AttentionSourceResult
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/ask/specialists:
     post:
       operationId: askWithSpecialists

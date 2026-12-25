@@ -53,6 +53,16 @@ def _ocr_lines(path: Path) -> list[str]:
     return [row[1] for row in (found or [])]
 
 
+_OCR_TURN = threading.Lock()  # one picture at a time: the recogniser is shared
+
+
+def ocr_words(data: bytes) -> list[tuple[str, float]]:
+    """The lines written in one picture given as bytes, each with the recogniser's confidence (0 to 1). Nothing is stored."""
+    with _OCR_TURN:
+        found, _ = _engine()(data)
+    return [(str(row[1]), float(row[2])) for row in (found or []) if str(row[1]).strip()]
+
+
 GPS_IFD = 0x8825
 GPS_LAT, GPS_LAT_REF, GPS_LON, GPS_LON_REF = 2, 1, 4, 3  # EXIF GPS tag numbers
 MAX_LAT, MAX_LON = 90, 180

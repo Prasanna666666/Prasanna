@@ -800,6 +800,7 @@ NEW_PATHS = {
     "/v1/goals/preview",
     "/v1/calendar/windows/preview",
     "/v1/evidence/reveal-file",
+    "/v1/evidence/attention-source",
     "/v1/enrol",
     "/v1/mode",
     "/v1/tasks/{task_id}/research",

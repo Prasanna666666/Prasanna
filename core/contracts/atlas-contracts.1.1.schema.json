@@ -17903,6 +17903,48 @@
         }
       ]
     },
+    "AttentionSourceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "key"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,300}$"
+        }
+      }
+    },
+    "AttentionSourceResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "path",
+        "content_sha256"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the original file's bytes: the version the listed line was made from."
+        }
+      }
+    },
     "RevealDocumentRequest": {
       "type": "object",
       "additionalProperties": false,

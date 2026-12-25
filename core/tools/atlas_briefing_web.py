@@ -499,13 +499,12 @@ SOON_DAYS = 14
 UPCOMING_SHOWN = 4
 WEEK_DAYS, STRIP_DAYS = 7, 14
 _RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
-INVOICE_LINE_MAX = 200  # the Core cuts an invoice line at this length, so a line this long may have lost its end (the source name)
-# the Core's unpaid-invoice line: payee, currency and amount, due date, then the source file's name (see atlas_core.briefing_inputs._title)
+SOURCE_FILE = "/v1/evidence/attention-source"  # the original behind one listed invoice, by the Core's source id and version
+# the Core's unpaid-invoice line: payee, currency and amount, due date, then the source file's name, which may be cut and is only shown (see atlas_core.briefing_inputs._title)
 _INVOICE_LINE = re.compile(
     r"(?P<payee>.+?): (?P<currency>[A-Z]{3}) (?P<amount>[0-9]{1,12}(?:\.[0-9]{1,2})?) due (?P<due>[0-9]{4}-[0-9]{2}-[0-9]{2}); "
     r"no recorded payment found\. Source: (?P<name>.+)"
 )
-_BARE_FILE_NAME = re.compile(r"[^/\\:#>|!\x00-\x1f]{1,200}")  # a plain name in the documents folder: no path, no archive or nested marker
 CONFLICT_KEY = re.compile(r"conflict:([A-Za-z0-9._-]{1,128}):([A-Za-z0-9._-]{1,128})")  # the Core's key for an overlap: the first and second event
 _FLAGS = {
     "calendar_conflict": "Two events overlap",
@@ -824,38 +823,41 @@ def _invoice_row(reply: Mapping[str, Any], ident: str) -> dict[str, Any] | None:
     return next((r for r in _rows(reply.get("items")) if r.get("kind") == "unpaid_invoice" and str(r.get("record_id")) == ident), None)
 
 
-def _same_invoice(line: re.Match[str], found: Obligation, name: str) -> bool:
-    """The document's own payee, currency, amount and due date are exactly the line's, and the file is the one the line names."""
+def _same_invoice(line: re.Match[str], found: Obligation) -> bool:
+    """The document's own payee, currency, amount and due date are exactly the line's."""
     return (
         found.payee[:60] == line.group("payee")
         and found.currency == line.group("currency")
         and found.amount == Decimal(line.group("amount"))
         and found.due.isoformat() == line.group("due")
-        and name == line.group("name")
     )
 
 
-def _shares_file_name(reply: Mapping[str, Any], ident: str, name: str) -> bool:
-    """Another unpaid invoice the Core lists now has the same file name (or a name this one could be a cut-off part of), so the name
-    does not identify one document. A listed line that cannot be parsed is treated as sharing it: no text is shown when in doubt."""
-    for row in _rows(reply.get("items")):
-        if row.get("kind") != "unpaid_invoice" or str(row.get("record_id")) == ident:
-            continue
-        title = str(row.get("title") or "")
-        match = _INVOICE_LINE.fullmatch(title) if len(title) < INVOICE_LINE_MAX else None
-        if match is not None:
-            if match.group("name") == name:
-                return True
-            continue
-        tail = title.rsplit("Source: ", 1)[-1] if "Source: " in title else ""
-        if not tail or name.startswith(tail) or tail.startswith(name):
-            return True
-    return False
+def _invoice_text(link: Any, row: dict[str, Any], document: Callable[[str, str], str] | None) -> tuple[str, str]:
+    """(note, text) of the document behind one listed line. The Core names the original by its source id and version, never by its file name,
+    so nested and same-named files resolve exactly; the text is shown only when that version still states the line's payee, date and amount."""
+    line, ident, key = str(row.get("title") or ""), str(row.get("record_id")), str(row.get("key") or "")
+    match = _INVOICE_LINE.fullmatch(line)
+    if match is None or document is None:
+        return "The line is not in the form Atlas reads, so its document is not opened from here.", ""
+    source = link.post(SOURCE_FILE, {"record_id": ident, "key": key})
+    if source is None or source.get("record_id") != ident:
+        return "The source is unavailable: the Core could not confirm the exact document and version behind this line, so its text is not shown.", ""
+    try:
+        read = document(str(source.get("path")), str(source.get("content_sha256")))
+    except (ValueError, OSError):
+        return "The document is no longer in your documents folder, or cannot be read now, so its text is not shown.", ""
+    found = extract(read)
+    if found is None or not _same_invoice(match, found):
+        return "The document has changed since this line was made, so its text is not shown.", ""
+    current = _invoice_row(link.fetch(ATTENTION) or {}, ident)  # the Core must still list this record under the same version after the read
+    if current is None or str(current.get("key") or "") != key:
+        return "The record has changed since this line was made, so its text is not shown.", ""
+    return f"Read just now from your document. Version {str(source.get('content_sha256'))[:12]}.", read
 
 
-def _invoice_source(link: Any, ident: str, document: Callable[[str], tuple[str, str]] | None) -> bytes:
-    """An unpaid invoice's line, with the document's own text only when the line's source record, its version and the document's exact
-    payee, date and amount all agree. Anything else shows the line and no text."""
+def _invoice_source(link: Any, ident: str, document: Callable[[str, str], str] | None) -> bytes:
+    """An unpaid invoice's line, with the text of the exact document version the Core made it from. Anything else shows the line and no text."""
     reply = link.fetch(ATTENTION)
     if reply is None:
         return _unanswered()
@@ -864,35 +866,8 @@ def _invoice_source(link: Any, ident: str, document: Callable[[str], tuple[str, 
         return _page(
             "Source", "", f"<p role='status'>This invoice is not on Today now: its document was removed, or it no longer shows as unpaid.</p>{_back()}"
         )
-    line, key = str(row.get("title") or ""), str(row.get("key") or "")
-    match = _INVOICE_LINE.fullmatch(line) if len(line) < INVOICE_LINE_MAX else None
-    name = match.group("name") if match else ""
-    if match is None:
-        note, text = "The line is not in the form Atlas reads, so its document is not identified and its text is not shown.", ""
-    elif not _BARE_FILE_NAME.fullmatch(name) or name.startswith("."):  # a nested source (inside another file or a mail) has no verified provenance here
-        note, text = (
-            "The source is nested or not a file in your documents folder, so its provenance is not verified, its source identity is unavailable and its text is not shown.",
-            "",
-        )
-    elif _shares_file_name(reply, ident, name):  # two listed sources with one file name: the name cannot say which document this is
-        note, text = "The source identity is unavailable: another listed source has the same file name, so its text is not shown.", ""
-    elif document is None:
-        note, text = "Its document is not opened from here.", ""
-    else:
-        try:
-            read = document(name)[0]
-        except (ValueError, OSError):
-            note, text = "The document is no longer in your documents folder, or cannot be read now, so its text is not shown.", ""
-        else:
-            found = extract(read)
-            again = link.fetch(ATTENTION)  # the version check: the Core must still list this record under the same version after the read
-            if found is None or not _same_invoice(match, found, name):
-                note, text = "The document has changed since this line was made, so its text is not shown.", ""
-            elif again is None or (current := _invoice_row(again, ident)) is None or str(current.get("key") or "") != key:
-                note, text = "The record has changed since this line was made, so its text is not shown.", ""
-            else:
-                note, text = "Read just now from your document.", read
-    body = f"<p>Built from this line: {_e(line)}</p>" + (f"<pre style='white-space:pre-wrap'>{_e(text)}</pre>" if text else "")
+    note, text = _invoice_text(link, row, document)
+    body = f"<p>Built from this line: {_e(row.get('title'))}</p>" + (f"<pre style='white-space:pre-wrap'>{_e(text)}</pre>" if text else "")
     return _page("Source", "", f"{body}<p role='status'>{_e(note)} Nothing was paid or sent.</p>{_back()}")
 
 
@@ -913,10 +888,10 @@ def _conflict_source(link: Any, first: str, second: str) -> bytes:
     return _page("Source", "", "".join(parts) + _back())
 
 
-def today_source(link: Any, query: dict[str, list[str]], document: Callable[[str], tuple[str, str]] | None = None) -> bytes:
+def today_source(link: Any, query: dict[str, list[str]], document: Callable[[str, str], str] | None = None) -> bytes:
     """One source behind a Today line, read again now: an unpaid invoice with its document's text, a calendar overlap with both events, or one record.
 
-    `document` reads a named file from the owner's documents folder (text and digest); a read that fails says so on the page."""
+    `document` reads one original by the path and content hash the Core gave for it; a read that fails says so on the page."""
     kind, ident = (query.get("kind") or [""])[0], (query.get("id") or [""])[0]
     other = (query.get("with") or [""])[0]
     if link is None or not _RECORD_ID.fullmatch(ident):

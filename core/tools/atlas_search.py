@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import time
 from collections import deque
@@ -75,17 +76,17 @@ def _in_order(folder: Path, files: list[Path]) -> list[Path]:
     return sorted(files, key=lambda p: p.relative_to(folder).as_posix())
 
 
-def _pdf_pages(path: Path) -> list[str]:
+def _pdf_pages(path: Path | io.BytesIO) -> list[str]:
     """Text of each page that has a text layer. A PDF with no text layer (a scan) yields no pages and is reported as unreadable."""
     from pypdf import PdfReader
 
-    reader = PdfReader(str(path))
+    reader = PdfReader(str(path) if isinstance(path, Path) else path)
     if reader.is_encrypted:
         raise ValueError("encrypted")
     return [page.extract_text() or "" for page in reader.pages]
 
 
-def _docx_paragraphs(path: Path) -> list[str]:
+def _docx_paragraphs(path: Path | io.BytesIO) -> list[str]:
     """The text of each paragraph of a Word document (word/document.xml). Raises if the file is not a readable .docx."""
     import zipfile
 
@@ -99,7 +100,7 @@ def _docx_paragraphs(path: Path) -> list[str]:
     return ["".join(t.text or "" for t in para.iter(WORD_NS + "t")) for para in root.iter(WORD_NS + "p")]
 
 
-def _docx_units(path: Path) -> list[tuple[int, str, str]] | None:
+def _docx_units(path: Path | io.BytesIO) -> list[tuple[int, str, str]] | None:
     try:
         paragraphs = _docx_paragraphs(path)
     except Exception:  # noqa: BLE001  (a damaged or encrypted Word file is reported, never guessed)
@@ -108,7 +109,7 @@ def _docx_units(path: Path) -> list[tuple[int, str, str]] | None:
     return units or None
 
 
-def _pdf_units(path: Path) -> tuple[list[tuple[int, str, str]], bool] | None:
+def _pdf_units(path: Path | io.BytesIO) -> tuple[list[tuple[int, str, str]], bool] | None:
     """(units, complete): complete is False when some page has no text layer (an image-only page), so it was not searched."""
     try:
         pages = _pdf_pages(path)

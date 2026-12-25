@@ -31,6 +31,7 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas_apple_web as apple_web  # noqa: E402
+import atlas_attach_web as attach_web  # noqa: E402
 import atlas_attachment_web  # noqa: E402
 import atlas_briefing_web  # noqa: E402
 import atlas_cache_box  # noqa: E402
@@ -162,6 +163,7 @@ class Site:
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
         # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
+        self.staged = attach_web.Staged()  # DOC-02: files attached to a question not yet asked, in memory only
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
         self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
         self.photo_change = atlas_photos.ChangeJob()  # UC-026: the one reviewed photo change now running
@@ -497,10 +499,9 @@ class Handler(BaseHTTPRequestHandler):
         if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
             core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
-            core_html = self._kept_lookup(task_id) + core_html
+            core_html = self._kept_lookup(task_id) + core_html + (block or "")
         chosen = query.get("file", [""])[0]
-        if chosen:  # "Ask about this" from Documents: Home opens with that document; nothing is read until the question is sent
-            core_html = atlas_library_web.ask_card(self.site, chosen)
+        attached, ticked, held_draft, trouble = self._attachment(query.get("attached", [""])[0], chosen)
         compare = query.get("compare", [""])[0]
         if compare:  # BRW-03: the sample comparison's progress and result
             core_html = self.site.browsing.block(compare[:40])
@@ -510,16 +511,111 @@ class Handler(BaseHTTPRequestHandler):
         # UC-L07: an optional public lookup, beside (never instead of) the local answer
         panel = lookup + (home_web.lookup_controls(task_id) if internet else "")
         panel += _fold("Index and sources", self._index_panel())  # UC-039: index progress
-        draft = draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
+        draft = draft or held_draft or query.get("draft", [""])[0][:2000]  # UC-013: accepted speech, put in the editable question box
         record = link.task(task_id, "") if link is not None and chat_web.TASK_ID.fullmatch(task_id) else None
         follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
-        self._send(200, home_web.home_page(self.site, query.get("notice", [""])[0][:200], core_html, internet, panel, draft, filters, follow, temporary))
+        notice = " ".join(part for part in (query.get("notice", [""])[0][:200], trouble) if part)
+        ticked = ticked or bool(query.get("temporary"))
+        self._send(200, home_web.home_page(self.site, notice, core_html, internet, panel, draft, filters, follow, temporary, attached, ticked))
 
-    def _today_document(self, name: str) -> tuple[str, str]:
-        """A document named by a Today line: its text, read only while documents are allowed and the chosen folder is unchanged."""
-        if not chat_web._documents_allowed(self.site.core_link) or not self.site.folder_unchanged():
+    def _attachment(self, token: str, name: str) -> tuple[str, bool, str, str]:
+        """DOC-02: the file on the question as (its place in the composer, its kept Temporary tick, its kept draft, a problem to show)."""
+        if name and Path(name).suffix.lower() in attach_web.PICTURE_SUFFIXES and name in atlas_library_web.pictures(self.site):
+            if not chat_web._documents_allowed(self.site.core_link):
+                return "", False, "", "Documents are not allowed, so no file was read."
+            try:  # a picture's words are shown for checking before the question, so it is read now
+                token = self.site.staged.put(attach_web.from_folder(self.site, name))
+            except ValueError as error:
+                return "", False, "", str(error)
+        elif name:
+            return attach_web.folder_chip(self.site, name), False, "", ""
+        if not token:
+            return "", False, "", ""
+        item = self.site.staged.get(token)
+        if item is None:
+            return "", False, "", "The attached file is no longer held. Attach it again."
+        return attach_web.chip(token, item, self.site.docs is not None), item.temporary, item.draft, ""
+
+    def _attach_post(self, path: str) -> None:
+        """DOC-02: put a file on the question, take it off, or save it. The words already typed stay in the box."""
+        name, data, refused = "", b"", ""
+        try:
+            if path == "/attach":
+                form, name, data = attach_web.upload_form(self.headers, self.rfile)
+            else:
+                form = {key: str(value) for key, value in read_form(self, attach_web.MAX_FORM).items()}
+        except ValueError as error:
+            form, refused = {}, str(error)
+        token, draft = form.get("attached", ""), form.get("q", "")[:2000]
+        query = {key: [form[key]] for key in ("task", "temporary") if form.get(key)}
+        if chat_web.TASK_ID.fullmatch(form.get("follow", "")):
+            query["task"] = [form["follow"]]
+        held = self.site.staged.get(token)
+        if held is not None:
+            held.draft, held.temporary = draft, bool(form.get("temporary"))
+        if refused:
+            query["notice"] = [refused]
+        elif path == "/attach/document":
+            query["file"] = [form.get("pick", "")]
+            self.site.staged.drop(token)
+        elif path == "/attach/remove":
+            self.site.staged.drop(token)
+        elif path == "/attach/save":
+            query |= {"attached": [token], "notice": [self._attach_save(held, form)]}
+        else:
+            try:
+                item = attach_web.attach(name, data)
+            except ValueError as error:
+                query |= {"notice": [str(error)]} | ({"attached": [token]} if held else {})
+            else:
+                item.draft, item.temporary = draft, bool(form.get("temporary"))
+                self.site.staged.drop(token)  # one file on a question: a new one replaces it
+                where = {"attached": self.site.staged.put(item)} | ({"task": query["task"][0]} if "task" in query else {})
+                return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode(where)})
+        self._home(query, None, draft)
+
+    def _attach_save(self, held: attach_web.Attached | None, form: dict[str, str]) -> str:
+        if held is None:
+            return "Nothing was saved."
+        if held.picture and "attached_text" in form:
+            held.corrected = form["attached_text"].replace("\r\n", "\n")
+        return attach_web.save(self.site, held, safe_name)
+
+    def _ask_attached(self, question: str, form: dict[str, str]) -> None:
+        """DOC-02: the question about the attached file, in this turn. Answered, the file is let go; otherwise it stays with the question."""
+        token, name = form.get("attached", ""), form.get("file", "")
+        follow = form.get("follow", "")
+        query = {"task": [follow]} if chat_web.TASK_ID.fullmatch(follow) else {}
+        query |= {key: [form[key]] for key in ("attached", "file", "temporary") if form.get(key)}
+        item, block = self.site.staged.get(token) if token else None, ""
+        if name and not token:
+            if self.site.core_link is None:
+                block = "<p role='alert'>Connect the Core to ask a question about this document. Nothing was read.</p>"
+            elif not chat_web._documents_allowed(self.site.core_link):
+                block = "<p role='alert'>Documents are not allowed, so no file was read.</p><p><a href='/consent'>What Atlas may read</a></p>"
+            else:
+                try:
+                    item = attach_web.from_folder(self.site, name) if name in self.site.files() else None
+                    block = "" if item else "<p role='alert'>That document is not in your documents folder.</p>"
+                except ValueError as error:
+                    block = f"<p role='alert'>{html.escape(str(error))}</p>"
+        if item is None:
+            return self._home(query, block or None, question)
+        block, answered = attach_web.answer(self.site.core_link, item, question, form.get("attached_text"))
+        if answered:
+            self.site.staged.drop(token)
+            query.pop("attached", None)
+            query.pop("file", None)
+            item.draft = ""
+        else:
+            item.draft = question
+        self._home(query, block, "" if answered else question)
+
+    def _today_document(self, path: str, content_sha256: str) -> str:
+        """The exact original the Core named for a Today line, read only while documents are allowed and the chosen folder is unchanged."""
+        if not chat_web._documents_allowed(self.site.core_link):
             raise ValueError("Documents are not allowed now, so no file was read.")
-        return chat_web.document_text(self.site.docs, name)
+        return attach_web.original_text(self.site, path, content_sha256)
 
     def _today(self) -> None:
         """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
@@ -615,7 +711,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat_post(self) -> None:  # noqa: PLR0911, PLR0912  (one branch per way of asking)
         try:
-            form = read_form(self)
+            form = read_form(self, attach_web.MAX_FORM)
         except ValueError:
             return self._send(400, b"The question is too large or not valid.", "text/plain")
         question = str(form.get("q", ""))
@@ -623,7 +719,12 @@ class Handler(BaseHTTPRequestHandler):
         if too_long:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
-        if refusal or filters or form.get("search_only"):
+        asking = not (refusal or filters or form.get("search_only"))
+        if asking and (form.get("attached") or form.get("file")):  # DOC-02: the question is about the file on it
+            return self._ask_attached(question, {key: str(value) for key, value in form.items()})
+        if asking and form.get("attach"):  # a file was chosen but not yet attached (no script): nothing is asked without it
+            return self._home({"notice": ["Press Attach file first, then ask. Nothing was asked."]}, None, question)
+        if not asking:
             if refusal:
                 block = f"<p role='alert'>{html.escape(refusal)}</p>"
             elif not filters:  # SRC-02 / DOC-03: documents are read from disk now, with the query language
@@ -634,7 +735,8 @@ class Handler(BaseHTTPRequestHandler):
                 block = chat_web.refused("Operators cannot be combined with filters. Clear the filters or use plain words.")
             else:
                 block = chat_web.filtered_search(self.site.core_link, question, filters)
-            return self._home({}, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
+            kept = {key: [str(form[key])] for key in ("attached", "file") if form.get(key)}
+            return self._home(kept, block, question, {name: str(form.get(name, "")) for name in chat_web.FILTER_FIELDS})
         temporary = bool(form.get("temporary"))
         follow = str(form.get("follow", ""))
         if temporary and not form.get("follow_temporary"):
@@ -1243,8 +1345,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(
                 409, b"The documents folder is no longer the folder you chose. Nothing was changed; restart Atlas and choose it again.", "text/plain"
             )
-        if self.path.partition("?")[2] == "return=home":  # the Home composer's attach control: the file is opened for a question
-            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"file": name, "notice": f"Attached {name}."})})
         self._send(303, b"", "text/plain", {"Location": "/settings?" + urlencode({"notice": f"Added {name} to your documents folder."})})
 
     def _voice_review(self) -> None:
@@ -1365,6 +1465,13 @@ class Handler(BaseHTTPRequestHandler):
             self._workspace_get(path, query)
         elif path == health_dossier_web.ROUTE:
             self._health_dossier(path, health_dossier_web.from_query(query))
+        elif path == attach_web.PREVIEW:
+            item = self.site.staged.get(query.get("id", [""])[0])
+            found = item is not None and item.picture
+            self._send(200 if found else 404, item.picture if item is not None and found else b"Not found", "image/jpeg" if found else "text/plain")
+        elif path == atlas_library_web.PICTURE_PATH:
+            picture = atlas_library_web.picture(self.site, query.get("f", [""])[0])
+            self._send(200 if picture else 404, picture or b"Not found", "image/jpeg" if picture else "text/plain")
         elif path == "/calendar":
             flat = {key: values[0] for key, values in query.items() if values}
             self._send(200, calendar_web.view(flat, self._fetch(), datetime.now().astimezone()))
@@ -1384,7 +1491,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _wired_post(self, path: str) -> bool:
         """The POST routes of the Health, Finance, Calendar, mail and Actions pages. Returns False for any other path."""
-        if path in finance_web.ASK_PATHS:
+        if path in attach_web.PATHS:
+            self._attach_post(path)
+        elif path in finance_web.ASK_PATHS:
             self._domain_ask_post(path)
         elif path in home_web.PURCHASE_PATHS:
             self._purchase_post(path)
@@ -1572,10 +1681,10 @@ class Handler(BaseHTTPRequestHandler):
     def _workspace_post(self, path: str) -> None:
         if path == "/photos/act":
             return self._photo_act()
-        try:
-            form = read_form(self)
-        except ValueError:
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length <= 0 or length > atlas_library_web.MAX_SELECTION_BYTES:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         self._send(303, b"", "text/plain", {"Location": atlas_library_web.collection_post(self.site, form)})
 
     def _photo_page(self, path: str, body: str = "", view: dict[str, str] | None = None, notice: str = "") -> None:

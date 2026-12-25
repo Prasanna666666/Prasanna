@@ -1065,20 +1065,6 @@ def compare_controls(files: list[str]) -> str:
     )
 
 
-def file_ask_controls(files: list[str]) -> str:
-    """PRD-Q05: the owner picks one document and asks about it. No index is needed; nothing is read until the question is sent."""
-    options = "".join(f"<option>{_e(name)}</option>" for name in files)
-    if not options:
-        return ""
-    return (
-        "<details class='compare'><summary>Ask about one file (no indexing)</summary>"
-        "<form method='post' action='/file/ask'>"
-        f"<label>Document <select name='file'>{options}</select></label> "
-        f"<label>Question <input name='question' maxlength='{COMPARE_QUESTION}' required placeholder='What is the invoice total?'></label> "
-        "<button type='submit'>Ask about this file</button></form></details>"
-    )
-
-
 def _file_answer(name: str, question: str, text: str, digest: str, reply: Mapping[str, Any] | None) -> str:
     """Only quotes that are exactly in the text that was sent are shown, each with its line."""
     if reply is None:
