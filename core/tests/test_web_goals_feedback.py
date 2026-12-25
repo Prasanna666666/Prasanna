@@ -171,6 +171,38 @@ def test_a_goal_gets_a_prepared_step_and_its_source_becomes_evidence_for_the_mil
     assert world.goal()["progress"] == {"done": 1, "total": 2, "with_evidence": 0}
 
 
+def test_correcting_a_completed_milestone_reopens_it_and_drops_its_old_proof_and_prepared_step(world):
+    """UC-051, R85 item 5: a completed milestone's wording changes its meaning, so its old evidence and prepared step stop counting until it is reviewed again."""
+    today = world.world.clock().date()
+    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    task = world.goal()["prepared"]["task_id"]
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    goal = world.goal()
+    evidence = form_of(world.page("/goals"), "/goals/evidence") | {
+        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
+    }
+    world.post("/goals/evidence", evidence | {"change": "complete"})
+    done = world.goal()
+    assert done["progress"] == {"done": 1, "total": 2, "with_evidence": 1} and done["milestones"][0]["proof"] == "evidence"
+    assert done["prepared"]["milestone_id"] == done["milestones"][0]["milestone_id"]
+
+    corrected = "Pay the Fernhill course deposit in full"
+    assert "Saved." in world.change("edit_milestone", PAID, title=corrected, due=(today + timedelta(days=1)).isoformat())
+    after = world.goal()
+    item = after["milestones"][0]
+    assert (item["title"], item["state"], item["done_at"], item["proof"]) == (corrected, "open", None, "none")
+    assert item["evidence"] == [] and "prepared" not in after
+    assert after["progress"] == {"done": 0, "total": 2, "with_evidence": 0}
+    assert item["earlier"][-1]["title"] == PAID and item["earlier"][-1]["state"] == "done" and item["earlier"][-1]["evidence_count"] == 1
+    assert world.goals()["focus"]["milestone_id"] == item["milestone_id"]  # back in the owner's plan, so it is chosen again by the same rules
+    shown = world.page("/goals")
+    assert "Done, with evidence from your sources." not in shown and "You marked this done" not in shown and "Earlier wording" in shown
+
+
 def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world):
     today = world.world.clock().date()
     world.post("/goals/save", {"text": "Learn the ukulele", "priority": "medium", "milestones": "Buy strings"})

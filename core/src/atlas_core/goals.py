@@ -209,7 +209,11 @@ class GoalBook:
                 raise CoreError("invalid_request")
             plan["milestones"].append(_new_milestone({"title": _needed(body, "title"), "due": body.get("due")}))
         else:
-            self._change_milestone(self._find(plan, _needed(body, "milestone_id")), kind, body)
+            item = self._find(plan, _needed(body, "milestone_id"))
+            reviewed_again = kind == "edit_milestone" and item["state"] == "done"
+            self._change_milestone(item, kind, body)
+            if reviewed_again and plan.get("prepared", {}).get("milestone_id") == item["milestone_id"]:
+                del plan["prepared"]  # prepared for the old wording: not current any more
         self._memory.save_goal_plan(goal_id, version, plan, owner_active=owner_active)
         return self.goal(goal_id)
 
@@ -239,9 +243,12 @@ class GoalBook:
             title, due = _title(_needed(body, "title")), _due(body.get("due"))
             if (title, due) == (item["title"], item["due"]):
                 raise CoreError("conflict")
-            if title != item["title"]:
-                item["earlier"] = [*item["earlier"], {"title": item["title"], "replaced_at": now}][-MAX_EARLIER:]
+            # The prior version is kept. A completed milestone is open again: its old evidence is kept only as a count, never as current proof.
+            prior = {"title": item["title"], "due": item["due"], "state": item["state"], "evidence_count": len(item["evidence"]), "replaced_at": now}
+            item["earlier"] = [*item["earlier"], prior][-MAX_EARLIER:]
             item.update(title=title, due=due)
+            if item["state"] == "done":
+                item.update(state="open", done_at=None, evidence=[])
         elif kind in ("complete", "link_evidence"):
             if "citation" in body:
                 self._link(item, body["citation"], now)
