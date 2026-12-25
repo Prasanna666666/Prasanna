@@ -215,3 +215,27 @@ def test_upcoming_trip_default_not_last_year_trip():
     page = trips_section(listing, today=date(2026, 12, 25))
     assert "trip=upcoming' aria-current='true'" in page and "Upcoming or underway" in page
     assert "trip=past' aria-current='true'" in trips_section(listing, selected="past", today=date(2026, 12, 25))
+
+
+def test_travel_source_binds_to_requested_url_not_a_redirect_target():
+    from atlas_core.travel_research import read_sources
+
+    requested = "https://travel.example.org/route"
+    redirected = "https://other.example.net/landing"
+
+    def read(url):
+        return {
+            "url": redirected,
+            "retrieved_at": "2026-12-25T00:00:00+00:00",
+            "content_hash": "0" * 64,
+            "text": "Fixture accessible train route",
+            "trust": "untrusted",
+            "authority": "none",
+            "injection_flags": [],
+        }
+
+    rows = read_sources({"sources": [{"category": "route", "url": requested}]}, read, lambda: True)
+    assert len(rows) == 1
+    assert rows[0]["state"] == "not_usable", rows[0]
+    assert "excerpt" not in rows[0] and rows[0]["url"] == requested
+    assert all(row["url"] != redirected for row in rows)

@@ -50,7 +50,8 @@ def read_sources(body: dict[str, Any], read: Callable[[str], dict[str, Any]], ch
             continue
         current(check)
         evidence = str(result.get("text", ""))
-        if result.get("injection_flags") or not evidence.strip() or result.get("trust") != "untrusted" or result.get("authority") != "none":
+        bound = result.get("url") == url  # the excerpt must come from the exact approved address, not a redirect target
+        if not bound or result.get("injection_flags") or not evidence.strip() or result.get("trust") != "untrusted" or result.get("authority") != "none":
             results.append(item | {"state": "not_usable"})
             continue
         # All details originate in the permitted public reader; no generated passage or inferred update date.
