@@ -1911,7 +1911,9 @@ def main() -> int:
         photos.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index, photos=photos)
     site.speech = _mac_speech()
-    site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=docs / ".atlas-mail-checks.json"))  # UC-027: the time only
+    site.mail_connect = ProviderMailConnect(
+        ProviderMailSession(ProviderMailSearch(), history=mail_connect_web.history_store())
+    )  # UC-027: the time only, sealed in protected storage
     try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):

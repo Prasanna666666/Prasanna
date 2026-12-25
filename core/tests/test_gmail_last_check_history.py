@@ -187,3 +187,117 @@ def test_the_card_for_a_dual_sign_in_names_each_sign_in_and_only_the_website_has
     assert "<strong>Connected</strong>" in card and "Website sign-in: connected." in card
     assert "Core sign-in for answers: connected." in card and "this page does not record them" in card
     assert card.count("Last successful check: ") == 1
+
+
+# R106 (connections storage): the history lives in protected storage, sealed; a clear reports only a durable write.
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_cache_box as box  # noqa: E402
+import atlas_mail_connect_web as connect_web  # noqa: E402
+
+from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
+from atlas_core.provider_mail_session import FileHistory  # noqa: E402
+
+
+@pytest.fixture
+def key():
+    box.activate(bytes(range(32)))
+    yield
+    box.deactivate()
+
+
+class Toggle:
+    """A history store that counts writes and can be made to fail, as a read-only or full folder would."""
+
+    def __init__(self, path):
+        self.inner, self.broken, self.saves = FileHistory(path), False, 0
+
+    def load(self):
+        return self.inner.load()
+
+    def save(self, rows):
+        self.saves += 1
+        if self.broken:
+            raise OSError("mail_history_not_cleared")
+        self.inner.save(rows)
+
+
+def _toggle_session(store) -> ProviderMailSession:
+    return ProviderMailSession(ProviderMailSearch(transport=Google()), history=store, wall=lambda: WHEN)
+
+
+def test_the_check_time_survives_a_restart_from_sealed_protected_storage(tmp_path, key):
+    protected = tmp_path / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json"
+    before = _toggle_session(connect_web.SealedHistory(protected))
+    before.install("owner", _credentials(), owner_current=lambda: True)
+
+    after = _toggle_session(connect_web.SealedHistory(protected))
+
+    assert after.last_check("owner", "gmail") == (WHEN, True)
+    raw = protected.read_text(encoding="utf-8")
+    assert "owner" not in raw and WHEN.isoformat() not in raw  # sealed: neither the identifier nor the time is in clear
+
+
+def test_without_the_key_nothing_is_read_or_written(tmp_path):
+    protected = tmp_path / "protected.json"
+    store = connect_web.SealedHistory(protected)
+
+    with pytest.raises(OSError):
+        store.save({"gmail": {"owner": "owner", "at": WHEN.isoformat()}})
+
+    assert not protected.exists()
+    assert store.load() is None
+
+
+def test_a_failed_clear_is_reported_as_failed_and_the_time_stays(tmp_path, key):
+    store = Toggle(tmp_path / "mail-checks.json")
+    _toggle_session(store).install("owner", _credentials(), owner_current=lambda: True)
+    restarted = _toggle_session(store)
+    store.broken = True
+
+    with pytest.raises(OSError):
+        restarted.forget_history("owner", "gmail")
+
+    assert restarted.last_check("owner", "gmail") == (WHEN, True)
+    store.broken = False
+    assert _toggle_session(store).last_check("owner", "gmail") == (WHEN, True)
+
+
+def test_a_failed_clear_on_revocation_is_reported_but_the_link_still_goes(tmp_path, key):
+    store = Toggle(tmp_path / "mail-checks.json")
+    session = _toggle_session(store)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    store.broken = True
+
+    assert session.disconnect("owner", "gmail") is False
+    assert session.connected("owner", "gmail") is False
+
+
+def test_a_refused_clear_writes_nothing(tmp_path, key):
+    store = Toggle(tmp_path / "mail-checks.json")
+    session = _toggle_session(store)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    writes = store.saves
+
+    assert session.forget_history("owner", "gmail") is False  # connected: nothing changes
+    assert session.forget_history("someone-else", "gmail") is True  # not theirs: nothing to clear, nothing written
+    assert store.saves == writes
+    assert _toggle_session(store).last_check("owner", "gmail") == (WHEN, True)
+
+
+def test_the_website_names_a_failed_clear_and_does_not_claim_it(tmp_path, key):
+    store = Toggle(tmp_path / "mail-checks.json")
+    _toggle_session(store).install("owner", _credentials(), owner_current=lambda: True)
+    restarted = _toggle_session(store)
+    store.broken = True
+    connect = ProviderMailConnect(restarted)
+
+    notice = connect_web.forget_history(connect)
+
+    assert notice == connect_web.HISTORY_NOT_CLEARED and "Cleared" not in notice
+    assert connect_web.forget_history(None) == "Gmail sign-in is not available right now."
+    store.broken = False
+    assert connect_web.forget_history(connect) == "Cleared the last successful check for Gmail."

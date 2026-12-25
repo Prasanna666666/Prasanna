@@ -116,21 +116,23 @@ class ProviderMailConnect:
         identity, raw, _ = self._sessions.original(owner, provider, ticket, position, owner_current=owner_current)
         return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
 
-    def forget_history(self, owner: str, provider: str) -> None:
-        """UC-027: clear the stored last-check time while no sign-in is connected (a connected sign-in is not changed)."""
-        self._sessions.forget_history(owner, provider)
+    def forget_history(self, owner: str, provider: str) -> bool:
+        """UC-027: clear the stored last-check time while no sign-in is connected. False while connected (nothing changed); OSError when not durable."""
+        return self._sessions.forget_history(owner, provider)
 
-    def disconnect(self, owner: str, provider: str) -> None:
+    def disconnect(self, owner: str, provider: str) -> bool:
+        """Ends the sign-in and any sign-in still waiting. False when the stored last-check time could not be cleared durably."""
         with self._lock:
             pending = self._active
             if pending is None or (pending.owner, pending.provider) != (owner, provider):
                 pending = None
             else:
                 self._active = None
-            self._sessions.disconnect(owner, provider)
+            cleared = self._sessions.disconnect(owner, provider)
         if pending is not None:
             pending.callback.close()
             pending.oauth.cancel(owner)
+        return cleared
 
     def close(self) -> None:
         with self._lock:
