@@ -320,10 +320,13 @@ def _basis(baseline: dict[str, Any]) -> str:
     unit, count = baseline["currency"], baseline["months"]
     if not count:
         return f"There is no finished month of {_text(unit)} records in these dates, so the boxes start empty."
-    text = (
-        f"The boxes start from your own records: {_text(_many(count, 'finished month'))} of {_text(unit)}. Money in is the middle month "
-        f"({_text(baseline['income_month'])}) and money out the middle month ({_text(baseline['expense_month'])})"
-    )
+    head = f"The boxes start from your own records: {_text(_many(count, 'finished month'))} of {_text(unit)}. "
+    if "income_month" in baseline:
+        text = head + (f"Money in is the middle month ({_text(baseline['income_month'])}) and money out the middle month ({_text(baseline['expense_month'])})")
+    else:  # a finished month has no money-in record: that box is left empty rather than filled with zero
+        text = head + (
+            f"Money out is the middle month ({_text(baseline['expense_month'])}). Money in is left empty because a finished month has no money-in record"
+        )
     text += (
         ". One month cannot show how much amounts vary, so the ranges are empty."
         if count == 1

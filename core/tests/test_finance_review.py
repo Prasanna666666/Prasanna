@@ -288,6 +288,17 @@ def test_only_whole_finished_months_give_a_starting_figure():
     assert base(**{"from": "2026-09-02"})["months"] == 2 and base(**{"from": "2026-10-01", "to": "2026-11-29"})["months"] == 1
 
 
+def test_money_in_is_not_claimed_when_no_finished_month_has_an_income_record():
+    spending = [money(f"e{n}", f"2026-{n}-10", "10.00", "Shop") for n in ("09", "10", "11")]
+    base = workspace(ledger(*spending), Papers(), {}, "g", TODAY)["baselines"][0]
+    assert base["months"] == 3 and base["expense"] == "10.00"
+    assert "income" not in base and "income_month" not in base and "income_spread" not in base  # unknown, not zero
+    page = review_web.page(workspace(ledger(*spending), Papers(), {}, "g", TODAY), {}).decode("utf-8")
+    assert "name='income'" in page and "value=''" in page  # the owner enters money in; nothing is pre-filled as zero
+    earned = [money(f"i{n}", f"2026-{n}-05", "50.00", "Employer", kind="income") for n in ("09", "10", "11")]
+    assert workspace(ledger(*spending, *earned), Papers(), {}, "g", TODAY)["baselines"][0]["income"] == "50.00"
+
+
 def test_records_that_contradict_each_other_give_no_figure():
     broken = money("two", "2026-11-20", "2.00", "Shop", duplicate_of="one")
     assert workspace(ledger(money("one", "2026-11-20", "1.00", "Shop"), broken), Papers(), {}, "g", TODAY) == {"state": "failed", "code": "bad_duplicate"}

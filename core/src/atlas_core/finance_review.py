@@ -720,6 +720,8 @@ def _baseline(txs: list[Tx], currency: str, balance: dict[str, Any], today: str,
         return out
     out["months_without_records"] = len(_months(months[0], months[-1])) - len(months)
     for name in ("income", "expense"):
+        if name == "income" and any(not any(t.month == m and t.kind == name for t in txs) for m in months):
+            continue  # a finished month with no money-in record is unknown, not zero: no income figure is claimed
         sums = [(total(t for t in txs if t.month == m and t.kind == name), m) for m in months]
         middle, month = _middle(sums)
         out |= {name: str(middle), f"{name}_month": month}
