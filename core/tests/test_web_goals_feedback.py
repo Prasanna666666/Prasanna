@@ -10,7 +10,7 @@ from datetime import timedelta
 import pytest
 from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
 
-from atlas_core.fact_proposals import QUESTION
+from atlas_core.fact_proposals import QUESTION, FactProposals
 from atlas_core.gate import ModelAnswer, ModelUnavailable
 from atlas_core.goals import next_step_question
 from atlas_core.mlx_runtime import build_prompt
@@ -296,3 +296,40 @@ def test_a_proposal_ends_after_thirty_minutes_and_at_a_restart(world):
     second = world.link.post("/v1/memory/propose", {"task_id": task, "feedback": NEW_FACT})
     world.restart()
     assert world.link.post("/v1/memory/propose/decide", {"proposal_id": second["proposal_id"], **accept}) is None and world.facts() == []
+
+
+def test_feedback_on_an_answer_whose_fact_was_since_corrected_is_refused_as_stale(world):
+    saved = world.link.post("/v1/memory/remember", {"text": PREFERENCE, "topic": "diet", "category": "preference"})
+    task, _ = world.ask(FIRST)  # the answer used PREFERENCE at version 1
+    assert world.link.post("/v1/memory/correct", {"memory_id": saved["memory_id"], "expected_version": 1, "text": CORRECTED}) is not None
+    refused = world.post("/memory/feedback", {"task": task, "feedback": NEW_FACT})
+    assert "Remember this?" not in refused and "Nothing was proposed" in refused and "stale" in refused and "ask the question again" in refused
+    assert world.facts() == [CORRECTED]  # the owner's newer correction is untouched
+
+
+def test_a_proposal_cannot_overwrite_a_fact_corrected_after_it_was_proposed(world):
+    saved = world.link.post("/v1/memory/remember", {"text": PREFERENCE, "topic": "diet", "category": "preference"})
+    task, _ = world.ask(FIRST)
+    world.points_at = None
+    card = world.post("/memory/feedback", {"task": task, "feedback": CORRECTED})
+    accept = form_of(card, "/memory/feedback/save") | {"corrects": saved["memory_id"]}
+    assert world.link.post("/v1/memory/correct", {"memory_id": saved["memory_id"], "expected_version": 1, "text": "I am a flexitarian"}) is not None
+    assert "Nothing was saved" in world.post("/memory/feedback/save", accept)
+    assert world.facts() == ["I am a flexitarian"]
+
+
+def test_pointed_words_over_the_offered_limit_are_not_clipped_and_the_owners_words_are_offered(world):
+    feedback = ("I like tea. " * 150).strip()  # 1799 characters: within the limit, but two overlapping quotes of it join to more than 2000
+    with_quotes = FactProposals(
+        _Memory(),
+        quotes=lambda text, digest, question, current: {"quotes": [text, text[100:]]},
+        used_facts=lambda task_id, client: [],
+        clock=world.world.clock,
+    )
+    made = with_quotes.propose("owner", {"task_id": "t", "feedback": feedback}, lambda: True)
+    assert made["chosen_by"] == "your_words" and made["text"] == feedback and made["expires_at"]
+
+
+class _Memory:
+    def get(self, memory_id):
+        raise AssertionError("no fact is used")

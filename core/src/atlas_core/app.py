@@ -675,10 +675,11 @@ class Core:
         if self.service.is_temporary(task_id):
             raise CoreError("conflict", task_id)
 
-    def _facts_used_by(self, task_id: str, client: str) -> list[str]:
+    def _facts_used_by(self, task_id: str, client: str) -> list[tuple[str, int]]:
+        """PRD-P05: the saved facts the answer used, each with the version that answer used."""
         self._own_ordinary_task(task_id, client)
         used = self.service.answer_v11(task_id).get("used_context") or {"facts": []}
-        return [fact["memory_id"] for fact in used["facts"]]
+        return [(fact["memory_id"], fact["version"]) for fact in used["facts"]]
 
     def _goal_book(self, c: CoreConfig) -> GoalBook | None:
         """UC-051: goals and milestones over the memory store."""

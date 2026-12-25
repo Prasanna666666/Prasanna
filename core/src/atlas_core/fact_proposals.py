@@ -4,7 +4,10 @@
   hold an invented figure, date or name. Without a model, or when it points at nothing, the owner's own words are offered as written.
 * **Held in memory only.** A proposal waits in this process for 30 minutes. It is not written to a file, not logged and not used for any answer.
 * **The owner's decision is the save.** Accepting saves exactly the text the owner sent back, once. It may correct a saved fact that the answer used, at the version
-  the owner saw, instead of adding a second fact. Declining forgets the proposal.
+  the answer used, instead of adding a second fact. Declining forgets the proposal.
+* **A stale answer is refused.** When a fact the answer used has been corrected since (its current version is not the one the answer used), the feedback on that
+  answer is refused as a conflict: nothing is proposed, and the owner is told to ask again so the answer is re-reviewed.
+* **Nothing is clipped.** Quoted words longer than MAX_TEXT are not cut short; the owner's own words are offered instead, and the proposal says so.
 * **Never from a temporary chat** (UC-059), and only for the owner's own question.
 """
 
@@ -54,7 +57,7 @@ class FactProposals:
         memory: ProposalMemory,
         *,
         quotes: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]],
-        used_facts: Callable[[str, str], list[str]],
+        used_facts: Callable[[str, str], list[tuple[str, int]]],
         clock: Callable[[], datetime],
     ) -> None:
         self._memory, self._quotes, self._used_facts, self._clock = memory, quotes, used_facts, clock
@@ -69,26 +72,30 @@ class FactProposals:
             if refused.code != "model_unavailable":
                 raise
             return ""
-        return "; ".join(dict.fromkeys(" ".join(quote.split()) for quote in reply["quotes"] if quote in feedback))[:MAX_TEXT]
+        pointed = "; ".join(dict.fromkeys(" ".join(quote.split()) for quote in reply["quotes"] if quote in feedback))
+        return pointed if len(pointed) <= MAX_TEXT else ""  # too long to offer whole: the owner's own words are offered instead, not a cut-off part
 
     def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
         feedback = body["feedback"].strip()
         if not feedback:
             raise CoreError("invalid_request")
         used = self._used_facts(body["task_id"], client)  # also refuses a temporary chat and another client's question
-        pointed = self._pointed_at(feedback, owner_active)
         facts = []
-        for memory_id in used:
+        for memory_id, answered in used:
             try:
-                facts.append(self._memory.get(memory_id))
+                current = self._memory.get(memory_id)
             except CoreError:
                 continue  # deleted or expired since the answer
+            if current["version"] != answered:
+                raise CoreError("conflict", body["task_id"])  # the answer is stale: a fact it used was corrected since; ask again to re-review it
+            facts.append(current)
+        pointed = self._pointed_at(feedback, owner_active)
         now = self._clock()
         proposal_id = "fact-" + secrets.token_hex(16)
         with self._lock:
             kept = [(key, item) for key, item in self._waiting.items() if item.until > now][-(MAX_WAITING - 1) :]
             self._waiting = dict(kept)
-            self._waiting[proposal_id] = _Waiting(client, now + WAIT, {fact["memory_id"]: fact["version"] for fact in facts})
+            self._waiting[proposal_id] = _Waiting(client, now + WAIT, {fact["memory_id"]: fact["version"] for fact in facts})  # the version the answer used
         return {
             "proposal_id": proposal_id,
             "text": pointed or feedback,

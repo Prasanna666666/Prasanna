@@ -327,7 +327,8 @@ def _proposal(made: dict[str, Any], task_id: str) -> str:
     choices = "".join(f"<option value='{_e(fact['memory_id'])}'>Correct: {_e(fact['text'])}</option>" for fact in made["may_correct"])
     save_as = f"<label>Save as <select name='corrects'><option value=''>A new fact</option>{choices}</select></label> " if choices else ""
     return (
-        f"<section class='card'><h2>Remember this?</h2><p>{how} Nothing is saved yet.</p>"
+        f"<section class='card'><h2>Remember this?</h2><p>{how} Nothing is saved yet. It is held in this Core's memory until {_e(made['expires_at'])} "
+        "and is used for no answer.</p>"
         f"<form method='post' action='/memory/feedback/save'>{hidden}<label>Fact <input name='text' size='48' maxlength='{TEXT_LIMIT}' required value='{_e(made['text'])}'></label> "
         f"{save_as}<label>Category <select name='category'>{_options(CATEGORIES, 'preference', 'none')}</select></label> "
         f"<label>Topic (optional) <input name='topic' maxlength='{TOPIC_LIMIT}'></label> <label>Expires (optional) <input name='expires' type='datetime-local'></label> "
@@ -344,7 +345,12 @@ def _feedback(path: str, form: dict[str, str], post: Any, fetch: Any) -> bytes:
         return page(post, fetch, notice=f"Nothing was sent: {long}")
     made = post(PROPOSE, {"task_id": form.get("task", ""), "feedback": text}) if text else None
     if made is None:
-        return page(post, fetch, notice="Nothing was proposed and nothing was saved. A temporary chat cannot be used for this.")
+        return page(
+            post,
+            fetch,
+            notice="Nothing was proposed and nothing was saved. A temporary chat cannot be used for this. "
+            "If a fact this answer used has been corrected since, the answer is stale: ask the question again to re-review it.",
+        )
     return page(post, fetch, confirm=_proposal(made, form.get("task", "")))
 
 
