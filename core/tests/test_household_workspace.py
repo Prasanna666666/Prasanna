@@ -287,6 +287,31 @@ def test_different_currencies_and_wrong_sums_are_said_not_resolved():
     assert household.comparable_total({**base, **parts, "tax_minor": 10}) == 80
 
 
+def test_a_quote_whose_stated_figures_do_not_add_up_is_unresolved_and_never_called_cheapest():
+    base = dict.fromkeys((*household.FIGURES, *household.OPTIONAL, "source_date")) | {"includes": [], "excludes": []}
+    parts = {"labour_minor": 50, "materials_minor": 20, "other_minor": 0}
+    broken = {**base, **parts, "id": "quote-1", "currency": "EUR", "total_minor": 999, "tax_minor": 10, "tax_included": True}
+    cheaper = {**base, "id": "quote-2", "currency": "EUR", "total_minor": 500, "tax_included": True}
+    assert household._adds_up(broken) is False and household.comparable_total(broken) is None
+    result = household.compare_quotes([broken, cheaper])
+    assert result["lowest"] is None and result["difference_minor"] is None and result["not_established"] == ["quote-1"]
+    assert result["not_ranked"] == "total_not_established"
+
+
+def test_a_quote_whose_figures_conflict_is_said_to_be_unresolved_on_the_page(web):
+    page = web.post("/household/project", **form_of(web.get("/household"), "/household/project"), title="Synthetic roof")
+    quote = lambda p: form_of(p, "/household/quote")  # noqa: E731
+    page = web.post(
+        "/household/quote", **quote(page), supplier="Alpha Roofs", source="synthetic-receipt.pdf", currency="EUR", total_minor="1200",
+        labour_minor="700", materials_minor="400", other_minor="50", tax_minor="100", tax_included="1",
+    )  # fmt: skip
+    page = web.post("/household/quote", **quote(page), supplier="Beta Roofs", source="Synthetic letter", currency="EUR", total_minor="1300", tax_included="1")
+    assert "do not add up" in page and "unresolved" in page and "Alpha Roofs" in page
+    assert "has the lowest total" not in page and "Beta Roofs has the lowest" not in page
+    assert "ask the supplier" not in page.casefold()
+    assert "No, unresolved" in page
+
+
 @pytest.mark.parametrize(
     ("words", "groups"),
     [

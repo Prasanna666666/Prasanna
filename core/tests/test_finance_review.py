@@ -299,3 +299,64 @@ def test_a_scenario_never_lets_an_amount_fall_below_zero_and_the_page_escapes_wh
     view = workspace(ledger(money("x", "2026-11-28", "9.00", "<script>x</script>", "planned_bill")), Papers(), {}, "g", TODAY)
     assert b"<script>x" not in review_web.page(view, {})
     assert b"not available" in review_web.handle("/finance/review", {}, None, date(2026, 12, 20))
+
+
+INVOICE = "Invoice 7\nFrom: Synthetic Supplies\nAmount due: EUR 120.00\nDue date: 2026-11-20\n"
+
+
+def test_an_invoice_due_date_is_not_taken_for_the_payment_date():
+    view = workspace(ledger(money("pay", "2026-11-20", "120.00", "Synthetic Supplies")), papers(INVOICE), {}, "g", TODAY)
+    (found,) = view["exceptions"]
+    assert found["kind"] == "invoice" and found["reason"] == "no_payment_recorded" and found["records"] == []
+    assert found["date_kind"] == "due_date" and found["date"] == "2026-11-20" and "paid_on" not in found
+    assert found["candidates"][0]["record_id"] == "pay" and found["candidates"][0]["why"] == ["same_payee", "same_amount"]  # offered, not matched
+
+
+def test_an_invoice_stating_its_own_payment_date_matches_on_that_date_only():
+    paid = INVOICE.replace("Due date: 2026-11-20", "Due date: 2026-11-30") + "Paid on: 2026-11-20\n"
+    view = workspace(ledger(money("pay", "2026-11-20", "120.00", "Synthetic Supplies")), papers(paid), {}, "g", TODAY)
+    (found,) = view["exceptions"] if view["exceptions"] else view["settled"]
+    assert found["reason"] == "matched_exactly" and found["date_kind"] == "due_date" and found["paid_on"] == "2026-11-20"
+    assert [r["record_id"] for r in found["records"]] == ["pay"]
+    late = workspace(ledger(money("pay", "2026-11-30", "120.00", "Synthetic Supplies")), papers(paid), {}, "g", TODAY)
+    assert late["exceptions"][0]["reason"] == "no_payment_recorded"  # the payment on the due date is not the stated payment date
+
+
+def test_two_contracts_that_overlap_claim_the_same_payments_explicitly_and_neither_is_matched():
+    first = "Gym contract\nProvider: Synthetic Gym\nMonthly fee: 40.00 EUR\nStart date: 2026-09-01\n"
+    second = first.replace("2026-09-01", "2026-10-01")
+    records = [money("oct", "2026-10-05", "40.00", "Synthetic Gym"), money("nov", "2026-11-05", "40.00", "Synthetic Gym")]
+    view = workspace(ledger(*records), papers(first, second), {}, "g", TODAY)
+    assert len(view["exceptions"]) == 2
+    for found in view["exceptions"]:
+        assert found["reason"] == "overlapping_contracts" and found["state"] == "open" and found["records"] == []
+        assert sorted(r["record_id"] for r in found["overlaps"]) == ["nov", "oct"]
+        assert sorted(c["record_id"] for c in found["candidates"]) == ["nov", "oct"]  # the owner can link either payment, or settle one contract
+        assert all(len(r["claimed_by"]) == 2 for r in found["overlaps"])
+    assert {d["name"] for d in view["exceptions"][0]["overlaps"][0]["claimed_by"]} == {"0.txt", "1.txt"}
+
+
+def test_a_document_figure_gives_its_line_and_the_excerpt_is_said_to_be_normalized():
+    text = "Receipt\nStore:   Synthetic   Lamps\n\nTotal paid: \u20ac 33,33\nDate: 14 November 2026\n"
+    assert read_paper("d", "v", "lamp.txt", text).lines == (2, 4, 5)
+    (found,) = workspace(ledger(), papers(text), {}, "g", TODAY)["exceptions"]
+    assert found["document"]["lines"] == [2, 4, 5] and found["document"]["excerpt_normalized"] is True
+    assert found["document"]["excerpt_truncated"] is False
+    assert found["document"]["quotes"] == ["Store: Synthetic Lamps", "Total paid: \u20ac 33,33", "Date: 14 November 2026"]
+
+
+def test_a_document_excerpt_longer_than_the_page_shows_is_said_to_be_cut():
+    long = "Receipt\nStore: " + "Synthetic " * 30 + "\nTotal: EUR 9.00\nDate: 2026-11-20\n"
+    (found,) = workspace(ledger(), papers(long), {}, "g", TODAY)["exceptions"]
+    assert found["document"]["excerpt_truncated"] is True and found["document"]["lines"] == [2, 3, 4]
+    assert all(len(quote) <= 200 for quote in found["document"]["quotes"])
+
+
+def test_the_page_names_the_overlapping_contracts_the_document_line_and_says_the_excerpt_is_normalised():
+    first = "Gym contract\nProvider:   Synthetic   Gym\nMonthly fee: 40.00 EUR\nStart date: 2026-09-01\n"
+    second = first.replace("2026-09-01", "2026-10-01")
+    records = [money("oct", "2026-10-05", "40.00", "Synthetic Gym"), money("nov", "2026-11-05", "40.00", "Synthetic Gym")]
+    page = review_web.page(workspace(ledger(*records), papers(first, second), {}, "g", TODAY), {}).decode("utf-8")
+    assert "Covered by more than one contract" in page and "in 0.txt, 1.txt" in page
+    assert "line 2: Provider: Synthetic Gym" in page and "whitespace-normalised, not as the file" in page
+    assert "Two contracts cover this payment" in page

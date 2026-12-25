@@ -31,6 +31,7 @@ UNPLACED = "No room yet"
 CARE = (("return_by", "Return by"), ("warranty_until", "Warranty ends"), ("maintenance_due", "Maintenance due"), ("repair_due", "Repair due"))
 STAGES = {"idea": "Idea", "collecting_quotes": "Collecting quotes", "chosen": "Quote chosen", "under_way": "Under way", "done": "Done"}
 STANCE = {"included": "Included", "excluded": "Not included", "not_stated": "Not stated"}
+PART_NAMES = ("labour_minor", "materials_minor", "other_minor")
 MONEY = {"total_minor": "Total stated", "labour_minor": "Labour", "materials_minor": "Materials", "other_minor": "Other costs", "tax_minor": "Tax"}
 POSTS = frozenset(
     f"{ROUTE}/{name}"
@@ -252,7 +253,7 @@ def _comparison(project: dict[str, Any]) -> str:
     rows.append(
         row("Source", [f"{_e(q['source'])}<br><small>{'dated ' + _e(q['source_date']) if q['source_date'] else 'date unknown'}</small>" for q in quotes])
     )
-    rows.append(row("Figures add up", [{True: "Yes", False: "No, ask the supplier", None: "Cannot be checked"}[q["adds_up"]] for q in quotes]))
+    rows.append(row("Figures add up", [{True: "Yes", False: "No, unresolved", None: "Cannot be checked"}[q["adds_up"]] for q in quotes]))
     actions = [
         ("<strong>Your choice</strong>" + _form("choose", "<button type='submit'>Undo choice</button>", project_id=project["id"], revision=project["revision"]))
         if project["chosen"] == q["id"]
@@ -267,6 +268,17 @@ def _verdict(quotes: list[dict[str, Any]], result: dict[str, Any] | None) -> str
     if result is None:
         return "<p>Add a second quote to compare.</p>"
     names = {q["id"]: q["supplier"] for q in quotes}
+    conflicting = [q for q in quotes if q["adds_up"] is False]
+    if conflicting:  # no winner while any quote's own figures disagree: the figures are shown as written, and nothing is ranked
+        stated = "".join(
+            f"<li>{_e(q['supplier'])} (source {_e(q['source'])}): stated total {_e(_money(q['total_minor'], q['currency']))}, "
+            f"parts {_e(_money(sum(q[name] for name in PART_NAMES), q['currency']))}, tax {_e(_money(q['tax_minor'], q['currency']))}</li>"
+            for q in conflicting
+        )
+        return (
+            "<p role='status'>No quote is called cheaper: the figures do not add up, so the total is unresolved for "
+            f"{_e(', '.join(q['supplier'] for q in conflicting))}. The figures as written:</p><ul>{stated}</ul>"
+        )
     if result["not_ranked"] == "different_currencies":
         return "<p role='status'>These quotes are in different currencies. Atlas does not convert them, so none is called cheaper.</p>"
     if result["not_ranked"]:

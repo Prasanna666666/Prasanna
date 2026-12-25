@@ -58,7 +58,10 @@ def _is_day(text: str) -> bool:
 
 
 def comparable_total(quote: dict[str, Any]) -> int | None:
-    """What the quote costs with tax, or None when its own figures do not establish that."""
+    """What the quote costs with tax, or None when its own figures do not establish that. A stated total that disagrees with its own parts and
+    tax is unresolved: it is not used, so the quote is not ranked as cheaper or dearer until the figures agree."""
+    if _adds_up(quote) is False:
+        return None
     total, tax, parts = quote["total_minor"], quote["tax_minor"], [quote[p] for p in PARTS]
     if total is not None and quote["tax_included"] is True:
         return int(total)

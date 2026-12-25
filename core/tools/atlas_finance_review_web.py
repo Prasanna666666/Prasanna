@@ -52,7 +52,8 @@ _REASONS = {
     "several_possible_payments": "More than one recorded payment fits, so none was chosen for you.",
     "months_missing": "Payments were found, but not for every month the records cover.",
     "evidence_changed": "The document or the payment changed after you decided. Please look again.",
-    "matched_exactly": "Matched by code: the only payment with this payee and amount near this date.",
+    "matched_exactly": "Matched by code: the only payment with this payee and amount on the same day.",
+    "overlapping_contracts": "Two contracts cover this payment, so Atlas counts it for neither until you decide which one it belongs to.",
     "confirmed_by_owner": "You confirmed this payment.",
     "repeat_confirmed": "You confirmed the first record repeats the second. Both are kept and it is counted once.",
     "kept_separate": "You said these are separate purchases. Both are counted.",
@@ -103,8 +104,20 @@ def _source_detail(item: dict[str, Any]) -> str:
     """The evidence itself: the document's own lines and every record the exception rests on."""
     document, parts = item.get("document"), []
     if document:
-        lines = "".join(f"<li class='quote'>{_text(q)}</li>" for q in document["quotes"])
-        parts.append(f"<p>Read from <strong>{_text(document['name'])}</strong>:</p><ul>{lines}</ul>")
+        numbers = document.get("lines") or [None] * len(document["quotes"])
+        lines = "".join(f"<li class='quote'>{'line ' + _text(n) + ': ' if n else ''}{_text(q)}</li>" for n, q in zip(numbers, document["quotes"], strict=True))
+        cut = " Some lines are cut to 200 characters." if document.get("excerpt_truncated") else ""
+        parts.append(
+            f"<p>Read from <strong>{_text(document['name'])}</strong>, document version {_text(document['version'][:12])}:</p><ul>{lines}</ul>"
+            f"<p><small>The lines are shown whitespace-normalised, not as the file's bytes.{cut}</small></p>"
+        )
+    if item.get("overlaps"):
+        rows = "".join(
+            f"<li>{_text(o['date'])}, <strong>{_text(o['payee'] or 'payee not recorded')}</strong>, {_money(o['amount'], o['currency'])}, in "
+            + _text(", ".join(d["name"] for d in o["claimed_by"]))
+            for o in item["overlaps"]
+        )
+        parts.append(f"<p>Covered by more than one contract:</p><ul>{rows}</ul>")
     if item["records"]:
         parts.append(_records(item["records"]))
     if item.get("more_records"):
@@ -131,6 +144,12 @@ def _facts(item: dict[str, Any]) -> list[str]:
     if item.get("missing_months"):
         more = f" and {item['more_missing_months']} earlier" if item.get("more_missing_months") else ""
         facts.append(f"No payment recorded for {', '.join(item['missing_months'])}{more}.")
+    if item.get("date_kind") == "due_date":
+        facts.append(
+            f"{item['paid_on']} is the date the invoice says it was paid."
+            if item.get("paid_on")
+            else "The date shown is the due date. The invoice states no payment date."
+        )
     if item["kind"] == "bill" and item["reason"] == "no_payment_recorded":
         facts.append("When a payment with this payee, amount and date is recorded, you can confirm it here.")
     return facts
