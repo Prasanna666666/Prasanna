@@ -68,7 +68,7 @@ class Chooser(Cited):
 
     def prepare(self, goal, milestone_id):
         task, _ = self.ask(next_step_question(goal, milestone_id))  # the question Atlas itself builds for this milestone
-        assert self.change(goal, change="prepared", task_id=task, milestone_id=milestone_id) is not None
+        assert self.change(goal, change="prepared", task_id=task, milestone_id=milestone_id, text_version=goal["text_version"]) is not None
         assert self.goal()["prepared"]["task_id"] == task
         return task
 

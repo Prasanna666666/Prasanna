@@ -16,7 +16,7 @@ from test_web_conversation import CORRECTED, FIRST, OPTIONS, PREFERENCE, Chat
 from atlas_core.errors import CoreError
 from atlas_core.fact_proposals import MAX_WAITING, QUESTION, FactProposals
 from atlas_core.gate import ModelAnswer, ModelUnavailable
-from atlas_core.goals import next_step_question
+from atlas_core.goals import MAX_EARLIER, next_step_question
 from atlas_core.mlx_runtime import build_prompt
 
 DEPOSIT = "The Fernhill course deposit of 120.00 euro was paid on 2026-11-02."
@@ -175,7 +175,7 @@ def test_a_goal_gets_a_prepared_step_and_its_source_becomes_evidence_for_the_mil
     (world.world.docs / "deposit.txt").write_text("The Fernhill course deposit was returned.", encoding="utf-8")
     world.reindex()
     page = world.page("/goals")
-    assert "its linked source has changed or is no longer allowed" in page and "120.00" not in page.split("Prepared next step")[-1].split(GOAL)[-1]
+    assert "a linked source has changed or is no longer allowed" in page and "120.00" not in page.split("Prepared next step")[-1].split(GOAL)[-1]
     assert world.goal()["progress"] == {"done": 1, "total": 2, "with_evidence": 0}
 
 
@@ -816,3 +816,129 @@ def test_the_saved_answers_why_used_says_a_deleted_fact_is_no_longer_saved_not_u
     assert world.link.post("/v1/memory/delete", {**body, "approval_id": held["approval_id"]}) is not None
     section = _why_used_section(world.page(f"/home?task={task}"))
     assert "is no longer saved" in section and "cannot be checked" not in section and FERNHILL_OLD not in section
+
+
+# ---- UC-051 R105: the prepared step is bound to the exact question and goal text it was asked with, and a refused basis says why ---------------------
+LONG_BASE = "Finish the Fernhill pottery course by the spring term, one small step at a time and without rushing any of the steps"
+LONG_A, LONG_B = LONG_BASE + " (version A)", LONG_BASE + " (version B)"  # the same first 99 characters: the next-step question shortens both to one text
+
+
+def _completed(world, task):
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            return
+        time.sleep(0.02)
+    raise AssertionError("the question did not complete")
+
+
+def _prepare_via_route(world, goal, milestone_id, task, text_version=None):
+    body = {
+        "goal_id": goal["goal_id"],
+        "expected_version": goal["plan_version"],
+        "text_version": goal["text_version"] if text_version is None else text_version,
+        "change": "prepared",
+        "task_id": task,
+        "milestone_id": milestone_id,
+    }
+    return world.link.post("/v1/goals/change", body)
+
+
+def test_a_prepared_step_is_bound_to_the_exact_question_and_goal_text_it_was_asked_with(world):
+    world.post("/goals/save", {"text": LONG_A, "milestones": PAID})
+    goal = world.goal()
+    milestone_id = goal["milestones"][0]["milestone_id"]
+    task, _ = world.ask(next_step_question(goal, milestone_id))  # exactly the question Atlas builds now
+    assert _prepare_via_route(world, goal, milestone_id, task) is not None
+    assert world.goal()["prepared"]["task_id"] == task
+    assert "Prepared next step" in world.page("/goals")
+
+
+def test_a_shortened_question_is_refused_as_the_prepared_step(world):
+    world.post("/goals/save", {"text": LONG_A, "milestones": PAID})
+    goal = world.goal()
+    milestone_id = goal["milestones"][0]["milestone_id"]
+    question = next_step_question(goal, milestone_id)
+    task, _ = world.ask(question[:-25])  # the same opening, cut short: not the question Atlas builds
+    assert _prepare_via_route(world, goal, milestone_id, task) is None
+    assert "prepared" not in world.goal()
+
+
+def test_a_question_built_from_an_earlier_goal_text_is_refused_after_the_text_changes_beyond_the_shortened_words(world):
+    """The two wordings read the same in the next-step question, so only the exact text version tells them apart. A step asked from version 1 is refused once
+    the goal is version 2, and the same question is accepted again only from the current version."""
+    world.post("/goals/save", {"text": LONG_A, "milestones": PAID})
+    before = world.goal()
+    milestone_id = before["milestones"][0]["milestone_id"]
+    task, _ = world.ask(next_step_question(before, milestone_id))
+    assert world.link.post("/v1/memory/correct", {"memory_id": before["goal_id"], "expected_version": before["text_version"], "text": LONG_B}) is not None
+    current = world.goal()
+    assert current["text_version"] == before["text_version"] + 1
+    assert next_step_question(current, milestone_id) == next_step_question(before, milestone_id)  # identical shortened question
+
+    assert _prepare_via_route(world, current, milestone_id, task, text_version=before["text_version"]) is None
+    assert "prepared" not in world.goal()
+
+    fresh, _ = world.ask(next_step_question(current, milestone_id))
+    assert _prepare_via_route(world, current, milestone_id, fresh) is not None
+    assert world.goal()["prepared"]["task_id"] == fresh
+
+
+def test_a_result_whose_prepared_basis_has_left_the_kept_history_is_refused_and_never_relabelled_as_matching(world):
+    world.post("/goals/save", {"text": LONG_A, "milestones": PAID})
+    goal = world.goal()
+    milestone_id = goal["milestones"][0]["milestone_id"]
+    first, _ = world.ask(next_step_question(goal, milestone_id))
+    assert _prepare_via_route(world, goal, milestone_id, first) is not None
+    _completed(world, first)
+    citation = {"task_id": first, "citation_index": 0, "expected_version": world.answer(first)["citations"][0]["evidence"]["version_sha256"]}
+
+    last = first
+    for step in range(MAX_EARLIER + 1):  # each priority change retires the step; more than the kept history pushes the first one out
+        goal = world.goal()
+        assert (
+            world.link.post(
+                "/v1/goals/change",
+                {"goal_id": goal["goal_id"], "expected_version": goal["plan_version"], "change": "priority", "priority": "low" if step % 2 else "high"},
+            )
+            is not None
+        )
+        goal = world.goal()
+        last, _ = world.ask(next_step_question(goal, milestone_id))
+        assert _prepare_via_route(world, goal, milestone_id, last) is not None
+        _completed(world, last)
+    assert world.goal()["prepared"]["task_id"] == last
+
+    goal = world.goal()
+    assert (
+        world.link.post(
+            "/v1/goals/change",
+            {
+                "goal_id": goal["goal_id"],
+                "expected_version": goal["plan_version"],
+                "change": "link_evidence",
+                "milestone_id": milestone_id,
+                "citation": citation,
+            },
+        )
+        is None
+    )
+    assert world.goal()["progress"]["with_evidence"] == 0
+    assert world.goal()["prepared"]["task_id"] == last  # the current step is unchanged by the refusal
+
+    latest = {"task_id": last, "citation_index": 0, "expected_version": world.answer(last)["citations"][0]["evidence"]["version_sha256"]}
+    assert (
+        world.link.post(
+            "/v1/goals/change",
+            {"goal_id": goal["goal_id"], "expected_version": goal["plan_version"], "change": "link_evidence", "milestone_id": milestone_id, "citation": latest},
+        )
+        is not None
+    )
+    assert [link["state"] for link in world.goal()["milestones"][0]["evidence"]] == ["current"]
+
+
+def test_an_unavailable_evidence_link_says_which_source_it_was_and_what_to_do(world):
+    _prepare_and_link(world)
+    _source_changed(world)
+    page = world.page("/goals")
+    assert "Unavailable: the documents source linked on " in page and "has changed or is no longer allowed" in page
+    assert "Remove this link, then link the passage again from its current answer." in page

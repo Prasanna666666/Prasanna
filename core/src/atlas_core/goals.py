@@ -32,6 +32,8 @@ MAX_GOALS = 200
 MAX_MILESTONES = 50
 MAX_EVIDENCE = 10
 MAX_EARLIER = 10
+SHOWN_PREPARED = ("task_id", "prepared_at", "milestone_id", "basis")  # what the API 1.1 Goal contract allows of a prepared step
+MAX_PREPARED = 200  # prepared steps one goal may ever have: each task id is kept, so a result never loses its basis without being refused
 MAX_TITLE = 200
 DUE_SOON_DAYS = 7
 QUESTION_GOAL, QUESTION_MILESTONE, QUESTION_DONE = 100, 120, 40  # characters of each part of the prepared question
@@ -103,6 +105,10 @@ def plan_revision(plan: dict[str, Any]) -> str:
         ],
     }
     return hashlib.sha256(json.dumps(shape, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()[:32]
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def next_step_question(goal: dict[str, Any], milestone_id: str | None) -> str:
@@ -183,16 +189,17 @@ class GoalBook:
         return {**out, "state": "current", "preview": preview, **({"source": source} if source else {})}
 
     @staticmethod
-    def _basis(plan: dict[str, Any], item: dict[str, Any] | None, text_version: int) -> dict[str, Any]:
-        """What a prepared step is built from: the goal text version, the plan revision, and the exact version of every linked source of its milestone."""
+    def _basis(plan: dict[str, Any], item: dict[str, Any] | None, view: dict[str, Any]) -> dict[str, Any]:
+        """What a prepared step is built from: the goal text version (each correction makes a new one), the plan revision, and the exact version of every linked
+        source of its milestone. The digest of the exact question is kept beside it, not in it (see `_prepared`)."""
         evidence = (
             []
             if item is None
             else [{"source_id": link["evidence"]["source_id"], "version_sha256": link["evidence"]["version_sha256"]} for link in item["evidence"]]
         )
-        return {"text_version": text_version, "plan_revision": plan_revision(plan), "evidence": evidence}
+        return {"text_version": view["text_version"], "plan_revision": plan_revision(plan), "evidence": evidence}
 
-    def _prepared_current(self, plan: dict[str, Any], text_version: int) -> bool:
+    def _prepared_current(self, plan: dict[str, Any], view: dict[str, Any]) -> bool:
         """A prepared step stands only while its basis is the goal as it is now, its milestone is open or done, and its linked sources still stand."""
         prepared = plan["prepared"]
         milestone_id = prepared.get("milestone_id")
@@ -201,7 +208,7 @@ class GoalBook:
             item = next((found for found in plan.get("milestones", []) if found["milestone_id"] == milestone_id), None)
             if item is None or item["state"] == "set_aside":
                 return False
-        if prepared.get("basis") != self._basis(plan, item, text_version):
+        if prepared.get("question_sha256") is None or prepared.get("basis") != self._basis(plan, item, view):
             return False
         return item is None or all(self._current(link) for link in item["evidence"])
 
@@ -212,13 +219,13 @@ class GoalBook:
             retired = plan.pop("prepared")
             plan["prepared_history"] = [*plan.get("prepared_history", []), retired][-MAX_EARLIER:]
 
-    def _invalidate(self, plan: dict[str, Any], text_version: int) -> None:
+    def _invalidate(self, plan: dict[str, Any], view: dict[str, Any]) -> None:
         """Run before and after every change: stale proof of a set-aside milestone is dropped, so it cannot come back on reopening; a prepared step that no longer
         stands on the goal as it now is, is dropped."""
         for item in plan["milestones"]:
             if item["state"] == "set_aside":
                 item["evidence"] = [link for link in item["evidence"] if self._current(link)]
-        if "prepared" in plan and not self._prepared_current(plan, text_version):
+        if "prepared" in plan and not self._prepared_current(plan, view):
             self._retire(plan)
 
     def _due_state(self, item: dict[str, Any]) -> str:
@@ -256,8 +263,8 @@ class GoalBook:
                 "with_evidence": sum(item["proof"] == "evidence" for item in counted),
             },
         }
-        if "prepared" in plan and self._prepared_current(plan, record["version"]):
-            out["prepared"] = plan["prepared"]
+        if "prepared" in plan and self._prepared_current(plan, out):
+            out["prepared"] = {key: value for key, value in plan["prepared"].items() if key in SHOWN_PREPARED}  # the question's digest is kept, not shown
         return out, plan_revision(plan)
 
     def goal(self, goal_id: str) -> dict[str, Any]:
@@ -371,16 +378,15 @@ class GoalBook:
         """One change to one goal's plan, at the version the owner saw. A stale version changes nothing."""
         goal_id, kind = body["goal_id"], body["change"]
         view = self.goal(goal_id)  # a goal, current and readable now
-        text_version = view["text_version"]
         version, plan = self._memory.goal_plan(goal_id)
         if version != body["expected_version"]:
             raise CoreError("conflict")
         plan = {"priority": "medium", "milestones": [], **plan}
-        self._invalidate(plan, text_version)
+        self._invalidate(plan, view)
         if kind == "priority":
             plan["priority"] = _needed(body, "priority")
         elif kind == "prepared":
-            self._prepared(plan, body, client, view, text_version)
+            self._prepared(plan, body, client, view)
         elif kind == "add_milestone":
             if len(plan["milestones"]) >= MAX_MILESTONES:
                 raise CoreError("invalid_request")
@@ -388,12 +394,12 @@ class GoalBook:
         else:
             item = self._find(plan, _needed(body, "milestone_id"))
             if "citation" in body:
-                self._check_result(plan, item["milestone_id"], text_version, body["citation"])
+                self._check_result(plan, item["milestone_id"], view, body["citation"])
             reworded = kind == "edit_milestone"
             self._change_milestone(item, kind, body)
             if reworded and plan.get("prepared", {}).get("milestone_id") == item["milestone_id"]:
                 self._retire(plan)  # prepared for the old wording or date: not current any more
-        self._invalidate(plan, text_version)  # after the change too: any change to what the step was built from makes it stale
+        self._invalidate(plan, view)  # after the change too: any change to what the step was built from makes it stale
         self._memory.save_goal_plan(goal_id, version, plan, owner_active=owner_active)
         return self.goal(goal_id)
 
@@ -404,33 +410,41 @@ class GoalBook:
                 return item
         raise CoreError("not_found")
 
-    def _prepared(self, plan: dict[str, Any], body: dict[str, Any], client: str, view: dict[str, Any], text_version: int) -> None:
-        """Remember which ordinary question holds the prepared step, and what it is built from. The question must be the one Atlas builds for this goal and
-        milestone now: a question about something else is refused, so it can never be shown as this goal's step. The answer stays with that question."""
+    def _prepared(self, plan: dict[str, Any], body: dict[str, Any], client: str, view: dict[str, Any]) -> None:
+        """Remember which ordinary question holds the prepared step, and the exact revision it is built from. The owner's form names the goal text version the
+        question was built from (`text_version`), and that version must still be the current one: a shortened question can match a different wording, so the
+        exact question and the exact text version must both match. A question about something else is refused. The answer stays with that question."""
         task_id = _needed(body, "task_id")
         question = self._own_task(task_id, client)
         milestone_id = body.get("milestone_id")
         item = None if milestone_id is None else self._find(plan, milestone_id)
-        if question != next_step_question(view, milestone_id).strip():
+        if body.get("text_version") != view["text_version"] or question != next_step_question(view, milestone_id).strip():
             raise CoreError("conflict", task_id)
+        if len(plan.get("prepared_tasks", [])) >= MAX_PREPARED:
+            raise CoreError("invalid_request", task_id)  # every prepared task is kept, so the record of this goal is full
         self._retire(plan)  # a step prepared before is replaced: it is kept with its own basis
         plan["prepared"] = {
             "task_id": task_id,
             "prepared_at": self._clock().isoformat(),
-            "basis": self._basis(plan, item, text_version),
+            "basis": self._basis(plan, item, view),
+            "question_sha256": _digest(question),
             **({"milestone_id": milestone_id} if milestone_id is not None else {}),
         }
+        plan["prepared_tasks"] = [*plan.get("prepared_tasks", []), task_id]
 
-    def _check_result(self, plan: dict[str, Any], milestone_id: str, text_version: int, reference: Any) -> None:
+    def _check_result(self, plan: dict[str, Any], milestone_id: str, view: dict[str, Any], reference: Any) -> None:
         """A result linked as evidence must be the step prepared for this same milestone, and its basis must still be the goal as it is now (the same goal
-        version, plan revision, and evidence source ids and version hashes). Otherwise the link is refused. A result that was never prepared is an ordinary answer."""
+        text, plan revision, and evidence source ids and version hashes). Otherwise the link is refused. A prepared result whose basis is no longer kept (only
+        the last few are) is refused too, and never treated as an ordinary answer. A result that was never prepared is an ordinary answer."""
         task_id = reference.get("task_id") if isinstance(reference, dict) else None
         item = self._find(plan, milestone_id)
         for entry in [plan.get("prepared"), *plan.get("prepared_history", [])]:
             if entry is not None and entry["task_id"] == task_id:
-                if entry.get("milestone_id") != milestone_id or entry["basis"] != self._basis(plan, item, text_version):
+                if entry.get("milestone_id") != milestone_id or entry["basis"] != self._basis(plan, item, view):
                     raise CoreError("conflict", task_id)
                 return
+        if task_id in plan.get("prepared_tasks", []):
+            raise CoreError("conflict", task_id)  # prepared, but its basis is no longer kept: refused, not relabelled as matching
 
     def _change_milestone(self, item: dict[str, Any], kind: str, body: dict[str, Any]) -> None:
         now = self._clock().isoformat()

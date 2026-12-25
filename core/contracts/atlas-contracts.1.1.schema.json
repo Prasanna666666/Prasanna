@@ -9519,6 +9519,11 @@
           "minimum": 0,
           "description": "The plan version the owner saw; a stale one is a conflict."
         },
+        "text_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The goal text version the owner saw when the question for a prepared step was asked. Required for `prepared`; a stale one is a conflict."
+        },
         "change": {
           "type": "string",
           "enum": [

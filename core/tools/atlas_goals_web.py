@@ -40,7 +40,7 @@ PROOF = {
     "none": "",
     "owner": "You marked this done. No evidence is linked.",
     "evidence": "Done, with evidence from your sources.",
-    "evidence_lost": "You marked this done, but its linked source has changed or is no longer allowed. Check it.",
+    "evidence_lost": "You marked this done, but a linked source has changed or is no longer allowed. Remove that link, then link the current passage from its answer.",
 }
 CHANGED = "Nothing changed: the goal has changed since you opened it, or that entry is not valid. Review it and try again."
 MARK_PARTS = 3
@@ -87,7 +87,10 @@ def _evidence(goal: dict[str, Any], item: dict[str, Any]) -> str:
             if "source" in link:  # UC-051: the actual source passage, read again through its answer's citation
                 words += f" <a href='/source?task={_e(link['source']['task_id'])}&amp;n={link['source']['citation_index']}'>Show source</a>"
         else:
-            words = "The linked source has changed or is no longer allowed, so its words are not shown."
+            words = (
+                f"Unavailable: the {_e(link['source_type'])} source linked on {_e(link['linked_at'][:10])} has changed or is no longer allowed, "
+                "so its words are not shown. Remove this link, then link the passage again from its current answer."
+            )
         rows.append(
             f"<li>{words} <small>From {_e(link['source_type'])}, linked {_e(link['linked_at'][:10])}.</small>"
             f"<form method='post' action='/goals/change'>{_ids(goal, change='unlink_evidence', milestone_id=item['milestone_id'], evidence_index=index)}"
@@ -305,7 +308,10 @@ def _link_evidence(form: dict[str, str], link: Any) -> str:
     citation = {"task_id": form.get("task_id", ""), "citation_index": int(form["n"]), "expected_version": form.get("source_version", "")}
     body = {"goal_id": parts[0], "expected_version": int(parts[1]), "change": form["change"], "milestone_id": parts[2], "citation": citation}
     if link.post(CHANGE, body) is None:
-        return "Nothing was linked: the goal or the source has changed, the answer was prepared from an earlier version of the goal, or the source is no longer allowed."
+        return (
+            "Nothing was linked. Either the goal changed after that answer was prepared, the answer's source version has changed since, "
+            "or its source is no longer allowed. Open the goal again, then link the passage from the current answer."
+        )
     return "Evidence linked." if form["change"] == "link_evidence" else "Evidence linked and milestone marked done."
 
 
@@ -317,7 +323,14 @@ def _prepare(form: dict[str, str], link: Any) -> str:
     task_id = atlas_chat_web.start(link, next_step_question(goal, milestone_id))
     if task_id is None:
         return "The Core did not take the question. Allow at least one source in Settings, then try again."
-    body = {"goal_id": goal["goal_id"], "expected_version": goal["plan_version"], "change": "prepared", "task_id": task_id}
+    # the question was built from this listing: its goal text version is the one the Core must still find current
+    body = {
+        "goal_id": goal["goal_id"],
+        "expected_version": goal["plan_version"],
+        "text_version": goal["text_version"],
+        "change": "prepared",
+        "task_id": task_id,
+    }
     if milestone_id:
         body["milestone_id"] = milestone_id
     return "" if link.post(CHANGE, body) else CHANGED
