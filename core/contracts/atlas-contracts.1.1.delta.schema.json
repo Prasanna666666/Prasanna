@@ -22388,6 +22388,16 @@
                     },
                     "preview": {
                       "$ref": "#/$defs/MemorySourcePreview"
+                    },
+                    "source": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["task_id", "citation_index"],
+                      "description": "UC-051: the answer and its citation the owner linked as evidence, for Show source. Only while the link is current; the source itself is read through the answer's citation.",
+                      "properties": {
+                        "task_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$"},
+                        "citation_index": {"type": "integer", "minimum": 0, "maximum": 9999}
+                      }
                     }
                   }
                 }

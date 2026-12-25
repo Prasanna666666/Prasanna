@@ -568,3 +568,78 @@ def test_an_accepted_feedback_fact_stops_shaping_answers_once_it_is_deleted_with
     assert world.link.post("/v1/memory/delete", {**body, "approval_id": held["approval_id"]}) is not None
     world.ask("Any more ideas for supper?")
     assert world.seen[-1].facts == () and world.facts() == []
+# ---- UC-051 goal workspace, package 3: stale proof, prepared steps, source opening and restart ----------------------------------------------------
+def _prepare_and_link(world):
+    """Prepare the first milestone's next step from the deposit source, then link the passage the answer cites as its evidence. Returns the answer's task."""
+    page = world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": f"{PAID}\n{ENROL}"})
+    page = world.post("/goals/prepare", form_of(page, "/goals/prepare"))
+    task = world.goal()["prepared"]["task_id"]
+    for _ in range(400):
+        if world.link.task(task, "")["state"] == "completed":
+            break
+        time.sleep(0.02)
+    goal = world.goal()
+    evidence = form_of(world.page("/goals"), "/goals/evidence") | {
+        "milestone": f"{goal['goal_id']}|{goal['plan_version']}|{goal['milestones'][0]['milestone_id']}"
+    }
+    assert "Evidence linked." in world.post("/goals/evidence", evidence | {"change": "link_evidence"})
+    return task
+
+
+def _source_changed(world):
+    (world.world.docs / "deposit.txt").write_text("The Fernhill course deposit was returned.", encoding="utf-8")
+    world.reindex()
+
+
+def test_a_changed_source_hides_the_prepared_step_built_from_it_at_once(world):
+    """UC-051 package 3: a changed source version invalidates the prepared step built from it, before the owner changes anything else."""
+    _prepare_and_link(world)
+    assert world.goal()["prepared"]["milestone_id"] == world.goal()["milestones"][0]["milestone_id"]
+    _source_changed(world)
+    assert "prepared" not in world.goal()
+    page = world.page("/goals")
+    assert "Prepared next step" not in page and "Prepare the next step" in page
+
+
+def test_a_changed_source_leaves_no_proof_in_set_aside_history_and_reopening_does_not_revive_it(world):
+    """UC-051 package 3: stale proof of a set-aside milestone is invalidated by the next change to the goal; reopening it shows no proof."""
+    _prepare_and_link(world)
+    assert "Saved." in world.change("set_aside", PAID)
+    _source_changed(world)
+    assert "Saved." in world.change("priority", priority="low")
+    aside = world.goal()["milestones"][0]
+    assert aside["state"] == "set_aside" and aside["evidence"] == []
+    assert "prepared" not in world.goal()
+    assert "Saved." in world.change("reopen", PAID)
+    reopened = world.goal()["milestones"][0]
+    assert (reopened["state"], reopened["evidence"], reopened["proof"]) == ("open", [], "none")
+
+
+def test_linked_evidence_opens_the_actual_source_it_came_from_and_the_listing_stays_1_1(world):
+    """UC-051 package 3: a current link shows its source; the source opened is the passage that was linked, read through the signed Core."""
+    task = _prepare_and_link(world)
+    link = world.goal()["milestones"][0]["evidence"][0]
+    assert link["state"] == "current" and link["source"] == {"task_id": task, "citation_index": 0}
+    from atlas_core.contracts import validate
+
+    validate("GoalList", world.goals(), "1.1")
+    assert f"/source?task={task}&amp;n=0" in world.page("/goals")
+    status, _, body = world.request("GET", f"/source?task={task}&n=0")
+    assert status == 200 and DEPOSIT in html.unescape(body)
+
+
+def test_the_plan_wording_omission_count_and_set_aside_survive_a_restart_and_undo_brings_a_milestone_back(world):
+    world.post("/goals/save", {"text": GOAL, "priority": "high", "milestones": PAID})
+    current = PAID
+    for number in range(12):
+        new = f"Pay the Fernhill course deposit, wording {number}"
+        assert "Saved." in world.change("edit_milestone", current, title=new)
+        current = new
+    assert "Saved." in world.change("set_aside", current)
+    world.restart()
+    item = world.goal()["milestones"][0]
+    assert (item["state"], item["title"], item["earlier_hidden"], len(item["earlier"])) == ("set_aside", current, 2, 10)
+    shown = world.page("/goals")
+    assert "Set aside (1)" in shown and "2 older entries are not shown" in shown
+    assert "Saved." in world.change("reopen", current)
+    assert world.goal()["milestones"][0]["state"] == "open" and world.goal()["progress"]["total"] == 1

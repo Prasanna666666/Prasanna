@@ -77,6 +77,8 @@ def _evidence(goal: dict[str, Any], item: dict[str, Any]) -> str:
         if link["state"] == "current":
             preview = link["preview"]
             words = f"<q>{_e(preview['text'])}</q>{' (shortened)' if preview['truncated'] else ''}"
+            if "source" in link:  # UC-051: the actual source passage, read again through its answer's citation
+                words += f" <a href='/source?task={_e(link['source']['task_id'])}&amp;n={link['source']['citation_index']}'>Show source</a>"
         else:
             words = "The linked source has changed or is no longer allowed, so its words are not shown."
         rows.append(

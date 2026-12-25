@@ -6,7 +6,8 @@ beside it: a priority the owner can change, milestones with an optional date, an
 * **Counts and dates are code.** Progress is a count of milestones; overdue and due soon come from the calendar date. No model writes a number here.
 * **Evidence stays bound.** A link holds the passage's exact place and source version. When the source changes or its permission ends the link says so and shows no
   text, and the milestone no longer counts as shown by evidence. The owner's own "done" stays.
-* **Nothing is erased here.** A milestone can be set aside and brought back; its earlier wording is kept. Deleting a goal needs the owner's approval, as for any memory.
+* **Nothing is erased here except stale proof.** A source whose version changed or stopped being allowed invalidates the proof linked to it, including in set-aside
+  history, and any prepared step built from it. A milestone can be set aside and brought back; its earlier wording is kept. Deleting a goal needs the owner's approval, as for any memory.
 * **The next step is prepared, not taken.** Atlas picks the milestone by fixed rules and the local model answers one ordinary question about it. The owner decides
   what to do with the answer.
 """
@@ -107,16 +108,39 @@ class GoalBook:
         self._own_task, self._clock, self._today = own_task, clock, today
 
     # -- reading ---------------------------------------------------------------------------------------------------------------------------------
+    def _current(self, link: dict[str, Any]) -> bool:
+        """A link still stands only while its source is allowed under the same grant and its version has not changed."""
+        evidence = link["evidence"]
+        return self._binding(evidence["source_id"]) == (link["grant"], evidence["version_sha256"])
+
     def _evidence(self, link: dict[str, Any]) -> dict[str, Any]:
-        """One link as the owner may see it now: its passage only while the same grant and the same source version still stand."""
+        """One link as the owner may see it now: its passage, and the answer it came from, only while the same grant and the same source version still stand."""
         evidence = link["evidence"]
         out = {"state": "unavailable", "source_type": evidence["source_type"], "linked_at": link["linked_at"]}
-        if self._binding(evidence["source_id"]) != (link["grant"], evidence["version_sha256"]):
+        if not self._current(link):
             return out
         try:
-            return {**out, "state": "current", "preview": self._preview(evidence)}
+            preview = self._preview(evidence)
         except CoreError:
             return out
+        source = {"task_id": link["task_id"], "citation_index": link["citation_index"]} if "task_id" in link else {}
+        return {**out, "state": "current", "preview": preview, **({"source": source} if source else {})}
+
+    def _prepared_valid(self, plan: dict[str, Any]) -> bool:
+        """A prepared step is valid only while its milestone is open or done and its linked sources still stand; it is built from them."""
+        prepared = plan.get("prepared")
+        if prepared is None or "milestone_id" not in prepared:
+            return prepared is not None
+        item = next((found for found in plan.get("milestones", []) if found["milestone_id"] == prepared["milestone_id"]), None)
+        return item is not None and item["state"] != "set_aside" and all(self._current(link) for link in item["evidence"])
+
+    def _invalidate(self, plan: dict[str, Any]) -> None:
+        """Run before every change: stale proof of a set-aside milestone is dropped, so it cannot come back on reopening; a prepared step that no longer stands is dropped."""
+        for item in plan["milestones"]:
+            if item["state"] == "set_aside":
+                item["evidence"] = [link for link in item["evidence"] if self._current(link)]
+        if not self._prepared_valid(plan):
+            plan.pop("prepared", None)
 
     def _due_state(self, item: dict[str, Any]) -> str:
         if item["due"] is None or item["state"] != "open":
@@ -152,7 +176,7 @@ class GoalBook:
                 "with_evidence": sum(item["proof"] == "evidence" for item in counted),
             },
         }
-        if "prepared" in plan:
+        if "prepared" in plan and self._prepared_valid(plan):
             out["prepared"] = plan["prepared"]
         return out
 
@@ -208,6 +232,7 @@ class GoalBook:
         if version != body["expected_version"]:
             raise CoreError("conflict")
         plan = {"priority": "medium", "milestones": [], **plan}
+        self._invalidate(plan)
         if kind == "priority":
             plan["priority"] = _needed(body, "priority")
         elif kind == "prepared":
@@ -222,6 +247,7 @@ class GoalBook:
             self._change_milestone(item, kind, body)
             if reworded and plan.get("prepared", {}).get("milestone_id") == item["milestone_id"]:
                 del plan["prepared"]  # prepared for the old wording or date: not current any more
+        self._invalidate(plan)  # after the change too: a milestone set aside no longer carries a prepared step
         self._memory.save_goal_plan(goal_id, version, plan, owner_active=owner_active)
         return self.goal(goal_id)
 
@@ -285,7 +311,9 @@ class GoalBook:
             return  # already linked
         if len(item["evidence"]) >= MAX_EVIDENCE:
             raise CoreError("invalid_request")
-        item["evidence"].append({"evidence": evidence, "grant": grant, "linked_at": now})
+        item["evidence"].append(
+            {"evidence": evidence, "grant": grant, "linked_at": now, "task_id": reference["task_id"], "citation_index": reference["citation_index"]}
+        )
 
 
 def _needed(body: dict[str, Any], name: str) -> Any:
