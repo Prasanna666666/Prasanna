@@ -210,13 +210,13 @@ class ProviderMailSession:
         if not current():
             raise OSError("mail_connection_unavailable")
         stamp = self._wall()
-        self._last_ok[provider] = stamp
         key = secrets.token_hex(16)
         with self._lock:
             now = self._clock()
             self._prune(now)
-            if self._links.get(provider) is not link:
+            if self._links.get(provider) is not link:  # replaced or disconnected meanwhile: this search records no check for the current link
                 raise OSError("mail_search_selection_unavailable")
+            self._last_ok[provider] = stamp
             self._remember(link.owner, provider, stamp)
             if len(self._selected) >= _MAX_SELECTIONS:
                 del self._selected[next(iter(self._selected))]

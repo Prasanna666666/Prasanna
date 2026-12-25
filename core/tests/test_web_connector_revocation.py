@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_client
 import atlas_core_link
 import atlas_web
+from atlas_connections_web import _when
 from atlas_mail_gmail_web import OWNER as GMAIL_OWNER
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
@@ -492,9 +493,114 @@ def _gmail_credentials():
     return MailCredentials("gmail", "https://www.googleapis.com/auth/gmail.readonly", 10**12, "fixtureToken", None)
 
 
+def _profile(answers):
+    class Profile:
+        def __call__(self, method, path, headers, body, *, require_public, before_send):
+            return 200, json.dumps({"emailAddress": answers["email"]}).encode()
+
+    return Profile()
+
+
+def test_uc027_a_changed_gmail_account_shows_only_the_new_account_and_its_own_check_time(web, tmp_path):
+    """UC-027: a reconnect with a different Google account replaces the old account and its check time on the card; nothing of the old one stays."""
+    answers, now = {"email": "old-account@example.test"}, [REFERENCE]
+    session = ProviderMailSession(ProviderMailSearch(transport=_profile(answers)), history=tmp_path / "checks.json", wall=lambda: now[0])
+    web.site.mail_connect = ProviderMailConnect(session)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+    session.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
+    assert "old-account@example.test" in web.card("gmail") and _when(REFERENCE) in web.card("gmail")
+
+    now[0], answers["email"] = REFERENCE + timedelta(hours=3), "new-account@example.test"
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)  # the owner's reconnect, before Google names the account
+    between = web.card("gmail")
+    assert "old-account" not in between and "new-account" not in between
+    assert "not named by Google for this sign-in" in between and f"Last successful check: {_when(now[0])}." in between
+    assert _when(REFERENCE) not in between
+
+    session.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
+    card = web.card("gmail")
+    assert "<strong>new-account@example.test</strong>" in card and f"Last successful check: {_when(now[0])}." in card
+    assert "old-account" not in card and _when(REFERENCE) not in card
+
+
+def test_uc027_revoking_the_website_sign_in_leaves_the_core_sign_in_shown_as_the_cores(web, tmp_path, monkeypatch):
+    """UC-027: when the Core keeps its own sign-in, the card shows the website as not connected and the Core as connected, with no website account or
+    check time, and the receipt says the Core's sign-in could not be dropped."""
+    answers = {"email": "owner@example.test"}
+    session = ProviderMailSession(ProviderMailSearch(transport=_profile(answers)), history=tmp_path / "checks.json", wall=lambda: REFERENCE)
+    web.site.mail_connect = ProviderMailConnect(session)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+    session.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_state", lambda link: "connected")
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_sign_out", lambda link: False)  # the Core still says it is signed in
+    assert "<strong>Connected</strong>" in web.card("gmail")
+
+    done = web.page("/connections/gmail-disconnect", {})
+
+    assert "could not be dropped" in done
+    card = web.card("gmail")
+    assert "<strong>Core sign-in only</strong>" in card and "Core sign-in for answers: connected" in card
+    assert "Website sign-in: not connected." in card
+    assert "owner@example.test" not in card and _when(REFERENCE) not in card and "Last successful check" not in card
+
+
+def test_uc027_revoking_both_gmail_sign_ins_leaves_no_check_time_or_account_on_the_card(web, tmp_path, monkeypatch):
+    """UC-027: the owner disconnects Gmail while the Core also holds it; both sign-ins end, and the card shows neither a check time nor an account."""
+    answers = {"email": "owner@example.test"}
+    session = ProviderMailSession(ProviderMailSearch(transport=_profile(answers)), history=tmp_path / "checks.json", wall=lambda: REFERENCE)
+    web.site.mail_connect = ProviderMailConnect(session)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+    session.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
+    core = {"state": "connected"}
+
+    def sign_out(link):
+        core["state"] = "not_configured"
+        return True
+
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_state", lambda link: core["state"])
+    monkeypatch.setattr(atlas_web.mail_gmail_web, "core_sign_out", sign_out)
+
+    done = web.page("/connections/gmail-disconnect", {})
+
+    assert "could not be dropped" not in done
+    card = web.card("gmail")
+    assert "<strong>Not connected</strong>" in card and "Last successful check: none recorded for Gmail." in card
+    assert _when(REFERENCE) not in card and "owner@example.test" not in card and "Account:" not in card
+    assert "Clear last check history" not in card
+
+
+def test_uc027_a_search_that_ends_after_a_reconnect_does_not_give_the_new_account_the_old_check_time(web, tmp_path):
+    """UC-027: a search that was already running when the owner reconnected records no check for the new account; the new account keeps its own time."""
+    from test_gmail_last_check_history import Mailbox
+
+    old_stamp, new_stamp = REFERENCE + timedelta(hours=1), REFERENCE + timedelta(hours=2)
+    state, box = {"now": REFERENCE, "armed": False}, {}
+
+    def wall():
+        if state["armed"]:  # the search's own time is taken after the reconnect has happened
+            state["armed"] = False
+            box["session"].disconnect(GMAIL_OWNER, "gmail")
+            state["now"] = new_stamp
+            box["session"].install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+            return old_stamp
+        return state["now"]
+
+    session = ProviderMailSession(ProviderMailSearch(transport=Mailbox()), history=tmp_path / "checks.json", wall=wall)
+    box["session"] = session
+    web.site.mail_connect = ProviderMailConnect(session)
+    session.install(GMAIL_OWNER, _gmail_credentials(), owner_current=lambda: True)
+    state["armed"] = True
+
+    with pytest.raises(OSError):
+        session.search(GMAIL_OWNER, "gmail", "papers", owner_current=lambda: True)
+
+    assert session.last_check(GMAIL_OWNER, "gmail") == (new_stamp, False)
+    card = web.card("gmail")
+    assert f"Last successful check: {_when(new_stamp)}." in card and _when(old_stamp) not in card
+
+
 def test_uc027_a_selected_gmail_read_on_the_page_moves_the_card_last_check(web, tmp_path):
     """UC-027 (e): reading one selected message through the website is a successful check, so the card shows that time, not the sign-in time."""
-    from atlas_connections_web import _when
     from test_gmail_last_check_history import Mailbox
 
     clock = [REFERENCE]
