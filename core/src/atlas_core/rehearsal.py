@@ -36,6 +36,7 @@ _MAX_SESSIONS = 4
 _MAX_REVISION = 10_000
 _MAX_CITATIONS = 16
 _MAX_EXCERPT = 1_000
+_MIN_QUOTE = 12  # a shorter exact match (e.g. one letter) is too weak to record as checked evidence
 _MAX_REF_FIELD = 256
 _MAX_OUTPUT = 2_400
 _RECENT_ROUNDS = 2
@@ -197,8 +198,8 @@ def _evidence_notes(cites: tuple[PracticeEvidence, ...], setup: PracticeSetup, s
         return "No checked evidence was cited for these suggestions. Add your own preparation notes."
     rows: list[str] = []
     reserve = 100
-    for index, cite in enumerate(cites, 1):
-        row = f"Source {index}: “{cite.excerpt}”"
+    for cite in cites:
+        row = f"Source {len(rows) + 1}: “{cite.excerpt}”"  # numbering stays contiguous over the rows actually shown
         if len("\n".join([*rows, row])) <= MAX_NOTES - reserve:
             rows.append(row)
     rest = len(cites) - len(rows)
@@ -219,6 +220,8 @@ def _cited(draft: ModelAnswer, evidence: tuple[PracticeEvidence, ...]) -> tuple[
         match = next((item for item in evidence if item.reference == ref), None)
         if match is None or not isinstance(quote, str) or not quote.strip() or quote not in match.excerpt:
             raise CoreError("citation_failed")
+        if len(quote.strip()) < _MIN_QUOTE:
+            continue
         cited = PracticeEvidence(deepcopy(match.reference), quote, match.label)
         if cited not in out:
             out.append(cited)

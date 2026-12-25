@@ -11,7 +11,7 @@ from atlas_core.evidence import StoredSource
 from atlas_core.gate import ModelAnswer, ModelContext, ModelUnavailable
 from atlas_core.mlx_runtime import build_prompt
 from atlas_core.policy import PURPOSE, InMemoryGrants, PolicyEngine
-from atlas_core.rehearsal import MAX_MODEL_CALLS, MAX_ROUNDS, PracticeCoach, PracticeSetup
+from atlas_core.rehearsal import MAX_MODEL_CALLS, MAX_ROUNDS, PracticeCoach, PracticeEvidence, PracticeSetup, _cited, _evidence_notes
 
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 CV = StoredSource("picked-cv", "documents", "Built a synthetic garden sensor simulator.", title="Reviewed CV excerpt")
@@ -487,3 +487,24 @@ def test_a_wrap_up_question_is_not_silently_discarded():
     with pytest.raises(CoreError, match="model_unavailable"):
         session.reply(current.revision, "Final answer")
     assert session.view() == current
+
+
+def test_one_character_quote_is_not_recorded_as_checked_evidence_but_a_long_exact_quote_is():
+    evidence = (PracticeEvidence(ref(AGREEMENT), AGREEMENT.text, "Selected quote"),)
+    one_letter = ModelAnswer("Suggestion.", ({"evidence": ref(AGREEMENT), "quote": "S"},))
+    assert _cited(one_letter, evidence) == ()
+    assert _evidence_notes(_cited(one_letter, evidence), PracticeSetup("negotiation", "Goal."), True).startswith("No checked evidence")
+    exact = ModelAnswer("Suggestion.", ({"evidence": ref(AGREEMENT), "quote": AGREEMENT.text},))
+    cited = _cited(exact, evidence)
+    assert [item.excerpt for item in cited] == [AGREEMENT.text]
+    assert _evidence_notes(cited, PracticeSetup("negotiation", "Goal."), True) == f"Source 1: “{AGREEMENT.text}”"
+
+
+def test_source_numbering_stays_contiguous_when_a_long_excerpt_is_skipped():
+    long_one = PracticeEvidence(ref(CV), "L" * 1000, "Long one")
+    long_two = PracticeEvidence(ref(UNSELECTED), "M" * 1000, "Long two")
+    short = PracticeEvidence(ref(AGREEMENT), "Synthetic quote includes delivery.", "Short")
+    notes = _evidence_notes((long_one, long_two, short), PracticeSetup("negotiation", "Goal."), True)
+    assert notes.startswith(f"Source 1: “{'L' * 1000}”\nSource 2: “Synthetic quote includes delivery.”")
+    assert "Source 3" not in notes
+    assert notes.endswith("1 further checked excerpt(s) shown in the evidence below, not copied here.")
