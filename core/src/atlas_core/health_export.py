@@ -47,7 +47,7 @@ Omission = Literal["outside_period", "unsupported", "unreadable"]
 
 
 class _HealthParser(DefusedXMLParser):
-    def defused_start_doctype_decl(self, name: str, sysid: str | None, pubid: str | None, has_internal_subset: bool) -> None:
+    def defused_start_doctype_decl(self, name: str, sysid: str | None, pubid: str | None, _has_internal_subset: bool) -> None:
         # Apple's declaration describes the file structure. Never resolve an external subset.
         if name != "HealthData" or sysid is not None or pubid is not None:
             raise CoreError("invalid_request")
