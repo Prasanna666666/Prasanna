@@ -198,6 +198,11 @@ def test_correcting_a_completed_milestone_reopens_it_and_drops_its_old_proof_and
     assert (item["title"], item["state"], item["done_at"], item["proof"]) == (corrected, "open", None, "none")
     assert item["evidence"] == [] and "prepared" not in after
     assert after["progress"] == {"done": 0, "total": 2, "with_evidence": 0}
+    # R92: the signed listing that carries the prior wording must satisfy the 1.1 contract (earlier_hidden and the earlier entry fields).
+    from atlas_core.contracts import validate
+
+    validate("GoalList", world.goals(), "1.1")
+    assert item["earlier"][-1]["state"] == "done" and item["earlier"][-1]["evidence_count"] == 1 and item["earlier_hidden"] == 0
     assert item["earlier"][-1]["title"] == PAID and item["earlier"][-1]["state"] == "done" and item["earlier"][-1]["evidence_count"] == 1
     assert world.goals()["focus"]["milestone_id"] == item["milestone_id"]  # back in the owner's plan, so it is chosen again by the same rules
     shown = world.page("/goals")

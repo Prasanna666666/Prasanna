@@ -22410,10 +22410,27 @@
                     },
                     "replaced_at": {
                       "$ref": "#/$defs/Timestamp"
+                    },
+                    "due": {
+                      "type": ["string", "null"],
+                      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": ["open", "done"]
+                    },
+                    "evidence_count": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   }
                 },
                 "description": "Earlier wording, oldest first."
+              },
+              "earlier_hidden": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many older wordings are not kept beyond the ten shown."
               }
             }
           }
@@ -22719,6 +22736,10 @@
             }
           }
         },
+        "reason": {"type": "string", "enum": ["", "model_pointed_at_words", "model_unavailable", "no_quote_in_feedback", "quote_over_limit"], "description": "Why the offered text is what it is."},
+        "from_answer": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,80}$", "description": "The answer this proposal came from."},
+        "earlier_dropped": {"type": "integer", "minimum": 0, "description": "Earlier waiting proposals dropped to keep the limit."},
+        "waiting_limit": {"type": "integer", "minimum": 1, "description": "How many proposals Atlas keeps waiting."},
         "expires_at": {
           "$ref": "#/$defs/Timestamp"
         }
@@ -22787,6 +22808,8 @@
             "declined"
           ]
         },
+        "reason": {"type": "string", "enum": ["", "model_pointed_at_words", "model_unavailable", "no_quote_in_feedback", "quote_over_limit"], "description": "Why the offered text is what it is."},
+        "from_answer": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,80}$", "description": "The answer this proposal came from."},
         "memory": {
           "$ref": "#/$defs/MemoryRecord"
         }

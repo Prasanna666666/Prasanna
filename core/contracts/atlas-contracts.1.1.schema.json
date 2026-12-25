@@ -1916,6 +1916,48 @@
       },
       "description": "What needs the owner's attention, computed by code from the owner's own records: overlapping calendar events, and contacts or events that look like one thing recorded twice (UC-L23; reported, never merged); and, first, while the disk is low or critical on space, one storage_pressure item whose record_id is the level and whose title is empty (UC-044, UC-L24; content-free). Owner client only; a push to another device carries only a kind and an id."
     },
+    "AttentionSourceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "key"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,300}$"
+        }
+      }
+    },
+    "AttentionSourceResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "path",
+        "content_sha256"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the original file's bytes: the version the listed line was made from."
+        }
+      }
+    },
     "BackupSettingsRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -4457,10 +4499,36 @@
         "identity": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["service", "account"],
+          "required": [
+            "service",
+            "account"
+          ],
           "properties": {
-            "service": {"oneOf": [{"type": "string", "maxLength": 200, "pattern": "^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]{0,190})?$"}, {"type": "null"}], "description": "The host and path of the stored service address, never a token, userinfo or query; or null."},
-            "account": {"oneOf": [{"type": "string", "pattern": "^[0-9a-f]{12}$"}, {"type": "null"}], "description": "A fingerprint of the provider account the link was made for, never its name; or null."}
+            "service": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[a-z0-9.-]{1,253}(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]{0,190})?$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The host and path of the stored service address, never a token, userinfo or query; or null."
+            },
+            "account": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A fingerprint of the provider account the link was made for, never its name; or null."
+            }
           },
           "description": "Which service and which provider account the current link is for (CON-01)."
         }
@@ -6191,6 +6259,32 @@
             }
           }
         },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "",
+            "model_pointed_at_words",
+            "model_unavailable",
+            "no_quote_in_feedback",
+            "quote_over_limit"
+          ],
+          "description": "Why the offered text is what it is."
+        },
+        "from_answer": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,80}$",
+          "description": "The answer this proposal came from."
+        },
+        "earlier_dropped": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Earlier waiting proposals dropped to keep the limit."
+        },
+        "waiting_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many proposals Atlas keeps waiting."
+        },
         "expires_at": {
           "$ref": "#/$defs/Timestamp"
         }
@@ -6258,6 +6352,22 @@
             "saved",
             "declined"
           ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "",
+            "model_pointed_at_words",
+            "model_unavailable",
+            "no_quote_in_feedback",
+            "quote_over_limit"
+          ],
+          "description": "Why the offered text is what it is."
+        },
+        "from_answer": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,80}$",
+          "description": "The answer this proposal came from."
         },
         "memory": {
           "$ref": "#/$defs/MemoryRecord"
@@ -9238,10 +9348,33 @@
                     },
                     "replaced_at": {
                       "$ref": "#/$defs/Timestamp"
+                    },
+                    "due": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "done"
+                      ]
+                    },
+                    "evidence_count": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   }
                 },
                 "description": "Earlier wording, oldest first."
+              },
+              "earlier_hidden": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many older wordings are not kept beyond the ten shown."
               }
             }
           }
@@ -10041,6 +10174,295 @@
           "$ref": "#/$defs/Opaque"
         }
       }
+    },
+    "HealthHistoryPage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "measure",
+            "unit",
+            "total",
+            "offset",
+            "flagged",
+            "undated",
+            "quality_check",
+            "readings",
+            "next_cursor",
+            "computed_by_code"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "ready",
+                "empty"
+              ]
+            },
+            "measure": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+            },
+            "unit": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,48}$"
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "flagged": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "undated": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quality_check": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "enum": [
+                    "checked",
+                    "not_checked"
+                  ]
+                },
+                "low": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
+                },
+                "high": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
+                },
+                "median": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]{1,13}(\\.[0-9]{1,13})?$"
+                }
+              }
+            },
+            "trend": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state",
+                    "first",
+                    "change"
+                  ],
+                  "properties": {
+                    "state": {
+                      "const": "recorded_change"
+                    },
+                    "first": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "date",
+                        "value",
+                        "basis"
+                      ],
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "value": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
+                        },
+                        "basis": {
+                          "type": "string",
+                          "enum": [
+                            "measured",
+                            "estimated",
+                            "unlabelled"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "apple_health_export",
+                            "owner_csv",
+                            "owner_entry"
+                          ]
+                        }
+                      }
+                    },
+                    "change": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]{1,13}(\\.[0-9]{1,12})?$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "one_reading",
+                        "insufficient_dates",
+                        "ambiguous",
+                        "unusual_endpoint"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "description": "The exact difference between the first and latest reading of the chosen period, or why there is none. No extrapolation."
+            },
+            "gap_rule_days": {
+              "type": "integer",
+              "minimum": 7
+            },
+            "readings": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "record_id",
+                  "observed_at",
+                  "value",
+                  "display",
+                  "display_is_rounded",
+                  "basis"
+                ],
+                "properties": {
+                  "record_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,120}$"
+                  },
+                  "observed_at": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{6})?\\+00:00)?$",
+                    "description": "The recorded instant in UTC, or the recorded calendar day when no time was recorded."
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$",
+                    "description": "The exact stored value."
+                  },
+                  "display": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$",
+                    "description": "The value rounded half-up to the decimals the measure needs."
+                  },
+                  "display_is_rounded": {
+                    "type": "boolean"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "measured",
+                      "estimated",
+                      "unlabelled"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "apple_health_export",
+                      "owner_csv",
+                      "owner_entry"
+                    ]
+                  },
+                  "quality": {
+                    "type": "string",
+                    "enum": [
+                      "outside_possible_range",
+                      "unlike_other_readings"
+                    ],
+                    "description": "A possible typing or unit mistake. The reading is not changed. Not a health judgement."
+                  },
+                  "gap_before_days": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "description": "Days without a reading before this one, when longer than gap_rule_days."
+                  }
+                }
+              }
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,8}:[a-f0-9]{64}$"
+                }
+              ]
+            },
+            "computed_by_code": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "denied",
+                "changed"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "One page of one measure's readings from the owner's Health records, newest first, under a current grant for exactly the Health domain. `changed` means the cursor no longer matches the records. Owner client only. It gives no medical advice."
+    },
+    "HealthHistoryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measure",
+        "unit"
+      ],
+      "properties": {
+        "measure": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,60}$"
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,48}$"
+        },
+        "first": {
+          "type": "string",
+          "format": "date"
+        },
+        "last": {
+          "type": "string",
+          "format": "date"
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}:[a-f0-9]{64}$"
+        }
+      },
+      "description": "One measure in one unit, as the summary names them, with an optional inclusive range of UTC dates and the cursor of a later page. Owner client only."
     },
     "HealthSummary": {
       "type": "object",
@@ -11868,14 +12290,14 @@
                     "beurre",
                     "boter",
                     "butter",
-                    "b\u0153uf",
+                    "bœuf",
                     "carne bovina",
                     "carne de cerdo",
                     "carne de vacuno",
                     "carne suina",
                     "champignon",
                     "champignons",
-                    "champi\u00f1ones",
+                    "champiñones",
                     "cheese",
                     "chicken",
                     "egg",
@@ -11896,15 +12318,15 @@
                     "gelatin",
                     "gelatina",
                     "gelatine",
-                    "g\u00e9latine",
+                    "gélatine",
                     "huevo",
                     "huevos",
-                    "h\u00e4hnchenfleisch",
-                    "h\u00fchnerei",
-                    "h\u00fchnereier",
+                    "hähnchenfleisch",
+                    "hühnerei",
+                    "hühnereier",
                     "kaas",
                     "kip",
-                    "k\u00e4se",
+                    "käse",
                     "lachs",
                     "lait",
                     "lam",
@@ -11948,45 +12370,45 @@
                     "wei",
                     "whey",
                     "zalm",
-                    "\u0153uf",
-                    "\u0153ufs",
-                    "\u0905\u0902\u0921\u093e",
-                    "\u0905\u0902\u0921\u0947",
-                    "\u0926\u0942\u0927",
-                    "\u092a\u0928\u0940\u0930",
-                    "\u092e\u0915\u094d\u0916\u0928",
-                    "\u092e\u091b\u0932\u0940",
-                    "\u092e\u0936\u0930\u0942\u092e",
-                    "\u092e\u093e\u0902\u0938",
-                    "\u304b\u3064\u304a",
-                    "\u304d\u306e\u3053",
-                    "\u3055\u3051",
-                    "\u3055\u3070",
-                    "\u3057\u3044\u305f\u3051",
-                    "\u30a8\u30d3",
-                    "\u30ab\u30cb",
-                    "\u30bc\u30e9\u30c1\u30f3",
-                    "\u30c1\u30fc\u30ba",
-                    "\u30d0\u30bf\u30fc",
-                    "\u30db\u30a8\u30a4",
-                    "\u30de\u30c3\u30b7\u30e5\u30eb\u30fc\u30e0",
-                    "\u4e73\u6210\u5206",
-                    "\u4e73\u88fd\u54c1",
-                    "\u5375",
-                    "\u5375\u767d",
-                    "\u690e\u8338",
-                    "\u6d77\u8001",
-                    "\u725b\u4e73",
-                    "\u725b\u8089",
-                    "\u8089\u30a8\u30ad\u30b9",
-                    "\u8131\u8102\u7c89\u4e73",
-                    "\u87f9",
-                    "\u8c5a\u8089",
-                    "\u9b5a\u4ecb",
-                    "\u9b5a\u8089",
-                    "\u9c39",
-                    "\u9d8f\u5375",
-                    "\u9d8f\u8089"
+                    "œuf",
+                    "œufs",
+                    "अंडा",
+                    "अंडे",
+                    "दूध",
+                    "पनीर",
+                    "मक्खन",
+                    "मछली",
+                    "मशरूम",
+                    "मांस",
+                    "かつお",
+                    "きのこ",
+                    "さけ",
+                    "さば",
+                    "しいたけ",
+                    "エビ",
+                    "カニ",
+                    "ゼラチン",
+                    "チーズ",
+                    "バター",
+                    "ホエイ",
+                    "マッシュルーム",
+                    "乳成分",
+                    "乳製品",
+                    "卵",
+                    "卵白",
+                    "椎茸",
+                    "海老",
+                    "牛乳",
+                    "牛肉",
+                    "肉エキス",
+                    "脱脂粉乳",
+                    "蟹",
+                    "豚肉",
+                    "魚介",
+                    "魚肉",
+                    "鰹",
+                    "鶏卵",
+                    "鶏肉"
                   ]
                 }
               }
@@ -18200,48 +18622,6 @@
         }
       ]
     },
-    "AttentionSourceRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "record_id",
-        "key"
-      ],
-      "properties": {
-        "record_id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._-]{1,120}$"
-        },
-        "key": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._:-]{1,300}$"
-        }
-      }
-    },
-    "AttentionSourceResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "record_id",
-        "path",
-        "content_sha256"
-      ],
-      "properties": {
-        "record_id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._-]{1,120}$"
-        },
-        "path": {
-          "type": "string",
-          "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
-        },
-        "content_sha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "SHA-256 of the original file's bytes: the version the listed line was made from."
-        }
-      }
-    },
     "RevealDocumentRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -23148,295 +23528,6 @@
           }
         }
       }
-    },
-    "HealthHistoryRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "measure",
-        "unit"
-      ],
-      "properties": {
-        "measure": {
-          "type": "string",
-          "pattern": "^[^\\u0000-\\u001f]{1,60}$"
-        },
-        "unit": {
-          "type": "string",
-          "pattern": "^[^\\u0000-\\u001f]{1,48}$"
-        },
-        "first": {
-          "type": "string",
-          "format": "date"
-        },
-        "last": {
-          "type": "string",
-          "format": "date"
-        },
-        "cursor": {
-          "type": "string",
-          "pattern": "^[1-9][0-9]{0,8}:[a-f0-9]{64}$"
-        }
-      },
-      "description": "One measure in one unit, as the summary names them, with an optional inclusive range of UTC dates and the cursor of a later page. Owner client only."
-    },
-    "HealthHistoryPage": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state",
-            "measure",
-            "unit",
-            "total",
-            "offset",
-            "flagged",
-            "undated",
-            "quality_check",
-            "readings",
-            "next_cursor",
-            "computed_by_code"
-          ],
-          "properties": {
-            "state": {
-              "enum": [
-                "ready",
-                "empty"
-              ]
-            },
-            "measure": {
-              "type": "string",
-              "pattern": "^[^\\u0000-\\u001f]{1,60}$"
-            },
-            "unit": {
-              "type": "string",
-              "pattern": "^[^\\u0000-\\u001f]{1,48}$"
-            },
-            "total": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "offset": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "flagged": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "undated": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "quality_check": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "state"
-              ],
-              "properties": {
-                "state": {
-                  "enum": [
-                    "checked",
-                    "not_checked"
-                  ]
-                },
-                "low": {
-                  "type": "string",
-                  "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
-                },
-                "high": {
-                  "type": "string",
-                  "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
-                },
-                "median": {
-                  "type": "string",
-                  "pattern": "^-?[0-9]{1,13}(\\.[0-9]{1,13})?$"
-                }
-              }
-            },
-            "trend": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "state",
-                    "first",
-                    "change"
-                  ],
-                  "properties": {
-                    "state": {
-                      "const": "recorded_change"
-                    },
-                    "first": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "date",
-                        "value",
-                        "basis"
-                      ],
-                      "properties": {
-                        "date": {
-                          "type": "string",
-                          "format": "date"
-                        },
-                        "value": {
-                          "type": "string",
-                          "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$"
-                        },
-                        "basis": {
-                          "type": "string",
-                          "enum": [
-                            "measured",
-                            "estimated",
-                            "unlabelled"
-                          ]
-                        },
-                        "source": {
-                          "type": "string",
-                          "enum": [
-                            "apple_health_export",
-                            "owner_csv",
-                            "owner_entry"
-                          ]
-                        }
-                      }
-                    },
-                    "change": {
-                      "type": "string",
-                      "pattern": "^-?[0-9]{1,13}(\\.[0-9]{1,12})?$"
-                    }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "state"
-                  ],
-                  "properties": {
-                    "state": {
-                      "enum": [
-                        "one_reading",
-                        "insufficient_dates",
-                        "ambiguous",
-                        "unusual_endpoint"
-                      ]
-                    }
-                  }
-                }
-              ],
-              "description": "The exact difference between the first and latest reading of the chosen period, or why there is none. No extrapolation."
-            },
-            "gap_rule_days": {
-              "type": "integer",
-              "minimum": 7
-            },
-            "readings": {
-              "type": "array",
-              "maxItems": 500,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "record_id",
-                  "observed_at",
-                  "value",
-                  "display",
-                  "display_is_rounded",
-                  "basis"
-                ],
-                "properties": {
-                  "record_id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z0-9._-]{1,120}$"
-                  },
-                  "observed_at": {
-                    "type": "string",
-                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{6})?\\+00:00)?$",
-                    "description": "The recorded instant in UTC, or the recorded calendar day when no time was recorded."
-                  },
-                  "value": {
-                    "type": "string",
-                    "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$",
-                    "description": "The exact stored value."
-                  },
-                  "display": {
-                    "type": "string",
-                    "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,12})?$",
-                    "description": "The value rounded half-up to the decimals the measure needs."
-                  },
-                  "display_is_rounded": {
-                    "type": "boolean"
-                  },
-                  "basis": {
-                    "type": "string",
-                    "enum": [
-                      "measured",
-                      "estimated",
-                      "unlabelled"
-                    ]
-                  },
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "apple_health_export",
-                      "owner_csv",
-                      "owner_entry"
-                    ]
-                  },
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "outside_possible_range",
-                      "unlike_other_readings"
-                    ],
-                    "description": "A possible typing or unit mistake. The reading is not changed. Not a health judgement."
-                  },
-                  "gap_before_days": {
-                    "type": "integer",
-                    "minimum": 8,
-                    "description": "Days without a reading before this one, when longer than gap_rule_days."
-                  }
-                }
-              }
-            },
-            "next_cursor": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "string",
-                  "pattern": "^[1-9][0-9]{0,8}:[a-f0-9]{64}$"
-                }
-              ]
-            },
-            "computed_by_code": {
-              "type": "boolean"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state"
-          ],
-          "properties": {
-            "state": {
-              "enum": [
-                "denied",
-                "changed"
-              ]
-            }
-          }
-        }
-      ],
-      "description": "One page of one measure's readings from the owner's Health records, newest first, under a current grant for exactly the Health domain. `changed` means the cursor no longer matches the records. Owner client only. It gives no medical advice."
     }
   }
 }
