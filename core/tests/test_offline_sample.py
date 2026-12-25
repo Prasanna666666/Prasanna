@@ -58,11 +58,14 @@ def test_fresh_core_answers_the_included_offline_sample_without_owner_sources(tm
         stale = post(json.dumps(data | {"text": "The deposit is 80.50 EUR."}).encode(), route=file_route)
         assert stale.status == 400 and b"80.50" not in stale.body
         picked = post(json.dumps(data).encode(), route=file_route)
-        assert picked.status == 200 and json.loads(picked.body) == {
+        answer = json.loads(picked.body)
+        assert picked.status == 200 and {key: answer[key] for key in ("status", "original_sha256", "quotes")} == {
             "status": "verified_quotes",
             "original_sha256": data["original_sha256"],
             "quotes": ["50.80 EUR"],
         }
+        # PRD-4-06: the reply also carries Details (counts and the owner's model choice); it must not repeat the passage or the question
+        assert "50.80" not in json.dumps(answer["activity"]) and "deposit" not in json.dumps(answer["activity"])
         assert core.access.grant_id("documents") is None
         c.runtime.current = "unresponsive"
         wrong = json.loads(post().body)
