@@ -420,17 +420,33 @@ def passages(text: str, question: str, limit: int = SENT_BYTES) -> tuple[str, bo
     """(the text sent, whether all of it was). A long document gives the lines that share the question's words first, in document order."""
     if len(text.encode("utf-8")) <= limit:
         return text, True
-    pieces = [line[at : at + 600] for line in text.split("\n") for at in range(0, max(1, len(line)), 600)]
-    groups = ["\n".join(pieces[at : at + 6]) for at in range(0, len(pieces), 6)]
+    # Each piece remembers the separator before it in the source: "\n" at a line start, "" inside a long line.
+    segments: list[tuple[str, str]] = []
+    for line in text.split("\n"):
+        for at in range(0, max(1, len(line)), 600):
+            segments.append(("\n" if at == 0 and segments else "", line[at : at + 600]))
+    groups = [segments[at : at + 6] for at in range(0, len(segments), 6)]
+    with_lead = ["".join(sep + piece for sep, piece in group) for group in groups]
+    without_lead = [group[0][1] + "".join(sep + piece for sep, piece in group[1:]) for group in groups]
     wanted = set(terms(question))
-    ranked = sorted(range(len(groups)), key=lambda n: (-len(wanted & set(terms(groups[n]))), n))
+    ranked = sorted(range(len(groups)), key=lambda n: (-len(wanted & set(terms(with_lead[n]))), n))
     kept, used = [], 0
     for n in ranked:
-        size = len(groups[n].encode("utf-8")) + 1
+        size = len(with_lead[n].encode("utf-8")) + 1
         if used + size <= limit:
             kept.append(n)
             used += size
-    return "\n".join(groups[n] for n in sorted(kept)), False
+    parts: list[str] = []
+    previous: int | None = None
+    for n in sorted(kept):
+        if previous is None:
+            parts.append(without_lead[n])
+        elif n == previous + 1:
+            parts.append(with_lead[n])  # contiguous with the kept part before it: keep the source's own separators
+        else:
+            parts.append("\n" + without_lead[n])  # a skipped stretch is marked by a line break, never by text from the source
+        previous = n
+    return "".join(parts), False
 
 
 def _alert(text: str) -> str:

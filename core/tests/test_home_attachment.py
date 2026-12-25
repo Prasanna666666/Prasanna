@@ -269,3 +269,10 @@ def test_staging_a_fourth_file_says_which_one_was_let_go(home):
     assert web.site.staged.get(tokens[0]) is None  # the oldest is let go, as the limit says
     page = web.call("GET", f"/home?attached={tokens[3]}")
     assert "let Atlas drop file0.txt" in page and "at most 3 attached files" in page
+
+
+def test_kept_parts_of_one_long_line_are_joined_verbatim_not_with_inserted_newlines():
+    # One 8,200-character line: six-part groups of 600-character pieces; the first two groups are kept and stay contiguous.
+    text = f"{QUESTION} " + "a" * 8_190 + "\n"
+    sent, whole = atlas_attach_web.passages(text, QUESTION, limit=8_000)
+    assert not whole and sent == text[:7_200]  # every kept span is verbatim source text; nothing was inserted
