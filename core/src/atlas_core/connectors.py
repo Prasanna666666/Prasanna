@@ -306,7 +306,23 @@ class ConnectorHub:
             "permitted_reads": [scope for scope in entry.read_scopes if scope in reads],
             "permitted_writes": [w["name"] for w in entry.writes if w["name"] in writes],
             "last_ok_at": self._last_ok.get(entry.id),
+            "identity": self._identity(entry.id),
         }
+
+    def _identity(self, connector_id: str) -> dict[str, str | None]:
+        """CON-01 / UC-027: which service and which provider account the current link is for. The service is its host and path (never the
+        token, the userinfo or a query); the account is a short fingerprint of the digest the Core compares for UC-043, never its name."""
+        current = self._credentials(connector_id)
+        if current is None:
+            return {"service": None, "account": None}
+        try:
+            parts = urllib.parse.urlsplit(current.get("address", ""))
+            host = parts.hostname or ""
+            service = (host + (f":{parts.port}" if parts.port else "") + parts.path.rstrip("/")) if host else None
+        except ValueError:  # an address that does not parse names no service
+            service = None
+        digest = self._stored_account(connector_id)
+        return {"service": service, "account": digest[:12] if digest else None}
 
     @staticmethod
     def _approval(effect: str) -> str:

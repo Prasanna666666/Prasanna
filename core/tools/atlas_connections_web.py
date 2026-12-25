@@ -129,6 +129,16 @@ def _about(app: Mapping[str, Any]) -> str:
     )
 
 
+def _identity(identity: object) -> str:
+    """Which service and which account this link is for: the account only as a fingerprint, never its name."""
+    found = identity if isinstance(identity, Mapping) else {}
+    service = found.get("service")
+    account = found.get("account")
+    shown_service = f"Service: {_e(service)}." if service else "Service: not named."
+    shown_account = f"Account: fingerprint {_e(account)} (the name is not shown)." if account else "Account: not named by the service."
+    return f"<p><small>{shown_service} {shown_account}</small></p>"
+
+
 def _service_card(app: Mapping[str, Any]) -> str:
     state = str(app.get("state"))
     word, tone = STATES.get(state, (_words(state).capitalize(), "warn"))
@@ -136,6 +146,7 @@ def _service_card(app: Mapping[str, Any]) -> str:
     body = f"<p>{_e(app.get('summary'))}</p>" + (f"<p role='alert'>{_e(problem)}</p>" if problem else "")
     if state == "not_connected":
         return _card(str(app["id"]), str(app["title"]), word, tone, body + _link_form(app, "Connect") + _about(app))
+    body += _identity(app.get("identity"))
     reads, writes = set(app.get("permitted_reads") or []), set(app.get("permitted_writes") or [])
     listed = _scopes(
         [_words(s).capitalize() + ("" if s in reads else " (you did not allow this)") for s in app.get("read_scopes") or []],

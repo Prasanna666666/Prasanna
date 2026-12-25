@@ -4,6 +4,7 @@ disconnected through the signed owner routes; the pages then show what stopped. 
 from __future__ import annotations
 
 import base64
+import hashlib
 import http.client
 import http.server
 import re
@@ -256,6 +257,23 @@ def test_uc027_the_owner_sees_each_connected_app_with_its_scopes_and_disconnects
     assert "<li>home: <strong>Not connected</strong></li>" in web.page("/capabilities")
     assert "Not changed: connector revoked." in web.page("/house/set", held)
     assert "did not confirm" in web.page("/connections/disconnect", {"connector": "../devices"})
+
+
+def test_con01_the_card_names_the_service_and_a_fingerprint_of_the_account_never_its_name(web):
+    """CON-01 / UC-027: the card shows which service and which provider account the link is for. The account is shown only as a short fingerprint
+    (the same digest the Core compares for UC-043), and the full address and the account name never appear on the page."""
+    web.connector("home", "connect")
+    fingerprint = hashlib.sha256(web.home.account_name.encode("utf-8")).hexdigest()[:12]
+    card = web.card("home")
+    assert "Service: example.invalid." in card
+    assert f"Account: fingerprint {fingerprint} (the name is not shown)." in card
+    assert web.home.account_name not in web.page("/connections")
+    assert CREDENTIALS["address"] not in web.page("/connections")
+
+    web.home.account_name = None  # the service names no account on the next link
+    web.connector("home", "connect")
+
+    assert "Account: not named by the service." in web.card("home")
 
 
 def test_con01_the_owner_connects_from_the_card_with_only_the_ticked_scopes(web):
