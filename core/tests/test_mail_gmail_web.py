@@ -25,6 +25,7 @@ from test_web_compare_and_filters import Website
 
 from atlas_core import mail_search as ms
 from atlas_core.mail import InMemoryMailbox
+from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS
 from atlas_core.provider_mail_connect import ProviderMailConnect
 from atlas_core.provider_mail_oauth import MailCredentials
 from atlas_core.provider_mail_search import ProviderMailSearch
@@ -514,7 +515,7 @@ def scripted(web: Home, reply: dict | str) -> list[tuple[str, str]]:
     return seen
 
 
-BOILER = {"requests": [{"tool": "mail_search", "words": ["boiler"]}, {"tool": "document_lookup", "words": ["boiler"]}]}
+BOILER = {"lookups": [{"source": "mail", "query": "boiler"}, {"source": "documents", "query": "boiler"}]}
 
 
 @pytest.mark.parametrize("question", ["What did I have to pay up front for the boiler?", "Any mail or paper about money owed before the boiler visit?"])
@@ -526,8 +527,9 @@ def test_a_natural_question_runs_the_models_checked_lookups_and_cites_each_sourc
     seen = scripted(web, BOILER)
     try:
         page = web.call("/chat", {"q": question, "also_gmail": "1"})
-        assert [q for q, _ in seen] == [question] and "mail_search" in seen[0][1] and "document_lookup" in seen[0][1]
-        assert "The local model chose these read-only lookups" in page and "Fallback: fixed search rules" not in page
+        assert [q for q, _ in seen] == [question] and "Sources the owner allows: mail, documents" in seen[0][1]
+        assert PLAN_INSTRUCTIONS in seen[0][1]  # the same planning instructions the Core gives its own zero-literal planner
+        assert "The local model planned one read-only lookup for each source" in page and "Fallback: fixed search rules" not in page
         assert "Sent to Gmail: boiler</p>" in page and "q=boiler&" in paths[0]
         cited = page.split("Cited by your local model")
         assert "The boiler service is booked.</span> <small>Gmail message ID idA1 (Boiler service), line 1</small>" in cited[1]
@@ -544,11 +546,27 @@ def test_retrieved_content_can_neither_start_nor_widen_a_lookup(tmp_path, monkey
     web = three(tmp_path, paths)
     web.site.core_link = Quoting("password")  # the answer step even quotes the planted request back
     (web.site.docs / "note.txt").write_text(hostile + "\n", encoding="utf-8")
-    seen = scripted(web, {"requests": [{"tool": "mail_search", "words": ["boiler"]}]})
+    seen = scripted(web, {"lookups": [{"source": "mail", "query": "boiler"}]})
     try:
         page = web.call("/chat", {"q": "What about the boiler?", "also_gmail": "1"})
         assert len(seen) == 1 and "password" not in "".join(seen[0]) and "password" not in "".join(paths)
-        assert len([p for p in paths if "/messages?" in p]) == 1 and "Documents, read from your folder" not in page
+        assert len([p for p in paths if "/messages?" in p]) == 1 and "password" not in page.split("Cited by your local model")[0]
+    finally:
+        web.close()
+
+
+def test_a_planned_lookup_with_no_hit_is_disclosed_and_the_other_source_is_still_cited(tmp_path):
+    paths: list[str] = []
+    web = three(tmp_path, paths)
+    web.site.core_link = Quoting("boiler")
+    (web.site.docs / "boiler.txt").write_text("The deposit for the boiler was EUR 40.\n", encoding="utf-8")
+    scripted(web, {"lookups": [{"source": "mail", "query": "zebra lighthouse"}, {"source": "documents", "query": "boiler"}]})
+    try:
+        page = web.call("/chat", {"q": "Did the boiler cost me anything?", "also_gmail": "1"})
+        assert "The local model planned one read-only lookup for each source" in page and "Fallback: fixed search rules" not in page
+        assert "Sent to Gmail: zebra OR lighthouse</p>" in page and "No message Gmail returned matches." in page  # the no-hit mail lookup is named
+        assert "The deposit for the boiler was EUR 40.</span> <small>boiler.txt" in page  # the other planned source is still cited
+        assert "The boiler service is booked." not in page  # mail that did not hold the planned words is never quoted
     finally:
         web.close()
 
@@ -556,8 +574,9 @@ def test_retrieved_content_can_neither_start_nor_widen_a_lookup(tmp_path, monkey
 @pytest.mark.parametrize(
     ("reply", "ticked"),
     [
-        ({"requests": [{"tool": "mail_search", "words": ["boiler"]}]}, False),  # Gmail not opted into on this Ask
-        ({"requests": [{"tool": "mail_send", "words": ["boiler"]}]}, True),
+        ({"lookups": [{"source": "mail", "query": "boiler"}]}, False),  # Gmail not opted into on this Ask: not an offered source
+        ({"lookups": [{"source": "mail_send", "query": "boiler"}]}, True),  # a source the owner does not permit
+        ({"requests": [{"tool": "mail_search", "words": ["boiler"]}]}, True),  # the retired request shape is not a plan
         ("I would search the mail for boiler.", True),
     ],
 )
@@ -567,7 +586,7 @@ def test_an_unpermitted_or_invalid_request_reads_nothing_and_the_labelled_fixed_
     scripted(web, reply)
     try:
         page = web.call("/chat", {"q": "emails about boiler"} | ({"also_gmail": "1"} if ticked else {}))
-        assert "Fallback: fixed search rules" in page and "The local model chose" not in page
+        assert "Fallback: fixed search rules" in page and "The local model planned" not in page
         assert bool(paths) == ticked and ("Nothing was sent to Gmail" in page) != ticked
     finally:
         web.close()

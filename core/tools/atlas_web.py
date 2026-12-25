@@ -81,8 +81,10 @@ from atlas_core import (  # noqa: E402
     chat_plan,
     mail_search,
 )
+from atlas_core.chat_plan import ToolRequest  # noqa: E402
 from atlas_core.gate import ModelUnavailable  # noqa: E402
 from atlas_core.macos import KeychainError  # noqa: E402
+from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS  # noqa: E402
 from atlas_core.policy import load_rules  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
 from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
@@ -771,35 +773,39 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def _tool_ask(self, question: str, *, ticked: bool) -> bool:
-        """CHAT-01 / PRD-Q05: the local model picks read-only lookups from the tools this Ask already permits; chat_plan checks the reply
-        before anything is read. The model sees only the question and the catalogue, once, so nothing it reads can start another call.
-        False when there is no model, nothing is permitted or the reply is not a valid request: the fixed rules answer instead."""
+        """CHAT-01 / PRD-Q05: the local model plans one query per source this Ask permits (live mail, the documents folder), with the Core's
+        planning instructions; chat_plan.validate checks the reply before anything is read, exactly as the Core checks its zero-literal plan.
+        The model sees only the question and the source names, once, so nothing it reads can start another call. An unaccepted plan, no
+        model or nothing permitted: False, and the labelled fixed rules answer instead."""
         model, link = self.site.tool_model, self.site.core_link
         if model is None or not question.strip():
             return False
         offered = []
         if ticked and mail_gmail_web.connected(self.site.mail_connect):
-            offered.append("mail_search")
+            offered.append("mail")
         if chat_web._documents_allowed(link) and self.site.folder_unchanged():
-            offered.append("document_lookup")
+            offered.append("documents")
         if not offered:
             return False
+        text = " ".join(question.split())
+        names = ", ".join(offered)
+        prompt = f"{PLAN_INSTRUCTIONS}\n\nSources the owner allows: {names}\n\nQUESTION: {text}\n\nJSON:"
         try:
-            reply = model(question.strip(), chat_plan.catalogue(offered))
+            reply = model(text, prompt)
         except (OSError, ValueError, RuntimeError, ModelUnavailable):
             return False
-        requests = chat_plan.validate_requests(reply, offered)
-        if not requests:
+        plan = chat_plan.validate(reply, offered, text)
+        if not plan.proposed:
             return False
         block = (
-            "<h2>Looked up for your question</h2><p>The local model chose these read-only lookups; Atlas checked them before running them. "
-            "Nothing was indexed or saved.</p>"
+            "<h2>Looked up for your question</h2><p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
+            "running it. Nothing was indexed or saved.</p>"
         )
-        for request in requests:
-            if request.tool == "mail_search":
-                block += mail_gmail_web.tool_lookup(self.site.mail_connect, request, link, question)
-            else:
-                block += chat_web.on_demand_documents(link, self.site, list(request.words), question)
+        if "mail" in offered:
+            request = ToolRequest("mail_search", chat_plan.search_words(plan.queries["mail"]))
+            block += mail_gmail_web.tool_lookup(self.site.mail_connect, request, link, question)
+        if "documents" in offered:
+            block += chat_web.on_demand_documents(link, self.site, list(chat_plan.search_words(plan.queries["documents"])), question)
         self._home({}, block, question)
         return True
 
