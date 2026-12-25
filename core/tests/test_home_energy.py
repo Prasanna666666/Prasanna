@@ -54,7 +54,7 @@ def test_only_connected_home_bridge_is_read_and_disconnect_removes_access():
         def revoke_connector(self, id):
             pass
 
-        def allow_connector(self, id):
+        def allow_connector(self, id, withheld=frozenset()):
             pass
 
     calls = []
@@ -119,7 +119,7 @@ def test_reconnecting_the_same_home_bridge_does_not_restore_an_inflight_old_repo
         def revoke_connector(self, id):
             pass
 
-        def allow_connector(self, id):
+        def allow_connector(self, id, withheld=frozenset()):
             pass
 
     class Bridge:
