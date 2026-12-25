@@ -559,6 +559,24 @@ def _overlap_view(shared: list[Tx], contracts: list[Paper], mine: Mapping[str, l
     return {"overlaps": rows}
 
 
+def _contract_state(
+    p: Paper, decision: str, evidence: str, ok: bool, paid: list[Tx], missing: list[str], shared: list[Tx]
+) -> tuple[str, str, list[Tx], list[str], list[Tx]]:
+    """The state and reason of one contract, with the paid, missing and shared lists that state leaves in place."""
+    if decision == "settled" and evidence == p.version:
+        return "settled", "no_payment_expected", [], [], []
+    if decision in ("settled", "linked") and not ok:
+        return "needs_review", "evidence_changed", [], missing, []
+    if shared:
+        return "open", "overlapping_contracts", paid, missing, shared
+    if not paid:
+        return "open", "no_payment_recorded", paid, missing, shared
+    if missing:
+        return "open", "months_missing", paid, missing, shared
+    state, reason = ("confirmed", "confirmed_by_owner") if ok else ("matched", "matched_exactly")
+    return state, reason, paid, missing, shared
+
+
 def _contract_items(papers: list[Paper], txs: list[Tx], notes: Notes, today: str) -> list[Item]:
     """A contract's monthly amount against the months the records cover. A month the records do not reach is unknown, not missed. A payment that
     the terms of two contracts both cover is not counted for either: it is listed as overlapping until the owner links it to one of them."""
@@ -599,18 +617,7 @@ def _contract_items(papers: list[Paper], txs: list[Tx], notes: Notes, today: str
         paid = [t for t in mine[p.source_id] if counted[t.record_id] == 1]
         expected = _expected_months(p, [t.month for t in txs if t.currency == p.currency], today)
         missing = [m for m in expected if m not in {t.month for t in paid}]
-        if decision == "settled" and evidence == p.version:
-            state, reason, paid, missing, shared = "settled", "no_payment_expected", [], [], []
-        elif decision in ("settled", "linked") and not ok:
-            state, reason, paid, shared = "needs_review", "evidence_changed", [], []
-        elif shared:
-            state, reason = "open", "overlapping_contracts"
-        elif not paid:
-            state, reason = "open", "no_payment_recorded"
-        elif missing:
-            state, reason = "open", "months_missing"
-        else:
-            state, reason = ("confirmed", "confirmed_by_owner") if ok else ("matched", "matched_exactly")
+        state, reason, paid, missing, shared = _contract_state(p, decision, evidence, ok, paid, missing, shared)
         view = _paper_view(p, state, reason)
         if state != "settled":
             view |= {"missing_months": missing[-MAX_ROWS:], "more_missing_months": max(0, len(missing) - MAX_ROWS)}
