@@ -18,12 +18,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_core_link
+import atlas_health_dossier_web as dossier_web
 import atlas_health_history_web as history_web
 import atlas_web
 from conftest import KEY
 from test_operations_api import OpsWorld
 from test_web_compare_and_filters import Website
 
+from atlas_core import health_history
 from atlas_core.api import Request
 from atlas_core.errors import CoreError
 from atlas_core.health_history import PAGE_READINGS, history_page
@@ -337,3 +339,68 @@ def test_a_denied_or_changing_history_read_shows_no_summary_figures():
     for state in ("denied", "changed"):
         html_out = hw.section({"state": state}, choice, measures, None, None)
         assert "81.4" not in html_out and "role='status'" in html_out
+
+
+# ---- quality marks, comparisons and gaps beyond the page on screen -------------------------------------------------------------------------------------
+
+MARCH = [
+    reading("o1", "2025-03-01T07:00:00+00:00", "100"),
+    reading("o2", "2025-03-02T07:00:00+00:00", "100"),
+    reading("o3", "2025-03-03T07:00:00+00:00", "100"),
+]
+JUNE = [reading("a", "2026-06-01T07:00:00+00:00", "30"), reading("b", "2026-06-05T07:00:00+00:00", "100"), reading("c", "2026-06-09T07:00:00+00:00", "30")]
+JUNE_PERIOD = {"first": "2026-06-01", "last": "2026-06-09"}
+
+
+def test_an_out_of_period_correction_changes_the_revision_of_a_page_whose_marks_it_moves(monkeypatch):
+    """The marks in the period are judged against the middle of every reading of the measure. One correction outside the period moves that middle, so a
+    cursor from before the correction must not serve the old marks."""
+    monkeypatch.setattr(health_history, "PAGE_READINGS", 2)
+    first = page([*JUNE, *MARCH], **JUNE_PERIOD)
+    assert [row["record_id"] for row in first["readings"]] == ["c", "b"] and first["flagged"] == 2
+    corrected = [reading("o1", "2025-03-01T07:00:00+00:00", "30"), *MARCH[1:]]  # an ordinary correction to one reading, outside the period
+    assert page([*JUNE, *corrected], cursor=first["next_cursor"], **JUNE_PERIOD) == {"state": "changed"}
+    fresh = page([*JUNE, *corrected], **JUNE_PERIOD)
+    assert fresh["flagged"] == 0 and "quality" not in by_id(fresh)["c"]
+
+
+def test_a_correction_between_two_pages_of_one_read_never_mixes_the_two_versions(monkeypatch):
+    monkeypatch.setattr(health_history, "PAGE_READINGS", 2)
+    records = [*JUNE, *MARCH]
+    calls = []
+
+    def post(_path, body):
+        calls.append(body)
+        if len(calls) == 2:  # the correction lands after the first page was read
+            records[3] = reading("o1", "2025-03-01T07:00:00+00:00", "30")
+        return history_page(records, body, "g")
+
+    choice = history_web.Choice("Body weight", "kg", span="custom", first="2026-06-01", last="2026-06-09")
+    result = history_web.read(post, choice)
+    assert result["flagged"] == 0 and [row["record_id"] for row in result["readings"]] == ["a", "b", "c"]
+    assert "quality" not in by_id(result)["c"] and result["next_cursor"] is None
+
+
+def test_a_long_history_names_the_source_and_the_gaps_of_its_comparison_beyond_the_loaded_pages():
+    """The chart loads the newest 1000 readings. The comparison starts 1400 readings back, so its source and the gap in that part of the history must
+    still be named, on the chart and in the dossier."""
+    start = date(2018, 1, 1)
+    days = [start + timedelta(days=n + (60 if n > 200 else 0)) for n in range(1500)]  # one break of 61 days, in the oldest part
+    records = [
+        reading(f"h{n}", f"{day.isoformat()}T07:00:00+00:00", "80.0" if n == 0 else "70.1", source="Apple Health export" if n == 0 else "Owner CSV")
+        for n, day in enumerate(days)
+    ]
+    records[-1] = reading("h1499", f"{days[-1].isoformat()}T07:00:00+00:00", "71.2")
+
+    def post(_path, body):
+        return history_page(records, body, "g")
+
+    choice = history_web.Choice("Body weight", "kg")
+    newest = history_web.read(post, choice)
+    assert len(newest["readings"]) == 2 * PAGE_READINGS and "h0" not in by_id(newest)
+    body = history_web.section(newest, choice, [], None, None)
+    assert "when it was 80.0 kg (Apple Health export)" in body and "latest reading is 71.2 kg" in body
+    assert f"{days[200]} to {days[201]} (61 days)" in body
+    assert f"Readings run from {days[0]} to {days[-1]}, on 1500 days." in body
+    part = dossier_web._measure_part(newest, choice, set())
+    assert "when it was 80.0 kg (Apple Health export)" in part and f"{days[200]} to {days[201]} (61 days)" in part

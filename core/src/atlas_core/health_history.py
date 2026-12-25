@@ -28,6 +28,7 @@ MIN_COMPARED = 5  # fewer readings than this cannot show that one of them is unl
 UNLIKE_FACTOR = 3  # more than three times, or less than a third of, the owner's own median
 QUIET_DAYS = 7  # a break of a week or less is never called a gap
 QUIET_FACTOR = 3  # nor is one within three times the owner's usual spacing
+NAMED_GAPS = 3  # the longest breaks named for the whole period, whatever page is shown
 
 
 @dataclass(frozen=True)
@@ -135,12 +136,29 @@ def _rows(records: Iterable[Record], measure: str, unit: str) -> tuple[list[_Row
     return rows, undated
 
 
-def _gaps(rows: list[_Row]) -> tuple[dict[str, int], int]:
-    """Record id of the first reading after each gap, with the days since the reading before it; and the number of days a break must exceed."""
+def _gaps(rows: list[_Row]) -> tuple[dict[str, int], int, int, list[dict[str, Any]]]:
+    """Record id of the first reading after each gap, with the days since the reading before it; the number of days a break must exceed; how many
+    breaks there are in the whole period; and the longest of them, named by day. Every break counts, whichever page is shown."""
     spacing = [(later.day - earlier.day).days for earlier, later in pairwise(rows)]
     apart = [days for days in spacing if days]
     limit = max(QUIET_DAYS, QUIET_FACTOR * median_low(apart)) if apart else QUIET_DAYS
-    return {row.record.record_id: days for row, days in zip(rows[1:], spacing, strict=False) if days > limit}, limit
+    breaks = [(earlier, later, days) for (earlier, later), days in zip(pairwise(rows), spacing, strict=True) if days > limit]
+    named = [
+        {"from": earlier.when[:10], "to": later.when[:10], "days": days} for earlier, later, days in sorted(breaks, key=lambda item: -item[2])[:NAMED_GAPS]
+    ]
+    return {later.record.record_id: days for _earlier, later, days in breaks}, limit, len(breaks), named
+
+
+def _endpoint(row: _Row) -> dict[str, Any]:
+    """A reading the comparison rests on, with its own record and source, whichever page it is on."""
+    _when, value, basis, source = row.compared()
+    return {
+        "record_id": row.record.record_id,
+        "date": row.when[:10],
+        "value": format(value, "f"),
+        "basis": basis,
+        **({"source": source} if source is not None else {}),
+    }
 
 
 def _trend(rows: list[_Row], marks: dict[str, str]) -> dict[str, Any]:
@@ -149,7 +167,10 @@ def _trend(rows: list[_Row], marks: dict[str, str]) -> dict[str, Any]:
     ends = (rows[0], rows[-1])
     if ends[0].day != ends[1].day and any(row.record.record_id in marks for row in ends):
         return {"state": "unusual_endpoint"}
-    return boundaries([row.compared() for row in rows])
+    trend = boundaries([row.compared() for row in rows])
+    if trend["state"] == "recorded_change":
+        trend = {**trend, "first": _endpoint(rows[0]), "latest": _endpoint(rows[-1])}
+    return trend
 
 
 def _reading(row: _Row, mark: str | None, gap: int | None) -> dict[str, Any]:
@@ -176,11 +197,13 @@ def _day(raw: str | None) -> date | None:
         raise CoreError("invalid_request") from None
 
 
-def _revision(rows: list[_Row], request: dict[str, Any], grant: str) -> str:
-    """A cursor is good only for the same question, under the same grant, over the same readings."""
+def _revision(every: list[_Row], undated: int, request: dict[str, Any], grant: str) -> str:
+    """A cursor is good only for the same question, under the same grant, over the same readings. The readings are every reading of the measure,
+    not only the chosen period: the quality marks and the middle they are judged against come from all of them, so a correction outside the period
+    can change a mark inside it."""
     asked = {key: value for key, value in request.items() if key != "cursor"}
-    seen = [(row.when, format(row.value, "f"), row.record.record_id, sorted(row.record.fields.items())) for row in rows]
-    return hashlib.sha256(json.dumps([grant, asked, seen], sort_keys=True).encode()).hexdigest()
+    seen = [(row.when, format(row.value, "f"), row.record.record_id, sorted(row.record.fields.items())) for row in every]
+    return hashlib.sha256(json.dumps([grant, asked, undated, seen], sort_keys=True).encode()).hexdigest()
 
 
 def history_page(records: Iterable[Record], request: dict[str, Any], grant: str) -> dict[str, Any]:
@@ -194,7 +217,7 @@ def history_page(records: Iterable[Record], request: dict[str, Any], grant: str)
     compared = known is not None and known.steady and len(every) >= MIN_COMPARED
     middle = Decimal(median(row.value for row in every)) if compared else None
     rows = [row for row in every if (first is None or row.day >= first) and (last is None or row.day <= last)]
-    revision, offset = _revision(rows, request, grant), 0
+    revision, offset = _revision(every, undated, request, grant), 0
     if "cursor" in request:
         start, _, seen = request["cursor"].partition(":")
         offset = int(start)
@@ -214,14 +237,16 @@ def history_page(records: Iterable[Record], request: dict[str, Any], grant: str)
     }
     if not rows:
         return {**head, "readings": [], "next_cursor": None}
-    gaps, limit = _gaps(rows)
+    gap_days, limit, breaks, named = _gaps(rows)
     newest_first = rows[::-1][offset : offset + PAGE_READINGS]
     after = offset + len(newest_first)
     return {
         **head,
         "trend": _trend(rows, marks),
+        "coverage": {"first": rows[0].when[:10], "last": rows[-1].when[:10], "days": len({row.when[:10] for row in rows})},
+        "gaps": {"count": breaks, "longest": named},
         "gap_rule_days": limit,
-        "readings": [_reading(row, marks.get(row.record.record_id), gaps.get(row.record.record_id)) for row in newest_first],
+        "readings": [_reading(row, marks.get(row.record.record_id), gap_days.get(row.record.record_id)) for row in newest_first],
         "next_cursor": f"{after}:{revision}" if after < len(rows) else None,
     }
 

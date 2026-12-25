@@ -62,8 +62,11 @@ def _measure_part(history: dict[str, Any], choice: Choice, left_out: set[str]) -
         facts += f" The newest {len(newest)} are considered here."
     if dropped:
         facts += f" {dropped} left out by me."
+    if history_web.coverage_words(history):
+        facts += f" {history_web.coverage_words(history)}"
     comparison = history_web.change(history, choice.measure, choice.unit).partition(" First and latest reading")[0]
-    ends = {readings[-1]["record_id"], *([readings[0]["record_id"]] if not history["next_cursor"] else [])}
+    trend = history.get("trend") or {}
+    ends = {trend[end]["record_id"] for end in ("first", "latest") if end in trend}  # the readings the comparison rests on, wherever they are
     compared = "" if ends & left_out else f"<p>{text(comparison)}</p>"  # a comparison never rests on a reading the owner left out
     rows = "".join(
         f"<tr><td>{moment(row['observed_at'])}</td><td>{text(row['value'])} {text(choice.unit)}</td><td>{text(row['basis'])}</td>"

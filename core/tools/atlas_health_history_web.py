@@ -28,7 +28,6 @@ CALENDAR = "/v1/records/calendar"
 VIEW_PAGES = 2  # pages of 500 readings drawn at once; older ones are one link away
 CALENDAR_PAGES = 4
 LISTED_EVENTS = 12
-NAMED_GAPS = 3
 LABELLED_OFF_SCALE = 3
 CROWDED = 150  # readings; above this the points are drawn smaller
 WIDE, NARROW = (760, 300, "wide"), (360, 260, "narrow")
@@ -449,15 +448,25 @@ def _signed(value: str) -> str:
     return value if value.startswith("-") or not value.strip("0.") else f"+{value}"
 
 
+def _origin(reading: dict[str, Any]) -> str:
+    """Where a comparison reading came from, named for the owner, wherever it sits in the period."""
+    return SOURCES.get(str(reading.get("source", "")), "source not named")
+
+
 def change(history: dict[str, Any], measure: str, unit: str) -> str:
-    """What changed over the period, as the Core worked it out, or why nothing is compared."""
+    """What changed over the period, as the Core worked it out, or why nothing is compared. Both ends of the comparison name their source, even when
+    they are older than the readings on this page."""
     trend = history.get("trend") or {}
     state = trend.get("state")
     if state == "recorded_change":
-        first, exact = trend["first"], trend["change"]
+        first, latest, exact = trend["first"], trend["latest"], trend["change"]
         shown = display_value(measure, unit, Decimal(exact))
         extra = f" (exactly {_signed(exact)})" if Decimal(shown) != Decimal(exact) else ""
-        return f"{_signed(shown)} {unit}{extra} since {first['date']}, when it was {first['value']} {unit}. First and latest reading of this period; other readings are on the chart."
+        return (
+            f"{_signed(shown)} {unit}{extra} since {first['date']}, when it was {first['value']} {unit} ({_origin(first)}). "
+            f"The latest reading is {latest['value']} {unit} on {latest['date']} ({_origin(latest)}). "
+            "First and latest reading of this period; other readings are on the chart."
+        )
     return {
         "one_reading": "One reading is not a trend. A second reading on another day will allow a comparison.",
         "insufficient_dates": "All of these readings are from one day, so there is no trend yet.",
@@ -475,14 +484,30 @@ def quality_note(history: dict[str, Any], unit: str) -> str:
     return f"Checked for typing and unit mistakes against {check['low']} to {check['high']} {unit}{middle}. These are not healthy ranges."
 
 
-def _gap_note(readings: list[dict[str, Any]]) -> str:
-    found = [(before, after) for before, after in pairwise(readings) if "gap_before_days" in after]
-    if not found:
+def _gap_words(history: dict[str, Any]) -> str:
+    """The longest breaks in the whole period, named by day, with how many more there are. Empty when there are none."""
+    gaps = history.get("gaps") or {}
+    if not gaps.get("count"):
         return ""
-    longest = sorted(found, key=lambda pair: -pair[1]["gap_before_days"])[:NAMED_GAPS]
-    named = "; ".join(f"{a['observed_at'][:10]} to {b['observed_at'][:10]} ({b['gap_before_days']} days)" for a, b in longest)
-    more = f", and {len(found) - NAMED_GAPS} shorter" if len(found) > NAMED_GAPS else ""
-    return f"<p class='note'>The line stops where there are no readings: {named}{more}.</p>"
+    named = "; ".join(f"{gap['from']} to {gap['to']} ({gap['days']} days)" for gap in gaps["longest"])
+    more = f", and {gaps['count'] - len(gaps['longest'])} more" if gaps["count"] > len(gaps["longest"]) else ""
+    return f"{named}{more}"
+
+
+def coverage_words(history: dict[str, Any]) -> str:
+    """How far the period's readings reach and where they stop, for the whole period and not only the readings on this page."""
+    coverage = history.get("coverage")
+    if not coverage:
+        return ""
+    days = coverage["days"]
+    out = f"Readings run from {coverage['first']} to {coverage['last']}, on {days} {'day' if days == 1 else 'days'}."
+    gaps = _gap_words(history)
+    return f"{out} Days without readings: {gaps}." if gaps else out
+
+
+def _gap_note(history: dict[str, Any]) -> str:
+    gaps = _gap_words(history)
+    return f"<p class='note'>The line stops where there are no readings: {gaps}.</p>" if gaps else ""
 
 
 def _evidence(readings: list[dict[str, Any]], choice: Choice) -> str:
@@ -588,6 +613,8 @@ def _notes(history: dict[str, Any], choice: Choice) -> str:
         links = f" <a href='{text(choice.href(cursor=history['next_cursor']))}'>Show earlier readings</a>" if history["next_cursor"] else ""
         links += f" <a href='{text(choice.href(cursor=''))}'>Show the newest</a>" if offset else ""
         out += f"<p class='note'>The chart shows {shown} of {total} readings in this period.{links}</p>"
+    if history.get("coverage"):
+        out += f"<p class='note'>{text(coverage_words(history))}</p>"
     if history["undated"]:
         out += f"<p class='note'>Readings without a date, not on the chart: {history['undated']}.</p>"
     return out
@@ -638,5 +665,5 @@ def section(
         f"<p class='change'>{text(change(history, choice.measure, choice.unit))}</p>{flagged}{_notes(history, choice)}"
         f"<div class='plot' id='plot' tabindex='0' role='group' aria-label='Chart of {text(choice.measure)}, {len(readings)} readings. {hint}'>"
         f"{_svg(readings, choice, marks, WIDE)}{_svg(readings, choice, marks, NARROW)}<div class='tip' id='plot-tip' role='status' hidden></div></div>"
-        f"{_key(readings, marks)}{_gap_note(readings)}{_evidence(readings, choice)}{_table(readings, choice)}<p class='note'>{text(quality_note(history, choice.unit))}</p>{foot}{SCRIPT}"
+        f"{_key(readings, marks)}{_gap_note(history)}{_evidence(readings, choice)}{_table(readings, choice)}<p class='note'>{text(quality_note(history, choice.unit))}</p>{foot}{SCRIPT}"
     )
