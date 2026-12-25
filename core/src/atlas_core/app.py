@@ -464,6 +464,7 @@ class Core:
                 health_records=self._domain_records(c, HEALTH_DOMAIN),
                 scope=self._open_scope,
                 mode=self.mode.get,
+                model_eligible=self._model_eligible,
                 personal_source_priority=self._personal_source_priority,
                 owner_client_active=self._active_owner_client,
                 memory_facts=self._memory_facts,
@@ -1243,6 +1244,19 @@ class Core:
         if entry is None or inspect.getattr_static(entry[0], "records", None) is None:
             return None
         return lambda: list(entry[0].records.values())  # type: ignore[attr-defined]  # statically inspected above, read only on consent
+
+    def _model_eligible(self, mode: str | None) -> bool:
+        """Whether a local text model that a task in `mode` may use is imported and verifies right now (CHAT-01): the deep tier counts only in Research mode."""
+        roles = ("deep", *EVERYDAY_ROLES) if (mode or self.mode.get()) == "research" else EVERYDAY_ROLES
+        for entry in self.config.manifest.entries():
+            if entry.role not in roles or "text" not in entry.capabilities:
+                continue
+            try:
+                self.models.verify_for_load(entry.model_id)
+            except (ModelRejected, OSError):
+                continue
+            return True
+        return False
 
     def _mode_ready(self, mode: str) -> bool:
         """Whether `mode` can be selected now (UC-L09): `default` always can (it is the primary and its fallbacks, checked again at every load); `research` only while a deep-tier model

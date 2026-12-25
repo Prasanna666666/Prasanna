@@ -29,6 +29,7 @@ from atlas_core.domain_answer import answer_domain_question
 from atlas_core.errors import CoreError
 from atlas_core.evidence import StoredSource
 from atlas_core.explain import MAX_LISTED, summary
+from atlas_core.gate import ModelAnswer
 from atlas_core.official_letter import admin_proposal, read_letter
 
 
@@ -62,10 +63,17 @@ def ask(core, link, question):
     raise AssertionError("the task did not finish")
 
 
-def test_an_ordinary_question_with_no_local_evidence_says_so_and_calls_no_model(world):
+def test_an_ordinary_question_with_no_local_evidence_says_so_and_writes_no_answer(world):
     core, link = start(world, {"boiler.txt": "The synthetic boiler was serviced in March."})
-    world.runtime.current = "unused"  # no script: a model call would fail the task
+    calls = []
+
+    def planner(model_id, context, max_context, should_stop=lambda: False):
+        calls.append((context.purpose, context.sources, context.passages))
+        return ModelAnswer(text='{"lookups": [{"source": "documents", "query": "zebra lighthouse"}]}')
+
+    world.runtime.complete = planner
     _, page = ask(core, link, "zebra quokka lighthouse?")
+    assert calls == [("plan", ("documents",), ())]  # one lookup plan over the permitted source; no call to write an answer without evidence
     assert NO_EVIDENCE_TEXT in page and "Checking: not verified" in page
     assert "class='citations'" not in page and "best matching passages only" not in page
 

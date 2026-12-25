@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+import atlas_chat_web
 from test_agent_run import AgentWorld
 from test_home_agent_service import ask_on_home, site  # noqa: F401  (fixture: the real website Handler on a signed Core)
 
@@ -78,7 +79,7 @@ def test_a_paraphrased_question_is_planned_read_through_the_gate_and_answered_fr
 
     answer = body_text(shown)
     assert f"It is {FIGURE} EUR." in answer
-    assert "Sources (1)" in answer and "block 0" in answer  # the Sources entry is there, with the passage's location (naming the document: see the xfail below)
+    assert "Sources (1)" in answer and "block 0" in answer  # the Sources entry is there, with the passage's location
     assert "Steps</h2>" not in shown  # an ordinary question shows no plan steps
 
 
@@ -108,15 +109,26 @@ def test_a_plan_naming_a_source_the_owner_did_not_allow_is_refused_and_only_the_
     assert "Mail (not part of this question)" in body_text(shown)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the answer contract's Citation allows only evidence and quote (additionalProperties false), so the Core never sends the file name the Sources entry needs; a contract change is required",
-)
 def test_the_sources_entry_names_the_document_the_figure_came_from(world, site):  # noqa: F811
     core = world.open()
     scripted(core, {"lookups": [{"source": "documents", "query": PLAN_QUERY}]}, [])
-    _, _, shown = ask_on_home(world, core, *site, QUESTION)
+    task_id, _, shown = ask_on_home(world, core, *site, QUESTION)
     assert FIGURE_DOC in body_text(shown)
+    assert f"{FIGURE_DOC} · block 0" in body_text(shown)  # the name and the place in that document, together
+    assert FIGURE_DOC not in json.dumps(
+        world.client()._json("GET", f"/v1/tasks/{task_id}/answer")
+    )  # the answer carries no name; the page asks the owner-only reveal
+
+
+def test_no_name_is_shown_for_a_document_that_changed_after_the_answer(world, site):  # noqa: F811
+    core = world.open()
+    scripted(core, {"lookups": [{"source": "documents", "query": PLAN_QUERY}]}, [])
+    task_id, _, _ = ask_on_home(world, core, *site, QUESTION)
+    link = site[0].core_link
+    answer = link.task(task_id, "answer")
+    assert FIGURE_DOC in atlas_chat_web._citations(answer, task_id, link)
+    (world.docs / FIGURE_DOC).write_text("Replaced text.")
+    assert FIGURE_DOC not in atlas_chat_web._citations(answer, task_id, link)
 
 
 def test_an_unclassified_planning_error_degrades_to_no_plan_and_the_direct_result_stands(world, site):  # noqa: F811

@@ -658,6 +658,8 @@ class Deps:
     finance_for_review: Callable[[], tuple[list[Record], dict[str, tuple[str | None, int]]]] | None = None
     finance_records: Callable[[], list[Record]] | None = None  # the Finance records, when this Core has a Finance source (read only under a current grant)
     mode: Callable[[], str] | None = None  # the owner's selected model mode now; a task records it when it is asked and keeps it (UC-L09)
+    # CHAT-01: whether a local model the given mode may use is imported and verifies now, before a question whose own words found nothing is planned
+    model_eligible: Callable[[str | None], bool] | None = None
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
     owner_client_active: Callable[[str], bool] | None = None
     memory_facts: Callable[[str], list[dict[str, Any]]] | None = None  # PRD-P05: current saved facts that bear on a chat question
@@ -1199,9 +1201,10 @@ class TaskService:
         return Retrieved(confirmed, searched_types=(source,))
 
     def _ordinary_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
-        """An ordinary question from the owner: the question's own words are searched first; when that finds something, the local model plans one
-        read-only lookup per permitted source (never an action) and what those lookups find comes first. With nothing found no model is called.
-        Without a model, or with a rejected plan, only the fixed search stands. A paired device's question is never planned."""
+        """An ordinary question from the owner: the question's own words are searched first, then the local model plans one read-only lookup per
+        permitted source (never an action) and what those lookups find comes first. No literal hit is not proof of no evidence, so such a
+        question is planned too, but only while a permitted source and an eligible local model exist; otherwise no model is called. Without a
+        model, or with a rejected plan, only the fixed search stands. A paired device's question is never planned."""
         d = self._d
 
         def read(query: str, only: str | None = None) -> Retrieved:
@@ -1213,11 +1216,17 @@ class TaskService:
             lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
         )
         creator = d.store.creator(task_id)
-        if not direct.passages or not creator or d.owner_client_active is None or not d.owner_client_active(creator):
+        if not creator or d.owner_client_active is None or not d.owner_client_active(creator):
+            return direct
+        if not direct.passages and not (token.permitted and self._can_plan(task_id)):
             return direct
         queries = self._plan(task_id, token, question)
         planned = [read(query, source) for source, query in sorted(queries.items()) if query != question]
         return _merged([*planned, direct]) if planned else direct
+
+    def _can_plan(self, task_id: str) -> bool:
+        eligible = self._d.model_eligible
+        return eligible is None or eligible(self._d.store.checkpoint(task_id)[1].get("model_mode"))
 
     def _plan(self, task_id: str, token: PermitToken, question: str) -> dict[str, str]:
         """The per-source queries for the chat. The model proposes them through the gate, with no passages; chat_plan checks them. A plan is stored once, so a retry reads the same queries. Without a model, or with a rejected plan, every permitted source is read with the owner's question."""

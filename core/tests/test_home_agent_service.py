@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import shutil
 import sys
 import threading
 import urllib.parse
@@ -52,6 +53,11 @@ def model(core, query, quote, seen):
     core.service._model.generate = generate
 
 
+def remove_models(world):
+    """No eligible local model: the imported model files are gone, so nothing verifies."""
+    shutil.rmtree(world.tmp / "core" / "models" / "primary-1")
+
+
 @pytest.fixture
 def site(world, tmp_path):
     root = tmp_path / "site-docs"
@@ -93,8 +99,28 @@ def test_a_question_that_finds_nothing_calls_no_model(world, site):
     core = world.open()
     seen: list = []
     model(core, "rent payment", "412.30", seen)
+    remove_models(world)
     _, _, shown = ask_on_home(world, core, *site, "zebra quokka lighthouse?")
     assert seen == [] and "so no answer was produced" in shown
+
+
+def test_a_question_that_finds_nothing_is_planned_over_permitted_sources_only_and_says_so_when_still_nothing_is_found(world, site):
+    core = world.open()
+    contexts: list = []
+
+    def generate(token, context, now):
+        contexts.append(context)
+        return ModelAnswer(text=json.dumps({"lookups": [{"source": "documents", "query": "zebra lighthouse"}]}))
+
+    core.service._model.generate = generate
+    before = core.access.consent_state()
+    task_id, record, shown = ask_on_home(world, core, *site, "zebra quokka lighthouse?")
+    assert record["state"] == "partially_completed"
+    assert [(c.purpose, c.sources, c.passages) for c in contexts] == [("plan", ("documents",), ())]  # one plan, no drafting call without evidence
+    saved = core.service._d.store.checkpoint(task_id)[1]
+    assert saved["chat_plan"]["proposed"] is True and saved["chat_plan"]["queries"] == {"documents": "zebra lighthouse"}
+    assert saved["coverage_types"] == ["documents"] and core.access.consent_state() == before  # nothing else was read and no grant changed
+    assert "so no answer was produced" in shown and "Sources</h2>" not in shown
 
 
 @pytest.mark.parametrize(("question", "query", "quote"), ASKS)

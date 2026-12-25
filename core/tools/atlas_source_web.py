@@ -22,7 +22,7 @@ def _e(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-def _file_name(link: Any, task_id: str, index: int, version: str) -> str:
+def file_name(link: Any, task_id: str, index: int, version: str) -> str:
     """A cited document's original name. Messages and records have none, and nothing is guessed when the Core refuses."""
     found = link.post(REVEAL, {"task_id": task_id, "citation_index": index, "expected_version": version})
     return PurePath(str(found["path"])).name if found and found.get("path") else ""
@@ -56,7 +56,7 @@ def _body(link: Any, task_id: str, index: int) -> str:
         return "<p role='alert'>The source cannot be shown: it changed, is no longer allowed, or the Core did not answer.</p>"
     version = detail.get("version") or {}
     why = detail.get("why") or {}
-    name = _file_name(link, task_id, index, str(version.get("version_sha256", "")))
+    name = file_name(link, task_id, index, str(version.get("version_sha256", "")))
     dated = f"{DATED.get(str(version.get('dated_kind')), 'Date')}: {_e(version['dated'])}" if version.get("dated") else "Date: unknown"
     checked = "Atlas found this passage again exactly as cited." if why.get("checked") else "Atlas could not re-check this passage."
     sender, label, summary = message_provenance(detail)

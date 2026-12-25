@@ -24,7 +24,7 @@ from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
-from atlas_source_web import message_provenance
+from atlas_source_web import file_name, message_provenance
 
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
@@ -153,12 +153,21 @@ def _sender(link: Any, task_id: str, index: int, item: dict[str, Any]) -> str:
     return "".join(f"<br>{line}" for line in lines)
 
 
+def _document_name(link: Any, task_id: str, index: int, item: dict[str, Any]) -> str:
+    """DOC-04: the cited document's real name, from the Core's owner-only reveal of exactly the cited version; the answer itself carries no name, and nothing is shown when the Core refuses."""
+    evidence = item.get("evidence") or {}
+    version = evidence.get("version_sha256")
+    if evidence.get("source_type") != "documents" or not isinstance(version, str) or not task_id or not hasattr(link, "post"):
+        return ""
+    return file_name(link, task_id, index, version)
+
+
 def _citations(answer: dict[str, Any], task_id: str = "", link: Any = None) -> str:
     items = answer.get("citations") or []
     if not items:
         return ""
     rows = "".join(
-        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item)}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}{_sender(link, task_id, index, item)}<br><a href='/source?task={_e(task_id)}&amp;n={index}'>Why / show source</a></small></li>"  # DOC-04: the quote keeps its line breaks and spacing
+        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span><small>{_file(item).removesuffix(' · ') or _e(_document_name(link, task_id, index, item))}{_where((item.get('evidence') or {}).get('locator'))}{_review_link(item)}{_sender(link, task_id, index, item)}<br><a href='/source?task={_e(task_id)}&amp;n={index}'>Why / show source</a></small></li>"  # DOC-04: the quote keeps its line breaks and spacing
         for index, item in enumerate(items)
         if isinstance(item, dict)
     )
