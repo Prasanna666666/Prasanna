@@ -57,6 +57,7 @@ from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService, IndexingChoice
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
+from .desktop_actions import DesktopDriver, register_desktop_actions
 from .desktop_bridge import DesktopPort, DesktopSession, mac_windows
 from .device_backup import PUBLIC_CORE
 from .devices import CoreIdentity, DeviceDirectory
@@ -183,6 +184,8 @@ class CoreConfig:
     x_timeline: TimelineSession | None = None  # separately opted-in native setting; no startup, scheduled or implicit reads
     native_calendar: LocalCalendarPort | None = None
     apple_driver: AppleDriver | None = None  # APL-01: the Reminders and Notes driver (the host passes the Mac driver); None registers no Apple actions
+    desktop_driver: DesktopDriver | None = None  # DSK-02: what clicks and types (the Mac driver when None)
+    desktop_lister: Callable[[], list[dict[str, str]]] | None = None  # DSK-01: the open app windows, titles only (macOS when None)
     os_requester: Callable[[str], None] | None = None  # asks the operating system for a source's permission when the owner turns it on
     updates: UpdateOperations | None = None  # the app's own install, when the Core manages one (the update screen is hidden without it)
     backups: BackupEngine | None = (
@@ -520,6 +523,7 @@ class Core:
                 agent_actions=self._agent_actions,
                 agent_act=self._agent_act,
                 agent_approval=self._agent_approval,
+                agent_windows=self._agent_windows,
                 derived_read_versions={t: index.ocr_review_version for t, index in self.indexes.items() if isinstance(index, DocumentIndex)},
             )
         )
@@ -531,13 +535,31 @@ class Core:
         """UC-030: one planned step, proposed exactly as an owner action is: a consequential one is held in the approval queue."""
         if self.operations is None:
             return {"status": "refused"}
+        if action.startswith("desktop."):  # DSK-02: outside the owner's session nothing is even drafted for approval; the step log says why
+            app, window = str(payload.get("app", "")), str(payload.get("window", ""))
+            if not self.desktop.session.allows(app, window):
+                self.desktop.session.record_step(action, app, window, "outside_desktop_session")
+                return {"status": "refused"}
         return self.operations.act(action, payload, key, None, owner_active=owner_active)
+
+    def _agent_windows(self) -> list[tuple[str, str]]:
+        """DSK-02: the windows the planner may name: the owner's chosen ones, only while the session is on."""
+        status = self.desktop.status()
+        return [(row["app"], row["window"]) for row in status["chosen"]] if status["state"] == "on" else []
 
     def _agent_approval(self, approval_id: str) -> str | None:
         rows = [] if self.operations is None else self.operations.approval_history(approval_id)["items"]
-        return next((str(row["state"]) for row in rows if row["approval_id"] == approval_id), None)
+        state = next((str(row["state"]) for row in rows if row["approval_id"] == approval_id), None)
+        if state == "used" and self.action_gateway is not None:  # DSK-02: an approved step that then did not run is not shown as done
+            results = [entry.outcome for entry in self.action_gateway.audit if entry.approval_id == approval_id and entry.outcome != "needs_approval"]
+            if results and results[-1] == "failed":
+                return "failed"
+        return state
 
     def _build_host_services(self, c: CoreConfig) -> None:
+        # DSK-01: off until the owner enables it through the owner routes. Built first: the desktop actions are bound to this one session.
+        lister = c.desktop_lister or mac_windows
+        self.desktop = DesktopPort(DesktopSession(lister), lister)
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it
             self.designation.register_purge(source_type, self._purger(source_type, index))
         self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester, look_now=self.source_watch.look_now, indexing=self.indexing)
@@ -606,9 +628,6 @@ class Core:
         self._remaining_closers: list[Callable[[], None]] | None = None
 
     def _build_owner_services(self, c: CoreConfig) -> None:
-        self.desktop = DesktopPort(
-            DesktopSession(mac_windows), mac_windows
-        )  # DSK-01: off until the owner enables it; the owner routes are the only way to turn it on
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock, self.access)
         mail = next((index for index in self.indexes.values() if isinstance(index, MailIndex)), None)
         self.priority_briefing_mail = (
@@ -1526,6 +1545,8 @@ class Core:
         self.action_gateway = gateway
         gateway.configure_reversible_policy(self.edits.reversible_writes, self.edits.set_reversible_writes)
         register_record_actions(gateway, self.edits, c.outbox, c.erase)
+        # DSK-02: registered once, approval needed for each exact step, and refused unless the owner's session is on for that window
+        register_desktop_actions(gateway, c.desktop_driver, self.desktop.lister, self.desktop.session)
         gateway.register(
             ActionSpec(MEMORY_ERASE, frozenset({"local_irreversible"}), self._memory_erase_action)
         )  # PRD 4.4 category 3: no delete without an approval

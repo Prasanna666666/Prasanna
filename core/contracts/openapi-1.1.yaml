@@ -2928,7 +2928,7 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeDesktopSession
-      summary: Owner turns the desktop session on for chosen app windows for a time limit, or stops it. Titles only; no contents, no clicks.
+      summary: Owner turns the desktop session on for chosen app windows for a time limit, pauses, resumes or stops it. Titles only; no contents, no clicks.
       x-atlas-status: served by the Core when it has the desktop port; API 1.1 additive; an enrolled owner client only
       parameters:
       - $ref: '#/components/parameters/ApiVersion'

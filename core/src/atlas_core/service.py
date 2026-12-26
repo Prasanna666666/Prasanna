@@ -706,6 +706,7 @@ class Deps:
     agent_actions: Callable[[], Mapping[str, Any]] | None = None
     agent_act: Callable[[str, dict[str, Any], str, Callable[[], bool]], Mapping[str, Any]] | None = None
     agent_approval: Callable[[str], str | None] | None = None
+    agent_windows: Callable[[], list[tuple[str, str]]] | None = None  # DSK-02: the desktop session's windows, empty while it is off
 
 
 def _latest_finance_spending(primary: list[Any], spending: Mapping[str, Any], month: str) -> dict[str, Any]:
@@ -1348,7 +1349,8 @@ class TaskService:
         limit = goal_workflow.MAX_BACKGROUND_STEPS if goal_workflow.is_background(d.store.record(task_id)["idempotency_key"]) else goal_workflow.MAX_AGENT_STEPS
         text = ""
         try:
-            context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan")
+            windows = d.agent_windows() if d.agent_windows is not None else []
+            context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan", windows=windows)
             text = self._step(task_id, lambda: self._plan_call(task_id, token, context)).text
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no plan: only the permitted sources are read
@@ -1447,7 +1449,7 @@ class TaskService:
     def _agent_progress(self, agent: Mapping[str, Any]) -> list[dict[str, Any]]:
         """The steps as the owner sees them. A held step shows what has since become of its approval."""
         rows = goal_workflow.agent_scrubbed(agent)["steps"]
-        settled = {"used": "done", "withdrawn": "declined", "expired": "expired"}
+        settled = {"used": "done", "failed": "failed", "withdrawn": "declined", "expired": "expired"}
         for row in rows:
             if row.get("action_id") is None:
                 row.pop("action_id", None)

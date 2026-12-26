@@ -18399,7 +18399,9 @@
                   "search",
                   "calendar.create",
                   "notes.create",
-                  "calendar.send_invitation"
+                  "calendar.send_invitation",
+                  "desktop.click",
+                  "desktop.type"
                 ]
               },
               "source": {
@@ -25314,7 +25316,9 @@
           "type": "string",
           "enum": [
             "enable",
-            "stop"
+            "stop",
+            "pause",
+            "resume"
           ]
         },
         "windows": {

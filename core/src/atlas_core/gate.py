@@ -186,6 +186,7 @@ class ModelContext:
     facts: tuple[str, ...] = ()  # PRD-P05: the owner's current saved facts that bear on the question
     turns: tuple[tuple[str, str], ...] = ()  # PRD-P04: earlier (question, answer) pairs of this conversation, oldest first
     today: str = ""  # agent_plan only: the date the plan is made on
+    windows: tuple[tuple[str, str], ...] = ()  # agent_plan only (DSK-02): the app windows of the owner's desktop session while it is on
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:
@@ -271,7 +272,7 @@ class ContextBuilder:
     def __init__(self, labels: SourceLabels, rules: Rules | None = None) -> None:
         self._labels, self._budget = labels, (rules or load_rules()).limit("context_chars")
 
-    def build(
+    def build(  # noqa: PLR0913 - each part of the one model context is passed explicitly
         self,
         token: PermitToken,
         question: str,
@@ -281,6 +282,7 @@ class ContextBuilder:
         *,
         facts: tuple[str, ...] = (),
         turns: tuple[tuple[str, str], ...] = (),
+        windows: Sequence[tuple[str, str]] = (),
     ) -> ModelContext:
         kept: list[dict[str, Any]] = []
         used = 0
@@ -304,6 +306,7 @@ class ContextBuilder:
             facts=facts,
             turns=turns,
             today=today,
+            windows=tuple(windows) if purpose == "agent_plan" else (),
         )
 
 

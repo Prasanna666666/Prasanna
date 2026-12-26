@@ -298,6 +298,7 @@ STEP_NAMES = {
     "notes.create": "Save a note",
     "calendar.send_invitation": "Send a calendar invitation",
 }
+STEP_NAMES.update({"desktop.click": "Click in an app", "desktop.type": "Type in an app"})  # DSK-02
 STEP_STATES = {
     "planned": "waiting",
     "running": "in progress",
@@ -325,7 +326,8 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
         state = STEP_STATES.get(step.get("state"), str(step.get("state")))
         review = " · <a href='/actions'>Review and approve</a>" if step.get("state") == "held" else ""
         undo = " · <a href='/actions'>Receipt and undo</a>" if step.get("action_id") else ""
-        rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}</li>")
+        session = " · <a href='/desktop'>Session and results</a>" if str(step.get("tool")).startswith("desktop.") else ""
+        rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}{session}</li>")
     return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>"
 
 

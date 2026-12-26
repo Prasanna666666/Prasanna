@@ -41,6 +41,7 @@ import atlas_compare_web as compare_web  # noqa: E402
 import atlas_connections_web as connections_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
+import atlas_desktop_web  # noqa: E402
 import atlas_emergency_web  # noqa: E402
 import atlas_finance_review_web as finance_review_web  # noqa: E402
 import atlas_finance_web as finance_web  # noqa: E402
@@ -1291,6 +1292,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.capabilities_page(self.site.core_link))
         if parts.path == atlas_radar_web.ROUTE:  # UC-058
             return self._send(200, atlas_radar_web.page(self.site.core_link, self.site.docs))
+        if parts.path == atlas_desktop_web.ROUTE:  # DSK-02
+            return self._send(200, atlas_desktop_web.page(self.site.core_link, query.get("notice", [""])[0][:120]))
         if parts.path == atlas_practice_web.ROUTE:  # UC-064
             return self._send(200, atlas_practice_web.page(self.site.practice, self.site.core_link))
         if parts.path in atlas_briefing_web.GET_PAGES:
@@ -1429,6 +1432,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._compute_post()
         if parts.path == "/recommendation/act":  # PRD-P09
             return self._recommendation_post()
+        if parts.path == atlas_desktop_web.SESSION_POST:  # DSK-02
+            return self._desktop_post()
         if parts.path == "/chat/stop":
             return self._chat_stop()
         if parts.path in (compare_web.STOP_PATH, compare_web.DRAFT_PATH):
@@ -1542,6 +1547,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         status, answer = voice_web.discard(self.site.speech, form)
         self._send(status, voice_web.read_json((status, answer)), "application/json")
+
+    def _desktop_post(self) -> None:
+        """DSK-02: the owner turns the desktop session on, pauses, resumes or stops it."""
+        notice = atlas_desktop_web.change(self.site.core_link, read_form(self))
+        where = atlas_desktop_web.ROUTE + ("?" + urlencode({"notice": notice}) if notice else "")
+        self._send(303, b"", "text/plain", {"Location": where})
 
     def _chat_stop(self) -> None:
         """UC-009: ask the Core to stop a task at its next safe boundary, then return to the task's block."""

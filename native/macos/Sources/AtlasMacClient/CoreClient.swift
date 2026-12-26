@@ -163,6 +163,25 @@ public struct NativeCoreClient: Sendable {
                               Request(approvalId: previous.approvalId, decision: decision == .decline ? "decline" : nil))
     }
 
+    public func desktopSession() async throws -> DesktopSessionStatus {
+        try ownerOnly(); return try await get(DesktopSessionStatus.self, "/v1/desktop/session")
+    }
+    public func desktopWindows() async throws -> DesktopWindowList {
+        try ownerOnly(); return try await get(DesktopWindowList.self, "/v1/desktop/windows")
+    }
+    public func enableDesktop(_ windows: [DesktopWindowChoice], seconds: Int) async throws -> DesktopSessionStatus {
+        try ownerOnly()
+        guard (1...10).contains(windows.count), (1...3600).contains(seconds) else { throw NativeCoreError.invalidInput }
+        struct Request: Encodable { let action: String; let windows: [DesktopWindowChoice]; let ttlSeconds: Int }
+        return try await post(DesktopSessionStatus.self, "/v1/desktop/session", Request(action: "enable", windows: windows, ttlSeconds: seconds))
+    }
+    /// `action` is pause, resume or stop.
+    public func changeDesktop(_ action: String) async throws -> DesktopSessionStatus {
+        try ownerOnly()
+        guard ["pause", "resume", "stop"].contains(action) else { throw NativeCoreError.invalidInput }
+        return try await post(DesktopSessionStatus.self, "/v1/desktop/session", ["action": action])
+    }
+
     public func handoffs() async throws -> HandoffList {
         try pairedOnly(); return try await get(HandoffList.self, "/v1/handoffs")
     }

@@ -168,3 +168,18 @@ public struct DeviceList: Decodable, Sendable {
     }
     public let devices: [Device]
 }
+
+/// DSK-01 / DSK-02: the owner's desktop session as the Core reports it.
+public struct DesktopWindowChoice: Codable, Hashable, Sendable { public let app: String; public let window: String }
+public struct DesktopSessionStatus: Decodable, Sendable {
+    public struct Step: Decodable, Sendable { public let action: String; public let app: String; public let window: String; public let outcome: String }
+    public let state: String
+    public let expiresIn: Int
+    public let chosen: [DesktopWindowChoice]
+    public let steps: [Step]
+}
+public struct DesktopWindowList: Decodable, Sendable {
+    public struct Window: Decodable, Hashable, Sendable { public let app: String; public let title: String }
+    public let windows: [Window]
+    public let error: String?
+}

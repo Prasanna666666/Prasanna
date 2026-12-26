@@ -41,6 +41,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
+    @Published private(set) var desktop: DesktopSessionStatus?
+    @Published private(set) var desktopWindows: DesktopWindowList?
     @Published private(set) var handoffBusy = false
     @Published var approvalReview: ApprovalReview?
     @Published var passage: Passage?
@@ -234,6 +236,24 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }; approvals = nil
         do { approvals = try await core.pendingApprovals() } catch { describe(error) }
     }
+    func refreshDesktop() async {
+        guard let core else { return }; desktop = nil; desktopWindows = nil
+        do {
+            let status = try await core.desktopSession()
+            desktop = status
+            if status.state == "off" || status.state == "expired" { desktopWindows = try await core.desktopWindows() }
+        } catch { describe(error) }
+    }
+    func enableDesktop(_ window: DesktopWindowList.Window) async {
+        guard let core else { return }
+        do { desktop = try await core.enableDesktop([DesktopWindowChoice(app: window.app, window: window.title)], seconds: 300); desktopWindows = nil }
+        catch { describe(error) }
+    }
+    func changeDesktop(_ action: String) async {
+        guard let core else { return }
+        do { desktop = try await core.changeDesktop(action) } catch { describe(error) }
+    }
+
     func openApproval(_ entry: PendingApprovalList.Entry) async {
         guard let core, !reviewBusy else { return }
         reviewBusy = true; defer { reviewBusy = false }; approvalReview = nil

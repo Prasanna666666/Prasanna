@@ -32,6 +32,8 @@ TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[
 RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts|inventory|groceries)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
 FETCH_PATHS = frozenset(
     {
+        "/v1/desktop/session",  # DSK-02: the visible session state and steps
+        "/v1/desktop/windows",  # DSK-01: open window titles, on request
         "/v1/interests/news",  # UC-053: local catalogue; no feed fetched
         "/v1/model-choice",  # PRD-4-06: the owner's model choice and the eligible local models
         "/v1/health/summary",
@@ -87,6 +89,7 @@ ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
+        "/v1/desktop/session",  # DSK-01: turn the desktop session on, pause, resume or stop it
         "/v1/backup/verify",  # UC-040: explicitly requested read-only integrity verification
         "/v1/interests/news-brief",  # UC-053: selected feed evidence, local quote selection
         "/v1/interests/news-file",  # UC-053: explicitly selected local feed preview

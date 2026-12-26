@@ -2488,8 +2488,10 @@ class CoreApi:
         value = self._json_body(request)
         validate("DesktopSessionRequest", value, "1.1")
         try:
-            if value["action"] == "stop":
-                state = self._desktop.stop()
+            if value["action"] in ("stop", "pause", "resume"):
+                if set(value) != {"action"}:
+                    raise CoreError("invalid_request")
+                state = getattr(self._desktop, value["action"])()
             else:
                 if "windows" not in value or "ttl_seconds" not in value:
                     raise CoreError("invalid_request")

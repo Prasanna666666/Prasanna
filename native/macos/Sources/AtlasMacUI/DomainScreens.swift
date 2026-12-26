@@ -116,6 +116,7 @@ struct ReviewScreen: View {
                 Spacer()
                 Button { Task { await model.refreshApprovals() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             }
+            DesktopSessionPanel(model: model)
             if let approvals = model.approvals {
                 if approvals.items.isEmpty { ContentUnavailableView("Nothing awaiting review", systemImage: "checkmark.circle") }
                 else {
@@ -155,5 +156,40 @@ struct ReviewScreen: View {
                     }.disabled(model.reviewBusy)
                 }.padding(24).frame(minWidth: 560, minHeight: 420)
             }
+    }
+}
+
+/// DSK-02: the visible, revocable desktop session: state, chosen windows, steps and results, pause, resume and stop.
+@MainActor
+struct DesktopSessionPanel: View {
+    @ObservedObject var model: WorkspaceModel
+    var body: some View {
+        NativeCard {
+            HStack {
+                Text("Operate an app").font(.headline)
+                Spacer()
+                Button("Refresh session") { Task { await model.refreshDesktop() } }
+            }
+            if let session = model.desktop {
+                Text("Session: \(display(session.state))")
+                ForEach(session.chosen, id: \.self) { Text("\($0.app): \($0.window)").font(.caption) }
+                ForEach(Array(session.steps.enumerated()), id: \.offset) { _, step in
+                    Text("\(step.action) in \(step.app): \(display(step.outcome))").font(.caption)
+                }
+                HStack {
+                    if session.state == "on" { Button("Pause, I take over") { Task { await model.changeDesktop("pause") } } }
+                    if session.state == "paused" { Button("Resume") { Task { await model.changeDesktop("resume") } } }
+                    if session.state == "on" || session.state == "paused" { Button("Stop") { Task { await model.changeDesktop("stop") } } }
+                }
+            } else {
+                Text("No current session state was returned.").font(.caption).foregroundStyle(.secondary)
+            }
+            if let list = model.desktopWindows {
+                if let error = list.error { Text("Open windows cannot be listed: \(display(error))").font(.caption) }
+                ForEach(list.windows, id: \.self) { window in
+                    Button("Allow \(window.app): \(window.title) for 5 minutes") { Task { await model.enableDesktop(window) } }
+                }
+            }
+        }.task { await model.refreshDesktop() }
     }
 }
