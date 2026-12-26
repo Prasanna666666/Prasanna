@@ -65,9 +65,10 @@ def _linked_previous_hub():
 
 def _install_mcp(hub, transport):
     servers = McpServers()
-    servers.declare(CONFIG)
-    servers.approve("tasks-mcp", by_owner=True)
-    servers.install(hub, "tasks-mcp", transport)
+    servers.declare(CONFIG, by_owner=True)
+    assert servers.verify("tasks-mcp", {"address": MCP_ADDRESS, "token": NEW_TOKEN}, transport)["verdict"] == "ok"
+    assert servers.approve("tasks-mcp", by_owner=True)
+    servers.install(hub, "tasks-mcp", transport, by_owner=True)
 
 
 def test_installing_an_mcp_adapter_does_not_hand_it_the_previous_credential():
