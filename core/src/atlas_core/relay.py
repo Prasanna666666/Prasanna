@@ -7,7 +7,7 @@ no authority: every request must carry the device's own signature, which the Cor
   or anything it cannot classify is refused before a socket is opened.
 * **Only the contract.** Only `/v1/` paths are forwarded, never the first-owner enrolment (`/v1/enrol`, which is local to the Core). A malformed, chunked, oversized or slow request is refused or dropped.
 * **Bounded.** A fixed number of simultaneous connections, a deadline for each, a cap on the head and on the body, one request per connection.
-* **Confidentiality.** The owner may supply a TLS certificate and private key, or use an independently encrypted private network. TLS configuration failures never start a plain listener in its place.
+* **Confidentiality.** Every listener that is not on loopback must be TLS (1.2 or later, owner-supplied certificate and key); a private or VPN address without TLS is refused, because signed requests and replies carry health and finance data. Loopback stays plain for the Mac's own clients. TLS configuration failures never start a plain listener in its place.
 """
 
 from __future__ import annotations
@@ -249,6 +249,8 @@ class Relay(socketserver.ThreadingTCPServer):
     def __init__(self, host: str, port: int, socket_path: Path, *, tls: ssl.SSLContext | None = None) -> None:
         if not permitted_bind(host):
             raise RelayRefused("address_not_private")  # nothing is opened for an address that could be reached from the Internet
+        if tls is None and not ipaddress.IPv4Address(host).is_loopback:
+            raise RelayRefused("tls_required")  # a private or VPN address is never served in plaintext
         self.socket_path, self.tls = socket_path, tls
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__((host, port), _Handler)
