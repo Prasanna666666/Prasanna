@@ -446,3 +446,76 @@ def test_a_held_action_is_named_by_the_recommendation_artifact(world):
     assert saved["recommendation"]["done"] == 2 and saved["recommendation"]["total"] == 3
     shown = link.task(task_id, "specialists")
     assert shown["recommendation"]["next"] == "approve_held_step" and shown["paused"] is False
+
+
+def _pause_after_the_first_read(core, task_id, owner):
+    """The owner pauses once the first step is done and before the next one starts (a step boundary)."""
+    hit = core.service._d.faults.hit
+
+    def pause(name):
+        steps = core.service._d.store.checkpoint(task_id)[1].get("agent", {}).get("steps", [])
+        if name == "agent:saved" and steps[0]["state"] == "done" and steps[1]["state"] == "planned":
+            core.service.set_agent_paused(task_id, owner, True)
+        hit(name)
+
+    core.service._d.faults.hit = pause
+    return hit
+
+
+def test_a_run_paused_between_steps_resumes_without_repeating_the_read_or_the_plan(world):
+    core = world.open()
+    question, plan, answer, quote = GOALS["rent"]
+    world.script(core, plan, answer, quote)
+    link, task_id = ask(world, question)
+    owner = core.service.creator(task_id)
+    reads = []
+    fetch = core.service._retrieval.fetch
+
+    def counted(*args, **kwargs):
+        reads.append(kwargs.get("only"))
+        return fetch(*args, **kwargs)
+
+    core.service._retrieval.fetch = counted
+    hit = _pause_after_the_first_read(core, task_id, owner)
+    assert core.service.run(task_id)["state"] == "queued"  # held at the boundary, not failed, no retry used
+    assert states(link, task_id) == [("search", "done"), ("notes.create", "planned")] and records(core, "notes") == []
+    assert core.service._d.store.next_work() is None
+    core.service._d.faults.hit = hit
+    core.service.set_agent_paused(task_id, owner, False)
+    assert core.service.run(task_id)["state"] == "completed"
+    assert reads == ["documents"] and len(world.planned) == 1  # the read was made once, the plan once
+    assert states(link, task_id) == [("search", "done"), ("notes.create", "done")] and records(core, "notes") == ["Pay rent"]
+
+
+def test_an_owner_cancels_a_paused_run_and_keeps_what_was_done(world):
+    core = world.open()
+    question, plan, answer, quote = GOALS["rent"]
+    world.script(core, plan, answer, quote)
+    link, task_id = ask(world, question)
+    owner = core.service.creator(task_id)
+    hit = _pause_after_the_first_read(core, task_id, owner)
+    assert core.service.run(task_id)["state"] == "queued"
+    core.service._d.faults.hit = hit
+    assert core.service.cancel(task_id)["state"] == "cancelled"  # a paused queued task is cancelled at once
+    assert states(link, task_id) == [("search", "done"), ("notes.create", "planned")] and records(core, "notes") == []
+    assert "Search your documents: done" in page(link, task_id)
+    assert core.service._d.store.next_work() is None  # nothing is picked up again
+
+
+def test_a_pause_survives_a_restart_and_the_run_still_waits_until_resumed(world):
+    core = world.open()
+    question, plan, answer, quote = GOALS["rent"]
+    world.script(core, plan, answer, quote)
+    _, task_id = ask(world, question)
+    owner = core.service.creator(task_id)
+    _pause_after_the_first_read(core, task_id, owner)
+    assert core.service.run(task_id)["state"] == "queued"
+    core.close()
+    world.cores.remove(core)
+    core = world.build()
+    world.script(core, "a restart must not plan again", answer, quote)
+    assert core.service._d.store.is_paused(task_id)
+    assert core.service._d.store.next_work() is None  # still held after the restart
+    core.service.set_agent_paused(task_id, core.service.creator(task_id), False)
+    assert core.service.run(task_id)["state"] == "completed"
+    assert len(world.planned) == 1 and records(core, "notes") == ["Pay rent"]
