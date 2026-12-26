@@ -389,3 +389,61 @@ def test_a_goal_too_vague_to_plan_asks_one_essential_question_and_reads_no_sourc
         assert planned["status"] != "needs_clarification" and planned["sources"]
     finally:
         world.close()
+
+
+def _agent_steps():
+    return {
+        "accepted": True,
+        "steps": [
+            {"tool": "search", "source": "documents", "query": "rent", "state": "planned"},
+            {"tool": "notes.create", "payload": {"id": "n1", "title": "Pay rent"}, "state": "planned"},
+            {"tool": "calendar.create", "payload": {"id": "c1", "title": "Visit"}, "state": "planned"},
+        ],
+    }
+
+
+def test_owner_pause_stops_before_the_next_step_and_resume_runs_each_step_once():
+    from atlas_core.goal_workflow import run_agent_steps
+
+    agent, searched, acted, saves = _agent_steps(), [], [], []
+    pause_requested = {"on": False}
+
+    def act(index, tool, payload):
+        acted.append(tool)
+        pause_requested["on"] = True  # the owner pauses while the first action is running
+        return {"status": "done", "action_id": f"a{index}"}
+
+    outcome = run_agent_steps(
+        agent,
+        search=lambda source, query: searched.append(source),
+        act=act,
+        boundary=lambda: None,
+        save=lambda: saves.append(1),
+        hold=lambda: pause_requested["on"],
+    )
+    assert outcome is True
+    assert [s["state"] for s in agent["steps"]] == ["done", "done", "planned"]
+    assert acted == ["notes.create"] and searched == ["documents"]
+
+    pause_requested["on"] = False
+    assert run_agent_steps(agent, search=lambda s, q: searched.append(s), act=act, boundary=lambda: None, save=lambda: None) is False
+    assert [s["state"] for s in agent["steps"]] == ["done", "done", "done"]
+    assert acted == ["notes.create", "calendar.create"] and searched == ["documents"]
+
+
+def test_a_pause_requested_before_start_runs_nothing_and_keeps_every_step_planned():
+    from atlas_core.goal_workflow import run_agent_steps
+
+    agent = _agent_steps()
+    searched, acted = [], []
+    outcome = run_agent_steps(
+        agent,
+        search=lambda source, query: searched.append(source),
+        act=lambda index, tool, payload: acted.append(tool) or {"status": "done"},
+        boundary=lambda: None,
+        save=lambda: None,
+        hold=lambda: True,
+    )
+    assert outcome is True
+    assert [s["state"] for s in agent["steps"]] == ["planned", "planned", "planned"]
+    assert searched == [] and acted == []
