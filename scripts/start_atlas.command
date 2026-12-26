@@ -6,9 +6,18 @@
 cd "$(dirname "$0")/.." || exit 1
 echo "Atlas"
 echo "-----"
-# Update to the latest code first; if there is no network, start with the copy already here.
+# Update to the latest signed release first; otherwise start with the copy already here.
+# core/tools/atlas_update.py checks the signature (~/.atlas_release_signers), compatibility and backup before the pull,
+# and goes back to the previous version if the new one fails its check. Undo by hand: scripts/rollback_atlas.command.
 # ATLAS_NO_UPDATE=1 skips the update (the tests set it, so running them never changes the checkout).
-if [ -z "$ATLAS_NO_UPDATE" ] && git -C . rev-parse >/dev/null 2>&1; then git pull --ff-only --quiet 2>/dev/null || echo "Could not update (no network or no branch); starting with the copy on this computer."; fi
+if [ -z "$ATLAS_NO_UPDATE" ] && git -C . rev-parse >/dev/null 2>&1 && [ -f core/tools/atlas_update.py ]; then
+  UPDATER="$(mktemp -d)" && cp core/tools/atlas_update.py "$UPDATER/atlas_update.py" || UPDATER=""
+  if [ -n "$UPDATER" ] && python3 -I "$UPDATER/atlas_update.py" prepare --repo "$PWD" --core-data "$HOME/Library/Application Support/Atlas/Core"; then
+    (eval "$(python3 -I "$UPDATER/atlas_update.py" git-env)"; git pull --ff-only --quiet 2>/dev/null || echo "Could not update (no network or no branch); starting with the copy on this computer.")
+    python3 -I "$UPDATER/atlas_update.py" confirm --repo "$PWD"
+  fi
+  if [ -n "$UPDATER" ]; then rm -rf "$UPDATER"; fi
+fi
 # One-time set-up: a private Python environment with Atlas's packages (see below).
 # ATLAS_NO_SETUP=1 skips the set-up (the tests set it, so running them never installs anything).
 # The set-up lives in .atlas-venv, a folder this launcher creates and marks with .atlas-owned.
