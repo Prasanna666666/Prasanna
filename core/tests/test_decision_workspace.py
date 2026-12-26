@@ -461,3 +461,69 @@ def test_fixture_uses_two_independent_proven_numeric_subjects_not_a_broader_unpr
     grounded = verify("Purchase price: EUR 450.00\nPurchase price: EUR 650.00")
     assert grounded["verification"]["status"] == "verified" and len(grounded["citations"]) == 2
     assert "partial_work" not in grounded["limitations"]
+
+
+TRAVEL_SOURCE = Evidence("flight-quote", "Flight quotation, row 4", "upfront", Interval(26000, 26000), "EUR", "2026-12-22", "task-travel", 2)
+
+
+def travel() -> dict[str, str]:
+    return {
+        "title": "Attend the training course",
+        "months": "1",
+        "currency": "EUR",
+        "priority": "cost",
+        "name1": "Train",
+        "upfront1": "120",
+        "monthly1": "0",
+        "time1": "10",
+        "name2": "Flight",
+        "upfront2_source": TRAVEL_SOURCE.ref,
+        "monthly2": "0",
+        "time2": "3",
+    }
+
+
+def test_travel_scenario_flips_recommendation_only_with_the_stated_priority_and_labels_estimates():
+    form = travel()
+    choice = request_from_form(form, [TRAVEL_SOURCE])
+    cost = outcomes(choice)
+    assert cost[0].total_cost == Interval(12000, 12000) and cost[1].total_cost == Interval(26000, 26000)
+    assert recommend(choice, cost).winner == "Train"
+    html = section(form, [TRAVEL_SOURCE])
+    assert "Consider Train" in html and "120.00 EUR" in html and "260.00 EUR" in html
+    assert "Flight quotation, row 4" in html and "2026-12-22" in html and "/source?task=task-travel&amp;n=2" in html
+    assert "Owner assumption, not independently verified" in html  # the typed Train figures are not presented as facts
+
+    timed = {**form, "priority": "time"}
+    choice = request_from_form(timed, [TRAVEL_SOURCE])
+    assert recommend(choice, outcomes(choice)).winner == "Flight"
+    html = section(timed, [TRAVEL_SOURCE])
+    assert "Consider Flight" in html and "3.00 h" in html and "10.00 h" in html
+
+    fare = {**form, "upfront2": "200"}  # the owner adjusts the quoted fare: the quote is no longer the figure
+    choice = request_from_form(fare, [TRAVEL_SOURCE])
+    assert choice.options[1].upfront.evidence is None
+    assert recommend(choice, outcomes(choice)).winner == "Train"
+    assert "200.00 EUR <small>Owner assumption" in section(fare, [TRAVEL_SOURCE])
+
+
+def test_horizon_bounds_recompute_exact_totals_and_recommendation():
+    longest = request_from_form({**buying(), "months": "120"}, [BUYING_SOURCE])
+    totals = outcomes(longest)
+    assert totals[0].total_cost == Interval(230000, 290000)  # 500.00 one-off + 120 x 15..20
+    assert totals[1].total_cost == Interval(354000, 354000)  # 180.00 + 120 x 28.00
+    assert recommend(longest, totals).winner == "Buy now"
+    html = section({**buying(), "months": "120"}, [BUYING_SOURCE])
+    assert "2300.00–2900.00 EUR" in html and "3540.00 EUR" in html
+
+    shortest = request_from_form({**buying(), "months": "1"}, [BUYING_SOURCE])
+    totals = outcomes(shortest)
+    assert totals[0].total_cost == Interval(51500, 52000) and totals[1].total_cost == Interval(20800, 20800)
+    assert recommend(shortest, totals).winner == "Repair existing"
+
+
+def test_owner_note_is_escaped_in_the_optional_review_form():
+    note = "<script>alert(1)</script> chose it"
+    html = section({**moving(), "monthly1_source": "", "monthly1": "1100", "text": note}, [MOVING_SOURCE])
+    assert "<script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; chose it" in html
