@@ -1288,3 +1288,31 @@ def test_a_second_owner_client_sees_approves_and_stops_a_task_created_by_the_fir
     report = run_workflow(gateway, [("fixture.long", {}), ("fixture.after", {})], key="stop-x", owner_active=lambda: True)
     assert observed == ["unconfirmed", "requested"]
     assert ran_after == [] and report.status == "cancelled"
+
+
+def test_a_workflow_started_on_one_client_is_resumed_by_another_without_repeating_a_sent_step(rig):
+    """UC-033: client A starts a two-step workflow that needs approval. Client B grants each approval in turn and resumes the same
+    workflow key; the first invitation is sent once, the second once, and a further replay from either client sends nothing."""
+    gateway, _, outbox, _ = rig
+    first = {"to": "guest-a@example.invalid", "event": "e4", "when": "2026-10-22T09:00:00+00:00"}
+    second = {"to": "guest-b@example.invalid", "event": "e5", "when": "2026-10-23T09:00:00+00:00"}
+    steps = [("calendar.send_invitation", first), ("calendar.send_invitation", second)]
+
+    started = run_workflow(gateway, steps, key="resume-x", owner_active=lambda: True)  # client A
+    assert started.status == "needs_approval" and started.approval is not None and started.approval.step_index == 0
+    assert outbox.sent == []
+    assert gateway.grant(started.approval.outcome.approval_id, by_owner=True, owner_active=lambda: False) is False  # revoked client B: refused
+    assert gateway.grant(started.approval.outcome.approval_id, by_owner=True, owner_active=lambda: True) is True  # active client B
+
+    resumed = run_workflow(gateway, steps, key="resume-x", approvals={0: started.approval.outcome.approval_id}, owner_active=lambda: True)  # client B
+    assert resumed.status == "needs_approval" and resumed.approval is not None and resumed.approval.step_index == 1
+    assert outbox.sent == [first]
+
+    assert gateway.grant(resumed.approval.outcome.approval_id, by_owner=True, owner_active=lambda: True) is True
+    done = run_workflow(
+        gateway, steps, key="resume-x", approvals={0: started.approval.outcome.approval_id, 1: resumed.approval.outcome.approval_id}, owner_active=lambda: True
+    )
+    assert done.status == "completed" and outbox.sent == [first, second]
+
+    again = run_workflow(gateway, steps, key="resume-x", owner_active=lambda: True)  # either client replaying later
+    assert again.status == "completed" and outbox.sent == [first, second]
