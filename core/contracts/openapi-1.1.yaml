@@ -1763,6 +1763,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/health/import/healthkit:
+    post:
+      operationId: importOwnerHealthKitSamples
+      summary: Import a bounded batch of HealthKit samples sent by a signed owner Apple client, atomically, under the Health grant.
+      x-atlas-status: served by the Core only from a signed owner with Health enabled; the client is a signed native Apple app (HLT-03, API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerHealthKitSamples
+      responses:
+        '200':
+          description: Counts of stored and duplicate samples; no health values returned
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerHealthKitReceipt
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/app/host-pressure:
     post:
       operationId: reportHostPressure

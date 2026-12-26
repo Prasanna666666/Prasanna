@@ -208,6 +208,8 @@
     "StandaloneResearchRequest",
     "OwnerAppleHealthExport",
     "OwnerAppleHealthReceipt",
+    "OwnerHealthKitSamples",
+    "OwnerHealthKitReceipt",
     "HomeDevicesResponse",
     "ConnectedWorkProjects",
     "GitHubIssueReport",
@@ -14993,6 +14995,87 @@
         "imported",
         "duplicates",
         "skipped"
+      ]
+    },
+    "OwnerHealthKitSamples": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "samples"
+      ],
+      "properties": {
+        "samples": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 250,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "observed_at",
+              "measure",
+              "unit",
+              "value",
+              "basis"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{8,64}$"
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 40
+              },
+              "measure": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "^[^\\u0000-\\u001f]{1,48}$"
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "^[^\\u0000-\\u001f]{1,48}$"
+              },
+              "value": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,9}(\\.[0-9]{1,6})?$",
+                "maxLength": 17
+              },
+              "basis": {
+                "type": "string",
+                "enum": [
+                  "measured",
+                  "estimated"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "OwnerHealthKitReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imported": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 250
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 250
+        }
+      },
+      "required": [
+        "imported",
+        "duplicates"
       ]
     },
     "OwnerBillPaymentReceipt": {
