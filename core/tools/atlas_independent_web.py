@@ -128,7 +128,18 @@ def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
     return True
 
 
-def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912 - one explicit bounded workspace route per branch
+def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912, PLR0915 - one explicit bounded workspace route per branch
+    if path == briefing.CHOICE_PATH:  # UC-063: dismiss, snooze or restore one Today item
+        try:
+            form = read_form(handler, 1024)
+        except ValueError:
+            handler._send(400, b"The form is not valid.", "text/plain")
+            return True
+        if briefing.choose(handler.site.core_link, form, datetime.now().astimezone().date()):
+            handler._send(303, b"", "text/plain", {"Location": briefing.TODAY_PATH})
+        else:
+            handler._send(200, briefing.choice_failed())
+        return True
     if path in travel_research.POSTS:
         try:
             form = read_form(handler, 16 * 1024)

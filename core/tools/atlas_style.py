@@ -321,6 +321,10 @@ summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .showing{display:flex;gap:10px;align-items:center;margin:0 0 8px}
 .showing[hidden]{display:none}
 .today .showing button{flex:0 0 auto;min-height:36px;padding:4px 12px}
+.choose summary{min-height:44px;display:flex;align-items:center;font-size:.8rem}
+.choose form{display:flex;flex-wrap:wrap;gap:8px}
+.today .choose button{min-height:44px;color:var(--ink);background:var(--surface-2)}
+.lead-item .choose summary{color:var(--rail-muted)}
 .change-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 4px}
 .today .change-filters button{min-height:44px;padding:4px 12px;color:var(--ink);background:var(--surface-2);border:1px solid transparent}
 .today .change-filters button:disabled{opacity:.55;cursor:default}
