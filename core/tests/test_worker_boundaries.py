@@ -201,6 +201,48 @@ def test_the_macos_candidate_profile_is_deny_by_default_and_only_the_fetch_worke
     assert '(allow network-outbound (remote tcp "*:443"))' in fetch and "network-inbound" not in fetch
 
 
+def test_the_macos_document_and_browser_candidate_profiles_are_deny_by_default():
+    document = sandbox.mac_document_candidate_profile(sys.executable)
+    browser = sandbox.mac_browser_candidate_profile(
+        [], python=sys.executable, executable="/Applications/Chromium.app/Contents/MacOS/Chromium", home="/var/folders/atlas-worker-home"
+    )
+    for profile in (document, browser):
+        assert profile.startswith("(version 1)(deny default)") and "(allow default)" not in profile and "(deny " not in profile.replace("(deny default)", "")
+        assert '/Users"' not in profile and '/private/var/folders"' not in profile.replace('"/private/var/folders/atlas-worker-home"', "")
+        assert "mach-lookup" not in profile
+    assert "network" not in document and document.count("file-write") == 1  # /dev/null only
+    assert '(allow network-outbound (remote tcp "*:443"))' in browser and "network-inbound" not in browser and "network-bind" not in browser
+    assert "network-outbound" not in document
+
+
+def test_the_browser_candidate_accepts_its_own_home_beneath_a_temporary_root():
+    home = "/private/var/folders/xy/T/atlas-worker-home-1"
+    profile = sandbox.mac_browser_candidate_profile([], python=sys.executable, executable="/opt/chromium/chrome", home=home)
+    assert '(allow file-write* (subpath "/private/var/folders/xy/T/atlas-worker-home-1"))' in profile
+
+
+def test_the_browser_candidate_writes_only_its_own_home_and_runs_only_its_browser(tmp_path):
+    home, chromium = str(tmp_path / "home"), "/opt/chromium/chrome"
+    profile = sandbox.mac_browser_candidate_profile([], python=sys.executable, executable=chromium, home=home)
+    assert f'(allow file-write* (subpath "{Path(home).resolve()}"))' in profile
+    assert profile.count("file-write*") == 1
+    assert f'(literal "{chromium}")' in profile
+
+
+def test_a_candidate_profile_refuses_a_root_or_private_folder_as_its_writable_or_executable_scope():
+    for kwargs in (
+        {"writable": ["/"]},
+        {"writable": ["/Users/owner"]},
+        {"writable": ["/private/var/folders"]},
+        {"writable": ["/Users/owner/../owner"]},
+        {"writable": ["/Volumes/External/atlas"]},
+        {"executables": ["/"]},
+        {"executables": ["/Users/owner/bin/tool"]},
+    ):
+        with pytest.raises(sandbox.SandboxUnavailable):
+            sandbox.mac_worker_candidate_profile([], python=sys.executable, remote_https=True, **kwargs)
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Mac qualification of the candidate profile")
 def test_mac_qualification_the_candidate_profile_runs_the_parser_and_refuses_private_reads(tmp_path):
     canary = tmp_path / "core.db"

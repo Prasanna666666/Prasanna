@@ -372,7 +372,10 @@ class WorkerBrowser:
                 raise RuntimeError("invariant violated")
             self._proc.stdin.write(config + "\n")
             self._proc.stdin.flush()
-            self._call("ready")
+            confined = self._call("ready")
+            expected = "landlock" if sys.platform.startswith("linux") else "process_only"
+            if confined != expected:  # the worker must report the file confinement it applied to itself; anything else is not used
+                raise BrowserBlocked("unconfined_worker")
         except BaseException:
             # The caller never receives this object, so nothing else can close it: stop the worker and remove its home here.
             self._proc.kill()

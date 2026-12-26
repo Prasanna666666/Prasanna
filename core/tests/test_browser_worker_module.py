@@ -58,3 +58,23 @@ def test_an_unexpected_failure_returns_a_generic_code_and_never_its_text(monkeyp
 def test_the_worker_stops_after_close_and_closes_the_engine(monkeypatch):
     replies = run(monkeypatch, [{"id": 7, "op": "close", "args": []}, {"id": 8, "op": "open", "args": ["https://example.org/"]}])
     assert [r["id"] for r in replies] == [7]
+
+
+def test_ready_reports_the_file_confinement_the_worker_applied(monkeypatch):
+    confined = []
+
+    def fake_confine(executable):
+        confined.append(executable)
+        return "landlock"
+
+    monkeypatch.setattr(worker, "PlaywrightBrowser", FakeEngine)
+    monkeypatch.setattr(
+        worker.sys,
+        "stdin",
+        io.StringIO(json.dumps({"hosts": [], "schemes": [], "executable": "/x/chromium"}) + "\n" + json.dumps({"id": 1, "op": "ready", "args": []}) + "\n"),
+    )
+    out = io.StringIO()
+    monkeypatch.setattr(worker.sys, "stdout", out)
+    assert worker.main(fake_confine) == 0
+    assert confined == ["/x/chromium"]
+    assert json.loads(out.getvalue().splitlines()[0]) == {"id": 1, "ok": True, "result": "landlock"}
