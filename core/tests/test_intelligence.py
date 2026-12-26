@@ -74,7 +74,8 @@ def world(tmp_path: Path, specs=SPECS, sizes=None, **kw):
         store.import_model(mid)
     rt = FakeRuntime()
     sig = {"s": Signals()}
-    gw = Gateway(store, Router(manifest.entries()), rt, signals=lambda: sig["s"], **kw)
+    # the deep swap is exercised here as if a passed evaluation had approved it (DECISIONS 8.3); the default is covered below
+    gw = Gateway(store, Router(manifest.entries(), deep_approved=True), rt, signals=lambda: sig["s"], **kw)
     return gw, rt, sig, store
 
 
@@ -101,6 +102,17 @@ def test_routing_ignores_the_question_text_and_is_deterministic(tmp_path):
     assert r1 == gw._router.route(Signals())
     assert r1.chain == ("prim", "mfb", "tfb") and r1.reason == "primary"
     assert "question" not in Signals.__dataclass_fields__
+
+
+def test_research_mode_starts_on_the_primary_until_an_evaluation_approves_the_deep_tier(tmp_path):
+    gw, rt, sig, _ = world(tmp_path)
+    gw._router = Router(gw._router._entries.values())  # the production default: no evaluation result recorded
+    sig["s"] = Signals(mode="research")
+    route = gw._router.route(Signals(mode="research"))
+    assert "deep" not in [gw._router._entries[m].role for m in route.chain] and route.reason == "primary"
+    assert gw.generate(context()[0]).identity[0] == "prim"
+    assert ("load", "deep") not in rt.history
+    assert gw._router.route(Signals(mode="research", choice="deep")).chain == ("deep",)  # an explicit owner choice is still honoured
 
 
 def test_research_mode_selects_the_deep_tier_and_unloads_the_primary_first(tmp_path):

@@ -19,9 +19,9 @@ from typing import Protocol
 
 from .events import SafeLog, new_id
 from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode, pinned_model_choice, pinned_priority
-from .models import EVERYDAY_ROLES, ManifestEntry, ModelRejected, ModelStore, VerifiedModel
+from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel, auto_roles
 
-ROUTE_POLICY_VERSION = "1"
+ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep tier joins the automatic chain only when approved (DECISIONS 8.3)
 MODES = ("default", "research")
 MAX_CONCURRENCY = 2  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
@@ -64,8 +64,9 @@ class Route:
 class Router:
     """A fixed, versioned function of (mode, needs, what is approved). Fallbacks must keep every capability the request needs: never drop image or audio, never go remote."""
 
-    def __init__(self, entries: Sequence[ManifestEntry]) -> None:
+    def __init__(self, entries: Sequence[ManifestEntry], *, deep_approved: bool = False) -> None:
         self._entries = {e.model_id: e for e in entries}
+        self._deep_approved = deep_approved  # set only by a passed pre-registered evaluation (DECISIONS 8.3); False until one exists
 
     def route(self, signals: Signals) -> Route:
         if signals.mode not in MODES or signals.priority not in ("interactive", "background"):
@@ -77,7 +78,7 @@ class Router:
         for entry in sorted(self._entries.values(), key=lambda e: e.model_id):
             if need <= set(entry.capabilities):
                 by_role.setdefault(entry.role, []).append(entry)
-        order = ("deep", *EVERYDAY_ROLES) if signals.mode == "research" else EVERYDAY_ROLES
+        order = auto_roles(signals.mode, self._deep_approved)
         chain = tuple(e.model_id for role in order for e in by_role.get(role, ()))
         if not chain:
             raise ModelUnavailable("capability_required")
