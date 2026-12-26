@@ -419,14 +419,14 @@ def test_owner_pause_stops_before_the_next_step_and_resume_runs_each_step_once()
         act=act,
         boundary=lambda: None,
         save=lambda: saves.append(1),
-        paused=lambda: pause_requested["on"],
+        hold=lambda: pause_requested["on"],
     )
-    assert outcome == "paused"
+    assert outcome is True
     assert [s["state"] for s in agent["steps"]] == ["done", "done", "planned"]
     assert acted == ["notes.create"] and searched == ["documents"]
 
     pause_requested["on"] = False
-    assert run_agent_steps(agent, search=lambda s, q: searched.append(s), act=act, boundary=lambda: None, save=lambda: None) == "finished"
+    assert run_agent_steps(agent, search=lambda s, q: searched.append(s), act=act, boundary=lambda: None, save=lambda: None) is False
     assert [s["state"] for s in agent["steps"]] == ["done", "done", "done"]
     assert acted == ["notes.create", "calendar.create"] and searched == ["documents"]
 
@@ -442,8 +442,8 @@ def test_a_pause_requested_before_start_runs_nothing_and_keeps_every_step_planne
         act=lambda index, tool, payload: acted.append(tool) or {"status": "done"},
         boundary=lambda: None,
         save=lambda: None,
-        paused=lambda: True,
+        hold=lambda: True,
     )
-    assert outcome == "paused"
+    assert outcome is True
     assert [s["state"] for s in agent["steps"]] == ["planned", "planned", "planned"]
     assert searched == [] and acted == []

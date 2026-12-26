@@ -245,7 +245,7 @@ def test_a_version_2_store_is_upgraded_additively_and_its_tasks_start_unpinned_a
     store._conn.execute("PRAGMA user_version = 2")
     store.close()
     again = TaskStore(tmp_path / "tasks.db", KEY)
-    assert again._conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
+    assert again._conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 4
     assert [(e["task_id"], e["pinned"], e["archived"]) for e in again.conversations()] == [(record["task_id"], False, False)]
     assert again.mark(record["task_id"], pinned=True) == {"pinned": True, "archived": False}
     with pytest.raises(CoreError):

@@ -445,7 +445,41 @@ def _agent_step(  # noqa: PLR0911 - one return per refusal
     return {"tool": tool, "payload": payload, "state": "planned"}
 
 
-def agent_plan(text: str, permitted: frozenset[str], actions: Mapping[str, Any], task_id: str, question: str, today: str) -> dict[str, Any]:
+# UC-030 resource priority and background events: a run a permitted background event starts is a lower tier than the owner's own request,
+# plans fewer steps and is held while an owner request waits. It has the same planner, gateway policy and approvals as an owner run.
+BACKGROUND_PREFIX = AGENT_PREFIX + "background-"
+MAX_BACKGROUND_STEPS = 3
+BACKGROUND_EVENTS = {"new_item": "a new item", "changed_item": "a changed item", "due_soon": "an item that is due soon"}
+_EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def is_background(idempotency_key: str) -> bool:
+    return idempotency_key.startswith(BACKGROUND_PREFIX)
+
+
+def background_goal(event: Any, permitted: frozenset[str]) -> dict[str, Any] | None:
+    """The goal a permitted background event starts, or None. Only a known kind, from a source the owner permits, with a plain short title
+    and an id, is admitted. The owner's planner then decides the steps, as for any request."""
+    if not isinstance(event, dict) or set(event) != {"id", "kind", "source", "title"}:
+        return None
+    title = event["title"]
+    if event["kind"] not in BACKGROUND_EVENTS or event["source"] not in permitted or not _plan_text(title, 120) or len(title.splitlines()) != 1:
+        return None  # one plain line only: a title cannot carry a second line into the goal
+    if not isinstance(event["id"], str) or not _EVENT_ID.fullmatch(event["id"]):
+        return None
+    question = f"Review {BACKGROUND_EVENTS[event['kind']]} from {event['source']}: {event['title'].strip()}"
+    return {"question": question, "source": event["source"], "key": BACKGROUND_PREFIX + event["id"]}
+
+
+def agent_plan(
+    text: str,
+    permitted: frozenset[str],
+    actions: Mapping[str, Any],
+    task_id: str,
+    question: str,
+    today: str,
+    limit: int = MAX_AGENT_STEPS,
+) -> dict[str, Any]:
     """Check the model's step plan. A plan that fails any check is rejected whole: the run then only reads each permitted source with the
     owner's own words, changes nothing, and reports itself incomplete."""
     start, end = text.find("{"), text.rfind("}")
@@ -455,7 +489,7 @@ def agent_plan(text: str, permitted: frozenset[str], actions: Mapping[str, Any],
         raw = None
     items = raw.get("steps") if isinstance(raw, dict) else None
     steps: list[dict[str, Any]] = []
-    if isinstance(items, list) and 0 < len(items) <= MAX_AGENT_STEPS:
+    if isinstance(items, list) and 0 < len(items) <= limit:
         for index, item in enumerate(items):
             step = _agent_step(item, steps, permitted, actions, f"{AGENT_PREFIX}{task_id}-{index}", today)
             if step is None:
@@ -464,7 +498,7 @@ def agent_plan(text: str, permitted: frozenset[str], actions: Mapping[str, Any],
         if len(steps) == len(items):
             return {"accepted": True, "steps": steps}
     reads = [{"tool": "search", "source": source, "query": question, "state": "planned"} for source in sorted(permitted)]
-    return {"accepted": False, "steps": reads[:MAX_AGENT_STEPS]}
+    return {"accepted": False, "steps": reads[:limit]}
 
 
 def agent_incomplete(agent: Mapping[str, Any]) -> bool:
@@ -483,19 +517,19 @@ def run_agent_steps(
     act: Callable[[int, str, dict[str, Any]], Mapping[str, Any]],
     boundary: Callable[[], None],
     save: Callable[[], None],
-    paused: Callable[[], bool] = lambda: False,
-) -> str:
+    hold: Callable[[], bool] = lambda: False,
+) -> bool:
     """Run the steps not yet finished, saving after each, so a restart continues where it stopped. After an action is held for approval or
-    fails, no later action runs (it may depend on it); later searches still do.
-
-    The owner's pause is honoured before a step starts: the run returns "paused" and that step and every later one stay planned, so calling
-    this again resumes from the same point. Nothing is run twice, because a step's state is saved before it runs."""
+    fails, no later action runs (it may depend on it); later searches still do. Returns True when `hold` asked the run to stop before its
+    next step (a pause, or a background run yielding to the owner): nothing unfinished was started, and a later call continues from here."""
     blocked = False
     for index, step in enumerate(agent["steps"]):
         searching = step["tool"] == "search"
         if step["state"] not in ("planned", "running"):
             blocked = blocked or (not searching and step["state"] != "done")
             continue
+        if hold():
+            return True
         boundary()
         if paused():
             save()
@@ -519,4 +553,28 @@ def run_agent_steps(
                     step["state"] = "failed"
                     blocked = True
         save()
-    return "finished"
+    return False
+
+
+def recommendation(agent: Mapping[str, Any], searched: list[str]) -> dict[str, Any]:
+    """UC-030: the durable recommendation a finished or held run leaves. It is computed from the plan's states only (tools, states, approval ids
+    and the sources searched), never from a query, a payload or model text, and it names one next step the owner can take."""
+    steps = agent["steps"]
+    held = [step["approval_id"] for step in steps if step["state"] == "held"]
+    if not agent["accepted"]:
+        next_step = "refine_goal"
+    elif held:
+        next_step = "approve_held_step"
+    elif any(step["state"] == "failed" for step in steps):
+        next_step = "review_failed_step"
+    elif any(step["state"] in ("planned", "running", "not_run") for step in steps):
+        next_step = "resume_remaining_steps"
+    else:
+        next_step = "none"
+    return {
+        "next": next_step,
+        "done": sum(step["state"] == "done" for step in steps),
+        "total": len(steps),
+        "held_approvals": held,
+        "searched": sorted(searched),
+    }
