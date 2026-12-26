@@ -797,8 +797,8 @@ class Core:
             updates=c.updates,
             connectors=self.connectors,
             direct_mail=self.direct_mail,
-            picked_text_answer=lambda text, snap, question, current: answer_picked_text(
-                text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get()
+            picked_text_answer=lambda text, snap, question, current, turns=(): answer_picked_text(
+                text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get(), turns=turns
             ),  # PRD-4-06: the owner's choice is named in the reply
             offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
             reviewed_domain_ask=self._answer_reviewed_domain,

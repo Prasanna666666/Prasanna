@@ -1475,3 +1475,7 @@ Test: `core/tests/test_uc057_original_scope.py` (2 tests): the source adapters c
 
 Recommended option taken (owner rule). Quote extraction reads explicitly labelled English lines only (for example `Total: EUR 1200.00`). A label or amount in another language, or a currency symbol, gives no figure. Nothing is translated, guessed or converted. Recorded as an accepted limitation; the row stays Partly built with this named part.
 Test: `core/tests/test_uc066_labelled_quotes.py` (4 tests): an English quote gives its total and supplier; foreign labels give no figure; a foreign label next to an English one is not merged; a symbol or foreign amount format is not read.
+
+## 26 Dec 2026 - UC-L09: a question about an attached file keeps the shown conversation
+
+Recommended option taken. Before, a question about a file attached to a follow-up sent the model only the file's text, so the conversation was lost, and a model switch could not keep it. `PickedTextQuestion` gains an optional `follow_up_of` (1.1 delta; schema rebuilt with `build_1_1`). The Core, not the website, loads the earlier turns under the ordinary follow-up rules: the same owner client's conversation only, and an earlier answer only while its facts and sources are still permitted and unchanged. A temporary chat never continues an ordinary one. The file is still let go once answered (DOC-02 unchanged). Tests: `core/tests/test_model_switch_followup.py` (6). Not claimed: any real model or target-machine run.

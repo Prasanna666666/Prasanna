@@ -457,7 +457,7 @@ def _refusal(link: Any, item: Attached, question: str, text: str) -> str:
     return ""
 
 
-def answer(link: Any, item: Attached, question: str, corrected: str | None = None) -> tuple[str, bool]:
+def answer(link: Any, item: Attached, question: str, corrected: str | None = None, follow: str = "") -> tuple[str, bool]:
     """(the conversation's new turn, whether it was answered). Only exact quotes that the Core verified in the text sent are shown."""
     question = question.strip()
     if item.picture and corrected is not None:
@@ -470,7 +470,10 @@ def answer(link: Any, item: Attached, question: str, corrected: str | None = Non
         return asked + _alert(refused), False
     sent, whole = passages(text, question)
     digest = hashlib.sha256(sent.encode("utf-8")).hexdigest()
-    reply = link.post(chat_web.FILE_ASK, {"text": sent, "original_sha256": digest, "question": question})
+    body = {"text": sent, "original_sha256": digest, "question": question}
+    if chat_web.TASK_ID.fullmatch(follow):
+        body["follow_up_of"] = follow  # UC-L09: the question keeps the shown conversation, whichever model answers it
+    reply = link.post(chat_web.FILE_ASK, body)
     if item.from_folder and not chat_web._documents_allowed(link):  # withdrawn while the model worked: nothing from the file is shown
         return asked + _alert("Documents are not allowed, so no file was read."), False
     if reply is None:

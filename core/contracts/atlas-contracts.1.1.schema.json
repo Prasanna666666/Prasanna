@@ -17829,6 +17829,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 400
+        },
+        "follow_up_of": {
+          "$ref": "#/$defs/Opaque",
+          "description": "The earlier task of the same owner client that this question about the file follows; its turns are given to the model under the ordinary follow-up rules."
         }
       }
     },

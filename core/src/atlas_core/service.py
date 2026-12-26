@@ -874,10 +874,22 @@ class TaskService:
 
     def _earlier_turns(self, task_id: str, token: PermitToken) -> list[tuple[str, str, str]]:
         """The bounded preceding turns, oldest first, as (task_id, question, answer). The answer is empty when it may not be reused."""
+        return self._turns_before(self._conversation_of(task_id).get("previous"), self._d.store.creator(task_id), token)
+
+    def conversation_turns(self, previous: str, client: str) -> tuple[tuple[str, str], ...]:
+        """PRD-4-06 / UC-L09: the earlier turns a question about an attached file continues, under the same rules as an ordinary follow-up: the caller's
+        own conversation, and an answer only while its facts and sources are still permitted and unchanged."""
         d = self._d
-        creator = d.store.creator(task_id)
+        if d.store.creator(previous) != client:
+            raise CoreError("not_found")
+        _, token = d.policy.decide(tuple(load_rules().raw["source_types"]), d.clock())
+        if token is None:
+            return ()
+        return tuple((question, answer) for _, question, answer in self._turns_before(previous, client, token))
+
+    def _turns_before(self, previous: str | None, creator: str | None, token: PermitToken) -> list[tuple[str, str, str]]:
+        d = self._d
         out: list[tuple[str, str, str]] = []
-        previous = self._conversation_of(task_id).get("previous")
         while previous is not None and len(out) < MAX_TURNS:
             try:
                 question = d.store.objective(previous)
