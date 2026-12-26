@@ -336,6 +336,87 @@ def install_network_deny(*, allow_unix: bool = True) -> str:
     return "seccomp"
 
 
+# Linux filesystem confinement (Landlock, ABI 1 rights; the syscall numbers are the same on x86-64 and arm64). An allow-list only: every
+# file access not granted below is refused by the kernel, including reads of the owner's stores and writes anywhere but /dev/null.
+LANDLOCK_CREATE_RULESET_VERSION = 1 << 0
+LANDLOCK_RULE_PATH_BENEATH = 1
+SYS_LANDLOCK_CREATE_RULESET = 444
+SYS_LANDLOCK_ADD_RULE = 445
+SYS_LANDLOCK_RESTRICT_SELF = 446
+LANDLOCK_ACCESS_FS_EXECUTE = 1 << 0
+LANDLOCK_ACCESS_FS_WRITE_FILE = 1 << 1
+LANDLOCK_ACCESS_FS_READ_FILE = 1 << 2
+LANDLOCK_ACCESS_FS_READ_DIR = 1 << 3
+LANDLOCK_ACCESS_FS_V1_ALL = (1 << 13) - 1  # every right the ABI 1 kernel knows; handling all of them denies everything not granted
+LANDLOCK_FILE_RIGHTS = LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_READ_FILE  # the only rights valid on a non-directory
+LANDLOCK_READ_RIGHTS = LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR
+LANDLOCK_WRITE_RIGHTS = LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_READ_FILE
+# The interpreter, its libraries and configuration; /proc/self is this process only (not /proc).
+SYSTEM_READ_ROOTS = ("/usr", "/lib", "/lib64", "/etc", "/proc/self")
+SYSTEM_FILE_GRANTS = {"/dev/null": LANDLOCK_WRITE_RIGHTS, "/dev/urandom": LANDLOCK_ACCESS_FS_READ_FILE}
+
+
+class _LandlockAttr(ctypes.Structure):
+    _fields_ = [("handled_access_fs", ctypes.c_uint64)]
+
+
+class _LandlockPathBeneath(ctypes.Structure):
+    _pack_ = 1  # the kernel's struct is packed: a u64 followed by a s32, 12 bytes
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+
+def landlock_abi() -> int:
+    """The Landlock ABI version the running kernel supports, or 0 when it is not available."""
+    if not sys.platform.startswith("linux"):
+        return 0
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    version = libc.syscall(SYS_LANDLOCK_CREATE_RULESET, None, 0, LANDLOCK_CREATE_RULESET_VERSION)
+    return max(int(version), 0)
+
+
+def filesystem_rules(read_roots: Sequence[str], module_roots: Sequence[str]) -> list[tuple[str, int]]:
+    """The exact (path, rights) grants of the Linux worker: the interpreter's own folders and the module roots read-only, the staged model folder read-only, and /dev/null writable. Nothing else."""
+    runtime = {sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix, os.path.dirname(os.path.realpath(sys.executable))}
+    rules = [(os.path.realpath(p), LANDLOCK_READ_RIGHTS) for p in (*SYSTEM_READ_ROOTS, *runtime, *module_roots, *read_roots) if p]
+    rules += list(SYSTEM_FILE_GRANTS.items())
+    return rules
+
+
+def install_filesystem_deny(read_roots: Sequence[str] = (), module_roots: Sequence[str] = ()) -> str:
+    """Apply the Landlock filesystem allow-list to THIS process (and every thread and child it starts). Returns "landlock", or raises SandboxUnavailable (fail closed).
+    Linux only. The filter is irrevocable and inherited, like the seccomp filter; call it before reading any input the worker does not already need."""
+    if not sys.platform.startswith("linux"):
+        raise SandboxUnavailable("platform")
+    if landlock_abi() < 1:
+        raise SandboxUnavailable("landlock_unavailable")
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    attr = _LandlockAttr(LANDLOCK_ACCESS_FS_V1_ALL)
+    ruleset = libc.syscall(SYS_LANDLOCK_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    if ruleset < 0:
+        raise SandboxUnavailable("landlock_ruleset")
+    try:
+        for path, granted in filesystem_rules(read_roots, module_roots):
+            if not os.path.exists(path):
+                continue  # a runtime folder that this system does not have grants nothing
+            rights = granted if os.path.isdir(path) else granted & LANDLOCK_FILE_RIGHTS  # directory-only rights are invalid on a file
+            parent = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            try:
+                beneath = _LandlockPathBeneath(rights, parent)
+                if libc.syscall(SYS_LANDLOCK_ADD_RULE, ruleset, LANDLOCK_RULE_PATH_BENEATH, ctypes.byref(beneath), 0) != 0:
+                    raise SandboxUnavailable("landlock_rule")
+            finally:
+                os.close(parent)
+        if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise SandboxUnavailable("no_new_privs")
+        if libc.syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0) != 0:
+            raise SandboxUnavailable("landlock_restrict")
+    finally:
+        os.close(ruleset)
+    return "landlock"
+
+
 def verify_launcher_sandbox(checks: dict[str, Callable[[], object]] | None = None) -> str:
     """macOS: the worker must be running under the `sandbox-exec` profile. Nothing the caller says counts (there is no flag for it): `confinement` has the worker attempt a network connect, a
     file write and a read of /Users, and it refuses to run unless the operating system refuses all three. Any other result, including a probe that cannot be made, fails closed."""

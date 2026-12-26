@@ -141,20 +141,29 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", default="mlx")
     parser.add_argument("--allow-custom-engine", action="store_true")
+    # Linux: the one staged model folder the worker may read (the parent passes it; nothing else).
+    parser.add_argument("--read-root", action="append", default=[])
     args = parser.parse_args(argv)
     # Install before constructing the channel: its reader is a thread and
-    # Linux seccomp installed on this thread is inherited only by new threads.
+    # Linux seccomp and Landlock installed on this thread are inherited only by new threads.
     try:
         mechanism = sandbox.install_network_deny(
             allow_unix=args.allow_custom_engine
         )  # Linux: installs the filter; macOS: verifies with the OS that the launcher's profile really is in force
+        filesystem = None
+        if sys.platform.startswith("linux"):
+            module_roots = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]  # set by the parent to the module roots only
+            filesystem = sandbox.install_filesystem_deny(read_roots=args.read_root, module_roots=module_roots)
     except sandbox.SandboxUnavailable:
         sys.stdout.write(json.dumps({"hello": False}) + "\n")
         sys.stdout.flush()
         return 2
     channel = _Channel()
     engine = _engine(args.engine, args.allow_custom_engine)
-    channel.send({"hello": True, "network_denied": mechanism})
+    hello = {"hello": True, "network_denied": mechanism}
+    if filesystem is not None:
+        hello["filesystem"] = filesystem
+    channel.send(hello)
     while True:
         try:
             if not _handle(engine, channel, *channel.next()):

@@ -55,6 +55,7 @@ class IsolatedEngine:
         )
         self._read_roots: tuple[str, ...] = ()  # the only folder (beyond the runtime and the system) the sandboxed worker may read: the staged model
         self.network_denied: str | None = None  # the mechanism the worker reported (tests, diagnostics)
+        self.filesystem_confined: str | None = None  # Linux: "landlock" once the worker reported its file allow-list in force
 
         self.last_resources: dict[str, int] = {}
         self.last_usage: dict[str, float] = {}  # token counts the worker's engine reported for the latest completed stream
@@ -67,7 +68,9 @@ class IsolatedEngine:
         if not self._custom:
             # A caller's PYTHONPATH must never widen the model's file-read exceptions.
             return (own,)
-        return tuple(sorted({own, *(os.path.realpath(p) for p in sys.path if p and os.path.isdir(p))}))
+        # The package's own root comes first: a stale copy of `atlas_core` on a caller's path (an editable install, say) must never be the one the worker imports.
+        others = {os.path.realpath(p) for p in sys.path if p and os.path.isdir(p)} - {own}
+        return (own, *sorted(others))
 
     def _command(self) -> list[str]:
         prefix = sandbox.launch_prefix(
@@ -81,6 +84,9 @@ class IsolatedEngine:
         command = [*prefix, self._python, "-P", "-B", "-m", "atlas_core.worker", "--engine", self._spec]
         if self._custom:
             command.append("--allow-custom-engine")
+        if sys.platform.startswith("linux"):
+            for root in self._read_roots:  # the staged model folder is the only folder the Linux worker may read (Landlock, applied by the worker at start)
+                command += ["--read-root", root]
         return command
 
     def _start(self) -> subprocess.Popen[bytes]:
@@ -98,10 +104,13 @@ class IsolatedEngine:
         except RuntimeFailure:
             self.close()
             raise
-        if set(hello) != {"hello", "network_denied"} or hello["hello"] is not True or hello["network_denied"] != expected:
+        linux = sys.platform.startswith("linux")
+        keys = {"hello", "network_denied", "filesystem"} if linux else {"hello", "network_denied"}
+        if set(hello) != keys or hello["hello"] is not True or hello["network_denied"] != expected or (linux and hello["filesystem"] != "landlock"):
             self.close()
             raise RuntimeFailure("isolation_unavailable")
         self.network_denied = expected
+        self.filesystem_confined = "landlock" if linux else None
         return self._proc
 
     def _spawn(self, command: list[str], *, capture_diagnostic_stderr: bool = False) -> subprocess.Popen[bytes]:

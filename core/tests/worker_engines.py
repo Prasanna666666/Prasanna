@@ -125,3 +125,41 @@ class ReadProbe(EchoEngine):
             except OSError as e:
                 result["resolve"] = f"blocked:{type(e).__name__}"
         yield json.dumps(result)
+
+
+class FileProbeEngine(EchoEngine):
+    """The prompt is JSON {"read": path, "write": path}. Reports whether this process can read the first and create or write the second (Linux: the Landlock allow-list)."""
+
+    def stream(self, prompt, max_tokens):
+        spec = json.loads(prompt)
+        result: dict[str, object] = {}
+        try:
+            with open(spec["read"], "rb") as handle:
+                handle.read(1)
+            result["read"] = "READ"
+        except OSError as e:
+            result["read"] = f"blocked:{e.errno}"
+        try:
+            with open(spec["write"], "w") as handle:
+                handle.write("x")
+            result["write"] = "WROTE"
+        except OSError as e:
+            result["write"] = f"blocked:{e.errno}"
+        yield json.dumps(result)
+
+
+class EnvProbeEngine(EchoEngine):
+    """The prompt is a marker. Reports where the marker appears in this process: its environment values, its command line and its environment block."""
+
+    def stream(self, prompt, max_tokens):
+        def read(path: str) -> bytes:
+            try:
+                with open(path, "rb") as handle:
+                    return handle.read()
+            except OSError:
+                return b""
+
+        env_hits = sorted(k for k, v in os.environ.items() if prompt in k or prompt in v)
+        cmdline_hit = prompt.encode() in read("/proc/self/cmdline")
+        environ_hit = prompt.encode() in read("/proc/self/environ")
+        yield json.dumps({"env_hits": env_hits, "cmdline_hit": cmdline_hit, "environ_hit": environ_hit})
