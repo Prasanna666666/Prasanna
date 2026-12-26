@@ -493,13 +493,48 @@ def install_internet_only_sockets() -> str:
     return "seccomp_inet"
 
 
-def mac_worker_candidate_profile(read_roots: Sequence[str], *, python: str, remote_https: bool) -> str:
+_OWNER_PLACES = (
+    "/",
+    "/Users",
+    "/Volumes",
+    "/home",
+    "/Library/Keychains",
+    "/private/var/root",
+    "/private/var/db/dslocal",
+    "/private/tmp",
+    "/private/var/tmp",
+    "/private/var/folders",
+)
+
+
+def _owner_place(path: str) -> bool:
+    """True for the root of the disk or the owner's data (and the system temporary roots themselves). A worker's own folder beneath a temporary root is fine."""
+    return path in _OWNER_PLACES or any(
+        path.startswith(place + "/") for place in ("/Users", "/Volumes", "/home", "/Library/Keychains", "/private/var/root", "/private/var/db/dslocal")
+    )
+
+
+def mac_worker_candidate_profile(
+    read_roots: Sequence[str],
+    *,
+    python: str,
+    remote_https: bool,
+    executables: Sequence[str] = (),
+    writable: Sequence[str] = (),
+) -> str:
     """macOS deny-by-default candidate for the internet-facing (`remote_https`) and untrusted-input workers. No private path is readable, nothing is
-    writable but /dev/null, and only the fetch worker may connect out, to port 443. NOT qualified and not launched by default: a Mac must run it first."""
+    writable but /dev/null (and the worker's own `writable` folder), and only a worker with `remote_https` may connect out, to port 443. `executables` adds
+    the worker's own helper program (the browser). NOT qualified and not launched by default: a Mac must run it first."""
     runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *read_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld"}))
     if "/" in runtime:
         raise SandboxUnavailable("unbounded_strict_worker_scope")
+    write_roots = tuple(sorted({_real(p) for p in writable}))
+    if any(_owner_place(p) for p in write_roots):
+        raise SandboxUnavailable("unbounded_worker_write_scope")
     network = '(allow network-outbound (remote tcp "*:443"))(allow file-read-data (subpath "/private/etc/ssl"))' if remote_https else ""
+    helpers = {_real(p) for p in executables}
+    if any(_owner_place(p) for p in helpers):
+        raise SandboxUnavailable("unbounded_worker_exec_scope")
     return "".join(
         (
             "(version 1)(deny default)",
@@ -508,11 +543,29 @@ def mac_worker_candidate_profile(read_roots: Sequence[str], *, python: str, remo
             "(allow file-map-executable " + _paths(runtime) + ")",
             '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
             '(allow file-write-data (literal "/dev/null"))',
-            "(allow process-exec* " + "".join(f"(literal {json.dumps(p)})" for p in _python_executables(python)) + ")",
+            ("(allow file-write* " + _paths(write_roots) + ")") if write_roots else "",
+            "(allow process-exec* " + "".join(f"(literal {json.dumps(p)})" for p in sorted({*_python_executables(python), *helpers})) + ")",
             '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion"))',
             network,
         )
     )
+
+
+def mac_parser_candidate_profile(python: str) -> str:
+    """Candidate for the public HTML/feed parser process: no network, nothing writable, no private read (`public_parser`)."""
+    return mac_worker_candidate_profile([], python=python, remote_https=False)
+
+
+def mac_document_candidate_profile(python: str) -> str:
+    """Candidate for the document parser process: it receives the document on stdin, so no network, nothing writable, no private read.
+    The separate native OCR helper the document worker may start is NOT covered here: it needs its own profile, verified on a Mac."""
+    return mac_worker_candidate_profile([], python=python, remote_https=False)
+
+
+def mac_browser_candidate_profile(read_roots: Sequence[str], *, python: str, executable: str, home: str) -> str:
+    """Candidate for the browser worker: outbound 443 only (pages are checked by the Core before the worker is asked), its own Chromium read-only
+    and its own empty home the only writable folder. `executable` is the browser program it starts; `home` is the worker's temporary home."""
+    return mac_worker_candidate_profile(read_roots, python=python, remote_https=True, executables=(executable,), writable=(home,))
 
 
 # Linux worker resource bounds (SEC-04 "bounded access/resource"). The worker writes only to /dev/null, so a zero file-size limit and

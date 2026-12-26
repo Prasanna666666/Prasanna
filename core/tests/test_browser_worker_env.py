@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -107,3 +108,61 @@ def test_a_worker_that_never_answers_is_killed_and_its_home_removed(monkeypatch,
         browser_engine.WorkerBrowser(["example.org"])
     assert seen["proc"].killed and seen["proc"].waited
     assert not Path(seen["home"]).exists()
+
+
+class _ReplyPipe:
+    def __init__(self, line: str = "") -> None:
+        self._line = line
+
+    def write(self, _text: str) -> None:
+        return None
+
+    def flush(self) -> None:
+        return None
+
+    def readline(self) -> str:
+        line, self._line = self._line, ""
+        return line
+
+
+class _ConfinementReport:
+    """A started worker that answers the ready handshake with the file confinement it reports."""
+
+    def __init__(self, mechanism: str) -> None:
+        self.stdin = _ReplyPipe()
+        self.stdout = _ReplyPipe(json.dumps({"id": 1, "ok": True, "result": mechanism}) + "\n")
+        self.killed = False
+        self.waited = False
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self) -> None:
+        self.waited = True
+
+
+@pytest.mark.parametrize("mechanism", ["unconfined", "process_only", "", "landlock-ish"])
+def test_a_worker_that_does_not_report_the_qualified_file_confinement_is_refused(monkeypatch, tmp_path, mechanism):
+    monkeypatch.setenv("HOME", str(tmp_path / "owner-home"))
+    seen = {}
+
+    def fake_popen(argv, **kwargs):
+        seen["proc"] = _ConfinementReport(mechanism)
+        seen["home"] = kwargs["env"]["HOME"]
+        return seen["proc"]
+
+    monkeypatch.setattr(browser_engine.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(browser_engine.sys, "platform", "linux")
+    with pytest.raises(browser_engine.BrowserBlocked) as refused:
+        browser_engine.WorkerBrowser(["example.org"])
+    assert refused.value.code == "unconfined_worker"
+    assert seen["proc"].killed and seen["proc"].waited
+    assert not Path(seen["home"]).exists()
+
+
+def test_a_worker_reporting_landlock_on_linux_is_accepted(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path / "owner-home"))
+    monkeypatch.setattr(browser_engine.subprocess, "Popen", lambda argv, **kwargs: _ConfinementReport("landlock"))
+    monkeypatch.setattr(browser_engine.sys, "platform", "linux")
+    browser = browser_engine.WorkerBrowser(["example.org"])
+    browser.close()

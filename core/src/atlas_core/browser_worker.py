@@ -37,8 +37,9 @@ def confine(executable: str | None) -> str:
 
 def main(confinement: Callable[[str | None], str] | None = None) -> int:
     config = json.loads(sys.stdin.readline())
+    mechanism = "unconfined"  # only a caller that passes no confinement function (tests) gets this; the shipped entry point always confines
     if confinement is not None:
-        confinement(config.get("executable"))  # a failure ends the worker before the browser starts
+        mechanism = confinement(config.get("executable"))  # a failure ends the worker before the browser starts
     engine = PlaywrightBrowser(
         config["hosts"],
         config["schemes"],
@@ -54,7 +55,7 @@ def main(confinement: Callable[[str | None], str] | None = None) -> int:
         return engine.state()
 
     handlers: dict[str, Any] = {
-        "ready": lambda: None,
+        "ready": lambda: mechanism,  # the Core refuses a worker whose file confinement is not the one the platform qualifies
         "open": lambda url: list(engine.open(url)),
         "fill": engine.fill,
         "state": state,
