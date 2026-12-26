@@ -7,7 +7,7 @@ import secrets
 from html import escape
 from typing import Any
 
-from atlas_core.travel_itinerary import MAX_TITLE, conflicts, instant, validate_wire
+from atlas_core.travel_itinerary import MAX_TITLE, conflicts, instant, moved, placed_after_previous, validate_wire
 
 CREATE = "/travel/new"
 EDIT = "/travel/itinerary"
@@ -56,6 +56,14 @@ def _entry_form(trip: dict[str, Any], row: dict[str, Any] | None = None) -> str:
     )
 
 
+def _move_form(trip: dict[str, Any], row: dict[str, Any], operation: str, label: str, minutes: int = 0) -> str:
+    extra = f"<input type='hidden' name='minutes' value='{minutes}'>" if operation == "shift" else ""
+    return (
+        f"<form method='post' action='{EDIT}' class='inline'>{_hidden(trip, row)}{extra}"
+        f"<button name='operation' value='{operation}'>{_e(label)}</button></form>"
+    )
+
+
 def entries(trip: dict[str, Any]) -> list[dict[str, Any]]:
     fields = trip.get("fields") or {}
     return validate_wire(fields.get("itinerary_plan", "[]"), fields["starts"], fields.get("ends", ""))
@@ -70,13 +78,22 @@ def panel(trip: dict[str, Any]) -> str:
         return "<section class='card'><h3>Trip plan unavailable</h3><p>Stored dates or itinerary need correction before editing.</p></section>"
     alerts = conflicts(rows)
     titles = {row["id"]: row["title"] for row in rows}
-    warnings = "".join(f"<li>{_e(titles[alert['first']])} and {_e(titles[alert['second']])}: {_e(alert['kind'].replace('_', ' '))}</li>" for alert in alerts)
+    byid = {row["id"]: row for row in rows}
+    warnings = "".join(
+        f"<li>{_e(titles[alert['first']])} and {_e(titles[alert['second']])}: {_e(alert['kind'].replace('_', ' '))}"
+        + _move_form(trip, byid[alert["second"]], "settle", "Move after " + titles[alert["first"]])
+        + "</li>"
+        for alert in alerts
+    )
     days: dict[str, list[str]] = {}
     for row in rows:
         day = row["starts"][:10]
         block = (
             f"<article class='card'><small>{_e(row['starts'][11:])} → {_e(row['ends'])}</small><h3>{_e(row['title'])}</h3>"
-            f"<p>{_e(row['place'])} · {row['buffer_minutes']} min transfer assumption</p><details><summary>Edit stop</summary>{_entry_form(trip, row)}</details></article>"
+            f"<p>{_e(row['place'])} · {row['buffer_minutes']} min transfer assumption</p>"
+            + _move_form(trip, row, "shift", "Move 15 min earlier", -15)
+            + _move_form(trip, row, "shift", "Move 15 min later", 15)
+            + f"<details><summary>Edit stop</summary>{_entry_form(trip, row)}</details></article>"
         )
         days.setdefault(day, []).append(block)
     listing = "".join(f"<section><h3>{_e(day)}</h3><div class='panels'>{''.join(blocks)}</div></section>" for day, blocks in days.items())
@@ -118,8 +135,14 @@ def edit(link: Any, trip: dict[str, Any], form: dict[str, str]) -> str:
         old = next((row for row in rows if row["id"] == ident), None)
         if ident and old is None:
             raise ValueError("no such stop")
+        if form.get("operation") in ("shift", "settle") and old is None:
+            raise ValueError("no such stop")
         if form.get("operation") == "remove" and old is not None:
             rows.remove(old)
+        elif form.get("operation") == "shift":
+            rows = moved(rows, ident, int(form.get("minutes", "x")))
+        elif form.get("operation") == "settle":
+            rows = placed_after_previous(rows, ident)
         elif form.get("operation") == "save":
             if old:
                 rows.remove(old)
