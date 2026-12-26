@@ -321,3 +321,78 @@ def test_the_history_folder_is_owner_only_and_the_file_is_owner_read_write(tmp_p
     assert folder.stat().st_mode & 0o777 == 0o700
     assert file.stat().st_mode & 0o777 == 0o600
     assert store.load() == {"gmail": {"owner": "owner", "at": WHEN.isoformat()}}
+
+
+ADDRESS = "owner@example.test"
+
+
+def _mailbox_session(path, clock=None):
+    now = [WHEN] if clock is None else clock
+    return ProviderMailSession(ProviderMailSearch(transport=Mailbox()), history=path, wall=lambda: now[0])
+
+
+def test_a_check_records_the_address_it_was_made_for_and_it_survives_a_restart(tmp_path):
+    """CON-01 (identity): the stored last successful check names the Google address it was made for, shown as history only."""
+    path = tmp_path / "mail-checks.json"
+    session = _mailbox_session(path)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    session.learn_account("owner", "gmail", owner_current=lambda: True)
+    session.search("owner", "gmail", "papers", owner_current=lambda: True)
+
+    restarted = _mailbox_session(path)
+
+    assert restarted.connected("owner", "gmail") is False
+    assert restarted.last_check_account("owner", "gmail") == ADDRESS
+    assert restarted.last_check("owner", "gmail") == (WHEN, True)
+
+
+def test_a_sign_in_whose_address_is_learned_later_records_it_on_the_stored_check(tmp_path):
+    path = tmp_path / "mail-checks.json"
+    session = _mailbox_session(path)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    assert session.last_check_account("owner", "gmail") is None  # not named yet, so none is claimed
+
+    session.learn_account("owner", "gmail", owner_current=lambda: True)
+
+    assert _mailbox_session(path).last_check_account("owner", "gmail") == ADDRESS
+
+
+def test_the_identity_of_a_check_is_for_its_owner_only_and_older_histories_name_none(tmp_path):
+    path = tmp_path / "mail-checks.json"
+    session = _mailbox_session(path)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    session.learn_account("owner", "gmail", owner_current=lambda: True)
+
+    assert _mailbox_session(path).last_check_account("someone-else", "gmail") is None
+
+    path.write_text(json.dumps({"gmail": {"owner": "owner", "at": WHEN.isoformat()}}))  # written before this field existed
+    restarted = _mailbox_session(path)
+    assert restarted.last_check("owner", "gmail") == (WHEN, True)
+    assert restarted.last_check_account("owner", "gmail") is None
+
+
+def test_clearing_the_history_also_clears_the_address_it_was_made_for(tmp_path):
+    path = tmp_path / "mail-checks.json"
+    session = _mailbox_session(path)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    session.learn_account("owner", "gmail", owner_current=lambda: True)
+    session.disconnect("owner", "gmail")  # ending the sign-in keeps no history at all
+
+    before_restart = _mailbox_session(path)
+    before_restart.install("owner", _credentials(), owner_current=lambda: True)
+    before_restart.learn_account("owner", "gmail", owner_current=lambda: True)
+    before_restart.disconnect("owner", "gmail")
+    assert _mailbox_session(path).last_check_account("owner", "gmail") is None
+
+    # a check made in an earlier run, then a restart: history only, which the owner can clear
+    earlier = _mailbox_session(path)
+    earlier.install("owner", _credentials(), owner_current=lambda: True)
+    earlier.learn_account("owner", "gmail", owner_current=lambda: True)
+    earlier.close()
+    restarted = _mailbox_session(path)
+    assert restarted.last_check_account("owner", "gmail") == ADDRESS
+
+    assert restarted.forget_history("owner", "gmail") is True
+    cleared = _mailbox_session(path)
+    assert cleared.last_check("owner", "gmail") == (None, False)
+    assert cleared.last_check_account("owner", "gmail") is None

@@ -78,11 +78,11 @@ class ProviderMailSession:
         self._last_ok: dict[str, datetime] = {}  # UC-027: when the provider last answered the current link
         self._accounts: dict[str, str] = {}  # UC-027: the address the provider named for the current link, in memory only
         self._history: HistoryStore | None = FileHistory(history) if isinstance(history, Path) else history
-        self._stored: dict[str, tuple[str, datetime]] = self._load()  # provider -> (owner, time of the last successful answer)
+        self._stored: dict[str, tuple[str, datetime, str | None]] = self._load()  # provider -> (owner, time of the last successful answer, the address that answer was for)
         self._loaded: set[str] = set(self._stored)  # the stored times that were not refreshed since this start
         self._lock = threading.Lock()
 
-    def _load(self) -> dict[str, tuple[str, datetime]]:
+    def _load(self) -> dict[str, tuple[str, datetime, str | None]]:
         if self._history is None:
             return {}
         try:
@@ -90,7 +90,11 @@ class ProviderMailSession:
             if not isinstance(rows, dict):
                 return {}
             return {
-                provider: (str(row["owner"]), datetime.fromisoformat(str(row["at"])))
+                provider: (
+                    str(row["owner"]),
+                    datetime.fromisoformat(str(row["at"])),
+                    str(row["account"]) if isinstance(row.get("account"), str) else None,  # older histories name no account
+                )
                 for provider, row in rows.items()
                 if provider in {"gmail", "outlook"} and isinstance(row, dict)
             }
@@ -101,16 +105,19 @@ class ProviderMailSession:
         """True when the stored times are durable. A failure is not raised here: a sign-in or search still counts for this run."""
         if self._history is None:
             return True
-        rows = {provider: {"owner": owner, "at": when.isoformat()} for provider, (owner, when) in self._stored.items()}
+        rows = {
+            provider: {"owner": owner, "at": when.isoformat(), **({"account": account} if account else {})}
+            for provider, (owner, when, account) in self._stored.items()
+        }
         try:
             self._history.save(rows)
         except OSError:
             return False
         return True
 
-    def _remember(self, owner: str, provider: str, when: datetime) -> None:
-        """Called while holding the session lock. The time is kept for this run even when the write fails."""
-        self._stored[provider] = (owner, when)
+    def _remember(self, owner: str, provider: str, when: datetime, account: str | None = None) -> None:
+        """Called while holding the session lock. The time, and the address it was checked against, are kept for this run even when the write fails."""
+        self._stored[provider] = (owner, when, account)
         self._loaded.discard(provider)
         self._save()
 
@@ -148,6 +155,10 @@ class ProviderMailSession:
         with self._lock:
             if self._links.get(provider) is link and address is not None:
                 self._accounts[provider] = address
+                stored = self._stored.get(provider)
+                if stored is not None and stored[0] == owner:  # the stored check now names the address it was made for
+                    self._stored[provider] = (owner, stored[1], address)
+                    self._save()
 
     def account(self, owner: str, provider: str) -> str | None:
         """The address the provider named for this owner's current link; None when it did not say or there is no link."""
@@ -175,6 +186,15 @@ class ProviderMailSession:
             if stored is None or stored[0] != owner:
                 return None, False
             return stored[1], provider in self._loaded
+
+    def last_check_account(self, owner: str, provider: str) -> str | None:
+        """UC-027 (identity): the address the last successful check was made for. The current sign-in's address, or the stored one
+        for this owner after a restart; None when the provider named none or nothing is stored for this owner."""
+        if self.connected(owner, provider):
+            return self.account(owner, provider)
+        with self._lock:
+            stored = self._stored.get(provider)
+            return stored[2] if stored is not None and stored[0] == owner else None
 
     def forget_history(self, owner: str, provider: str) -> bool:
         """UC-027: the owner clears the stored last-check time while no sign-in is connected. Returns False, and writes nothing, while a
@@ -204,7 +224,7 @@ class ProviderMailSession:
                 return  # disconnected or replaced while the read was in flight: no check is recorded for it
             stamp = self._wall()
             self._last_ok[provider] = stamp
-            self._remember(link.owner, provider, stamp)
+            self._remember(link.owner, provider, stamp, self._accounts.get(provider))
 
     def disconnect(self, owner: str, provider: str) -> bool:
         """Ends the owner's sign-in. The link always goes; the return is False when the stored time could not be cleared durably."""
@@ -264,7 +284,7 @@ class ProviderMailSession:
             if self._links.get(provider) is not link:  # replaced or disconnected meanwhile: this search records no check for the current link
                 raise OSError("mail_search_selection_unavailable")
             self._last_ok[provider] = stamp
-            self._remember(link.owner, provider, stamp)
+            self._remember(link.owner, provider, stamp, self._accounts.get(provider))
             if len(self._selected) >= _MAX_SELECTIONS:
                 del self._selected[next(iter(self._selected))]
             self._selected[key] = _Result(link, selection, now + _SELECTION_SECONDS)
