@@ -179,9 +179,11 @@ class ConnectorHub:
         stop_watch: Callable[[str], None] | None = None,
         clock: Callable[[], datetime] | None = None,
         owner_is_active: Callable[[str], bool] = lambda _: False,
+        on_link_written: Callable[[str], None] | None = None,
     ) -> None:
         self._gateway, self._secrets = gateway, secrets
         self._stop_watch = stop_watch
+        self._on_link_written = on_link_written  # UC-052: a link identity change is reported when it is written, not at the next watch round
         self._owner_is_active = owner_is_active
         self._clock = clock or (lambda: datetime.now(UTC))
         self._authority_lock = threading.RLock()
@@ -392,6 +394,8 @@ class ConnectorHub:
             self._account_changed.discard(connector_id)
             self._last_ok.pop(connector_id, None)
             self._apply(connector_id, verdict)
+            if self._on_link_written is not None:
+                self._on_link_written(connector_id)  # UC-052: the new identity is visible now; an A -> B -> A switch is recorded even with no watch round between
             return self._describe(entry)
 
     def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:

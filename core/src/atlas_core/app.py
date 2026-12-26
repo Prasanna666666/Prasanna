@@ -559,6 +559,7 @@ class Core:
                 stop_watch=self.source_watch.disconnect_external,
                 clock=c.clock,
                 owner_is_active=self.clients.is_owner,
+                on_link_written=self._record_bridge_switch,
             )
         )
         mail_sessions = ProviderMailSession(ProviderMailSearch())
@@ -1736,6 +1737,12 @@ class Core:
         if not source.startswith(EXTERNAL_PREFIX):
             return self.access.permitted(source)
         return self.connectors is not None and self.connectors.may_watch(source.removeprefix(EXTERNAL_PREFIX))
+
+    def _record_bridge_switch(self, connector_id: str) -> None:
+        """UC-052: the owner's home bridge link changed; its room labels move to held history at once."""
+        rooms = getattr(self, "_energy_rooms", None)
+        if connector_id == "home" and rooms is not None:
+            rooms.observe()
 
     def _watcher_binding(self, source: str) -> str | None:
         if not source.startswith(EXTERNAL_PREFIX):
