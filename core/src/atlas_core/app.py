@@ -188,6 +188,7 @@ class CoreConfig:
         None  # makes and verifies backups of this data folder (it holds the keys and the recovery passphrase); None: no scheduled backups and no update installs
     )
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
+    background_sources: frozenset[str] = frozenset()  # UC-030: watched sources whose changes start a run; none unless the owner names them
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
     notify: Callable[[dict[str, str]], None] | None = (
@@ -452,6 +453,7 @@ class Core:
             current_binding=self._watcher_binding,
             prepare_sources=frozenset({load_rules().document_index_source, load_rules().mail_index_source} & self.indexes.keys()),
             prepare_review=self._prepare_watch_review,
+            on_change=self._background_event,
             resumed=self.indexing.choose,
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
@@ -1702,6 +1704,27 @@ class Core:
                 self.invoice_monitor.note(grant, rule, raw_refs, left_out=len(raw_refs) >= MAX_PREPARED_ITEMS)
         day = self.clock().astimezone(self.config.timezone).strftime("%Y%m%d")
         self.service.enqueue_watch_review(source, grant, rule, raw_refs, day)
+
+    def _background_event(self, source: str, grant: str, items: dict[str, str], new: bool) -> None:
+        """UC-030: a watched source the owner turned background runs on for starts one run a day. The event's words are fixed here; a
+        file name or a message subject never reaches the planner."""
+        if source not in self.config.background_sources or source not in self.indexes:
+            return
+        owner = self.clients.active_owner()
+        _, permit = PolicyEngine(self.access).decide([source], self.clock())
+        if owner is None or permit is None or permit.grants[source][0] != grant:
+            return
+        day = self.clock().astimezone(self.config.timezone).date()
+        event = {
+            "id": f"{day:%Y%m%d}-{hashlib.sha256(source.encode()).hexdigest()[:24]}",
+            "kind": "new_item" if new else "changed_item",
+            "source": source,
+            "title": f"noticed on {day.isoformat()}",
+        }
+        try:
+            self.service.start_background(event, owner, permit.permitted, items)
+        except CoreError:
+            return  # this source already had its run today, or the owner deleted it: the watcher's own notice still stands
 
     def _read_obligation_source(self, ident: str, sha: str) -> tuple[str, str] | None:
         index = self.indexes.get(load_rules().document_index_source)
