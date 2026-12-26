@@ -63,6 +63,7 @@ from, and a restore puts keys back into, the real items. Output is one short lin
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import json
 import os
@@ -75,7 +76,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TextIO
+from typing import Any, TextIO
 
 from kit.db import EncryptionError
 
@@ -136,6 +137,7 @@ from .migration import (
 from .model_pack import install_fresh_model_pack, preflight_model_pack, stage_release_model_pack, swap_to_verified_alternate
 from .models import Manifest, ModelRejected, ModelStore
 from .release_smoke import verify_offline_sourced_answer, verify_staged_model_activation
+from .state_file import save_json_state
 
 BACKUP_PHRASE_ITEM = "atlas-backup-recovery"
 MAX_BACKUP_PASSPHRASE = 512
@@ -665,12 +667,14 @@ def install_owner_model_pack(  # noqa: PLR0913 - explicit ownership, offline qua
         record_key = _owner_model_record_key(data_dir, items, lock)
         selection = {"strict_mlx_candidate": True} if strict_mlx_candidate else {}
 
+        measured: list[dict[str, Any]] = []
+
         def verify(stage: Path) -> None:
             verify_staged_model_activation(stage, public_key, record_key, **selection)
             if replacement:
-                verify_frozen_upgrade(data_dir / "models", stage, public_key, record_key, **selection)
+                measured.append(verify_frozen_upgrade(data_dir / "models", stage, public_key, record_key, **selection))
 
-        return install_fresh_model_pack(
+        installed = install_fresh_model_pack(
             source,
             data_dir,
             public_key,
@@ -679,8 +683,17 @@ def install_owner_model_pack(  # noqa: PLR0913 - explicit ownership, offline qua
             replacement=replacement,
             expected=expected,
         )
+        _record_qualification(data_dir, measured)
+        return installed
     finally:
         os.close(reservation)
+
+
+def _record_qualification(data_dir: Path, measured: list[dict[str, Any]]) -> None:
+    """UC-042: the latency and memory measured on this machine for the change just published. Numbers and set hashes only."""
+    if measured and measured[0]:
+        with contextlib.suppress(OSError):
+            save_json_state(data_dir / "model-qualification.json", measured[0], durable=True)
 
 
 def switch_owner_model_generation(
@@ -695,9 +708,15 @@ def switch_owner_model_generation(
     try:
         record_key = _owner_model_record_key(data_dir, items, lock)
         selection = {"strict_mlx_candidate": True} if strict_mlx_candidate else {}
-        return swap_to_verified_alternate(
-            data_dir, public_key, record_key, lambda stage: verify_staged_model_activation(stage, public_key, record_key, **selection)
-        )
+        measured: list[dict[str, Any]] = []
+
+        def verify(stage: Path) -> None:
+            verify_staged_model_activation(stage, public_key, record_key, **selection)
+            measured.append(verify_frozen_upgrade(data_dir / "models", stage, public_key, record_key, rollback=True, **selection))
+
+        count = swap_to_verified_alternate(data_dir, public_key, record_key, verify)
+        _record_qualification(data_dir, measured)
+        return count
     finally:
         os.close(reservation)
 
