@@ -269,3 +269,25 @@ def test_the_session_log_is_capped_and_cleared_when_a_new_session_starts():
     assert len(steps) == MAX_SESSION_STEPS and steps[-1]["outcome"] == f"step_{MAX_SESSION_STEPS + 4}"
     session.enable([{"app": "Notes", "window": "Shopping"}], ttl=300)
     assert session.status()["steps"] == []
+
+
+def test_a_step_is_refused_and_logged_while_the_session_is_paused():
+    from atlas_core.desktop_bridge import DesktopSession
+
+    driver = FakeDriver()
+
+    clock = {"now": 0.0}
+    session = DesktopSession(lambda: list(WINDOWS), clock=lambda: clock["now"])
+    session.enable([{"app": "Notes", "window": "Shopping"}], ttl=300)
+    session.pause()
+    gateway = ActionGateway()
+    register_desktop_actions(gateway, driver, lister=lambda: list(WINDOWS), session=session)
+    payload = {"app": "Notes", "window": "Shopping", "text": "milk"}
+    approval = approved(gateway, "desktop.type", payload, "s4")
+    outcome = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="s4", approval_id=approval)
+    assert outcome.status != "done" and driver.calls == []
+    assert session.status()["steps"][-1] == {"action": "desktop.type", "app": "Notes", "window": "Shopping", "outcome": "outside_desktop_session"}
+    session.resume()
+    approval = approved(gateway, "desktop.type", payload, "s5")
+    done = gateway.propose("desktop.type", payload, origin="owner_request", idempotency_key="s5", approval_id=approval)
+    assert done.status == "done" and driver.calls == [("type", "Notes", "Shopping", "milk")]

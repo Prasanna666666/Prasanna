@@ -80,11 +80,13 @@ class DesktopSession:
         self._chosen: list[tuple[str, str]] = []
         self._until = 0.0
         self._expired = False
+        self._paused = False
         self._steps: list[dict[str, str]] = []
 
     def enable(self, windows: list[dict[str, str]], ttl: float = 300.0) -> None:
         """Turn the session on for the chosen app windows only, for at most `ttl` seconds. A new session starts an empty step log."""
         self._expired = False
+        self._paused = False
         self._steps = []
         if not windows or len(windows) > MAX_SESSION_WINDOWS:
             raise ValueError("choose one to ten windows")
@@ -103,6 +105,18 @@ class DesktopSession:
         self._chosen = []
         self._until = 0.0
         self._expired = False
+        self._paused = False
+
+    def pause(self) -> None:
+        """Return control to the owner for now: no reads and no desktop steps until `resume`. The chosen windows and the time limit are kept,
+        so the deadline still applies while paused. Nothing happens when the session is not on."""
+        if self._state() == "on":
+            self._paused = True
+
+    def resume(self) -> None:
+        """Turn a paused session back on for the same chosen windows, if its time limit has not run out."""
+        if self._state() == "paused":
+            self._paused = False
 
     def _state(self) -> str:
         if self._chosen and self._clock() >= self._until:
@@ -110,7 +124,9 @@ class DesktopSession:
             self._expired = True
         if self._expired:
             return "expired"
-        return "on" if self._chosen else "off"
+        if not self._chosen:
+            return "off"
+        return "paused" if self._paused else "on"
 
     def record_step(self, action: str, app: str, window: str, outcome: str) -> None:
         """Show the owner what a desktop step did: the action, its window and the outcome code (`done` or the reason it did not run).
@@ -119,7 +135,7 @@ class DesktopSession:
 
     def status(self) -> dict:
         state = self._state()
-        remaining = max(0, int(self._until - self._clock())) if state == "on" else 0
+        remaining = max(0, int(self._until - self._clock())) if state in ("on", "paused") else 0
         return {
             "state": state,
             "expires_in": remaining,
