@@ -255,3 +255,41 @@ def test_a_locator_kept_before_repeats_were_counted_reports_no_count_rather_than
 
     assert result["state"] == "ready" and result["attributes"] == SHOWN
     assert "duplicates" not in result
+
+
+def test_a_file_replaced_by_rename_after_it_was_checked_still_shows_only_the_checked_version(imported, monkeypatch):
+    """Concurrent replacement: the file is checked on the handle that is read, so a rename after the check cannot mix two versions."""
+    world, core, source, target = imported
+    record_id = _reading_id(source, "Blood glucose")
+    from atlas_core import health_export
+
+    real = health_export._row_at
+
+    def read_after_rename(handle, index, permitted):
+        replacement = target.with_name("replacement.xml")
+        replacement.write_text(XML.replace("5.25", "5.26"), encoding="utf-8")
+        replacement.replace(target)  # new inode under the same path; the open handle still holds the checked file
+        return real(handle, index, permitted)
+
+    monkeypatch.setattr(health_export, "_row_at", read_after_rename)
+    status, result = _original(world, core, record_id)
+    assert status == 200
+    assert result == {"state": "ready", "file": "export.xml", "row": 2, "attributes": SHOWN, "duplicates": 0}
+    assert "5.26" not in json.dumps(result)
+
+
+def test_a_file_rewritten_in_place_after_it_was_checked_is_changed_and_nothing_is_shown(imported, monkeypatch):
+    world, core, source, target = imported
+    record_id = _reading_id(source, "Blood glucose")
+    from atlas_core import health_export
+
+    real = health_export._row_at
+
+    def read_after_in_place_write(handle, index, permitted):
+        target.write_text(XML.replace("5.25", "5.26"), encoding="utf-8")  # same inode, rewritten under the open handle
+        return real(handle, index, permitted)
+
+    monkeypatch.setattr(health_export, "_row_at", read_after_in_place_write)
+    status, result = _original(world, core, record_id)
+    assert (status, result) == (200, {"state": "changed"})
+    assert "5.26" not in json.dumps(result) and "attributes" not in result
