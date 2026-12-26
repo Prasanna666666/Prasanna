@@ -108,23 +108,35 @@ def register_desktop_actions(
         if not any(r.get("app") == app and r.get("title") == window for r in rows):
             raise ActionNotPerformed("window_not_open")
 
+    def _perform(action: str, app: str, window: str, step: Callable[[], None]) -> None:
+        """Check the window, run one step, and show the owner the outcome in the session's step log (DSK-02 work and result).
+        A refusal before any effect is logged with its code; an unexpected failure is logged as ambiguous and re-raised."""
+        try:
+            _window_open(app, window)
+            try:
+                step()
+            except DesktopError as error:
+                raise ActionNotPerformed(error.code) from None
+        except ActionNotPerformed as error:
+            if session is not None:
+                session.record_step(action, app, window, str(error.args[0]) if error.args else "not_performed")
+            raise
+        except Exception:  # logged so the owner sees the step may have partly run, then re-raised unchanged
+            if session is not None:
+                session.record_step(action, app, window, "unexpected_error")
+            raise
+        if session is not None:
+            session.record_step(action, app, window, "done")
+
     def click(payload: dict[str, Any]) -> dict[str, Any]:
         app, window, button = _name(payload, "app"), _name(payload, "window"), _name(payload, "button")
-        _window_open(app, window)
-        try:
-            real.click(app, window, button)
-        except DesktopError as error:
-            raise ActionNotPerformed(error.code) from None
+        _perform("desktop.click", app, window, lambda: real.click(app, window, button))
         return {"done": True, "app": app, "window": window, "button": button}
 
     def type_text(payload: dict[str, Any]) -> dict[str, Any]:
         app, window = _name(payload, "app"), _name(payload, "window")
         text = _name(payload, "text", MAX_TEXT_CHARS)
-        _window_open(app, window)
-        try:
-            real.type(app, window, text)
-        except DesktopError as error:
-            raise ActionNotPerformed(error.code) from None
+        _perform("desktop.type", app, window, lambda: real.type(app, window, text))  # the text is never logged, only its length
         return {"done": True, "app": app, "window": window, "typed_chars": len(text)}
 
     gateway.register(ActionSpec("desktop.click", frozenset({"local_irreversible"}), click))

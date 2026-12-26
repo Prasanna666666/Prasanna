@@ -67,6 +67,7 @@ def mac_windows() -> list[dict[str, str]]:
 MAX_SESSION_SECONDS = 3600
 MAX_SESSION_WINDOWS = 10
 MAX_SESSION_NAME_CHARS = 200
+MAX_SESSION_STEPS = 20
 
 
 class DesktopSession:
@@ -79,10 +80,12 @@ class DesktopSession:
         self._chosen: list[tuple[str, str]] = []
         self._until = 0.0
         self._expired = False
+        self._steps: list[dict[str, str]] = []
 
     def enable(self, windows: list[dict[str, str]], ttl: float = 300.0) -> None:
-        """Turn the session on for the chosen app windows only, for at most `ttl` seconds."""
+        """Turn the session on for the chosen app windows only, for at most `ttl` seconds. A new session starts an empty step log."""
         self._expired = False
+        self._steps = []
         if not windows or len(windows) > MAX_SESSION_WINDOWS:
             raise ValueError("choose one to ten windows")
         if not 0 < ttl <= MAX_SESSION_SECONDS:
@@ -109,10 +112,20 @@ class DesktopSession:
             return "expired"
         return "on" if self._chosen else "off"
 
+    def record_step(self, action: str, app: str, window: str, outcome: str) -> None:
+        """Show the owner what a desktop step did: the action, its window and the outcome code (`done` or the reason it did not run).
+        Typed text is never logged, only its length, so the log cannot leak what was typed."""
+        self._steps = [*self._steps, {"action": action, "app": app, "window": window, "outcome": outcome}][-MAX_SESSION_STEPS:]
+
     def status(self) -> dict:
         state = self._state()
         remaining = max(0, int(self._until - self._clock())) if state == "on" else 0
-        return {"state": state, "expires_in": remaining, "chosen": [{"app": a, "window": w} for a, w in self._chosen]}
+        return {
+            "state": state,
+            "expires_in": remaining,
+            "chosen": [{"app": a, "window": w} for a, w in self._chosen],
+            "steps": list(self._steps),
+        }
 
     def allows(self, app: str, window: str) -> bool:
         """Whether the session is on and this app window is one the owner chose. Used before any desktop step."""
