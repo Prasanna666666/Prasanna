@@ -199,3 +199,66 @@ def test_the_evidence_digest_must_be_a_sha256_hex_string():
             assert error.code == "invalid_request"
         else:
             raise AssertionError(f"accepted digest {digest!r}")
+
+
+def test_local_model_groups_items_and_reviews_maintenance_without_changing_them(tmp_path):
+    """UC-066: the local model reviews the exact recorded room and care facts; it cannot move an item or change a date."""
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        assert "No items yet" in page
+        web.call(
+            "POST",
+            "/household/item",
+            form_of(page, "/household/item")
+            | {"title": "Synthetic boiler", "room": "Kitchen", "bought_on": "2026-01-31", "maintenance_due": "2026-02-28", "maintenance_every_months": "12"},
+        )
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic lamp", "room": "Hall", "bought_on": "2026-01-31"})
+        before = link.fetch("/v1/records/inventory")["records"]
+        assert len(before) == 2
+        boiler = next(row for row in before if row["title"] == "Synthetic boiler")
+        rooms_line = f"{boiler['id']} (revision {boiler['version']}): Synthetic boiler; location=Kitchen"
+        care_line = f"{boiler['id']} (revision {boiler['version']}): Synthetic boiler; location=Kitchen; maintenance_due=2026-02-28; maintenance_last=not recorded; warranty_until=not recorded"
+
+        world.runtime.current = "rooms"
+        world.runtime.scripts["rooms"] = {"mode": "honest", "answer": rooms_line, "quote": rooms_line, "lang": "en"}
+        reviewed = web.call("POST", "/household/assist-review", {"kind": "rooms"})
+        assert "Review selected rooms facts" in reviewed and rooms_line in reviewed
+        result = web.call("POST", "/household/assist-model", _fields(reviewed, "assist-model") | {"reviewed": "yes"})
+        assert "Local model evidence · review only" in result and rooms_line in result
+
+        world.runtime.current = "care"
+        world.runtime.scripts["care"] = {"mode": "honest", "answer": care_line, "quote": care_line, "lang": "en"}
+        reviewed = web.call("POST", "/household/assist-review", {"kind": "care"})
+        assert "Review selected care facts" in reviewed and care_line in reviewed
+        result = web.call("POST", "/household/assist-model", _fields(reviewed, "assist-model") | {"reviewed": "yes"})
+        assert "Local model evidence · review only" in result and care_line in result
+
+        assert link.fetch("/v1/records/inventory")["records"] == before and world.sent == []
+    finally:
+        web.close()
+        world.close()
+
+
+def test_a_stale_care_review_is_refused_and_no_model_answer_is_shown(tmp_path):
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic filter", "room": "Hall", "bought_on": "2026-01-31"})
+        reviewed = web.call("POST", "/household/assist-review", {"kind": "care"})
+        stale = _fields(reviewed, "assist-model") | {"reviewed": "yes", "sha256": "0" * 64}
+        result = web.call("POST", "/household/assist-model", stale)
+        assert "reviewed household records changed" in result and "Local model evidence" not in result
+        assert world.sent == []
+    finally:
+        web.close()
+        world.close()
