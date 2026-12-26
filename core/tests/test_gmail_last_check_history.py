@@ -241,6 +241,27 @@ def test_the_check_time_survives_a_restart_from_sealed_protected_storage(tmp_pat
     assert "owner" not in raw and WHEN.isoformat() not in raw  # sealed: neither the identifier nor the time is in clear
 
 
+def test_uc027_sealed_history_is_read_only_by_a_session_built_after_the_key_is_active(tmp_path):
+    """UC-027 (e) launcher order: the website activates the Keychain key before it builds the mail session. A session built while the
+    key is locked reads nothing; one built after activation loads the sealed time."""
+    protected = tmp_path / "protected.json"
+    box.activate(bytes(range(32)))
+    try:
+        _toggle_session(connect_web.SealedHistory(protected)).install("owner", _credentials(), owner_current=lambda: True)
+    finally:
+        box.deactivate()
+
+    locked_start = _toggle_session(connect_web.SealedHistory(protected))
+    assert locked_start.last_check("owner", "gmail") == (None, False)
+
+    box.activate(bytes(range(32)))
+    try:
+        unlocked_start = _toggle_session(connect_web.SealedHistory(protected))
+        assert unlocked_start.last_check("owner", "gmail") == (WHEN, True)
+    finally:
+        box.deactivate()
+
+
 def test_without_the_key_nothing_is_read_or_written(tmp_path):
     protected = tmp_path / "protected.json"
     store = connect_web.SealedHistory(protected)
@@ -453,3 +474,73 @@ def test_the_status_reply_never_carries_an_account_the_contract_would_refuse(tmp
     body, _ = port.request("owner", "gmail", "status", {}, lambda: True)
 
     assert body["account"] is None and body["last_check"] is None
+
+
+# UC-027 (Core side): the Core's own last-check time and account are sealed in its data folder and survive a Core restart.
+CORE_KEY = bytes(range(32))
+
+
+def _core_session(path, key=CORE_KEY) -> ProviderMailSession:
+    from atlas_core.provider_mail_session import SealedFileHistory
+
+    return ProviderMailSession(ProviderMailSearch(transport=Google()), history=SealedFileHistory(path, key), wall=lambda: WHEN)
+
+
+def test_the_core_status_reply_after_a_restart_carries_the_sealed_time_and_account(tmp_path):
+    from atlas_core import contracts
+    from atlas_core.provider_mail_connect import DesktopMailPort
+
+    path = tmp_path / "core-mail-checks.sealed"
+    session = _core_session(path)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    session._accounts["gmail"] = ADDRESS
+    session._remember("owner", "gmail", WHEN, ADDRESS)
+    restarted = _core_session(path)
+
+    body, _ = DesktopMailPort({"gmail": "fixture-client"}, restarted, _Connect("not_connected")).request("owner", "gmail", "status", {}, lambda: True)
+
+    assert body == {"status": "not_connected", "last_check": WHEN.isoformat(), "account": ADDRESS}
+    contracts.validate("DirectMailState", body, "1.1")
+    raw = path.read_text(encoding="ascii")
+    assert "owner" not in raw and ADDRESS not in raw and WHEN.isoformat() not in raw
+    assert _core_session(path, key=bytes(32)).last_check("owner", "gmail") == (None, False)
+    assert _core_session(tmp_path / "missing.sealed").last_check("owner", "gmail") == (None, False)
+
+
+def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_card(tmp_path):
+    import atlas_mail_gmail_web as gmail_web
+    from atlas_connections_web import Gmail, _gmail_card
+
+    from atlas_core import contracts
+    from atlas_core.provider_mail_connect import DesktopMailPort
+
+    (tmp_path / "blocked").write_text("a file where the folder should be", encoding="utf-8")
+    session = _core_session(tmp_path / "blocked" / "checks.sealed")
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    body, _ = DesktopMailPort({"gmail": "fixture-client"}, session, _Connect("connected")).request("owner", "gmail", "status", {}, lambda: True)
+
+    assert body["last_check_saved"] is False and session.history_saved() is False
+    contracts.validate("DirectMailState", body, "1.1")
+
+    class Link:
+        def mail(self, operation, body_):
+            return body
+
+    checked, account, unsaved = gmail_web.core_check(Link())
+    card = _gmail_card(Gmail(site="not_connected", core="connected", core_last_check=checked, core_account=account, history_unsaved=unsaved))
+    assert "could not be stored" in card and "Core&#x27;s last successful check" not in card and "Core's last successful check: " in card
+
+
+def test_the_gmail_card_shows_the_cores_time_and_account_apart_from_the_websites():
+    import atlas_mail_gmail_web as gmail_web
+    from atlas_connections_web import Gmail, _gmail_card
+
+    class Link:
+        def mail(self, operation, body):
+            return {"status": "not_connected", "last_check": WHEN.isoformat(), "account": ADDRESS}
+
+    checked, account, unsaved = gmail_web.core_check(Link())
+    assert (checked, account, unsaved) == ((WHEN, True), ADDRESS, False) and gmail_web.core_check(None) == ((None, False), "", False)
+    card = _gmail_card(Gmail(site="not_connected", core="not_connected", last_check=(WHEN, False), core_last_check=checked, core_account=account))
+    assert card.count("Last successful check: ") == 1 and f"Core account: {ADDRESS}." in card
+    assert "Core's last successful check: " in card and "stored; not connected now" in card

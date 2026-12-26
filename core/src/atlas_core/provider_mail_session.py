@@ -12,6 +12,9 @@ from pathlib import Path
 from time import monotonic
 from typing import Protocol
 
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 from .identity import write_durably
 from .provider_mail_oauth import MailCredentials
 from .provider_mail_search import MailSelection, ProviderMailSearch, ProviderMessage
@@ -57,6 +60,38 @@ class FileHistory:
         write_durably(self._path, json.dumps(rows))
 
 
+_HISTORY_KEY_BYTES = 32
+_NONCE_BYTES = 12
+_HISTORY_AAD = b"atlas mail checks v1"  # binds the sealed blob to this use: it cannot be moved into another file's place as a different record
+
+
+class SealedFileHistory:
+    """UC-027: the Core's last-check times sealed (AES-256-GCM) in the Core's data folder, with a key derived from the mail index key.
+    Same protection as the website's sealed history: without the key nothing is read, and a save that is not durable raises OSError."""
+
+    def __init__(self, path: Path, key: bytes) -> None:
+        if not isinstance(key, bytes) or len(key) != _HISTORY_KEY_BYTES:
+            raise OSError("mail_history_not_cleared")
+        self._path, self._aead = path, AESGCM(key)
+
+    def load(self) -> object:
+        try:
+            blob = bytes.fromhex(self._path.read_text(encoding="ascii"))
+            plain = self._aead.decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], _HISTORY_AAD)
+            return json.loads(plain.decode("utf-8"))
+        except (OSError, ValueError, InvalidTag):
+            return None  # missing, damaged, moved or sealed with another key: no time is shown
+
+    def save(self, rows: dict[str, dict[str, str]]) -> None:
+        nonce = secrets.token_bytes(_NONCE_BYTES)
+        sealed = nonce + self._aead.encrypt(nonce, json.dumps(rows).encode("utf-8"), _HISTORY_AAD)
+        try:
+            self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_durably(self._path, sealed.hex())
+        except OSError as error:
+            raise OSError("mail_history_not_cleared") from error
+
+
 class ProviderMailSession:
     """One explicit in-memory link per provider. Reconnect after restart; no insecure token persistence fallback.
 
@@ -82,7 +117,12 @@ class ProviderMailSession:
             self._load()
         )  # provider -> (owner, time of the last successful answer, the address that answer was for)
         self._loaded: set[str] = set(self._stored)  # the stored times that were not refreshed since this start
+        self._unsaved = False  # UC-027: the newest stored times could not be written, so a restart would not show them
         self._lock = threading.Lock()
+
+    def history_saved(self) -> bool:
+        """False when the last write of the check history failed."""
+        return not self._unsaved
 
     def _load(self) -> dict[str, tuple[str, datetime, str | None]]:
         if self._history is None:
@@ -114,7 +154,9 @@ class ProviderMailSession:
         try:
             self._history.save(rows)
         except OSError:
+            self._unsaved = True
             return False
+        self._unsaved = False
         return True
 
     def _remember(self, owner: str, provider: str, when: datetime, account: str | None = None) -> None:

@@ -673,6 +673,20 @@ def core_state(link: Any) -> str:
     return str(reply.get("status", "")) if reply else ""
 
 
+def core_check(link: Any) -> tuple[tuple[datetime | None, bool], str, bool]:
+    """UC-027: from the Core's status reply, its own last check (time, not connected now), account, and whether the time could not be
+    stored. A missing or malformed time shows nothing rather than a guess."""
+    reply = None if link is None else link.mail("status", {})
+    if not reply:
+        return (None, False), "", False
+    account, unsaved = str(reply.get("account") or ""), reply.get("last_check_saved") is False
+    try:
+        when = datetime.fromisoformat(str(reply.get("last_check")))
+    except ValueError:
+        return (None, False), account, unsaved
+    return (when, reply.get("status") != "connected"), account, unsaved
+
+
 def core_sign_in(link: Any) -> str:
     """Start the Core's Gmail sign-in (read-only scope). Returns Google's sign-in address, or empty when it did not start."""
     reply = None if link is None else link.mail("begin", {})

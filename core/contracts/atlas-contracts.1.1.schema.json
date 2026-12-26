@@ -4539,6 +4539,10 @@
             }
           },
           "description": "Which service and which provider account the current link is for (CON-01)."
+        },
+        "last_ok_before_restart": {
+          "type": "boolean",
+          "description": "True when last_ok_at is the stored time from before this Core start; nothing was checked since."
         }
       },
       "description": "One connector as the owner sees it: what it can read, what it can change and whether each change asks the owner, how it behaves offline, what is kept and how a failure is reported. Credentials are never part of it."
@@ -5709,6 +5713,10 @@
               "pattern": "^[^\\s@/]+@[^\\s@/]+$"
             }
           ]
+        },
+        "last_check_saved": {
+          "type": "boolean",
+          "description": "False when the last check time could not be written durably."
         }
       }
     },

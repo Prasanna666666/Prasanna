@@ -1624,7 +1624,11 @@ class Handler(BaseHTTPRequestHandler):
         """UC-027: both Gmail sign-ins (this website's, and the Core's for answers). A local check: nothing is sent to Google."""
         connect, mail = self.site.mail_connect, self.site.mail
         owner, provider = mail_gmail_web.OWNER, mail_gmail_web.PROVIDER
+        core_checked, core_account, core_unsaved = mail_gmail_web.core_check(self.site.core_link)
         return connections_web.Gmail(
+            core_last_check=core_checked,
+            core_account=core_account,
+            history_unsaved=core_unsaved or (connect is not None and not connect.history_saved()),
             site="unavailable" if connect is None else connect.status(owner, provider, owner_current=lambda: True),
             core=mail_gmail_web.core_state(self.site.core_link),
             last_check=(None, False) if connect is None else connect.last_check(owner, provider),

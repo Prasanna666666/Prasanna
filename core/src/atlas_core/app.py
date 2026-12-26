@@ -12,6 +12,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import hmac
 import inspect
 import os
 import shutil
@@ -106,7 +107,7 @@ from .photo_timeline import timeline as photos_timeline
 from .policy import PermissionRevoked, PolicyEngine
 from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
-from .provider_mail_session import ProviderMailSession
+from .provider_mail_session import ProviderMailSession, SealedFileHistory
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
@@ -569,7 +570,9 @@ class Core:
                 on_link_written=self._record_bridge_switch,
             )
         )
-        mail_sessions = ProviderMailSession(ProviderMailSearch())
+        # UC-027: the Core's own last-check time is sealed in the data folder, keyed from the mail index key (its own derived label)
+        check_key = hmac.new(c.mail_key.encode(), b"atlas mail check history v1", hashlib.sha256).digest()
+        mail_sessions = ProviderMailSession(ProviderMailSearch(), history=SealedFileHistory(c.data_dir / "core-mail-checks.sealed", check_key))
         self.direct_mail = DesktopMailPort(
             c.mail_public_clients,
             mail_sessions,
