@@ -19,7 +19,8 @@ from .evidence import StoredSource
 from .finance_calc import Tx
 from .follow_up import DEFAULT_PRIORITY, FollowUpMonitor, GoalStep, Preferences
 from .invoice_monitor import SOURCE, TOPIC, InvoiceMonitor
-from .material_monitor import MonitorError, Plan, Rule, Scope
+from .material_monitor import MonitorError, Plan, Rule, Scope, eligible
+from .monitor_queue import follow_up_entries, plan_entry
 from .state_file import save_json_state
 
 
@@ -228,6 +229,27 @@ class InvoiceMonitorControl:
         monitor = self._current()
         if monitor is not None:
             monitor.tick(online=True, foreground_waiting=foreground_waiting)
+
+    def queue_entries(self) -> list[dict[str, Any]]:
+        """PRD-4-03: the reviewed plan's own row and, for a follow-up plan, its tracked items. Read only: nothing is looked at or written."""
+        monitor = self._current()
+        if monitor is None:
+            return []
+        is_follow_up = isinstance(monitor, FollowUpMonitor)
+        receipt, rows = monitor.follow_ups() if is_follow_up else (monitor.receipt(), ())
+        plan, state, now = monitor.plan, receipt.state, self._clock()
+        allowed = {scope.source: scope.binding for scope in plan.scopes}
+        try:
+            schedule = eligible(plan, state, allowed, now, online=True, trigger="scheduled")
+        except MonitorError:
+            schedule = None
+        # due now -> now; a scheduled hold (cadence, quiet hours, budget) -> its time; a held plan (paused, stopped, scope changed) -> none
+        next_check = None if schedule is None else now if schedule.status == "due" else schedule.next_at
+        today = now.astimezone(ZoneInfo(plan.zone)).date()
+        checks_today = state.runs if state.day == today else 0
+        stop_after = plan.stop_after.isoformat() if plan.stop_after else None
+        head = plan_entry("follow_up" if is_follow_up else "invoice", next_check.isoformat() if next_check else None, checks_today, stop_after, receipt.status)
+        return [head, *follow_up_entries(rows)]
 
     def view(self) -> tuple[dict[str, Any], Callable[[], bool]]:
         monitor = self._current()

@@ -119,6 +119,7 @@ from .mail_compose import DraftStore
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
 from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore, auto_roles
+from .monitor_queue import build as build_monitor_queue
 from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
 from .photo_index import PhotoIndex
@@ -565,6 +566,11 @@ class Core:
                 derived_read_versions={t: index.ocr_review_version for t, index in self.indexes.items() if isinstance(index, DocumentIndex)},
             )
         )
+
+    def monitor_queue(self) -> dict[str, Any]:
+        """PRD-4-03: one read-only queue across the source watchers and the reviewed invoice / follow-up plan, from their durable ledgers. Nothing is looked at."""
+        plans = [] if self.invoice_monitor is None else self.invoice_monitor.queue_entries()
+        return build_monitor_queue(self.source_watch.listing()["watchers"], plans)
 
     def _goal_steps(self) -> tuple[GoalStep, ...]:
         """UC-058: every current goal's own words and its steps (not set aside), with the exact version they were read at."""
