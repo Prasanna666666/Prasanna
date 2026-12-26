@@ -250,3 +250,12 @@ def test_offer_over_reviewed_budget_is_not_reported_as_a_deal():
     result = run(supplied=snapshots(docs=(), work=(event(amount=7000),)))
     assert result.status == "no_material"
     assert result.signals == ()
+
+
+def test_every_signal_reason_states_its_dated_source_and_uncertainty():
+    result = run()
+    assert [s.rule for s in result.signals] == ["commit", "bill", "event"]
+    for signal in result.signals:
+        assert f"Source dated {TODAY.isoformat()}" in signal.reason
+        assert "not verified" in signal.reason or "unverified" in signal.reason
+    assert result.signals[1].reason.startswith("Reported bill changed by 1500")
