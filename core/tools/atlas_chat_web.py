@@ -19,6 +19,7 @@ from urllib.parse import quote, quote_plus, urlencode
 
 import atlas_attachment_web
 import atlas_memory_web
+import atlas_speech_playback_web as playback_web
 from atlas_consent_web import active_sources
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
@@ -329,12 +330,12 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
     return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>"
 
 
-def block(link: Any, task_id: str, *, page: str) -> str:
+def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     """The chat block for one task: a refresh and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
     if record is None:
         return "<p role='alert'>The Core did not answer.</p>"
-    asked, earlier = _asked(task_id, record), _earlier(link, task_id)
+    asked, earlier = _asked(task_id, record), _earlier(link, task_id, playback)
     if record.get("state") not in TERMINAL:
         return (
             f"{earlier}{asked}<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
@@ -347,11 +348,11 @@ def block(link: Any, task_id: str, *, page: str) -> str:
     how = _progress(record) + steps_block(link, task_id, record)
     if record.get("state") == "completed":  # the reply comes first; how the task went is one click away
         how += _outcome(record)
-        reply = _finished(link, task_id, record, how)
+        reply = _finished(link, task_id, record, how, playback)
         if not reply.startswith("<div class='answer'>"):
             reply += f"<details class='reply-details'><summary>Details</summary>{how}</details>"
         return earlier + asked + reply
-    return earlier + asked + _finished(link, task_id, record) + _outcome(record) + how
+    return earlier + asked + _finished(link, task_id, record, playback=playback) + _outcome(record) + how
 
 
 def _asked(task_id: str, record: dict[str, Any]) -> str:
@@ -365,7 +366,7 @@ THREAD_TURNS = 20
 TURNS_KEPT = 200
 
 
-def _earlier(link: Any, task_id: str) -> str:
+def _earlier(link: Any, task_id: str, playback: Any = None) -> str:
     """The turns before this one, oldest first. Each is read from the Core again, so a deleted question is not shown."""
     turns: list[str] = []
     previous = _TURNS.get(task_id, ("", ""))[1]
@@ -376,7 +377,8 @@ def _earlier(link: Any, task_id: str) -> str:
         answer = link.task(previous, "answer") or {}
         said = f"<p class='reply'>{_e(answer['answer'])}</p>" if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
         link_to = f"<small><a href='/home?task={_e(previous)}'>Sources and details</a></small>"
-        turns.append(f"{_asked(previous, record)}<div class='answer'>{said}{link_to}</div>")
+        hear = playback_web.answer_control(playback, previous, answer)  # UC-060: an earlier verified answer can be heard too
+        turns.append(f"{_asked(previous, record)}<div class='answer'>{said}{link_to}{hear}</div>")
         previous = _TURNS.get(previous, ("", ""))[1]
     return "".join(reversed(turns))
 
@@ -567,7 +569,7 @@ def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
     )
 
 
-def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "") -> str:
+def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
@@ -580,7 +582,8 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "") ->
         if sources and after:
             sources += f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>"
         about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
-        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}</div>"
+        hear = playback_web.answer_control(playback, task_id, answer)  # UC-060
+        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{hear}{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)

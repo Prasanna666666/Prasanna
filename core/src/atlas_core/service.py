@@ -2798,6 +2798,8 @@ class TaskService:
         out = {**envelope, "coverage": coverage, "limitations": list(dict.fromkeys([*envelope["limitations"], *required_limitations(coverage), *disagree]))}
         if conflicts and saved.get("conflicts_omitted"):
             out["more_groups"] = int(saved["conflicts_omitted"])  # API 1.1: conflict groups left out of conflicts[] (never silent)
+        if own and envelope["verification"]["status"] == "verified":
+            out["answer_id"] = "a" + hashlib.sha256(f"{task_id}\0{envelope['answer']}".encode()).hexdigest()[:31]  # UC-060: this exact verified text
         if conflicts:
             out["conflicts"] = conflicts  # API 1.1: cited sources that state different figures for the same thing, each with its source and date
         if own and "model" in saved:

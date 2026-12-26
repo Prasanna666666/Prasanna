@@ -3144,6 +3144,11 @@
         },
         "activity": {
           "$ref": "#/$defs/AnswerActivity"
+        },
+        "answer_id": {
+          "type": "string",
+          "pattern": "^a[0-9a-f]{31}$",
+          "description": "UC-060: identifies this exact verified answer text of the task, for one owner-selected local playback. Present only on the saved answer with verification status `verified`."
         }
       },
       "allOf": [

@@ -542,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
         core_html = block
         task_id = query.get("task", [""])[0]
         if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
-            core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id)
+            core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id, playback=self.site.playback)
             core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
             core_html = self._kept_lookup(task_id) + core_html + (block or "")
         chosen = query.get("file", [""])[0]

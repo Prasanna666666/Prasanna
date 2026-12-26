@@ -7,11 +7,20 @@ speech recogniser, speaker, installed model or cloud audio is involved.
 from __future__ import annotations
 
 import io
+import re
+import time
 import wave
+from http.client import HTTPConnection
+from urllib.parse import urlencode
 
-from atlas_speech_playback_web import prepare_response, stop_response
+import atlas_core_link
+import atlas_web
+from atlas_speech_playback_web import answer_control, answer_resolver, prepare_response, stop_response
 from atlas_voice_web import listen, review
+from test_memory import MemoryWorld
+from test_web_compare_and_filters import Website
 
+from atlas_core.contracts import validate
 from atlas_core.speech import SpeechInput
 from atlas_core.speech_playback import PlaybackRequest, QualifiedVoice, SpeechAnswer, SpeechPlayback
 
@@ -154,3 +163,66 @@ def test_a_stop_for_an_unknown_operation_is_harmless_and_refuses_nothing_else():
 
 def _request(answer_id, operation_id):
     return PlaybackRequest(CONVERSATION, answer_id, operation_id)
+
+
+# The website offers a Hear control per verified answer, through the Core's answer identifier and the real routes.
+
+TOTAL_LINE = "The repair invoice total is 120.00 EUR."
+
+
+def _post(web, path, form):
+    connection = HTTPConnection("127.0.0.1", web.server.server_port, timeout=60)
+    headers = {"Cookie": f"{atlas_web.COOKIE}={web.site.token}", "Content-Type": "application/x-www-form-urlencoded"}
+    connection.request("POST", path, urlencode(form), headers)
+    reply = connection.getresponse()
+    status, kind, location, body = reply.status, reply.getheader("Content-Type"), reply.getheader("Location"), reply.read()
+    connection.close()
+    return status, kind, location, body
+
+
+def test_a_verified_answer_has_a_hear_control_disabled_until_a_qualified_renderer_exists(tmp_path):
+    world = MemoryWorld(tmp_path)
+    world.runtime.current = "total"
+    world.runtime.scripts["total"] = {"mode": "honest", "answer": TOTAL_LINE, "quote": TOTAL_LINE, "lang": "en"}
+    (world.docs / "repair.txt").write_text(TOTAL_LINE, encoding="utf-8")
+    core = world.build()
+    core.start()
+    web = None
+    try:
+        link = atlas_core_link.CoreLink(world.client())
+        web = Website(world.docs, link)
+        world.enable(core, "documents")
+        world.wait_indexed(core)
+        _, _, location, _ = _post(web, "/chat", {"q": "What is the repair invoice total?"})
+        task = re.search(r"task=([0-9a-f]+)", location or "").group(1)
+        for _ in range(200):
+            if link.task(task, "")["state"] == "completed":
+                break
+            time.sleep(0.05)
+        answer = link.task(task, "answer")
+        validate("AnswerEnvelope", answer, "1.1")
+        answer_id = answer["answer_id"]
+        assert answer["verification"]["status"] == "verified"
+        assert "answer_id" not in core.service.answer(task)  # the frozen 1.0 form carries none
+
+        page = web.call("GET", f"/home?task={task}")
+        assert "<button type='button' class='play-answer' disabled>Hear answer</button>" in page
+        assert "Local speech playback is unavailable" in page and "data-answer=" not in page
+        status, kind, _, _ = _post(web, "/voice/playback", form(answer_id, "operation-0100", task))
+        assert (status, kind) == (503, "application/json")
+
+        web.site.playback = SpeechPlayback(Renderer(), VOICE, answer_resolver(lambda: web.site.core_link))  # a qualified (synthetic) renderer
+        page = web.call("GET", f"/home?task={task}")
+        assert f"data-conversation='{task}' data-answer='{answer_id}'" in page and "class='play-answer'>Hear answer</button>" in page
+        status, kind, _, audio = _post(web, "/voice/playback", form(answer_id, "operation-0101", task))
+        assert (status, kind, audio[:4]) == (200, "audio/wav", b"RIFF")
+        assert web.site.playback._renderer.texts == [answer["answer"]]
+        assert _post(web, "/voice/playback", form("a" + "0" * 31, "operation-0102", task))[0] == 404  # not this answer
+    finally:
+        if web is not None:
+            web.close()
+        world.close()
+
+
+def test_an_unverified_answer_has_no_hear_control():
+    assert answer_control(None, "task-abc12345", {"answer": "Atlas could not verify this."}) == ""
