@@ -731,6 +731,8 @@ OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
     "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches
     "/v1/practice",  # UC-064: signed owner-only transient rehearsal
+    "/v1/agent-runs/{task_id}/pause",  # UC-004 / UC-030: owner-only pause of one agent run, API 1.1
+    "/v1/agent-runs/{task_id}/resume",  # UC-004 / UC-030: owner-only resume of one paused agent run, API 1.1
     "/v1/location-triggers",  # UC-037: owner-only place reminders
     "/v1/location-triggers/settings",
     "/v1/location-triggers/fix",

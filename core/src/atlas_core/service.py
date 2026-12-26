@@ -1425,7 +1425,8 @@ class TaskService:
         d = self._d
         if d.store.creator(task_id) != owner or not d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
             raise CoreError("not_found")
-        return d.store.set_paused(task_id, paused, d.clock())
+        record = d.store.set_paused(task_id, paused, d.clock())
+        return {"task_id": task_id, "state": record["state"], "paused": d.store.is_paused(task_id)}  # the run's state only: no plan, question or source text
 
     def start_background(self, event: Any, owner: str, permitted: frozenset[str]) -> tuple[dict[str, Any], bool] | None:
         """UC-030: a permitted background event starts one agent run over its own source only. The same event always maps to the same task

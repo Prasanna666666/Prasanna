@@ -113,6 +113,9 @@ WALL_TIME = "/v1/calendar/resolve-local-time"  # API 1.1, owner-only preview; ne
 COMPUTE = "/v1/compute"  # API 1.1 only
 RESEARCH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/research$")  # API 1.1 only
 FOUND = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/found$")  # API 1.1 only: what Atlas found for a task whose answer could not be written (UC-L08)
+AGENT_RUN_PAUSE = re.compile(
+    r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume)$"
+)  # API 1.1 only: the owner pauses or resumes one agent run (UC-030, UC-004)
 ENROL = "/v1/enrol"  # API 1.1 only
 LIBRARY_SEARCH = "/v1/library/search"  # API 1.1 only, an enrolled client
 DIRECT_MAIL = re.compile(r"^/v1/provider-mail/(gmail|outlook)/(status|begin|disconnect|search|preview|ask|compare|ask-with-domain|attachments)$")
@@ -686,6 +689,8 @@ class CoreApi:
             return self._direct_mail_request(request, direct.group(1), direct.group(2), client)
         if operation := CONNECTION_CUSTODY.get(path):
             return self._connector_custody(request, operation, client)
+        if agent_run := AGENT_RUN_PAUSE.match(path):
+            return self._agent_run_pause(request, agent_run.group(1), agent_run.group(2), client, version)
         connector, found = CONNECTOR.match(path), FOUND.match(path)
         if found is not None:
             return self._found(request, found.group(1), client)
@@ -694,6 +699,17 @@ class CoreApi:
         if records is not None:
             return self._records(request, records.group(1), client)
         return None if research is None else self._research(request, research.group(1), client, version)
+
+    def _agent_run_pause(self, request: Request, task_id: str, action: str, client: str, version: str) -> Response:
+        """UC-030 / UC-004: the owner pauses or resumes an agent run. No body; the reply is the run's state only (no plan, question or source text)."""
+        if version != "1.1":
+            raise CoreError("not_found")
+        if request.method != "POST" or request.body:
+            raise CoreError("invalid_request")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")  # a paired device never pauses or resumes the owner's run
+        state = self._service.set_agent_paused(task_id, client, paused=action == "pause")
+        return self._owner_reply(client, {"task_id": state["task_id"], "state": state["state"], "paused": bool(state["paused"])}, "AgentRunState")
 
     def _specialist_receipt(self, request: Request, task_id: str, client: str, version: str) -> Response:
         if not self._active_local_owner(client):

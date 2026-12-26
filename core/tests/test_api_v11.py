@@ -633,3 +633,31 @@ def test_signed_exact_calculator_reports_basis_without_model_evidence_or_logging
     assert h.json("POST", route, invalid, version="1.1")[0] == 400
     assert len(h.w.model.calls) == before and not h.w.retriever.calls
     assert all("99087.123456" not in line for line in h.w.lines)
+
+
+def test_owner_pauses_and_resumes_an_agent_run_over_api_1_1_and_a_paired_device_is_refused(tmp_path):
+    # UC-004 / UC-030: POST /v1/agent-runs/{id}/pause and /resume; API 1.1 only, owner only, the reply is the run state and nothing else.
+    world = World(tmp_path, [grant("documents")])
+    owner, phone = Harness(world), Harness(world, owner=False)
+    status, created = owner.json("POST", "/v1/tasks", request(key="agent-run-pause-0001"), version="1.1")
+    assert status == 201
+    task_id = created["task_id"]
+    pause, resume = f"/v1/agent-runs/{task_id}/pause", f"/v1/agent-runs/{task_id}/resume"
+
+    assert owner.json("POST", pause, version="1.0")[0] == 404  # the route exists in 1.1 only
+    assert owner.json("POST", pause, sign=False, version="1.1")[0] == 401
+    assert owner.json("GET", pause, version="1.1")[0] == 400
+    assert owner.json("POST", pause, {"paused": True}, version="1.1")[0] == 400  # no body is accepted
+    assert phone.json("POST", pause, version="1.1")[0] == 403  # a paired device never pauses the owner's run
+    assert phone.json("POST", resume, version="1.1")[0] == 403
+    assert world.service._d.store.is_paused(task_id) is False
+
+    assert owner.json("POST", pause, version="1.1") == (200, {"task_id": task_id, "state": created["state"], "paused": True})
+    assert world.service._d.store.is_paused(task_id) is True
+    assert owner.json("POST", pause, version="1.1")[1]["paused"] is True  # repeating a pause is safe
+    assert owner.json("POST", resume, version="1.1") == (200, {"task_id": task_id, "state": created["state"], "paused": False})
+    assert world.service._d.store.is_paused(task_id) is False
+
+    _, plain = owner.json("POST", "/v1/tasks", request(key="idem-key-pause-0002"), version="1.1")
+    assert owner.json("POST", f"/v1/agent-runs/{plain['task_id']}/pause", version="1.1")[0] == 404  # not an agent run
+    assert owner.json("POST", "/v1/agent-runs/agent-unknown-0001/pause", version="1.1")[0] == 404

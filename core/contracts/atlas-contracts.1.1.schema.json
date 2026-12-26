@@ -25404,6 +25404,27 @@
           }
         }
       }
+    },
+    "AgentRunState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "paused"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "description": "UC-030 owner pause of one agent run: the run's state after the owner pauses or resumes it. Its plan and progress are kept; a paused run is held before its next step and is not picked up as queued work. Owner only; the reply carries no question, answer, plan or source text."
     }
   }
 }
