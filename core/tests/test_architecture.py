@@ -167,6 +167,7 @@ LAYER = {
     "connector_transport": 1,
     "connector_custody": 4,  # offline encryption only; it cannot re-authorize a connection
     "provider_mail_search": 3,  # fixed read-only provider requests; no account or user-selected URL
+    "provider_native_search": 1,  # PRD-4-18: fixed read-only calendar, file and work searches over the constrained transport; keeps nothing
     "provider_mail_loopback": 1,  # fixed short-lived IPv4 loopback OAuth callback; no outbound connection
     "provider_mail_oauth": 3,  # one-use PKCE for fixed desktop providers; no listener or persistence
     "provider_mail_connect": 5,  # owner-scoped desktop OAuth lifecycle; no browser launch
