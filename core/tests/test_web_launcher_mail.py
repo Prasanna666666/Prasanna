@@ -128,6 +128,21 @@ def test_mail_03_the_launched_website_connects_gmail_and_keeps_attachment_text_o
         assert "Mail is not connected on this computer" in call("GET", "/mail?q=papers")[1] and len(asked(tmp_path)) == sent
 
 
+def test_uc027_the_launched_sign_in_names_the_google_account_on_the_card_and_disconnect_forgets_it(fakes):
+    tmp_path, security, setup = fakes
+    with launched(tmp_path, security, setup) as (call, _docs):
+        sign_in(call)
+        shown = card(call, "gmail")
+        assert "Account: <strong>owner@example.invalid</strong>" in shown  # the address Google names for this sign-in, from the provider profile
+        assert "Website sign-in: connected." in shown and "Core sign-in for answers: not reported by the Core." in shown
+
+        call("POST", "/connections/gmail-disconnect", {})
+
+        after = card(call, "gmail")
+        assert "owner@example.invalid" not in after and "Account:" not in after
+        assert "Last successful check: none recorded for Gmail." in after  # the disconnect forgot the account and its check time
+
+
 def test_mail_03_and_04_with_attachment_text_qualified_it_is_searched_kept_encrypted_read_again_and_deleted(fakes):
     tmp_path, security, setup = fakes
     kept = tmp_path / "docs" / ".atlas-attachment-text"
