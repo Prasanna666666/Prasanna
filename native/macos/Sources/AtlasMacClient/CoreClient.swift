@@ -176,6 +176,19 @@ public struct NativeCoreClient: Sendable {
         }
         return result
     }
+    public func updateStatus() async throws -> UpdateStatus {
+        try ownerOnly(); return try await get(UpdateStatus.self, "/v1/app/updates")
+    }
+    /// The Core verifies the signature, takes a verified backup and only then switches. This app only names the folder the owner chose.
+    public func installUpdate(folder: String) async throws -> UpdateResult {
+        try ownerOnly()
+        guard folder.hasPrefix("/"), folder.unicodeScalars.count <= 1024 else { throw NativeCoreError.invalidInput }
+        return try await post(UpdateResult.self, "/v1/app/updates/install", ["folder": folder])
+    }
+    public func rollBackUpdate() async throws -> UpdateResult {
+        try ownerOnly()
+        return try await post(UpdateResult.self, "/v1/app/updates/rollback", [String: String]())
+    }
     public func devices() async throws -> DeviceList {
         try ownerOnly(); return try await get(DeviceList.self, "/v1/devices")
     }

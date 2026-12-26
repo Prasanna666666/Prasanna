@@ -1595,3 +1595,9 @@ Recommended options taken (owner rule), each the safest one that keeps every gat
 - Cost and refund comparisons and booking evidence come from the owner's own travel quotes and booking confirmations in Documents (`/v1/travel/evidence`, 1.1 delta), read from labelled lines only. Travellers and a cancellation day are editable and nothing is saved. A figure the document does not state stays unknown; currencies are never converted or added. A stop keeps a booking document by id and exact version; a changed document's lines are not shown.
 - The typed comparison form stays, closed, below the documents.
 Tests: `core/tests/test_travel_workspace_screen.py`.
+
+## 26 Dec 2026 — SCR-07: the native update control names a release folder; the Core verifies and switches (recommended option taken)
+
+Recommended options taken (owner rule). The native Mac app has an Updates screen over the existing owner routes (`/v1/app/updates`, `install`, `rollback`): the owner picks a release folder, the Core checks the signature, takes a verified backup and switches, and can go back. No new update channel or network path. The portable launcher's update and rollback are UC-L17's work and are not changed here.
+The Swift sources are not compiled here (no Swift toolchain or Apple SDK). The native app is still given no owner Core connection, has no first-run host set-up and no packaged one-click bundle; these need a Mac.
+Tests: `core/tests/test_native_candidates.py`, `core/tests/test_update_keeps_choices.py`.

@@ -48,6 +48,7 @@ public struct AtlasMacRoot: View {
                     case .today: TodayScreen(model: model)
                     case .history: HistoryScreen(model: model)
                     case .review: ReviewScreen(model: model)
+                    case .updates: UpdatesScreen(model: model)
                     }
                 }
             }.frame(minWidth: 570, minHeight: 450)
