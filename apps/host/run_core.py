@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.relay_bind:
         wait_for(args.relay_bind.rpartition(":")[0], args.wait_seconds)
     command = serve_command(sys.executable, args.data_dir.resolve(), args.relay_bind, args.serve_options)
-    os.execv(command[0], command)  # noqa: S606  # fixed program and arguments, no shell; the same process, so launchd supervises the Core itself
+    os.execv(command[0], command)  # fixed program and arguments, no shell; the same process, so launchd supervises the Core itself
 
 
 if __name__ == "__main__":
