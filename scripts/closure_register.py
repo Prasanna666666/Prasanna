@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "genesis" / "CLOSURE_REGISTER.md"
 SIGNOFFS = ROOT / "docs" / "genesis" / "CLOSURE_SIGNOFFS.json"
 sys.path.insert(0, str(ROOT / "scripts"))
-import requirements_status as rs
+import requirements_status as rs  # noqa: E402  (sys.path set above)
 
 LOCAL_DIRS = ("core/src/atlas_core", "core/tools")
 

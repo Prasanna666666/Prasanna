@@ -25,9 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "core" / "src"))
 sys.path.insert(0, str(ROOT / "core" / "tools"))
 
-import atlas_cache_box
-from atlas_core.finance_calc import MONEY_DOMAIN
-from atlas_core.health_calc import HEALTH_DOMAIN
+import atlas_cache_box  # noqa: E402  (sys.path set above)
+from atlas_core.finance_calc import MONEY_DOMAIN  # noqa: E402
+from atlas_core.health_calc import HEALTH_DOMAIN  # noqa: E402
 
 OUT_NAMES = {MONEY_DOMAIN: "money.json", HEALTH_DOMAIN: "health.json"}
 
