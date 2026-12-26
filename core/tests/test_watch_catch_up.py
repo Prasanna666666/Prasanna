@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from test_operations_api import OpsWorld
+from test_trip_preparation import call
+
+from atlas_core.contracts import validate
 from atlas_core.source_watch import SourceWatchers
 from atlas_core.watchers import NotificationCenter
 
@@ -110,3 +114,44 @@ def test_a_change_noticed_in_quiet_hours_is_held_for_the_morning_once_and_not_re
     assert again_center.release_held() == 0
     assert again.polled("documents", {"doc-a": ("c" * 64, None)}, True, clock()) == 0  # the same state: nothing new to notice
     assert len(delivered) == 1
+
+
+def test_the_watcher_item_of_the_route_shows_last_run_next_run_and_the_catch_up(tmp_path):
+    world = OpsWorld(tmp_path)
+    core = world.build()  # not started: each round below is explicit
+    try:
+        world.enable(core, "documents")
+        index = core.indexes["documents"]
+        index.scan()
+        index.run(20)
+
+        def item():
+            status, listing = call(world, core, "GET", "/v1/watchers")
+            assert status == 200
+            validate("WatcherList", listing, "1.1")
+            return next(row for row in listing["watchers"] if row["watcher_id"] == "documents")
+
+        core.tick()
+        first = item()
+        assert first["last_poll_at"] and first["next_poll_at"] > first["last_poll_at"]
+        assert "catch_up_due" not in first and "last_poll_catch_up" not in first
+        world.clock.advance(3 * 3600)  # the Core could not look for three hours
+        due = item()
+        assert due["catch_up_due"] is True and due["last_poll_at"] == first["last_poll_at"]
+        core.tick()  # one catch-up look
+        caught = item()
+        assert caught["last_poll_catch_up"] is True and "catch_up_due" not in caught and caught["polls_today"] == due["polls_today"] + 1
+        world.clock.advance(caught["cadence_minutes"] * 60)
+        core.tick()  # an on-time look clears the mark
+        assert "last_poll_catch_up" not in item()
+    finally:
+        world.close()
+
+
+def test_the_watched_sources_page_says_a_read_was_a_catch_up():
+    from atlas_briefing_web import _watcher_card
+
+    row = {"watcher_id": "documents", "state": "active", "cadence_minutes": 5, "daily_budget": 9, "polls_today": 1}
+    assert "catch-up" not in _watcher_card(row)
+    assert "The last read was a catch-up" in _watcher_card(row | {"last_poll_catch_up": True})
+    assert "A read is overdue" in _watcher_card(row | {"catch_up_due": True})

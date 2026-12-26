@@ -351,6 +351,7 @@
     "DesktopSessionRequest",
     "DesktopSessionStatus",
     "DesktopWindowList",
+    "DeviceCacheDirective",
     "ChatPlanRequest",
     "ChatPlanResult",
     "TravelEvidenceRequest",
@@ -3153,6 +3154,11 @@
         },
         "activity": {
           "$ref": "#/$defs/AnswerActivity"
+        },
+        "answer_id": {
+          "type": "string",
+          "pattern": "^a[0-9a-f]{31}$",
+          "description": "UC-060: identifies this exact verified answer text of the task, for one owner-selected local playback. Present only on the saved answer with verification status `verified`."
         }
       },
       "allOf": [
@@ -17555,6 +17561,10 @@
       "properties": {
         "revoked": {
           "type": "boolean"
+        },
+        "cache": {
+          "$ref": "#/$defs/DeviceCacheDirective",
+          "description": "The ruling that now applies to the revoked device."
         }
       }
     },
@@ -18857,6 +18867,9 @@
               }
             }
           }
+        },
+        "cache": {
+          "$ref": "#/$defs/DeviceCacheDirective"
         }
       }
     },
@@ -20364,6 +20377,14 @@
           "type": "integer",
           "minimum": 1,
           "description": "Changed records beyond the draft limit that got no review draft; present only when some were left out."
+        },
+        "last_poll_catch_up": {
+          "type": "boolean",
+          "description": "PRD-4-03: the last look came more than one whole interval after it was due (the Core was not running, or could not look). Missed looks are not replayed. Present only when true."
+        },
+        "catch_up_due": {
+          "type": "boolean",
+          "description": "PRD-4-03: the next look is overdue by more than one whole interval, so it will be one catch-up look. Present only when true."
         }
       },
       "description": "One watcher over a local source (UC-038): its state, how often it looks (cadence) and how many looks a day it may make (budget). A source that is not permitted stops its watcher before any further read."
@@ -20955,6 +20976,11 @@
               "cited": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "sections": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "PRD-4-06, attachment answers: the sections of the attached text the Core searched. `passages` is how many of them were given to the model."
               }
             }
           }
@@ -25481,6 +25507,56 @@
           ]
         }
       }
+    },
+    "DeviceCacheDirective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keep",
+        "wipe",
+        "reason",
+        "expires_at"
+      ],
+      "properties": {
+        "keep": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "enum": [
+              "calendar",
+              "contacts",
+              "inventory",
+              "notes",
+              "travel"
+            ]
+          }
+        },
+        "wipe": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "",
+            "revoked",
+            "unknown",
+            "expired"
+          ]
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "UC-L16: the Core's ruling on a device's cache. The device keeps only the named own-record domains, only until expires_at, and purges its cache at once when wipe is true. Finance and Health are never cached."
     },
     "ChatPlanRequest": {
       "description": "CHAT-01: one Home question and the source names this Ask permits; no source content. Signed local owner only.",

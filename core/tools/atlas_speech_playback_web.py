@@ -8,10 +8,12 @@ object URL only until playback ends or the owner stops it; the text remains.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from html import escape
+from typing import Any
 
 from atlas_core.errors import CoreError
-from atlas_core.speech_playback import MAX_WAV_BYTES, PlaybackRequest, SpeechPlayback
+from atlas_core.speech_playback import MAX_WAV_BYTES, AnswerResolver, PlaybackRequest, SpeechAnswer, SpeechPlayback
 
 PLAY = "/voice/playback"
 STOP = "/voice/playback/stop"
@@ -55,6 +57,34 @@ def stop_response(playback: SpeechPlayback | None, form: dict[str, str]) -> tupl
     except CoreError as error:
         return _json(_STATUS.get(error.code, 400), {"status": "refused", "code": error.code})
     return _json(200, {"status": "stopped"})
+
+
+def answer_resolver(link: Callable[[], Any]) -> AnswerResolver:
+    """What a qualified renderer may read: the Core's current answer of that task, only while its identifier still matches (a changed, withdrawn
+    or unverified answer has none). The conversation is the task."""
+
+    def resolve(owner: str, conversation_id: str, answer_id: str) -> SpeechAnswer | None:
+        core = link()
+        answer = core.task(conversation_id, "answer") if owner == OWNER and core is not None else None
+        if not answer or answer.get("answer_id") != answer_id:
+            return None
+        return SpeechAnswer(conversation_id, answer_id, str(answer.get("answer", "")))
+
+    return resolve
+
+
+def answer_control(playback: SpeechPlayback | None, task_id: str, answer: dict[str, Any]) -> str:
+    """The Hear control of one answer on the page. Only a verified answer (one the Core gave an identifier) has one; without a qualified renderer
+    it is shown disabled and says why."""
+    answer_id = answer.get("answer_id")
+    if not isinstance(answer_id, str):
+        return ""
+    if playback is not None and playback.available:
+        return playback_controls(True, task_id, answer_id)
+    return (
+        "<p class='muted'><button type='button' class='play-answer' disabled>Hear answer</button> "
+        "Local speech playback is unavailable on this computer. You can still read and type.</p>"
+    )
 
 
 def playback_controls(available: bool, conversation_id: str, answer_id: str) -> str:

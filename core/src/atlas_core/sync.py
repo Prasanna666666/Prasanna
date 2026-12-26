@@ -140,6 +140,11 @@ class SyncService:
     def _is_revoked(self, device_id: str) -> bool:
         return not self._registry.is_active(device_id)
 
+    def device_cache(self, device_id: str, now: datetime) -> dict[str, Any]:
+        """What the sync reply tells this device about its own cache, read from the registry at the moment of the call."""
+        policy = cache_policy(CACHEABLE_DOMAINS, now)
+        return directive_record(self.cache_directive(device_id, policy, now), policy.expires_at)
+
     def cache_directive(self, device_id: str, policy: CachePolicy, now: datetime | None = None) -> CacheDirective:
         """The Core's ruling on a device's cache, read from the durable registry at the moment of the call (a revoke is seen at once)."""
         return cache_directive(policy, known=self._registry.known(device_id), active=self._registry.is_active(device_id), now=now)
@@ -187,7 +192,20 @@ def cache_directive(policy: CachePolicy, *, known: bool, active: bool, now: date
     return CacheDirective(policy.domains, False, "")
 
 
+def directive_record(ruling: CacheDirective, expires_at: datetime | None) -> dict[str, Any]:
+    """The wire form of a ruling (contract DeviceCacheDirective). A purge has no expiry to wait for."""
+    return {
+        "keep": sorted(ruling.keep),
+        "wipe": ruling.wipe,
+        "reason": ruling.reason,
+        "expires_at": None if ruling.wipe or expires_at is None else expires_at.replace(microsecond=0).isoformat(),
+    }
+
+
+CACHEABLE_DOMAINS = frozenset(name.partition(".")[0] for name in QUEUE_OPS)
+
+
 def cache_policy(authorised_domains: frozenset[str], now: datetime | None = None) -> CachePolicy:
     """What a device may keep: only the owner's own-record domains it is authorised for, for a limited time. Finance and Health are never cached on a device (the Core's rules keep them local)."""
-    allowed = frozenset({"calendar", "contacts", "notes", "travel", "inventory"}) & authorised_domains
+    allowed = CACHEABLE_DOMAINS & authorised_domains
     return CachePolicy(allowed, (now or datetime.now(UTC)) + CACHE_TTL)

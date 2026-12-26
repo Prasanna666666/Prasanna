@@ -861,6 +861,7 @@ NEW_PATHS = {
     "/v1/evidence/attention-source",
     "/v1/enrol",
     "/v1/mode",
+    "/v1/model-choice",  # PRD-4-06: the owner's model choice, served since it was added
     "/v1/tasks/{task_id}/research",
     "/v1/tasks/{task_id}/found",
     "/v1/actions",

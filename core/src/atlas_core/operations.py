@@ -26,7 +26,7 @@ from .errors import CoreError
 from .legacy_projects import prepare_checked_legacy_case, prepare_checked_legacy_projects
 from .records import LOCAL_EDIT_DOMAINS
 from .recordstore import RecordStore, StoreError
-from .sync import QueuedOp, SyncService
+from .sync import CACHEABLE_DOMAINS, QueuedOp, SyncService, cache_directive, cache_policy, directive_record
 from .watchers import Notification, calendar_conflicts, record_duplicates
 
 
@@ -381,11 +381,11 @@ class Operations:
 
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         queue = [QueuedOp(o["op_id"], o["name"], o["payload"]) for o in ops]
+        results = [{"op_id": r.op_id, "status": r.status, "code": r.code, "current_version": r.current_version} for r in self._sync.apply(device_id, queue)]
         return {
-            "results": [
-                {"op_id": r.op_id, "status": r.status, "code": r.code, "current_version": r.current_version} for r in self._sync.apply(device_id, queue)
-            ]
-        }
+            "results": results,
+            "cache": self._sync.device_cache(device_id, self._gateway.clock()),
+        }  # UC-L16: ruled after the operations, so a revoke meanwhile is seen
 
 
 class DeviceOperations:
@@ -445,4 +445,6 @@ class DeviceOperations:
             self._directory.revoke(by_client, device_id)
         except DeviceError as error:
             raise CoreError("not_found" if error.code == "unknown_device" else "forbidden") from None
-        return {"revoked": True}
+        # UC-L16: the ruling on the revoked device's cache: purge. The device itself learns it from the signed refusal of its next request.
+        ruling = cache_directive(cache_policy(CACHEABLE_DOMAINS), known=True, active=False)
+        return {"revoked": True, "cache": directive_record(ruling, None)}

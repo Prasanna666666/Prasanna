@@ -238,7 +238,9 @@ def test_an_attachment_answer_shows_the_normal_details_with_the_selected_and_eff
     assert "<details class='activity'><summary>Details</summary>" in answer  # the same Details block as an ordinary answer
     assert "<dt>Selected model</dt><dd>Auto: Atlas chose this model</dd>" in answer  # the choice the question was asked under
     assert "<dt>Effective model</dt><dd>primary-1 (role: primary, runtime: stub, primary model)</dd>" in answer  # the model that wrote it
-    assert "<dt>Tool and search evidence</dt><dd>documents: 1 passages retrieved, 1 cited</dd>" in answer  # the file's permitted source counts
+    assert (
+        "<dt>Tool and search evidence</dt><dd>documents: 1 sections searched, 1 given to the model, 1 cited</dd>" in answer
+    )  # the file's permitted source counts
     assert "<dt>Answer-writing model calls</dt><dd>1</dd>" in answer
     assert "Exact quotes from this file only" in answer  # the file's own note stays
 
@@ -361,3 +363,15 @@ def test_the_total_duration_is_measured_or_unavailable_and_never_invented():
     assert atlas_chat_web._answer_duration({"total_ms": 2500}, {}) == "2.5 s"
     for bad in ({}, {"total_ms": True}, {"total_ms": -1}, {"total_ms": "2500"}, {"total_ms": 1.5}):
         assert atlas_chat_web._answer_duration(bad, {}) == "unavailable"
+
+
+def test_a_long_attachment_says_how_many_sections_were_searched_and_how_many_the_model_was_given(home):
+    _world, _core, web = home
+    filler = "".join(f"Synthetic filler paragraph {n} about the garden. " for n in range(190))  # several sections of at most 1500 characters
+    long_text = TOTAL + "\n" + filler[:11_000]
+    token, _ = attached(web, "long.txt", long_text.encode())
+    answer = web.call("POST", "/chat", {"q": QUESTION, "attached": token})
+    shown = re.search(r"documents: (\d+) sections searched, (\d+) given to the model, \d+ cited", answer)
+    assert shown, answer
+    searched, given = int(shown.group(1)), int(shown.group(2))
+    assert searched > given >= 1 and searched == -(-len(long_text) // 1500) and given <= 8

@@ -97,6 +97,12 @@ def _passages(source: StoredSource, question: str) -> list[dict[str, Any]]:
     return passages
 
 
+def _searched_source(source: StoredSource, context: Any, cited: int) -> dict[str, Any]:
+    """PRD-4-06: what was searched in one attached source, as counts: its sections, how many were given to the model, and how many quotes were cited."""
+    sections = sum(1 for lo, end in source.blocks if min(end, len(source.text)) > lo)
+    return {"source_type": source.source_type, "sections": sections, "passages": len(context.passages), "cited": cited}
+
+
 def _withhold_unverified_answer(envelope: dict[str, Any]) -> None:
     if envelope["verification"]["citation_failures"]:
         envelope["citations"] = []
@@ -178,6 +184,9 @@ def answer_attachment_question(
         "as_of": clock().isoformat(),
         "sources": [{"source_type": kind, "state": state, "searched": 1, "total": 1}],
     }
+    sources = [_searched_source(source, context, len(envelope["citations"]))]
+    # what was searched is said even when the runtime did not name its model
+    envelope.update(_model_details(draft, sources) or {"activity": {"model_calls": 1, "model_searches": 0, "sources": sources}})
     return envelope
 
 
@@ -329,7 +338,7 @@ def _snapshot_quotes(
         raise CoreError("source_denied")
     total_ms = _elapsed_ms(started, clock())  # PRD-4-06: the question-to-answer span, measured here; never estimated
     # The source was searched whether or not the answer verified, so its passage count is reported on both paths.
-    sources = [{"source_type": kind, "passages": len(context.passages), "cited": len(envelope["citations"])}]
+    sources = [_searched_source(source, context, len(envelope["citations"]))]
     quotes = list(dict.fromkeys(cite["quote"] for cite in envelope["citations"] if cite.get("quote", "").strip()))
     if envelope["verification"]["status"] != "verified" or not quotes:
         return {"status": "not_verified", "original_sha256": original_sha256, "quotes": [], **({} if provider else _model_details(draft, sources, total_ms))}

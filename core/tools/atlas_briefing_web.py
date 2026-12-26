@@ -401,6 +401,10 @@ def _watcher_card(row: dict[str, Any]) -> str:
         f"<p>Next read: {_e(row.get('next_poll_at') or 'none planned')}. Last read: {_e(row.get('last_poll_at') or 'none')}. "
         f"Changes seen: {_e(row.get('changes_seen'))}. Last change: {_e(row.get('last_change_at') or 'none')}.</p>"
     )
+    if row.get("last_poll_catch_up"):  # PRD-4-03: said, not guessed why
+        facts += "<p>The last read was a catch-up: it came late, and the reads missed before it were not replayed.</p>"
+    if row.get("catch_up_due"):
+        facts += "<p>A read is overdue. The next one is a single catch-up read.</p>"
     if state == "stopped":
         return f"<h2>{_e(_source_name(key))}</h2>{facts}"
     paused = state == "paused"

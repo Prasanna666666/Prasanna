@@ -217,3 +217,34 @@ def test_a_revocation_without_a_purge_flag_still_leaves_the_device_no_domain(rig
     rig.registry.revoke("phone-0001")
     ruling = rig.sync.cache_directive("phone-0001", policy, now)
     assert (ruling.keep, ruling.wipe, ruling.reason) == (frozenset(), False, "revoked")
+
+
+# UC-L16: the sync and revoke replies carry the Core's cache ruling, through the signed routes.
+
+
+def test_the_sync_reply_says_what_the_device_may_keep_and_the_revoke_reply_says_purge(tmp_path):
+    from test_operations_api import OpsWorld
+    from test_trip_preparation import call
+
+    from atlas_core.contracts import validate
+
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        status, synced = call(world, core, "POST", "/v1/sync", {"ops": []}, device=True)
+        assert status == 200
+        validate("SyncResult", synced, "1.1")
+        ruling = synced["cache"]
+        assert ruling["keep"] == ["calendar", "contacts", "inventory", "notes", "travel"]  # never Finance or Health
+        assert (ruling["wipe"], ruling["reason"]) == (False, "")
+        assert datetime.fromisoformat(ruling["expires_at"]) == world.clock().replace(microsecond=0) + timedelta(days=7)
+
+        status, revoked = call(world, core, "POST", "/v1/devices/revoke", {"device_id": "phone-device-0001"})
+        assert status == 200
+        validate("RevokeResult", revoked, "1.1")
+        assert revoked == {"revoked": True, "cache": {"keep": [], "wipe": True, "reason": "revoked", "expires_at": None}}
+
+        status, refused = call(world, core, "POST", "/v1/sync", {"ops": []}, device=True)
+        assert status == 403 and "cache" not in refused and "keep" not in refused  # a revoked device is refused and told nothing else
+    finally:
+        world.close()
