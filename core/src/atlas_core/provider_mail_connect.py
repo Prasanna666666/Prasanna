@@ -102,6 +102,10 @@ class ProviderMailConnect:
         """UC-027: the address the provider named for the current sign-in; None when it did not say."""
         return self._sessions.account(owner, provider)
 
+    def last_check_account(self, owner: str, provider: str) -> str | None:
+        """UC-027: the address the last successful check was made for; None when not named."""
+        return self._sessions.last_check_account(owner, provider)
+
     def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
         """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""
         return self._sessions.search(owner, provider, phrase, owner_current=owner_current)
