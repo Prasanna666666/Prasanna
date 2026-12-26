@@ -1485,3 +1485,9 @@ Test: `core/tests/test_worker_boundaries.py`.
 
 Recommended option taken (owner rule). Off this machine the relay stays TLS only. When the owner supplies no certificate, the launcher makes an ECDSA P-256 certificate for that private address (key mode 0600, 820 days, reused across restarts). Its SHA-256 goes into each pairing offer (`DeviceOffer.tls_certificate_sha256`, API 1.1 delta) and into the invite; a device accepts only that certificate. A certificate the owner supplies is not pinned, so its normal renewal does not cut devices off. Reason: the owner needs no certificate authority or extra step, and no address is ever served in plaintext. A changed address or a renewal makes a new certificate and needs re-pairing.
 Test: `core/tests/test_relay_remote_address.py` (a real private address in its own network namespace, with a synthetic device).
+
+## 26 Dec 2026 — SCR-01: Home keeps the open conversation and unsent words on the server, and daily pages are not form walls (recommended option taken)
+
+Recommended option taken (owner rule). A plain visit to Home returns to the conversation, unsent words and waiting file left there (UX_REVAMP_CONTRACT §§1 and 3; test matrix "Home UX"). The website holds them; on disk only the conversation id and words, sealed under the website cache key (SEC-06), so without the key nothing survives a restart. A temporary chat is not kept; New chat clears it. Scroll position stays in the tab. No private text goes into browser storage.
+Travel asks for amounts in the currency, keeps the comparison folded and draws totals as bars (requests in whole cents still work). Photos shows the pictures first and the bulk tools under them. Reason: SCR-01 forbids a generic form page.
+Test: `core/tests/test_scr01_home_kept.py`, `core/tests/test_scr01_workspace_layouts.py`.

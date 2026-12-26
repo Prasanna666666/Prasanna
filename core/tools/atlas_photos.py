@@ -1292,7 +1292,7 @@ def grid(folder: Path, photos: list[Photo], labels: dict, view: dict[str, str] |
     paging = f"<p class='pill-row'>{newer}{older}</p><p><small>Page {page} of {pages}, {len(shown)} photos.</small></p>" if pages > 1 else ""
     return (
         f"<h2>{_e(title)}</h2>{nav}{browse}<form method='post' action='/photos/act' id='wall'>"
-        f"<details class='quiet-tools' open><summary>With the ticked photos</summary>{_tools(folder, photos, view)}</details>{wall}</form>{paging}"
+        f"{wall}<details class='quiet-tools' open><summary>With the ticked photos</summary>{_tools(folder, photos, view)}</details></form>{paging}"
     )
 
 
