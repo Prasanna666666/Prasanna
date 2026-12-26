@@ -41,6 +41,7 @@ FETCH_PATHS = frozenset(
         "/v1/health/summary",
         "/v1/finance/summary",
         "/v1/finance/portfolio/saved",  # FIN-05: the saved portfolio snapshot
+        "/v1/investments/connected",  # UC-054: connected brokerage holdings, read only, with capture and quote times
         "/v1/notifications",  # FIN-02, UC-L25: the watchers' content-free notices
         "/v1/briefing",  # UC-014 / UC-029: the schedule and the latest briefing
         "/v1/location-triggers",  # UC-037

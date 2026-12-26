@@ -22,6 +22,7 @@ from decimal import Decimal, InvalidOperation, localcontext
 from html import escape
 from typing import Any
 
+import atlas_portfolio_cockpit as cockpit
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -62,6 +63,7 @@ MONTH_PATHS = frozenset({MONTH_PATH, WHATIF_PATH, BAR_PATH})  # reads, kept apar
 BAR_KINDS = {"spending": "expense", "category": "expense", "money_in": "income", "money_out": "expense"}  # bar -> the record kind it sums
 MAX_BAR_PAGES = 40  # 40 pages of EVIDENCE_PAGE_SIZE records; a bar over that is not listed here
 PORTFOLIO_SAVED_PATH = "/v1/finance/portfolio/saved"
+CONNECTED_PATH = "/v1/investments/connected"  # UC-054: the connected brokerage holdings, read only
 NOTIFICATIONS_PATH = "/v1/notifications"
 # PRD-O02: website Ask path -> the one restricted domain it names; the Core's route re-checks that domain's grant
 ASK_PATHS = {"/finance/ask": "finance", "/health/ask": "health"}
@@ -494,7 +496,8 @@ def portfolio_panel(fetch: Fetch | None, *, can_write: bool = False, review: dic
     elif saved["preview"] is None:
         parts.append("<p>No snapshot is saved.</p>")
     else:
-        parts.append("<h3>Saved snapshot</h3>" + _allocation(saved["preview"]))
+        parts.append("<h3>Saved snapshot</h3>" + _allocation(saved["preview"]) + cockpit.sections(saved["preview"]))
+    parts.append(cockpit.connected(fetch(CONNECTED_PATH) if fetch is not None else None))
     if can_write:
         parts.append(
             "<details><summary>Enter a holdings snapshot</summary><form method='post' action='/finance/portfolio/preview'>"
@@ -529,7 +532,7 @@ def _preview_portfolio(post: Post, fetch: Fetch, raw: str) -> tuple[str, dict[st
     if saved is None:
         return "Previewed only: the saved snapshot cannot be read, so it cannot be saved. Check your Finance grant.", None
     review = {
-        "allocation": _allocation(answer),
+        "allocation": _allocation(answer) + cockpit.sections(answer),
         "document": json.dumps(document),
         "digest": answer["snapshot_sha256"],
         "revision": str(saved["revision"]),
