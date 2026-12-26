@@ -88,6 +88,12 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def _moment(text: str) -> datetime:
+    """A stored time as an aware moment. The ask time of a task is kept in whole seconds, so a question's time is never later than its true time."""
+    moment = datetime.fromisoformat(text)
+    return moment if moment.tzinfo is not None else moment.astimezone()
+
+
 def plan_revision(plan: dict[str, Any]) -> str:
     """The meaningful plan at one moment: its priority, and each milestone's wording, date, state and exact linked proof (the grant and the passage's source version).
     A prepared step is built from one revision. The prepared step itself and the earlier wording are not part of it."""
@@ -160,7 +166,7 @@ class GoalBook:
         citation: Callable[[str, int, str], tuple[dict[str, Any], str]],
         binding: Callable[[str], SourceBinding | None],
         preview: Callable[[dict[str, Any]], dict[str, Any]],
-        own_task: Callable[[str, str], str],  # the owner's own ordinary question: its exact text, or refused
+        own_task: Callable[[str, str], tuple[str, str]],  # the owner's own ordinary question: its exact text and when it was asked, or refused
         clock: Callable[[], datetime],
         today: Callable[[], date],
         focus_quotes: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None = None,
@@ -386,6 +392,7 @@ class GoalBook:
         self._invalidate(plan, view)
         if kind == "priority":
             plan["priority"] = _needed(body, "priority")
+            plan["priority_at"] = self._clock().isoformat()  # a question asked before this moment is stale, even if it names the same priority again
         elif kind == "prepared":
             self._prepared(plan, body, client, view)
         elif kind == "add_milestone":
@@ -416,11 +423,13 @@ class GoalBook:
         question was built from (`text_version`), and that version must still be the current one: a shortened question can match a different wording, so the
         exact question and the exact text version must both match. A question about something else is refused. The answer stays with that question."""
         task_id = _needed(body, "task_id")
-        question = self._own_task(task_id, client)
+        question, asked_at = self._own_task(task_id, client)
         milestone_id = body.get("milestone_id")
         item = None if milestone_id is None else self._find(plan, milestone_id)
         if body.get("text_version") != view["text_version"] or question != next_step_question(view, milestone_id).strip():
             raise CoreError("conflict", task_id)
+        if plan.get("priority_at") is not None and _moment(asked_at) < _moment(plan["priority_at"]):
+            raise CoreError("conflict", task_id)  # asked before the current priority was set (even if it was the same priority then): stale
         if len(plan.get("prepared_tasks", [])) >= MAX_PREPARED:
             raise CoreError("invalid_request", task_id)  # every prepared task is kept, so the record of this goal is full
         self._retire(plan)  # a step prepared before is replaced: it is kept with its own basis
