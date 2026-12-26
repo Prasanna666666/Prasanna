@@ -710,13 +710,14 @@ class Core:
         except CoreError:
             return None
 
-    def _own_ordinary_task(self, task_id: str, client: str) -> str:
-        """UC-059: a goal or a proposed fact may rest only on the owner's own question in an ordinary chat, never on a temporary one. Returns that question's text."""
+    def _own_ordinary_task(self, task_id: str, client: str) -> tuple[str, str]:
+        """UC-059: a goal or a proposed fact may rest only on the owner's own question in an ordinary chat, never on a temporary one. Returns that question's
+        text and the time it was asked (UC-051: a question asked before the goal's current priority was set is stale)."""
         if self.tasks.creator(task_id) != client:
             raise CoreError("not_found")
         if self.service.is_temporary(task_id):
             raise CoreError("conflict", task_id)
-        return self.tasks.objective(task_id)
+        return self.tasks.objective(task_id), self.tasks.asked_at(task_id)
 
     def _facts_used_by(self, task_id: str, client: str) -> list[tuple[str, int]]:
         """PRD-P05: the saved facts the answer used, each with the version that answer used."""

@@ -274,6 +274,11 @@ class TaskStore:
         with self._lock:
             return str(self._row(task_id)["objective"])
 
+    def asked_at(self, task_id: str) -> str:
+        """When the task was asked (its creation time, whole seconds, UTC ISO text)."""
+        with self._lock:
+            return str(self._row(task_id)["created_at"])
+
     def checkpoint(self, task_id: str) -> tuple[str, dict[str, Any]]:
         with self._lock:
             row = self._row(task_id)
