@@ -344,7 +344,8 @@
     "EnergyRoomsChange",
     "HouseholdQuoteEvidence",
     "FinancePaperSourceRequest",
-    "FinancePaperSource"
+    "FinancePaperSource",
+    "DeviceCacheDirective"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -17526,6 +17527,10 @@
       "properties": {
         "revoked": {
           "type": "boolean"
+        },
+        "cache": {
+          "$ref": "#/$defs/DeviceCacheDirective",
+          "description": "The ruling that now applies to the revoked device."
         }
       }
     },
@@ -18828,6 +18833,9 @@
               }
             }
           }
+        },
+        "cache": {
+          "$ref": "#/$defs/DeviceCacheDirective"
         }
       }
     },
@@ -25256,6 +25264,56 @@
         }
       },
       "description": "Exact extracted or owner-reviewed lines used in the Finance review, only while the original file's current bytes match the index; locator relative to the granted document folder. Not a native file rendering."
+    },
+    "DeviceCacheDirective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keep",
+        "wipe",
+        "reason",
+        "expires_at"
+      ],
+      "properties": {
+        "keep": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "enum": [
+              "calendar",
+              "contacts",
+              "inventory",
+              "notes",
+              "travel"
+            ]
+          }
+        },
+        "wipe": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "",
+            "revoked",
+            "unknown",
+            "expired"
+          ]
+        },
+        "expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "UC-L16: the Core's ruling on a device's cache. The device keeps only the named own-record domains, only until expires_at, and purges its cache at once when wipe is true. Finance and Health are never cached."
     }
   }
 }
