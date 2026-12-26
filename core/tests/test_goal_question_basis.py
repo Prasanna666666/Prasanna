@@ -116,3 +116,33 @@ def test_a_prepared_result_whose_basis_was_retired_stays_refused_after_a_restart
     )
     assert linked is not None
     assert [link["state"] for link in world.goal()["milestones"][0]["evidence"]] == ["current"]
+
+
+def test_a_question_asked_before_a_priority_change_is_refused_as_the_prepared_step_after_the_priority_moved(world):
+    """The question was asked while the goal was high priority. The owner then changes the priority to low. The question's text names the priority it was
+    asked with, so recording it at the new revision (correct version and text version) is refused, and no prepared step is kept. A question asked after the
+    change is accepted."""
+    _save(world)
+    before = world.goal()
+    milestone_id = before["milestones"][0]["milestone_id"]
+    stale_task, _ = world.ask(next_step_question(before, milestone_id))
+    assert world.change(before, change="priority", priority="low") is not None
+    current = world.goal()
+    assert current["priority"] == "low" and current["plan_version"] == before["plan_version"] + 1
+
+    refused = world.link.post(
+        "/v1/goals/change",
+        {
+            "goal_id": current["goal_id"],
+            "expected_version": current["plan_version"],
+            "text_version": current["text_version"],
+            "change": "prepared",
+            "task_id": stale_task,
+            "milestone_id": milestone_id,
+        },
+    )
+    assert refused is None
+    assert "prepared" not in world.goal()
+
+    fresh = world.prepare(current, milestone_id)
+    assert world.goal()["prepared"]["task_id"] == fresh

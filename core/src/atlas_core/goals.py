@@ -116,7 +116,8 @@ def next_step_question(goal: dict[str, Any], milestone_id: str | None) -> str:
     linked to the milestone while their source is still allowed and unchanged. A link whose source is no longer allowed is never used."""
     chosen = next((item for item in goal["milestones"] if item["milestone_id"] == milestone_id), None)
     done = [_short(item["title"], QUESTION_DONE) for item in goal["milestones"] if item["state"] == "done"][-2:]
-    about = f"my goal: {_short(goal['text'], QUESTION_GOAL)}."
+    # The priority is part of the question, so a question asked before a priority change no longer matches the goal and is refused as stale.
+    about = f"my {goal.get('priority', 'medium')} priority goal: {_short(goal['text'], QUESTION_GOAL)}."
     if chosen is None:
         return f"Using my records, what should the first milestone be for {about}"
     due = f" It is due {chosen['due']}." if chosen["due"] else ""
