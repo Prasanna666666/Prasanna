@@ -520,9 +520,7 @@ def _adapter_install(form: Mapping[str, list[str]], link: Any) -> str:
     reply = link.install_adapter(name)
     if reply is None or reply.get("approved") is not True:
         return f"{name}: not installed. It must be approved and verified. Nothing changed."
-    return (
-        f"{name}: installed. The earlier connection for {reply.get('connector')} was removed; connect {reply.get('connector')} again to use it."
-    )
+    return f"{name}: installed. The earlier connection for {reply.get('connector')} was removed; connect {reply.get('connector')} again to use it."
 
 
 def handle(path: str, form: Mapping[str, list[str]], link: Any) -> str:
@@ -532,7 +530,12 @@ def handle(path: str, form: Mapping[str, list[str]], link: Any) -> str:
     if path == PAIR:
         return _pair(link)
     if path in (ADAPTER_DECLARE, ADAPTER_VERIFY, ADAPTER_APPROVE, ADAPTER_INSTALL):
-        adapter_step = {ADAPTER_DECLARE: _adapter_declare, ADAPTER_VERIFY: _adapter_verify, ADAPTER_APPROVE: _adapter_approve, ADAPTER_INSTALL: _adapter_install}
+        adapter_step = {
+            ADAPTER_DECLARE: _adapter_declare,
+            ADAPTER_VERIFY: _adapter_verify,
+            ADAPTER_APPROVE: _adapter_approve,
+            ADAPTER_INSTALL: _adapter_install,
+        }
         return _receipt(adapter_step[path](form, link))
     step = {CONNECT: _connect, CHECK: _check, DISCONNECT: _disconnect, REVOKE_DEVICE: _revoke}[path]
     return _receipt(step(form, link))

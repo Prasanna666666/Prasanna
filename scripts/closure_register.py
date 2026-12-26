@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "genesis" / "CLOSURE_REGISTER.md"
 SIGNOFFS = ROOT / "docs" / "genesis" / "CLOSURE_SIGNOFFS.json"
 sys.path.insert(0, str(ROOT / "scripts"))
-import requirements_status as rs  # noqa: E402
+import requirements_status as rs
 
 LOCAL_DIRS = ("core/src/atlas_core", "core/tools")
 
@@ -90,7 +90,7 @@ def _imports(path: Path, root: Path) -> set[str]:
     return found
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _import_nodes(source: str) -> tuple[ast.stmt, ...]:
     """The import statements of one source text. Keyed by the text itself, so a changed file is always parsed again."""
     try:
@@ -262,7 +262,7 @@ def build(
             re.findall(
                 r"^\|\s*(UC-[A-Z0-9]+)\s*\|",
                 scenarios.read_text(encoding="utf-8"),
-                re.M,
+                re.MULTILINE,
             )
         ) & set(accept)
     lines = [

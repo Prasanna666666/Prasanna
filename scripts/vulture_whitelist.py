@@ -2,5 +2,5 @@
 
 # ruff: noqa: F821 - `_` is never run; vulture reads these attribute accesses as uses.
 
-_.defused_start_doctype_decl
-_.has_internal_subset
+_.defused_start_doctype_decl  # noqa: B018 - vulture whitelist, read as a use
+_.has_internal_subset  # noqa: B018 - vulture whitelist, read as a use

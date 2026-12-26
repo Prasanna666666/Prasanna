@@ -25,10 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "core" / "src"))
 sys.path.insert(0, str(ROOT / "core" / "tools"))
 
-import atlas_cache_box  # noqa: E402
-
-from atlas_core.finance_calc import MONEY_DOMAIN  # noqa: E402
-from atlas_core.health_calc import HEALTH_DOMAIN  # noqa: E402
+import atlas_cache_box
+from atlas_core.finance_calc import MONEY_DOMAIN
+from atlas_core.health_calc import HEALTH_DOMAIN
 
 OUT_NAMES = {MONEY_DOMAIN: "money.json", HEALTH_DOMAIN: "health.json"}
 
@@ -94,7 +93,9 @@ def _sealed_envelope(value: Any) -> bool:
     return isinstance(value, dict) and set(value) == {"v", "nonce", "ct"}
 
 
-def _seal_earlier_copies(out: Path, targets: dict[str, Path], report: list[str]) -> None:
+def _seal_earlier_copies(
+    out: Path, targets: dict[str, Path], report: list[str]
+) -> None:
     """PRD-O02: a plain copy left by an earlier export is sealed in place on every run, with or without --replace, so it never stays in clear
     in a folder the website is not started with. Only the owner's own regular files are touched; a link, or a file that is not JSON, is left as it is and named in the report."""
     for path in targets.values():
@@ -195,7 +196,9 @@ def main() -> int:  # pragma: no cover - needs the owner's Mac
             report=report,
         )
     except SystemExit:
-        for line in report:  # earlier plain copies are sealed even when this run is refused
+        for (
+            line
+        ) in report:  # earlier plain copies are sealed even when this run is refused
             print(line)
         raise
     for line in report:

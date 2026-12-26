@@ -191,8 +191,9 @@ def test_unavailable_browser_control_does_not_offer_playback():
 
 
 # UC-060 renderer wiring: host-qualified profiles only; synthetic fake engines, no real speech output.
-from atlas_core import speech_playback as sp  # noqa: E402
 import atlas_speech_playback_web as playback_web  # noqa: E402
+
+from atlas_core import speech_playback as sp  # noqa: E402
 
 
 class FakeEngine:

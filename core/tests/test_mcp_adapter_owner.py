@@ -131,9 +131,7 @@ def test_an_address_outside_the_declared_destinations_is_never_contacted(tmp_pat
     transport = FakeMcp()
     owner, _phone, _hub, _port = setup(tmp_path, transport)
     owner.json("POST", "/v1/connectors/adapters", DECLARATION, version="1.1")
-    status, verdict = owner.json(
-        "POST", "/v1/connectors/adapters/tasks-server/verify", {"address": "http://192.0.2.9/mcp", "token": TOKEN}, version="1.1"
-    )
+    status, verdict = owner.json("POST", "/v1/connectors/adapters/tasks-server/verify", {"address": "http://192.0.2.9/mcp", "token": TOKEN}, version="1.1")
     assert status == 200 and verdict["verdict"] == "unreachable"
     assert transport.calls == 0
 

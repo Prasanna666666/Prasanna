@@ -97,6 +97,7 @@ from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 from atlas_core import (  # noqa: E402
     chat_plan,
     mail_search,
+    speech_playback,
 )
 from atlas_core.chat_plan import ToolRequest  # noqa: E402
 from atlas_core.gate import ModelUnavailable  # noqa: E402
@@ -108,7 +109,6 @@ from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
 from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
-from atlas_core import speech_playback  # noqa: E402
 from atlas_core.speech_playback import SpeechPlayback  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]

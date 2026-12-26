@@ -70,7 +70,9 @@ def test_the_four_adapter_steps_are_posted_routes_of_the_connections_page():
 
 
 def test_the_page_shows_each_adapter_state_and_only_the_steps_it_allows():
-    page = web.page(FakeLink([row(), row(name="mail-server", verified=True, digest="cd" * 32), row(name="ok-server", approved=True, verified=True)]), web.Gmail())
+    page = web.page(
+        FakeLink([row(), row(name="mail-server", verified=True, digest="cd" * 32), row(name="ok-server", approved=True, verified=True)]), web.Gmail()
+    )
     text = page.decode()
     assert "Adapters you declared" in text
     assert "Declared, not verified" in text and "Verified, not approved" in text and "Approved" in text
@@ -83,9 +85,11 @@ def test_the_page_shows_each_adapter_state_and_only_the_steps_it_allows():
 def test_the_page_never_shows_a_token_and_says_so_when_the_core_gives_no_list():
     link = FakeLink([row()])
     assert TOKEN.encode() not in web.page(link, web.Gmail())
+
     class Silent(FakeLink):
         def fetch(self, path):
             return None if path == "/v1/connectors/adapters" else super().fetch(path)
+
     assert b"The Core did not return the adapters" in web.page(Silent(), web.Gmail())
 
 

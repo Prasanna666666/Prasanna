@@ -21,7 +21,7 @@ SUITES = {
 
 
 def _git(*args: str) -> bytes:
-    return subprocess.check_output(["git", "-C", str(ROOT), *args])  # noqa: S603,S607 - fixed local program and argument vectors
+    return subprocess.check_output(["git", "-C", str(ROOT), *args])
 
 
 def _fingerprint() -> dict[str, str]:

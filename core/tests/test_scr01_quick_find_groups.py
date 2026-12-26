@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import http.server
 import re
-from html import unescape
 import sys
 import threading
+from html import unescape
 from pathlib import Path
 
 import pytest

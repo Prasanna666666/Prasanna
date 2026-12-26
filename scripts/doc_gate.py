@@ -310,7 +310,7 @@ def check_traceability() -> list[str]:
     rows = rs.rows(text)
     problems = rs.problems(rows) + rs.unparsed(text)
     case_text = (ROOT / "docs/genesis/USE_CASE_REGISTER.md").read_text(encoding="utf-8")
-    cases = re.findall(r"^\|\s*(UC-[A-Z0-9]+)\s*\|", case_text, re.M)
+    cases = re.findall(r"^\|\s*(UC-[A-Z0-9]+)\s*\|", case_text, re.MULTILINE)
     required = {r["id"] for r in rows if r["id"].startswith("UC-")}
     for ident in sorted(required ^ set(cases)):
         problems.append(f"{ident}: requirement/scenario link missing on one side")

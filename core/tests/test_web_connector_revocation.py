@@ -519,7 +519,10 @@ def test_uc027_a_changed_gmail_account_shows_only_the_new_account_and_its_own_ch
 
     session.learn_account(GMAIL_OWNER, "gmail", owner_current=lambda: True)
     card = web.card("gmail")
-    assert "<strong>new-account@example.test</strong>" in card and f"Last successful check: {_when(now[0])}, made for <strong>new-account@example.test</strong>." in card
+    assert (
+        "<strong>new-account@example.test</strong>" in card
+        and f"Last successful check: {_when(now[0])}, made for <strong>new-account@example.test</strong>." in card
+    )
     assert "old-account" not in card and _when(REFERENCE) not in card
 
 

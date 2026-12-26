@@ -253,8 +253,8 @@ def test_uc_l16_native_clients_read_the_cache_ruling_and_purge_on_it():
     assert "public struct DeviceCacheRuling" in contracts
     assert "public func outcome(now: Date = Date()) -> DeviceCacheOutcome" in contracts
     assert 'guard let text = expiresAt, let expiry = timestamp(text) else { return .purge(reason: "unreadable") }' in contracts
-    assert "guard expiry > now else { return .purge(reason: \"expired\") }" in contracts
-    assert "if wipe { return .purge(reason: reason.isEmpty ? \"wipe\" : reason) }" in contracts
+    assert 'guard expiry > now else { return .purge(reason: "expired") }' in contracts
+    assert 'if wipe { return .purge(reason: reason.isEmpty ? "wipe" : reason) }' in contracts
     assert "Set(keep).intersection(DeviceCacheRuling.ownRecordDomains)" in contracts
     # Both replies carry the ruling; a reply without one is read as no ruling.
     assert "public struct DeviceSyncReply" in contracts and "public let cache: DeviceCacheRuling?" in contracts
@@ -269,5 +269,9 @@ def test_uc_l16_native_clients_read_the_cache_ruling_and_purge_on_it():
     assert "handoffAnswer = nil" in ios and "clearCitation()" in ios
     # Swift unit tests exist for the rule and the client calls (not run here).
     assert "final class DeviceCacheRulingTests" in tests
-    for name in ("testWipeExpiredAndUnreadableRulingsPurge", "testDeviceReadsItsRulingFromSyncAndIsRefusedOnceRevoked", "testOwnerRevokeReturnsTheRulingThatNowApplies"):
+    for name in (
+        "testWipeExpiredAndUnreadableRulingsPurge",
+        "testDeviceReadsItsRulingFromSyncAndIsRefusedOnceRevoked",
+        "testOwnerRevokeReturnsTheRulingThatNowApplies",
+    ):
         assert f"func {name}" in tests

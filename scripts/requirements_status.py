@@ -18,12 +18,12 @@ DOC = ROOT / "docs" / "REQUIREMENTS.md"
 STATUSES = ["Built", "Partly built", "Not built", "Blocked", "Dropped"]
 ROW = re.compile(
     r"^\|\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*$",
-    re.M,
+    re.MULTILINE,
 )
 START, END = "<!-- counts:start -->", "<!-- counts:end -->"
 EVIDENCE = re.compile(r"`(core/tests/[\w./-]+\.py)`")
 CODE = re.compile(r"`(core/(?:src/atlas_core|tools)/[\w]+\.py)`")
-IMPORT = re.compile(r"^\s*(?:from|import)\s+atlas_core\.(\w+)", re.M)
+IMPORT = re.compile(r"^\s*(?:from|import)\s+atlas_core\.(\w+)", re.MULTILINE)
 
 
 def rows(text: str) -> list[dict]:
@@ -370,7 +370,7 @@ def code_for(test: str, include_shared: bool = False) -> set[str]:
     for stmt in re.findall(
         r"^\s*from\s+atlas_core\s+import\s+\(?([^)\n]+(?:\n[^)\n]+)*?)\)?\s*$",
         src,
-        re.M,
+        re.MULTILINE,
     ):
         for name in re.split(r"[,\s]+", stmt.replace("\\\n", " ")):
             if (
@@ -379,10 +379,12 @@ def code_for(test: str, include_shared: bool = False) -> set[str]:
                 and (ROOT / "core/src/atlas_core" / f"{name}.py").exists()
             ):
                 out.add(f"core/src/atlas_core/{name}.py")
-    for name in re.findall(r"^\s*(?:from|import)\s+atlas_core\.(\w+)", src, re.M):
+    for name in re.findall(
+        r"^\s*(?:from|import)\s+atlas_core\.(\w+)", src, re.MULTILINE
+    ):
         if name not in skip and (ROOT / "core/src/atlas_core" / f"{name}.py").exists():
             out.add(f"core/src/atlas_core/{name}.py")
-    for name in re.findall(r"^\s*(?:from|import)\s+(\w+)\b", src, re.M):
+    for name in re.findall(r"^\s*(?:from|import)\s+(\w+)\b", src, re.MULTILINE):
         if (ROOT / "core/tools" / f"{name}.py").exists():
             out.add(f"core/tools/{name}.py")
     return out
@@ -424,7 +426,7 @@ def main(argv: list[str]) -> int:
     found = rows(text.split("## Appendix A")[0])  # Appendix A is listed, not counted
     bad = problems(found) + unparsed(text.split("## Appendix A")[0])
     block = f"{START}\n{counts_block(found)}\n{END}"
-    current = re.search(re.escape(START) + r".*?" + re.escape(END), text, re.S)
+    current = re.search(re.escape(START) + r".*?" + re.escape(END), text, re.DOTALL)
     if "--update" in argv:
         if bad:
             print("\n".join(bad))
