@@ -221,4 +221,52 @@ class McpServers:
         return adapter
 
 
-__all__ = ["McpAdapter", "McpServerConfig", "McpServers"]
+class McpOwnerPort:
+    """The owner's registration path as the Core API calls it (CON-01, PRD-4-22): declare, verify, approve and install one MCP server.
+
+    The API route checks that the caller is the active local owner before any method here runs. Declarations arrive as lists of
+    `{scope|action, tool}` pairs and are turned into the config maps here; a duplicate scope or action is refused. Verification takes the
+    address and token only for its one `tools/list` probe: they are neither stored nor returned. Installation goes through the connector hub,
+    which replaces the catalogue entry's adapter and revokes its earlier credential, and only for an approved, verified registration."""
+
+    def __init__(self, servers: McpServers, hub: ConnectorHub, transport: Transport = urllib_transport) -> None:
+        self._servers, self._hub, self._transport = servers, hub, transport
+
+    def listing(self) -> dict[str, Any]:
+        return {"adapters": self._servers.listing()}
+
+    def declare(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        reads, writes = _pairs(body["read_tools"], "scope"), _pairs(body["write_tools"], "action")
+        config = McpServerConfig(str(body["name"]), str(body["connector"]), frozenset(body["destinations"]), reads, writes)
+        self._servers.declare(config, by_owner=True)
+        return self._row(config.name)
+
+    def verify(self, name: str, address: str, token: str) -> dict[str, Any]:
+        return self._servers.verify(name, {"address": address, "token": token}, self._transport)
+
+    def approve(self, name: str, digest: str) -> dict[str, Any]:
+        if not self._servers.approve(name, by_owner=True, digest=digest):
+            raise CoreError("forbidden")  # unverified, or not the form that was checked
+        return self._row(name)
+
+    def install(self, name: str) -> dict[str, Any]:
+        self._servers.install(self._hub, name, self._transport, by_owner=True)  # refused unless approved and verified
+        return self._row(name)
+
+    def _row(self, name: str) -> dict[str, Any]:
+        found = next((row for row in self._servers.listing() if row["name"] == name), None)
+        if found is None:
+            raise CoreError("not_found")
+        return found
+
+
+def _pairs(rows: object, key: str) -> dict[str, str]:
+    if not isinstance(rows, list):
+        raise CoreError("invalid_request")
+    mapped = {str(row[key]): str(row["tool"]) for row in rows if isinstance(row, dict) and key in row and "tool" in row}
+    if len(mapped) != len(rows):
+        raise CoreError("invalid_request")  # one tool per scope or action
+    return mapped
+
+
+__all__ = ["McpAdapter", "McpOwnerPort", "McpServerConfig", "McpServers"]

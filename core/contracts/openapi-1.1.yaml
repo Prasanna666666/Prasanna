@@ -4342,6 +4342,156 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/connectors/adapters:
+    get:
+      operationId: listMcpAdapters
+      summary: The MCP adapters declared in this Core, with their approval and verification state (owner only).
+      x-atlas-status: served by the Core when it has a secret store; API 1.1 additive, CON-01
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: declareMcpAdapter
+      summary: Declare one MCP server adapter by name, catalogue entry, destinations and tool map. Nothing is verified, approved or installed by this (owner only).
+      x-atlas-status: served by the Core when it has a secret store; API 1.1 additive, CON-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterDeclaration
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterState
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/connectors/adapters/{adapter_name}/verify:
+    post:
+      operationId: verifyMcpAdapter
+      summary: Ask the declared server for its tools (one tools/list request). The address and token are used once and not stored (owner only).
+      x-atlas-status: served by the Core when it has a secret store; API 1.1 additive, CON-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterCheck
+      parameters:
+      - name: adapter_name
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{2,39}$
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterVerdict
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/connectors/adapters/{adapter_name}/approve:
+    post:
+      operationId: approveMcpAdapter
+      summary: Approve the exact declaration whose digest was verified. Refused for an unverified or changed declaration (owner only).
+      x-atlas-status: served by the Core when it has a secret store; API 1.1 additive, CON-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterApproval
+      parameters:
+      - name: adapter_name
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{2,39}$
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterState
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/connectors/adapters/{adapter_name}/install:
+    post:
+      operationId: installMcpAdapter
+      summary: Install an approved, verified adapter under its catalogue entry. The connection for that entry is revoked and must be connected again (owner only).
+      x-atlas-status: served by the Core when it has a secret store; API 1.1 additive, CON-01
+      parameters:
+      - name: adapter_name
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{2,39}$
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The result
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/McpAdapterState
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/web/hosts:
     get:
       operationId: listWebHosts
