@@ -67,6 +67,11 @@ def _parse(text: Any) -> datetime | None:
         return None
 
 
+def _overdue(last: datetime | None, now: datetime, cadence_minutes: int) -> bool:
+    """PRD-4-03: whether a look at `now` comes more than one whole interval after it was due. The two extra minutes allow for the Core's own round."""
+    return last is not None and now - last > timedelta(minutes=2 * cadence_minutes + 2)
+
+
 def _fresh() -> dict[str, Any]:
     return {
         "paused": False,
@@ -75,6 +80,7 @@ def _fresh() -> dict[str, Any]:
         "day": None,
         "polls_today": 0,
         "last_poll_at": None,
+        "last_poll_catch_up": False,  # the last look was late by more than one whole interval (PRD-4-03)
         "changes_seen": 0,
         "last_change_at": None,
         "stopped": None,
@@ -172,6 +178,7 @@ class SourceWatchers:
                 entry[key] = _iso(parsed)
             else:
                 valid = False
+        entry["last_poll_catch_up"] = raw.get("last_poll_catch_up") is True  # display only: never a reason to pause the watch
         polled = _parse(entry["last_poll_at"])
         if polled is not None and polled > now:
             entry["last_poll_at"] = None  # a poll cannot be in the future: a clock that was ahead must not freeze the watch until it catches up
@@ -431,6 +438,7 @@ class SourceWatchers:
         if state["day"] != today:
             state["day"], state["polls_today"] = today, 0
         state["polls_today"] += 1
+        state["last_poll_catch_up"] = _overdue(_parse(state["last_poll_at"]), now, state["cadence_minutes"])
         state["last_poll_at"] = _iso(now)
         if source.startswith(EXTERNAL_PREFIX):
             state["last_poll_unavailable"] = unavailable
@@ -506,6 +514,8 @@ class SourceWatchers:
             "last_change_at": entry["last_change_at"],
             "alert_mode": entry["alert_mode"],
             **({"notification_pending": True} if entry["pending_notification"] is not None else {}),
+            **({"last_poll_catch_up": True} if entry["last_poll_catch_up"] and last is not None else {}),
+            **({"catch_up_due": True} if next_at is not None and _overdue(last, now, entry["cadence_minutes"]) else {}),
             "stop_after": entry["stop_after"],
             **({"prepare_review": entry["prepare_token"] is not None} if source_type in self._prepare_sources else {}),
             **({"review_left_out": entry["prepare_left_out"]} if source_type in self._prepare_sources and entry.get("prepare_left_out") else {}),
