@@ -1,0 +1,43 @@
+# XcodeGen description of the two app targets (run `xcodegen generate` on a Mac). NOT RUN here.
+# No team, certificate, profile or entitlement is set: signing is the owner's own step.
+name: AtlasClient
+packages:
+  AtlasClient:
+    path: .
+targets:
+  AtlasClientIOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Sources/AtlasClientApp]
+    dependencies:
+      - package: AtlasClient
+        product: AtlasRemoteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: invalid.atlas.client.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Info-iOS.plist
+      properties:
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Atlas connects to your own home Mac.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  AtlasClientMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources: [Sources/AtlasClientApp]
+    dependencies:
+      - package: AtlasClient
+        product: AtlasRemoteKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: invalid.atlas.client.mac
+    info:
+      path: Info-macOS.plist
+      properties:
+        NSLocalNetworkUsageDescription: Atlas connects to your own home Mac.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
