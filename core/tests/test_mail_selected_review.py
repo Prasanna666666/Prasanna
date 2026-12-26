@@ -868,6 +868,8 @@ def test_mailbox_attachment_ask_uses_only_exact_local_evidence_and_never_deliver
         assert code == 200 and result["answer"]["answer"] == "Invoice total 470.50."
         assert result["answer"]["verification"]["status"] == "verified"
         assert {c["evidence"]["source_type"] for c in result["answer"]["citations"]} == {"mail_attachment"}
+        (searched,) = result["answer"]["activity"]["sources"]  # PRD-4-06: what was searched in the attachment, as counts
+        assert searched == {"source_type": "mail_attachment", "sections": 1, "passages": 1, "cited": 1}
         assert owner.json("GET", f"/v1/tasks/{result['answer']['task_id']}/answer", version="1.1")[0] == 404
         model.mode = "unsupported"
         code, unverified = owner.json("POST", base + "ask", ask, version="1.1")

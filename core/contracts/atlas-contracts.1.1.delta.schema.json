@@ -20904,6 +20904,11 @@
               "cited": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "sections": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "PRD-4-06, attachment answers: the sections of the attached text the Core searched. `passages` is how many of them were given to the model."
               }
             }
           }

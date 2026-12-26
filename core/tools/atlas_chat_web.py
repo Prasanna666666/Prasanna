@@ -538,7 +538,10 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
         total = checked.get(entry.get("source_type"), {})
         of = "" if total.get("total") is None else f" of {_e(total['total'])}"
         items = f", {_e(total.get('searched'))}{of} items checked" if total else ""
-        searched.append(f"{_e(entry.get('source_type'))}: {_e(entry.get('passages'))} passages retrieved, {_e(entry.get('cited'))} cited{items}")
+        found = f"{_e(entry.get('passages'))} passages retrieved"
+        if entry.get("sections") is not None:  # PRD-4-06: an attached file says how much of it was searched and how much the model was given
+            found = f"{_e(entry['sections'])} sections searched, {_e(entry.get('passages'))} given to the model"
+        searched.append(f"{_e(entry.get('source_type'))}: {found}, {_e(entry.get('cited'))} cited{items}")
     rows.append(("Tool and search evidence", "; ".join(searched) or "no source record is available"))  # counts per permitted source, never the query words
     rows.append(("Extra searches the model asked for", _count(activity.get("model_searches"))))
     failed = sum(item.get("count", 0) for item in (answer.get("coverage") or {}).get("failed") or [])
