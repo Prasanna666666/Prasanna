@@ -114,6 +114,8 @@ ENROL = "/v1/enrol"  # API 1.1 only
 LIBRARY_SEARCH = "/v1/library/search"  # API 1.1 only, an enrolled client
 DIRECT_MAIL = re.compile(r"^/v1/provider-mail/(gmail|outlook)/(status|begin|disconnect|search|preview|ask|compare|ask-with-domain|attachments)$")
 CONNECTOR = re.compile(r"^/v1/connectors/([a-z_]{3,30})/(connect|check|disconnect)$")  # API 1.1 only, an enrolled OWNER client only
+ADAPTERS = "/v1/connectors/adapters"  # CON-01: API 1.1 only, an enrolled OWNER client only: the MCP adapter list (GET) and declaration (POST)
+ADAPTER_STEP = re.compile(r"^/v1/connectors/adapters/([a-z0-9][a-z0-9-]{2,39})/(verify|approve|install)$")  # CON-01: owner only, POST
 HOME_ENERGY = "/v1/home/energy"
 SPECIALISTS = "/v1/ask/specialists"
 SPECIALIST_RECEIPT = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/specialists$")
@@ -429,6 +431,7 @@ class _ApiPorts(TypedDict, total=False):
     workspace: WorkspacePort | None
     selected_attachments: SelectedAttachmentPort | None
     mail_attachment_access: Callable[[bool | None, Callable[[], bool]], dict[str, bool]] | None
+    adapters: Any | None  # CON-01: a McpOwnerPort (mcp_connector.py); None means the adapter routes are not served
 
 
 class CoreApi:
@@ -468,6 +471,7 @@ class CoreApi:
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
         self._briefing_mail_mark = ports.get("briefing_mail_mark")
         self._workspace = ports.get("workspace")
+        self._adapters = ports.get("adapters")
         self._selected_attachments = ports.get("selected_attachments")  # not enabled in the packaged app until the separate attachment acceptance passes
         self._mail_attachment_access = ports.get("mail_attachment_access")
         self._health_entry, self._restricted_grant = ports.get("health_entry"), ports.get("restricted_grant", lambda _: None)
@@ -718,6 +722,8 @@ class CoreApi:
             return self._found(request, found.group(1), client)
         if connector is not None:
             return self._connector_move(request, connector.group(1), connector.group(2), client)
+        if path.startswith(ADAPTERS):
+            return self._adapter_route(request, path, client)
         if records is not None:
             return self._records(request, records.group(1), client)
         return None if research is None else self._research(request, research.group(1), client, version)
@@ -1915,6 +1921,49 @@ class CoreApi:
         reply.delivery_guard = lambda: self._check_current_read(valid)
         reply.delivery_guard()
         return reply
+
+    def _adapter_route(self, request: Request, path: str, client: str) -> Response:
+        """CON-01: the adapter list, the declaration, and one step (verify, approve, install) of one declared adapter. Anything else is not found."""
+        step = ADAPTER_STEP.fullmatch(path)
+        if step is not None:
+            return self._adapter_step(request, step.group(1), step.group(2), client)
+        if path != ADAPTERS:
+            raise CoreError("not_found")
+        return self._adapter_list_or_declare(request, client)
+
+    def _adapter_list_or_declare(self, request: Request, client: str) -> Response:
+        """CON-01: the owner lists the registered MCP adapters or declares one. A model or a paired device cannot declare one: the owner check refuses it first."""
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        port = self._adapters
+        if port is None:
+            raise CoreError("not_found")
+        if request.method == "GET":
+            return self._owner_reply(client, port.listing(), "McpAdapterList")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("McpAdapterDeclaration", body, "1.1")
+        return self._owner_reply(client, port.declare(body), "McpAdapterState")
+
+    def _adapter_step(self, request: Request, name: str, step: str, client: str) -> Response:
+        """CON-01: verify one declared adapter (one tools/list probe, nothing stored), approve the exact checked digest, or install an approved one."""
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        port = self._adapters
+        if port is None:
+            raise CoreError("not_found")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        if step == "verify":
+            body = self._json_body(request)
+            validate("McpAdapterCheck", body, "1.1")
+            return self._owner_reply(client, port.verify(name, body["address"], body["token"]), "McpAdapterVerdict")
+        if step == "approve":
+            body = self._json_body(request)
+            validate("McpAdapterApproval", body, "1.1")
+            return self._owner_reply(client, port.approve(name, body["digest"]), "McpAdapterState")
+        return self._owner_reply(client, port.install(name), "McpAdapterState")
 
     def _connector_move(self, request: Request, connector_id: str, move: str, client: str) -> Response:
         """Connect, check or disconnect one integration. Credentials are never echoed or logged."""

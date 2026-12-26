@@ -117,6 +117,7 @@ from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
+from .mcp_connector import McpOwnerPort, McpServers
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
 from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore, auto_roles
@@ -648,6 +649,8 @@ class Core:
                 generation_path=c.data_dir / "connector-generations.json",
             )
         )
+        # CON-01: the owner's MCP adapter registration (declare, verify, approve, install) is served only where the connector hub exists
+        self.mcp_adapters = None if self.connectors is None else McpOwnerPort(McpServers(), self.connectors)
         # UC-027: the Core's own last-check time is sealed in the data folder, keyed from the mail index key (its own derived label)
         check_key = hmac.new(c.mail_key.encode(), b"atlas mail check history v1", hashlib.sha256).digest()
         mail_sessions = ProviderMailSession(ProviderMailSearch(), history=SealedFileHistory(c.data_dir / "core-mail-checks.sealed", check_key))
@@ -886,6 +889,7 @@ class Core:
             devices=self.device_operations,
             updates=c.updates,
             connectors=self.connectors,
+            adapters=self.mcp_adapters,
             direct_mail=self.direct_mail,
             task_plan=lambda body: plan_owner_task(self.gateway, body, self.model_choice.get()),
             picked_text_answer=lambda text, snap, question, current, turns=(): answer_picked_text(

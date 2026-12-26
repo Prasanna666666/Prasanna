@@ -34,6 +34,7 @@ RECORD_PAGE = re.compile(
 )
 FETCH_PATHS = frozenset(
     {
+        "/v1/connectors/adapters",  # CON-01: the owner's registered MCP adapters and their state
         "/v1/desktop/session",  # DSK-02: the visible session state and steps
         "/v1/desktop/windows",  # DSK-01: open window titles, on request
         "/v1/interests/news",  # UC-053: local catalogue; no feed fetched
@@ -218,6 +219,8 @@ SEED_BYTES = 32
 CONNECTOR_ID = re.compile(r"[a-z_]{3,30}")  # UC-027: the two ids the website may revoke
 CONNECTOR_SCOPE = re.compile(r"[a-z_]{3,40}")
 DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+ADAPTER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{2,39}")  # CON-01: one declared MCP adapter
+ADAPTER_DIGEST = re.compile(r"[0-9a-f]{64}")
 GRANT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 APPROVAL_ID = re.compile(r"[0-9a-f]{16}")
 
@@ -432,6 +435,44 @@ class CoreLink:
             return None
         try:
             value = self._client.post_json(f"/v1/connectors/{connector_id}/check", {})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def declare_adapter(self, body: dict[str, Any]) -> dict[str, Any] | None:
+        """CON-01: declare one MCP adapter for the owner's review, through the signed owner route. Declaring verifies, approves and installs nothing."""
+        try:
+            value = self._client.post_json("/v1/connectors/adapters", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def verify_adapter(self, name: str, address: str, token: str) -> dict[str, Any] | None:
+        """CON-01: one tools/list check of a declared adapter. The address and token are sent once and never kept by the website."""
+        if not ADAPTER_NAME.fullmatch(name):
+            return None
+        try:
+            value = self._client.post_json(f"/v1/connectors/adapters/{name}/verify", {"address": address, "token": token})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def approve_adapter(self, name: str, digest: str) -> dict[str, Any] | None:
+        """CON-01: the owner approves the exact declaration whose digest was verified."""
+        if not ADAPTER_NAME.fullmatch(name) or not ADAPTER_DIGEST.fullmatch(digest):
+            return None
+        try:
+            value = self._client.post_json(f"/v1/connectors/adapters/{name}/approve", {"digest": digest})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def install_adapter(self, name: str) -> dict[str, Any] | None:
+        """CON-01: install an approved, verified adapter. The Core refuses anything else."""
+        if not ADAPTER_NAME.fullmatch(name):
+            return None
+        try:
+            value = self._client.post_json(f"/v1/connectors/adapters/{name}/install", {})
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

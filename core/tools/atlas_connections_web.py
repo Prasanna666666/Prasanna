@@ -22,7 +22,16 @@ CONNECT, CHECK, DISCONNECT = "/connections/connect", "/connections/check", "/con
 GMAIL_DISCONNECT, GMAIL_FORGET = "/connections/gmail-disconnect", "/connections/gmail-forget"
 GMAIL_CORE_DISCONNECT = "/connections/gmail-core-disconnect"  # UC-027: the Core's own Gmail sign-in only
 REVOKE_DEVICE, PAIR = "/connections/revoke-device", "/connections/pair"
-POST_PATHS = frozenset({CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, GMAIL_CORE_DISCONNECT, GMAIL_FORGET, REVOKE_DEVICE, PAIR})
+ADAPTER_DECLARE, ADAPTER_VERIFY = "/connections/adapter-declare", "/connections/adapter-verify"  # CON-01: owner-registered MCP adapters
+ADAPTER_APPROVE, ADAPTER_INSTALL = "/connections/adapter-approve", "/connections/adapter-install"
+POST_PATHS = frozenset(
+    {
+        CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, GMAIL_CORE_DISCONNECT, GMAIL_FORGET, REVOKE_DEVICE, PAIR,
+        ADAPTER_DECLARE, ADAPTER_VERIFY, ADAPTER_APPROVE, ADAPTER_INSTALL,
+    }
+)  # fmt: skip
+ADAPTERS_PATH = "/v1/connectors/adapters"
+MAX_PAIRS = 16  # one scope or action to one tool, as many as the Core's contract allows
 MAX_FORM_BYTES = 8192  # an address, a token (each percent-encoded) and the ticked scopes
 CONNECTORS_PATH, DEVICES_PATH = "/v1/connectors", "/v1/devices"
 STATES = {"connected": ("Connected", "ok"), "needs_attention": ("Needs attention", "warn"), "not_connected": ("Not connected", "")}
@@ -312,6 +321,64 @@ def _devices(link: Any) -> str:
     )
 
 
+def _adapter_state(row: Mapping[str, Any]) -> tuple[str, str]:
+    if row.get("approved"):
+        return "Approved", "ok"
+    if row.get("verified"):
+        return "Verified, not approved", "warn"
+    return "Declared, not verified", ""
+
+
+def _adapter_form(action: str, fields: Mapping[str, str], label: str, inputs: str = "", quiet: bool = False) -> str:
+    hidden = "".join(f"<input type='hidden' name='{name}' value='{_e(value)}'>" for name, value in fields.items())
+    return f"<form method='post' action='{action}'>{hidden}{inputs}<button type='submit'{' class=ghost' if quiet else ''}>{_e(label)}</button></form>"
+
+
+def _adapter_card(row: Mapping[str, Any]) -> str:
+    name = str(row.get("name", ""))
+    word, tone = _adapter_state(row)
+    tools = ", ".join(str(t) for t in row.get("tools") or []) or "nothing"
+    body = (
+        f"<p>Connects to the catalogue entry <strong>{_e(row.get('connector'))}</strong>. Tools it may use: {_e(tools)}.</p>"
+        f"<p><small>Declared form: <code>{_e(str(row.get('digest', ''))[:12])}</code>. The address and token are not kept by Atlas after a check.</small></p>"
+    )
+    checks = (
+        "<label>Address of the server <input name='address' required maxlength='300' autocomplete='off' spellcheck='false' placeholder='https://'></label>"
+        "<label>Access token <input type='password' name='token' required maxlength='500' autocomplete='off'></label>"
+    )
+    controls = _adapter_form(ADAPTER_VERIFY, {"adapter": name}, "Verify", checks, quiet=True)
+    if row.get("verified") and not row.get("approved"):
+        controls += _adapter_form(ADAPTER_APPROVE, {"adapter": name, "digest": str(row.get("digest", ""))}, "Approve this exact form")
+    if row.get("approved"):
+        controls += _adapter_form(ADAPTER_INSTALL, {"adapter": name}, "Install this adapter")
+    return _card(f"adapter-{name}", name, word, tone, body + f"<div class='conn-acts'>{controls}</div>")
+
+
+def _adapter_declare_form() -> str:
+    return (
+        "<details><summary>Declare an adapter</summary><p><small>Declaring only records the form for review. It verifies, approves and installs nothing. "
+        "Write each tool pair as <code>name=tool</code>, separated by commas.</small></p>"
+        f"<form method='post' action='{ADAPTER_DECLARE}'>"
+        "<label>Name <input name='name' required maxlength='40' autocomplete='off' placeholder='tasks-server'></label>"
+        "<label>Catalogue entry <input name='connector' required maxlength='30' autocomplete='off' placeholder='work'></label>"
+        "<label>Destination hosts <input name='destinations' required maxlength='300' autocomplete='off' placeholder='localhost'></label>"
+        "<label>Read scopes to tools <input name='reads' maxlength='600' autocomplete='off' placeholder='tasks=list_tasks'></label>"
+        "<label>Write actions to tools <input name='writes' maxlength='600' autocomplete='off' placeholder='post_message=send_message'></label>"
+        "<button type='submit'>Declare adapter</button></form></details>"
+    )
+
+
+def _adapters(link: Any) -> str:
+    """CON-01: the owner's MCP adapter registrations, each with its own verify, approve and install steps. Shown only as the Core reports them."""
+    reply = link.fetch(ADAPTERS_PATH)
+    listed = reply.get("adapters") if isinstance(reply, dict) else None
+    if not isinstance(listed, list):
+        return "<h2>Adapters you declared</h2><p role='alert'>The Core did not return the adapters, so none are claimed here.</p>"
+    cards = "".join(_adapter_card(row) for row in listed if isinstance(row, dict))
+    empty = "" if cards else "<p>No adapter is declared.</p>"
+    return f"<h2>Adapters you declared</h2>{empty}<div class='panels'>{cards}</div>{_adapter_declare_form()}"
+
+
 def _receipt(text: str, extra: str = "") -> str:
     return f"<section class='card' role='status'><h2>Receipt</h2><p>{_e(text)}</p>{extra}</section>"
 
@@ -321,7 +388,8 @@ def page(link: Any, gmail: Gmail, receipt: str = "") -> bytes:
         "<div class='content-head'><h1>Connections</h1>"
         "<p class='lead'>What Atlas is connected to, and what each connection may read or change. Nothing connects by itself.</p></div>"
         f"{receipt}<p class='pill-row'><a href='/consent'>Your files and records</a><a href='/sites'>Signed-in sites</a><a href='/settings'>Settings</a></p>"
-        f"<h2>Mail</h2><div class='panels'>{_gmail_card(gmail)}</div>{_services(link)}{_devices(link) if link is not None else ''}"
+        f"<h2>Mail</h2><div class='panels'>{_gmail_card(gmail)}</div>{_services(link)}"
+        f"{_adapters(link) if link is not None else ''}{_devices(link) if link is not None else ''}"
     )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -390,12 +458,82 @@ def _pair(link: Any) -> str:
     return _receipt("Pairing code opened.", extra)
 
 
+def _pairs_text(text: str, key: str) -> list[dict[str, str]]:
+    """`scope=tool` pairs written by the owner. A malformed pair stops the declaration here; nothing is sent to the Core."""
+    pairs = []
+    for item in (part.strip() for part in text.split(",")):
+        if not item:
+            continue
+        left, sep, right = item.partition("=")
+        if not sep or not left.strip() or not right.strip():
+            raise ValueError(item)
+        pairs.append({key: left.strip(), "tool": right.strip()})
+    if len(pairs) > MAX_PAIRS:
+        raise ValueError("too many")
+    return pairs
+
+
+def _adapter_declare(form: Mapping[str, list[str]], link: Any) -> str:
+    hosts = [host.strip() for host in _first(form, "destinations").split(",") if host.strip()]
+    try:
+        body = {
+            "name": _first(form, "name").strip(),
+            "connector": _first(form, "connector").strip(),
+            "destinations": hosts,
+            "read_tools": _pairs_text(_first(form, "reads"), "scope"),
+            "write_tools": _pairs_text(_first(form, "writes"), "action"),
+        }
+    except ValueError:
+        return "Not declared: write each pair as name=tool, separated by commas. Nothing was sent."
+    reply = link.declare_adapter(body)
+    if reply is None:
+        return "The Core did not declare that adapter. Check the name, catalogue entry, destinations and tools, then look at the state below."
+    return f"{reply.get('name')}: declared. It is not verified, approved or installed yet."
+
+
+def _adapter_verify(form: Mapping[str, list[str]], link: Any) -> str:
+    name = _first(form, "adapter").strip()
+    reply = link.verify_adapter(name, _first(form, "address").strip(), _first(form, "token").strip())
+    if reply is None:
+        return "The Core did not run that check. Look at the state below."
+    verdict = reply.get("verdict")
+    if verdict == "ok":
+        return f"{name}: verified. Approve the form to allow installation."
+    if verdict == "tool_missing":
+        missing = ", ".join(str(t) for t in reply.get("missing_tools") or []) or "a mapped tool"
+        return f"{name}: not verified. The server does not offer {missing}. Nothing is approved."
+    if verdict == "unauthorised":
+        return f"{name}: not verified. The server refused the token. Nothing is approved."
+    return f"{name}: not verified. The server did not answer, or the address is not one of its declared destinations. Nothing is approved."
+
+
+def _adapter_approve(form: Mapping[str, list[str]], link: Any) -> str:
+    name = _first(form, "adapter").strip()
+    reply = link.approve_adapter(name, _first(form, "digest").strip())
+    if reply is None or reply.get("approved") is not True:
+        return f"{name}: not approved. It must be verified first, and the declared form must be the one that was checked."
+    return f"{name}: approved. Install it to use it."
+
+
+def _adapter_install(form: Mapping[str, list[str]], link: Any) -> str:
+    name = _first(form, "adapter").strip()
+    reply = link.install_adapter(name)
+    if reply is None or reply.get("approved") is not True:
+        return f"{name}: not installed. It must be approved and verified. Nothing changed."
+    return (
+        f"{name}: installed. The earlier connection for {reply.get('connector')} was removed; connect {reply.get('connector')} again to use it."
+    )
+
+
 def handle(path: str, form: Mapping[str, list[str]], link: Any) -> str:
     """One owner step sent to the Core. Returns its receipt; the page is then read again, so it shows the Core's state and not the request."""
     if link is None:
         return _receipt("The Core is not connected. Nothing was changed.")
     if path == PAIR:
         return _pair(link)
+    if path in (ADAPTER_DECLARE, ADAPTER_VERIFY, ADAPTER_APPROVE, ADAPTER_INSTALL):
+        adapter_step = {ADAPTER_DECLARE: _adapter_declare, ADAPTER_VERIFY: _adapter_verify, ADAPTER_APPROVE: _adapter_approve, ADAPTER_INSTALL: _adapter_install}
+        return _receipt(adapter_step[path](form, link))
     step = {CONNECT: _connect, CHECK: _check, DISCONNECT: _disconnect, REVOKE_DEVICE: _revoke}[path]
     return _receipt(step(form, link))
 

@@ -957,6 +957,10 @@ NEW_PATHS = {
     "/v1/connectors/{connector_id}/connect",
     "/v1/connectors/{connector_id}/check",
     "/v1/connectors/{connector_id}/disconnect",
+    "/v1/connectors/adapters",  # CON-01: owner-only MCP adapter list and declaration
+    "/v1/connectors/adapters/{adapter_name}/verify",  # CON-01: owner-only verification, nothing stored
+    "/v1/connectors/adapters/{adapter_name}/approve",  # CON-01: owner-only approval of the verified digest
+    "/v1/connectors/adapters/{adapter_name}/install",  # CON-01: owner-only install of an approved, verified adapter
     "/v1/app/updates",
     "/v1/app/updates/install",
     "/v1/app/updates/rollback",
