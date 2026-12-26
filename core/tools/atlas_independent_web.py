@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import atlas_decision_evidence as evidence
@@ -14,6 +18,15 @@ import atlas_memory_web as memory
 import atlas_news_web as news
 import atlas_travel_research_web as travel_research
 import atlas_trip_packet_web as trip_packet
+
+from atlas_core.photo_folder import DOMAIN as PHOTO_DOMAIN
+from atlas_core.photo_folder import read_entries
+from atlas_core.photo_index import file_record
+from atlas_core.photo_timeline import timeline as photo_timeline
+
+MAX_ORIGINAL_BYTES = 64 * 1024 * 1024
+REVEAL = "/v1/evidence/reveal-file"
+INLINE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
 
 
 def _rewind_page(handler: Any, path: str, query: dict[str, list[str]]) -> bytes:
@@ -27,6 +40,65 @@ def _rewind_page(handler: Any, path: str, query: dict[str, list[str]]) -> bytes:
     if path == rewind.SOURCE_ROUTE:
         return rewind.source_page_for_selection(values, load, lambda ref: rewind_sources.read(link, ref, document=document))
     return rewind.page(values, load)
+
+
+def _bytes_of(path: Path) -> bytes | None:
+    """A regular file read without following a link at its name, or None when it is missing or larger than the bound."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            data = handle.read(MAX_ORIGINAL_BYTES + 1)
+    except OSError:
+        return None
+    return data if len(data) <= MAX_ORIGINAL_BYTES else None
+
+
+def _photo_file(folder: Path, ref: Any) -> Path | None:
+    """The file in the website's photo folder whose saved-metadata row is exactly the record the owner chose (same place, date and kind)."""
+    for entry in read_entries(folder):
+        if "p" + hashlib.sha256(entry.record.record_id.encode()).hexdigest()[:24] != ref.source_id:
+            continue
+        record = file_record(entry, PHOTO_DOMAIN)
+        rows = [] if record is None else photo_timeline([record], PHOTO_DOMAIN, datetime.now(UTC), {})["latest"]
+        row = rows[0] if rows else None
+        if row and hashlib.sha256(json.dumps(row, ensure_ascii=True, sort_keys=True).encode()).hexdigest() == ref.version:
+            return entry.path
+    return None
+
+
+def _stored_original(site: Any, ref: Any, document: Any) -> tuple[str, bytes] | None:
+    """(file name, bytes) of the original behind one permitted item: a document only while its bytes are the cited version."""
+    if ref.domain == "photos":
+        path = _photo_file(site.photos, ref)
+        data = None if path is None else _bytes_of(path)
+        return None if path is None or data is None else (path.name, data)
+    if ref.domain != "documents" or document is None or site.core_link is None:
+        return None
+    found = site.core_link.post(REVEAL, {"task_id": document.task_id, "citation_index": document.index, "expected_version": document.version})
+    if not found or not isinstance(found.get("path"), str):
+        return None
+    path = Path(found["path"])
+    data = _bytes_of(path)
+    return None if data is None or hashlib.sha256(data).hexdigest() != ref.version else (path.name, data)
+
+
+def _rewind_file(handler: Any, query: dict[str, list[str]]) -> None:
+    values = {key: items[0][:256] for key, items in query.items() if items}
+    link = handler.site.core_link
+    document = evidence.SelectedCitation.from_fields(values.get("task", ""), values.get("n", ""), values.get("version", ""))
+    original = rewind.original_for_selection(
+        values,
+        lambda domains, first, second: rewind_sources.load(link, domains, first, second, document=document),
+        lambda ref: rewind_sources.read(link, ref, document=document),
+    )
+    stored = None if original is None else _stored_original(handler.site, original.ref, document)
+    if stored is None:
+        return handler._send(200, rewind.file_unavailable())
+    name, data = stored
+    kind = INLINE_TYPES.get(Path(name).suffix.lower())
+    safe = "".join(c if c.isascii() and (c.isalnum() or c in "._- ") else "_" for c in name)[:120] or "original"
+    disposition = f'{"inline" if kind else "attachment"}; filename="{safe}"'
+    handler._send(200, data, kind or "application/octet-stream", {"Content-Disposition": disposition})
 
 
 def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
@@ -43,6 +115,8 @@ def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
         handler._send(reply.status, reply.body, reply.kind, reply.headers)
     elif path == news.ROUTE:
         handler._send(200, news.page(handler.site.core_link, datetime.now().astimezone().date(), query.get("topic", [""])[0][:80]))
+    elif path == rewind.FILE_ROUTE:
+        _rewind_file(handler, query)
     elif path in (rewind.ROUTE, rewind.SOURCE_ROUTE):
         handler._send(200, _rewind_page(handler, path, query))
     else:

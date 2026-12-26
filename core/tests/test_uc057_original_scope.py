@@ -1,7 +1,7 @@
-"""UC-057 accepted limitation (docs/genesis/DECISIONS.md, 26 Dec 2026): Life Rewind opens no original photo or document file.
+"""UC-057: reading the source adapters and an evidence page opens no original photo or document file.
 
-Full originals are out of scope for the synthetic acceptance. Life Rewind reads only signed metadata and record views, and the one
-document excerpt the owner selected. SYNTHETIC data only: the fake link below answers from invented metadata.
+The adapters read only signed metadata and record views, and the one document excerpt the owner selected. A stored original is opened only
+by the separate file route the owner clicks (test_life_rewind_originals.py). SYNTHETIC data only: the fake link below answers from invented metadata.
 """
 
 from __future__ import annotations

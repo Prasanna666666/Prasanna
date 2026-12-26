@@ -1,8 +1,9 @@
 """Existing signed-record source adapters for Today / Life Rewind.
 
 No index, folder, network provider or model is opened here. The caller must
-supply an enrolled local-owner Core link. Travel and Finance show recorded
-evidence only (not the original external receipt or booking). Documents and
+supply an enrolled local-owner Core link. Travel, Finance, Calendar, Purchases,
+Paperwork, Projects, Commitments and Medication entries show recorded evidence
+only (not the original external receipt or booking). Documents and
 Photos use only the existing signed metadata snapshot, never original pixels.
 Documents use one explicitly selected current answer citation, without
 opening any other file or claiming a full collection timeline.
@@ -22,6 +23,16 @@ from atlas_decision_evidence import MAX_PASSAGE, SelectedCitation
 from atlas_core.life_rewind import EvidenceRef, Interval, Observation, OriginalEvidence, Snapshot
 
 TRAVEL = "/v1/records/travel"
+MEDICATIONS = "/v1/health/medication-log"
+# The owner's own record domains besides travel: each explicit date field that states something that happened or falls due, and its plain label.
+RECORD_DATES = {
+    "calendar": (("starts", "Starts"),),
+    "inventory": (("return_by", "Return by"), ("warranty_until", "Warranty ends"), ("maintenance_last", "Maintenance done")),
+    "admin": (("due_on", "Due"), ("renewal_on", "Renewal due")),
+    "projects": (("due_on", "Due"),),
+    "commitments": (("due_on", "Due"),),
+}
+PURCHASE_PREFIX = "purchase-"  # a purchase saved from the Home & Energy page: its record date is the day it was bought
 PHOTOS = "/v1/photos/timeline"
 MAX_PHOTO_PAGES = 4
 MAX_PHOTO_PAGE_ROWS = 100
@@ -59,11 +70,11 @@ def _in_periods(day: date | None, a: Interval, b: Interval) -> bool:
     return day is None or a.contains(day) or b.contains(day)
 
 
-def _travel_pages(link: Link) -> tuple[list[dict[str, Any]], str]:
+def _record_pages(link: Link, path: str) -> tuple[list[dict[str, Any]], str]:
     rows: list[dict[str, Any]] = []
     cursor = ""
     for _ in range(MAX_TRAVEL_PAGES):
-        reply = link.fetch(TRAVEL + (f"?cursor={cursor}" if cursor else ""))
+        reply = link.fetch(path + (f"?cursor={cursor}" if cursor else ""))
         if reply is None or not isinstance(reply.get("records"), list):
             return [], "unavailable"
         if any(not isinstance(row, dict) for row in reply["records"]):
@@ -89,7 +100,7 @@ def _travel_item(row: Mapping[str, Any]) -> Observation | None:
 
 
 def _travel(link: Link, a: Interval, b: Interval) -> Snapshot:
-    rows, state = _travel_pages(link)
+    rows, state = _record_pages(link, TRAVEL)
     items = [_travel_item(row) for row in rows]
     if any(item is None for item in items):
         state = "partial"
@@ -380,14 +391,77 @@ def _document_original(link: Link, ref: EvidenceRef, selected: SelectedCitation 
     return None
 
 
+def _record_items(domain: str, row: Mapping[str, Any]) -> list[Observation] | None:
+    """One observation for each explicit date the record states. None when the row is not a valid record; no date is inferred from another."""
+    identity, version = row.get("id"), row.get("version")
+    fields, title = row.get("fields"), row.get("title")
+    if not isinstance(identity, str) or type(version) is not int or not isinstance(fields, dict) or not isinstance(title, str):
+        return None
+    dates = [(label, _day(fields[name])) for name, label in RECORD_DATES[domain] if fields.get(name)]
+    if domain == "inventory" and identity.startswith(PURCHASE_PREFIX):
+        dates.insert(0, ("Bought", _day(row.get("date"))))
+    if not dates:
+        dates = [("Date unknown", None)]
+    items = []
+    for label, day in dates:
+        ref = EvidenceRef(domain, identity, str(version), f"Saved record · {label}", "record_view")
+        items.append(Observation(ref, f"{identity}:{label}", f"{title} · {label}", day, revision=version))
+    return items
+
+
+def _records(link: Link, domain: str, a: Interval, b: Interval) -> Snapshot:
+    rows, state = _record_pages(link, f"/v1/records/{domain}")
+    if state == "unavailable":
+        return Snapshot(domain, state, notice="The saved records could not be read or are not allowed; nothing retained.")
+    found = [_record_items(domain, row) for row in rows]
+    if any(items is None for items in found):
+        state = "partial"
+    notice = "Current saved record versions only; an earlier date or wording is not returned."
+    if state == "partial":
+        notice += f" At most {MAX_TRAVEL_PAGES} pages of saved records were checked."
+    return Snapshot(domain, state, tuple(item for items in found if items for item in items if _in_periods(item.day, a, b)), notice)
+
+
+def _medication_rows(link: Link) -> tuple[list[dict[str, Any]], str]:
+    reply = link.fetch(MEDICATIONS)
+    entries = reply.get("entries") if isinstance(reply, dict) else None
+    if not isinstance(entries, list) or any(not isinstance(row, dict) for row in entries):
+        return [], "unavailable"
+    return entries, "partial" if reply.get("has_earlier") else "complete"
+
+
+def _medication_item(row: Mapping[str, Any]) -> Observation | None:
+    identity, name, when = row.get("id"), row.get("name"), row.get("recorded_at")
+    if not isinstance(identity, str) or not isinstance(name, str) or not isinstance(when, str):
+        return None
+    version = hashlib.sha256(json.dumps(dict(row), ensure_ascii=True, sort_keys=True).encode()).hexdigest()
+    ref = EvidenceRef("health", identity, version, "Medication entry record view", "record_view")
+    return Observation(ref, identity, name + " (medication entry)", _day(when))
+
+
+def _medications(link: Link, a: Interval, b: Interval) -> Snapshot:
+    rows, state = _medication_rows(link)
+    if state == "unavailable":
+        return Snapshot("health", state, notice="The medication entries could not be read or are not allowed; nothing retained.")
+    items = [_medication_item(row) for row in rows]
+    if any(item is None for item in items):
+        state = "partial"
+    notice = "The owner's own medication entries only; health readings are not shown as life changes."
+    if state == "partial":
+        notice += " Older entries were not read."
+    return Snapshot("health", state, tuple(item for item in items if item is not None and _in_periods(item.day, a, b)), notice)
+
+
 def load(link: Link | None, domains: tuple[str, ...], first: Interval, second: Interval, *, document: SelectedCitation | None = None) -> tuple[Snapshot, ...]:
     """Explicit selection only; no source is contacted merely because the page opens."""
-    adapters = {"travel": _travel, "finance": _finance, "photos": _photos, "documents": lambda link, a, b: _documents(link, document, a, b)}
+    adapters = {"travel": _travel, "finance": _finance, "photos": _photos, "health": _medications}
+    adapters["documents"] = lambda link, a, b: _documents(link, document, a, b)
+    adapters |= {domain: lambda link, a, b, domain=domain: _records(link, domain, a, b) for domain in RECORD_DATES}
     return tuple(adapters[domain](link, first, second) if domain in adapters and link is not None else Snapshot(domain, "unavailable") for domain in domains)
 
 
 def _travel_original(link: Link, ref: EvidenceRef) -> OriginalEvidence | None:
-    rows, _ = _travel_pages(link)
+    rows, _ = _record_pages(link, TRAVEL)
     for row in rows:
         item = _travel_item(row)
         if item is not None and item.evidence == ref:
@@ -413,6 +487,26 @@ def _finance_original(link: Link, ref: EvidenceRef) -> OriginalEvidence | None:
     return None
 
 
+def _record_original(link: Link, ref: EvidenceRef) -> OriginalEvidence | None:
+    rows, _ = _record_pages(link, f"/v1/records/{ref.domain}")
+    for row in rows:
+        for item in _record_items(ref.domain, row) or []:
+            if item.evidence == ref:
+                text = "\n".join(f"{key}: {value}" for key, value in row["fields"].items())
+                return OriginalEvidence(ref, item.title, f"Current signed saved revision: {item.revision}.\n" + (text or "No fields recorded."))
+    return None
+
+
+def _medication_original(link: Link, ref: EvidenceRef) -> OriginalEvidence | None:
+    rows, _ = _medication_rows(link)
+    for row in rows:
+        item = _medication_item(row)
+        if item is not None and item.evidence == ref:
+            text = "\n".join(f"{key}: {row[key]}" for key in ("name", "recorded_at", "note") if key in row)
+            return OriginalEvidence(ref, item.title, text)
+    return None
+
+
 def read(link: Link | None, ref: EvidenceRef, *, document: SelectedCitation | None = None) -> OriginalEvidence | None:
     """Re-read the exact signed record projection; no path lookup or cached content."""
     if link is None:
@@ -421,6 +515,7 @@ def read(link: Link | None, ref: EvidenceRef, *, document: SelectedCitation | No
         return _document_original(link, ref, document)
     if ref.kind != "record_view":
         return None
-    readers = {"finance": _finance_original, "travel": _travel_original, "photos": _photo_original}
+    readers = {"finance": _finance_original, "travel": _travel_original, "photos": _photo_original, "health": _medication_original}
+    readers |= dict.fromkeys(RECORD_DATES, _record_original)
     reader = readers.get(ref.domain)
     return reader(link, ref) if reader is not None else None
