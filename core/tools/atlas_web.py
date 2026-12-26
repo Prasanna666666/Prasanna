@@ -821,14 +821,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._agent_post(question, chat)
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
-        ticked = bool(form.get("also_gmail"))
-        if self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked, chat=chat):
+        if self._looked_up(question, form, chat):
             return None
         task_id = chat_web.start(self.site.core_link, question, **chat)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._look_in_documents(task_id, question)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _looked_up(self, question: str, form: dict[str, str], chat: dict[str, Any]) -> bool:
+        """True when this Ask was answered by live lookups instead of a Core task."""
+        ticked = bool(form.get("also_gmail"))
+        if form.get("also_web"):  # PRD-Q05: the owner's opt-in for this one Ask only
+            self._research_ask(question, gmail=ticked)
+            return True
+        return self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked, chat=chat)
 
     def _fixed_rules(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
         """The fallback without a model-chosen lookup. False when no fixed rule applies, so the usual Core task answers."""
@@ -845,30 +852,39 @@ class Handler(BaseHTTPRequestHandler):
                 return True
         return False
 
-    def _tool_ask(self, question: str, *, ticked: bool) -> bool:
-        """CHAT-01 / PRD-Q05: the local model plans one query per source this Ask permits (live mail, the documents folder), with the Core's
-        planning instructions; chat_plan.validate checks the reply before anything is read, exactly as the Core checks its zero-literal plan.
-        The model sees only the question and the source names, once, so nothing it reads can start another call. An unaccepted plan, no
-        model or nothing permitted: False, and the labelled fixed rules answer instead."""
-        model, link = self.site.tool_model, self.site.core_link
-        if model is None or not question.strip():
-            return False
-        offered = []
-        if ticked and mail_gmail_web.connected(self.site.mail_connect):
-            offered.append("mail")
-        if chat_web._documents_allowed(link) and self.site.folder_unchanged():
-            offered.append("documents")
-        if not offered:
-            return False
-        text = " ".join(question.split())
+    def _planned(self, text: str, offered: list[str]) -> chat_plan.Plan | None:
+        """The local model's checked plan over the offered source names, from the question alone; None without a model or an accepted plan."""
+        model = self.site.tool_model
+        if model is None or not offered:
+            return None
         names = ", ".join(offered)
         prompt = f"{PLAN_INSTRUCTIONS}\n\nSources the owner allows: {names}\n\nQUESTION: {text}\n\nJSON:"
         try:
             reply = model(text, prompt)
         except (OSError, ValueError, RuntimeError, ModelUnavailable):
-            return False
+            return None
         plan = chat_plan.validate(reply, offered, text)
-        if not plan.proposed:
+        return plan if plan.proposed else None
+
+    def _offered(self, *, gmail: bool) -> list[str]:
+        offered = []
+        if gmail and mail_gmail_web.connected(self.site.mail_connect):
+            offered.append("mail")
+        if chat_web._documents_allowed(self.site.core_link) and self.site.folder_unchanged():
+            offered.append("documents")
+        return offered
+
+    def _tool_ask(self, question: str, *, ticked: bool) -> bool:
+        """CHAT-01 / PRD-Q05: the local model plans one query per source this Ask permits (live mail, the documents folder), with the Core's
+        planning instructions; chat_plan.validate checks the reply before anything is read, exactly as the Core checks its zero-literal plan.
+        The model sees only the question and the source names, once, so nothing it reads can start another call. An unaccepted plan, no
+        model or nothing permitted: False, and the labelled fixed rules answer instead."""
+        link = self.site.core_link
+        if self.site.tool_model is None or not question.strip():
+            return False
+        offered = self._offered(gmail=ticked)
+        plan = self._planned(" ".join(question.split()), offered)
+        if plan is None:
             return False
         block = (
             "<h2>Looked up for your question</h2><p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
@@ -881,6 +897,43 @@ class Handler(BaseHTTPRequestHandler):
             block += chat_web.on_demand_documents(link, self.site, list(chat_plan.search_words(plan.queries["documents"])), question)
         self._home({}, block, question)
         return True
+
+    def _research_ask(self, question: str, *, gmail: bool) -> None:
+        """PRD-Q05: the owner ticked the public web for this one Ask. The model plans the lookups from the question alone; only words of the
+        question itself can reach the public search, and only when the model planned a public lookup. One cited answer covers every source."""
+        text = " ".join(question.split())
+        if not text:
+            return self._home({}, "<p role='alert'>Nothing was looked up: type a question.</p>", question)
+        offered = [*self._offered(gmail=gmail), "web"]
+        plan = self._planned(text, offered)
+        asked = mail_gmail_web.question_words(question)
+        used: list[tuple[str, str]] = []
+        found: list[chat_web.Found] = []
+        words: list[str] = []
+
+        def planned(source: str, label: str) -> list[str]:
+            chosen = list(chat_plan.search_words(plan.queries[source])) if plan is not None else list(asked)
+            if plan is not None:
+                used.append((label, " ".join(chosen)))
+            words.extend(word for word in chosen if word not in words)
+            return chosen
+
+        if "documents" in offered:
+            found.append(chat_web.document_lines(self.site.core_link, self.site, planned("documents", "Documents")))
+        if "mail" in offered:
+            found.append(mail_gmail_web.research_lines(self.site.mail_connect, ToolRequest("mail_search", tuple(planned("mail", "Gmail")))))
+        public = []
+        if plan is not None and plan.queries["web"] != text:  # equal: the model planned no public lookup, so the question is not sent
+            own = set(chat_plan.search_words(text)) | {word.casefold() for word in re.findall(r"[^\W_]+", text)}
+            public = [word for word in chat_plan.search_words(plan.queries["web"]) if word in own]
+        if public:
+            used.append(("Public web", " ".join(public)))
+            words.extend(word for word in public if word not in words)
+            found.append(chat_web.public_lines(self.site.core_link, public))
+        else:
+            why = "no local model planned the public words" if plan is None else "no public words from your question were planned"
+            found.append(chat_web.Found("Public web", [], f"not searched: {why}, and your question is not sent as it is.", False))
+        self._home({}, chat_web.research_block(self.site.core_link, text, words, used, found), question)
 
     def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool, chat: dict[str, Any]) -> None:
         """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""

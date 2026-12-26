@@ -232,6 +232,12 @@ def lookup_block(link: Any, query: str) -> str:
     )
 
 
+RESEARCH_CONTROL = (  # PRD-Q05: offered only while the Internet switch is on, unticked on every page
+    "<p><label><input form='home-ask' type='checkbox' name='also_web' value='1'> Also search the public web, and give one cited answer</label><br>"
+    "<small>For this question only. Your local model picks the public words from your question; only those words are sent to your search service.</small></p>"
+)
+
+
 START_NOTE = (  # PRD-Q05: what runs when, said where the owner asks
     "<p><small>Opening this page starts no scan. Search only reads your documents folder when you press it. "
     "Ask uses the Core's index of the sources you allowed (mail too, if allowed). "
@@ -416,7 +422,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         "<a href='/capabilities'>Help: what can Atlas do?</a><a href='/connections'>Connected apps and devices</a></p>"
     )
     tools = (
-        _group("Search and documents", search + mail_controls(getattr(site, "mail_connect", None)))
+        _group("Search and documents", search + mail_controls(getattr(site, "mail_connect", None)) + (RESEARCH_CONTROL if internet else ""))
         + _group("Calculate", exact)
         + _group("What Atlas reads", index_button + panel + START_NOTE)
         + _group("Open", links)
