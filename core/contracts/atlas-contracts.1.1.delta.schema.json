@@ -354,7 +354,9 @@
     "DesktopWindowList",
     "AgentRunReply",
     "ChatPlanRequest",
-    "ChatPlan"
+    "ChatPlan",
+    "RecordDocumentRequest",
+    "RecordDocumentResult"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -15618,6 +15620,11 @@
                       "unknown"
                     ],
                     "description": "PHO-01: where the photo's date came from; unknown when it has none"
+                  },
+                  "content_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "UC-057: digest of the file's bytes, so a replaced file with the same details is not taken for this one"
                   }
                 }
               }
@@ -25585,6 +25592,119 @@
         }
       },
       "description": "The checked plan. lookups is empty unless state is planned; a planned source the model did not word is read with the question. Content: query words, never logged."
+    },
+    "RecordDocumentRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "domain",
+            "record_id",
+            "task_id",
+            "citation_index",
+            "expected_version"
+          ],
+          "properties": {
+            "action": {
+              "const": "attach"
+            },
+            "domain": {
+              "enum": [
+                "finance",
+                "travel"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "task_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "citation_index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "expected_version": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "domain",
+            "record_id"
+          ],
+          "properties": {
+            "action": {
+              "enum": [
+                "open",
+                "remove"
+              ]
+            },
+            "domain": {
+              "enum": [
+                "finance",
+                "travel"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            }
+          }
+        }
+      ],
+      "description": "UC-057, owner only: attach the document behind one checked citation to a Finance transaction or trip, remove it, or open it."
+    },
+    "RecordDocumentResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "attached",
+                "removed",
+                "none"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "path",
+            "version_sha256"
+          ],
+          "properties": {
+            "state": {
+              "const": "open"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
+            },
+            "version_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
     }
   }
 }

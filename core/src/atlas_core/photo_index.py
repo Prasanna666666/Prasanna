@@ -75,6 +75,8 @@ def snapshot_record(source_id: str, source_type: str, kind: str, taken: str, cap
     fields = {"kind": kind, "taken": when, "date_source": date_source}
     if details.get("width") and details.get("height"):
         fields["size"] = f"{details['width']}x{details['height']}"
+    if details.get("content_sha256"):
+        fields["content_sha256"] = details["content_sha256"]
     try:
         return Record(source_id, source_type, when, (details.get("file_name") or kind)[:120], fields)
     except RecordError:
@@ -122,6 +124,7 @@ class PhotoIndex:
                 self._conn.execute(f"ALTER TABLE photos ADD COLUMN {column}")  # the filterable fields, so a search runs in the database
         self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_time ON photos (COALESCE(captured, taken), id)")  # newest first, without a sort
         self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_place ON photos (latitude, longitude)")  # the place box is read from the index
+        self._conn.execute("UPDATE photos SET stat='' WHERE instr(details, 'content_sha256')=0")  # read again once for the content digest (UC-057)
         self._conn.execute("BEGIN")
         try:
             stale = self._conn.execute("SELECT id, taken, details FROM photos WHERE haystack IS NULL").fetchall()

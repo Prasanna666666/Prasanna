@@ -134,7 +134,8 @@
         "legacy_statement_row_count",
         "legacy_statement_members_sha256",
         "archived_vat",
-        "archived_due_date"
+        "archived_due_date",
+        "document_ref"
       ],
       "required": [
         "amount",
@@ -156,7 +157,7 @@
         "currency"
       ],
       "dates": ["archived_due_date"],
-      "not_indexed": ["legacy_statement_ref", "legacy_statement_row_count", "legacy_statement_members_sha256"],
+      "not_indexed": ["document_ref", "legacy_statement_ref", "legacy_statement_row_count", "legacy_statement_members_sha256"],
       "minimal_archive_kinds": ["historical_document"],
       "kinds": {
         "kind": [
@@ -254,7 +255,8 @@
         "visited_places",
         "attended_events",
         "packing_checklist",
-        "itinerary_plan"
+        "itinerary_plan",
+        "document_ref"
       ],
       "required": [
         "starts"
@@ -272,7 +274,7 @@
         "ends"
       ],
       "text_limits": {"visited_places": 1600, "attended_events": 1600},
-      "not_indexed": ["packing_checklist", "itinerary_plan"]
+      "not_indexed": ["document_ref", "packing_checklist", "itinerary_plan"]
     },
     "inventory": {
       "fields": ["category", "location", "warranty_until", "return_by", "note", "receipt_ref", "serial_ref", "ownership_status", "repair_status", "repair_due", "repair_note", "manual_ref", "maintenance_due", "maintenance_every_months", "maintenance_last"],
@@ -313,7 +315,11 @@
         "taken",
         "date_source",
         "size",
-        "favourite"
+        "favourite",
+        "content_sha256"
+      ],
+      "not_indexed": [
+        "content_sha256"
       ],
       "required": [
         "kind",

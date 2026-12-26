@@ -121,6 +121,7 @@ POST_PATHS = frozenset(
         "/v1/memory/expiry",  # UC-028 / UC-051: set or clear when a fact expires
         "/v1/memory/delete",  # UC-028: held for the owner's approval; deletes only with that approval
         "/v1/actions/pending/review",  # UC-028: what one pending approval would do, checked before the owner's approval is sent
+        "/v1/record-document",  # UC-057: attach, remove or open the stored original of a transaction or trip
         "/v1/evidence/attention-source",  # Today: the original behind one listed invoice, by the Core's source id and version
         "/v1/evidence/reveal-file",  # DOC-04: the cited document's path; the website shows only its file name
         "/v1/index/run",

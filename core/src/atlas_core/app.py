@@ -102,7 +102,7 @@ from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
 from .provider_mail_session import ProviderMailSession
 from .record_actions import register_conversation_erase, register_record_actions
-from .records import LOCAL_EDIT_DOMAINS, Record
+from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
 from .recordstore import RecordStore, StoredRecords, StoreError
 from .research_settings import ResearchSettings
@@ -842,6 +842,7 @@ class Core:
             native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
             reveal_source=self._reveal_document,
             attention_source=self._attention_document,
+            record_document=self._record_document,
             diagnostics=lambda: status_payload(self, c.disk_usage),
             host_pressure=self._set_host_pressure,
             desktop=self.desktop,
@@ -893,6 +894,58 @@ class Core:
         if self.service.passage(task_id, index)["evidence"] != cited or kind not in self.access.retain_granted({kind: grant}):
             raise CoreError("source_denied")
         return path
+
+    def _record_document(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, str]:  # noqa: PLR0912 - one branch per domain and action
+        """UC-057: the stored original of one Finance transaction or trip. Attaching takes the document behind a checked citation (never a
+        typed path); opening it needs the record's own permission and the current Documents permission, at the version that was attached."""
+        domain, record_id = body["domain"], body["record_id"]
+        kind = load_rules().document_index_source
+        if domain == MONEY_DOMAIN:
+            configured, grant = self.config.records.get(MONEY_DOMAIN), self.access.grant_id(MONEY_DOMAIN)
+            if configured is None or not isinstance(configured[0], StoredRecords):
+                raise CoreError("not_found")
+            if grant is None:
+                raise CoreError("source_denied")
+            money, can_commit = configured[0], self._money_commit(grant, owner_active)
+            read, write = (lambda: money.document_ref(record_id)), (lambda ref: money.set_document_ref(record_id, ref, can_commit))
+        else:
+            edits = self.edits
+            if edits is None:
+                raise CoreError("not_found")
+
+            def can_commit(commit: Callable[[], None]) -> bool:
+                if not owner_active():
+                    return False
+                commit()
+                return True
+
+            read = lambda: edits.get(record_id, domain=domain).record.fields.get(DOCUMENT_REF, "")  # noqa: E731
+            write = lambda ref: edits.set_document_ref(record_id, domain, ref, can_commit)  # noqa: E731
+        try:
+            if body["action"] == "attach":
+                self._reveal_document(body["task_id"], body["citation_index"], body["expected_version"])  # permitted, current and on disk
+                cited = self.service.passage(body["task_id"], body["citation_index"])["evidence"]
+                write(f"{cited['source_id']}:{body['expected_version']}")
+                return {"state": "attached"}
+            if body["action"] == "remove":
+                write("")
+                return {"state": "removed"}
+            source_id, _, version = read().partition(":")
+        except StoreError as error:
+            raise CoreError(error.code if error.code in ("source_denied", "not_found") else "conflict") from None
+        if not source_id:
+            return {"state": "none"}
+        index, held = self.indexes.get(kind), self.access.grant_id(kind)
+        if not isinstance(index, DocumentIndex):
+            raise CoreError("not_found")
+        if held is None:
+            raise CoreError("source_denied")
+        path = index.reveal_path(source_id, version)
+        if path is None:
+            raise CoreError("conflict")  # changed or removed since it was attached
+        if kind not in self.access.retain_granted({kind: held}):
+            raise CoreError("source_denied")
+        return {"state": "open", "path": path, "version_sha256": version}
 
     def _attention_document(self, record_id: str, key: str) -> dict[str, str]:
         """The original of one listed invoice, by the Core's source id and version; a changed, removed or unlisted version is a conflict."""

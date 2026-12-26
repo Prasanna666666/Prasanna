@@ -1529,3 +1529,7 @@ Recommended option taken; this replaces the two interim parts of the earlier 26 
 ## 26 Dec 2026 — MAIL-09 / CHAT-01: `POST /v1/chat/plan` words the lookups; this replaces the picked-text candidate lines
 
 Recommended option taken. The website sends the question and the source names one Ask permits to the new owner-only 1.1 route (`ChatPlanRequest`, `ChatPlan`). The Core's local model gets the planning context only (no passage, fact or earlier turn, so no grant is used and nothing is read), words one lookup per source, and `chat_plan.validate` checks the reply; only plain word tokens come back (`chat_plan.search_words`), and the website checks them again before Gmail or a document is read. With no eligible model the labelled fixed rules answer, as before.
+
+## 26 Dec 2026 — UC-057: a record's stored original is an attached document version; a photo's is matched by its content digest
+
+Recommended option taken. A Finance transaction or trip holds `document_ref` (`<document id>:<version>`, owner-only, never indexed). It is attached through the new owner-only 1.1 route `/v1/record-document` from a checked citation (no typed path), opens only under the record's permission and the current Documents permission while the file is still that version, and can be removed. `receipt_ref` and `booking` stay the owner's free text. Photos now record `content_sha256` (read once per new or changed file; older index rows are read again once), the 1.1 timeline carries it, and the website serves a stored photo only when its bytes match.

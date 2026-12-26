@@ -30,7 +30,7 @@ from .errors import CoreError
 from .finance_calc import DUPLICATE_OF, MONEY_DOMAIN, CalcError, all_transactions, planned_bills, transactions
 from .health_calc import HEALTH_DOMAIN
 from .mail import Listed, ListPage
-from .records import Record, RecordError, as_message, check_times
+from .records import DOCUMENT_REF, Record, RecordError, as_message, check_times
 
 SCHEMA_VERSION = 4  # encrypted action-intent anchor; older builds must not bypass it on rollback
 MAX_PROJECT_DEPENDENCY_DEPTH = 500
@@ -655,7 +655,9 @@ class RecordStore:
         row = self._conn.execute("SELECT * FROM records WHERE record_id=?", (record.record_id,)).fetchone()
         if row is not None:
             current = _stored(row)
-            if _without_duplicate_mark(current.record) != record:  # the owner's duplicate mark is not a different source row (UC-L23)
+            if (
+                _without_owner_links(current.record) != record
+            ):  # the owner's duplicate mark (UC-L23) and attached document (UC-057) are not a different source row
                 raise StoreError("conflict")
             if not current.deleted:
                 return False
@@ -938,6 +940,30 @@ class RecordStore:
         self._write_rows("update", _dump(current.record), after, False, current.version + 1, DUPLICATE_ORIGIN)
         return "cleared" if original is None else "marked"
 
+    def set_document_ref(self, record_id: str, domain: str, reference: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        """UC-057: attach (or with "" remove) one record's stored original, in one transaction under the caller's commit gate."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                current = self.get(record_id, domain=domain)
+                record = current.record
+                fields = {name: value for name, value in record.fields.items() if name != DOCUMENT_REF}
+                if reference:
+                    fields[DOCUMENT_REF] = reference
+                if fields != record.fields:
+                    after = Record(record_id, record.domain, record.date, record.title, fields)
+                    self._check(after)
+                    self._write_rows("update", _dump(record), after, False, current.version + 1, "owner_document_link")
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
     def create(self, record: Record, origin: str = "owner") -> int:
         """Returns the history sequence number of the change (for undo)."""
         self._check(record)
@@ -1109,6 +1135,13 @@ class RecordStore:
             return self._write(op, row["after"], after, deleted, current.version + 1, origin, also=marks)
 
 
+def _without_owner_links(record: Record) -> Record:
+    """The record as its source gave it: without the owner's duplicate mark or attached document."""
+    bare = _without_duplicate_mark(record)
+    fields = {name: value for name, value in bare.fields.items() if name != DOCUMENT_REF}
+    return Record(bare.record_id, bare.domain, bare.date, bare.title, fields)
+
+
 def _without_duplicate_mark(record: Record) -> Record:
     fields = {name: value for name, value in record.fields.items() if name != DUPLICATE_OF}
     return Record(record.record_id, record.domain, record.date, record.title, fields)
@@ -1215,6 +1248,12 @@ class StoredRecords:
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.change_bill_payment(request, grant, commit_if_permitted)
+
+    def document_ref(self, record_id: str) -> str:
+        return self._store.get(record_id, domain=self.domain).record.fields.get(DOCUMENT_REF, "")
+
+    def set_document_ref(self, record_id: str, reference: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        self._store.set_document_ref(record_id, self.domain, reference, commit_if_permitted)
 
     def mark_finance_duplicate(self, identity: str, original: str | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         if self.domain != MONEY_DOMAIN:

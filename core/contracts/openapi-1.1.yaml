@@ -2187,6 +2187,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/record-document:
+    post:
+      operationId: changeRecordDocument
+      summary: Attach, remove or open the stored original document of one Finance transaction or trip (UC-057).
+      x-atlas-status: served by the Core for the owner client only (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/RecordDocumentRequest
+      responses:
+        '200':
+          description: The new state, or the attached document's place and version
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/RecordDocumentResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/chat/plan:
     post:
       operationId: planChatLookups

@@ -119,6 +119,7 @@ GOAL_PREVIEW = "/v1/goals/preview"
 _MAX_GOAL_PREVIEW_BYTES = 80_000
 CALENDAR_PLAN = "/v1/calendar/windows/preview"
 REVEAL_FILE = "/v1/evidence/reveal-file"
+RECORD_DOCUMENT = "/v1/record-document"  # UC-057, API 1.1, owner only: the stored original of a Finance transaction or trip
 ATTENTION_SOURCE = "/v1/evidence/attention-source"  # API 1.1, owner only: the original behind one listed invoice, by source id and version
 HOME_SCHEDULE = "/v1/home/heating-schedule"
 HOME_SCHEDULE_STOP = "/v1/home/heating-schedule/stop"
@@ -409,6 +410,7 @@ class _ApiPorts(TypedDict, total=False):
     native_calendar_targets: Callable[[Callable[[], bool]], dict[str, object]] | None
     reveal_source: Callable[[str, int, str], str] | None
     attention_source: Callable[[str, str], dict[str, str]] | None
+    record_document: Callable[[dict[str, Any], Callable[[], bool]], dict[str, str]] | None
     host_pressure: Callable[[str], dict[str, Any]] | None
     desktop: Any | None  # DSK-01: a DesktopPort (desktop_bridge.py); None means the desktop routes are not served
     reconcile_statement: Callable[[bytes, date], dict[str, Any]] | None
@@ -476,6 +478,7 @@ class CoreApi:
         self._native_calendar_targets = ports.get("native_calendar_targets")
         self._reveal_source = ports.get("reveal_source")
         self._attention_source = ports.get("attention_source")
+        self._record_document = ports.get("record_document")
         self._statement_reconcile = ports.get("reconcile_statement")
         self._account_review_port = ports.get("account_review")
         self._research_settings_port = ports.get("research_settings")
@@ -655,6 +658,7 @@ class CoreApi:
             CALENDAR_PLAN: lambda: self._calendar_windows(request, client),
             REVEAL_FILE: lambda: self._reveal_file(request, client),
             ATTENTION_SOURCE: lambda: self._attention_original(request, client),
+            RECORD_DOCUMENT: lambda: self._record_document_route(request, client),
             TRAVEL_WORKFLOW_PREVIEW: lambda: self._travel_workflow(request, client, apply=False),
             TRAVEL_WORKFLOW_APPLY: lambda: self._travel_workflow(request, client, apply=True),
             PLAN_PREVIEW: lambda: self._plan_route(request, client, run=False),
@@ -1927,6 +1931,20 @@ class CoreApi:
         body = self._json_body(request)
         validate("AttentionSourceRequest", body, "1.1")
         return self._owner_reply(client, self._attention_source(body["record_id"], body["key"]), "AttentionSourceResult")
+
+    def _record_document_route(self, request: Request, client: str) -> Response:
+        def owner_active() -> bool:
+            return self._active_local_owner(client)
+
+        if not owner_active():
+            raise CoreError("forbidden")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if self._record_document is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        validate("RecordDocumentRequest", body, "1.1")
+        return self._owner_reply(client, self._record_document(body, owner_active), "RecordDocumentResult")
 
     def _local_calendar_targets(self, request: Request, client: str) -> Response:
         def owner_active() -> bool:

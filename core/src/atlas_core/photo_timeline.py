@@ -107,4 +107,6 @@ def _asset(record: Record, now: datetime) -> dict[str, Any] | None:
     }
     # PHO-01: the date's own source (EXIF capture time or the file's modified time) is kept with the photo; no readable date is "unknown"
     asset["date_source"] = "unknown" if stamp is None else fields.get("date_source", "file_modified")
+    if fields.get("content_sha256"):
+        asset["content_sha256"] = fields["content_sha256"]
     return asset
