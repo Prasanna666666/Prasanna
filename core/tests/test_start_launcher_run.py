@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -170,3 +171,29 @@ def test_a_dry_run_opens_settings_first_and_the_saved_folder_is_used_next_time(t
         assert f"Using folder: {docs}\n" in output.read_text(encoding="utf-8")
     finally:
         stop(process)
+
+
+def test_a_set_up_that_cannot_install_is_not_switched_over_and_says_so(tmp_path):
+    """SCR-07: the real one-time set-up runs the launcher's real install line on a copy of the source; with no package index it must fail,
+    print its one plain line, and leave no environment behind. Offline and synthetic: nothing is downloaded, nothing in the checkout changes."""
+    root = tmp_path / "copy of repo"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / LAUNCHER.name).write_bytes(LAUNCHER.read_bytes())
+    for folder in ("kit", "core"):
+        shutil.copytree(
+            CORE.parent / folder,
+            root / folder,
+            ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", ".pytest_cache", ".venv", ".atlas-venv*"),
+        )
+    home = tmp_path / "synthetic home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home), "ATLAS_NO_UPDATE": "1", "PIP_NO_INDEX": "1", "PIP_RETRIES": "0", "PIP_TIMEOUT": "5",
+           "PIP_DISABLE_PIP_VERSION_CHECK": "1"}  # fmt: skip
+    env.pop("ATLAS_NO_SETUP", None)
+    done = subprocess.run(
+        ["bash", str(root / "scripts" / LAUNCHER.name)], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=600, check=False
+    )
+    assert done.returncode == 1
+    assert "Set-up did not finish (check your internet connection). Nothing was switched over." in done.stdout
+    assert not (root / ".atlas-venv").exists()
+    assert not (home / ".atlas_docs_folder").exists()
