@@ -1500,3 +1500,9 @@ Tests: `core/tests/test_sealed_record_exports.py`, `core/tests/test_export_local
 
 Recommended option taken (owner rule). Goal text and plan revision were already bound at creation and commit by the `text_version` and `expected_version` the owner's form carries from the listing the question was built from. The linked sources' revision was not: a second linked source could change past the words that fit in the shortened question, the step was hidden without a word, and its answer could still be linked as proof. Now recording a step whose linked source moved on is refused with a conflict (and kept as a retired step, so it stays refused), linking a prepared result requires every linked source to stand now, and the local model's focus choice is asked again when any linked source stops standing, also past the shortened candidate line. No contract change.
 Tests: `core/tests/test_goal_evidence_revision.py` (3 tests; all 3 failed before the change).
+
+## 26 Dec 2026 — UC-026: a stopped photo scan also says what is waiting (recommended option taken)
+
+Verified against the code. Stop and progress already work during discovery (`_walk_catalogue` is lazy; the full scan sorts nothing before it), and a capped scan without the key counts the waiting photos. One omission was real: a scan stopped by the owner did not show the discovered photos still waiting. It now does, as a partial scan does.
+Already present: the curator page (`atlas_photo_curator.curator`, `/photos/curator`), the offline map (`atlas_photo_curator.places`, `/photos/places`) and duplicate pagination (`atlas_photos.duplicates_view`, 25 groups a page). `atlas_photos.search()` still sorts the whole tree first; only the `content_search` family calls it and no website route calls that family.
+Tests: `core/tests/test_photo_manager.py` (2 new).

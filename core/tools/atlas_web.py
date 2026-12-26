@@ -319,7 +319,7 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
         status_html = f"<p role='status'>Scan: running · {job['metadata_done']} of {job['metadata_total']} new or changed photo metadata records read. Stop works between files.</p>"
     elif running:
         status_html += f"<p role='status'>{html.escape(time_left(job['eta_seconds']))}</p>"
-    if job["status"] == "partial":
+    if job["status"] == "partial" or (job["status"] == "stopped" and (job["remaining_known"] or not job["coverage_complete"])):
         status_html += f"<p role='status'>Scan incomplete; {job['remaining_known']} discovered photos still waiting, and unvisited entries may remain.</p>"
     if job["started"]:
         finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
