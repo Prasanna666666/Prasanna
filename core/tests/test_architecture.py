@@ -93,6 +93,7 @@ LAYER = {
     "sandbox": 1,
     "web_forms": 1,  # inert HTML structure; no networking or outbound actions
     "egress": 1,
+    "fetch_worker": 1,  # the confined public fetch process: the egress gateway's transport, which only performs a request the gateway already checked
     "confinement": 1,
     "backup": 1,
     "device_backup": 1,  # inert authenticated history from the copied registry

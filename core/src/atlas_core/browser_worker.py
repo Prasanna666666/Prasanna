@@ -3,14 +3,42 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+from collections.abc import Callable
+from importlib.util import find_spec
+from pathlib import Path
 from typing import Any
 
+from . import sandbox
 from .browser_engine import BrowserBlocked, PlaywrightBrowser
 
 
-def main() -> int:
+def confine(executable: str | None) -> str:
+    """Linux: before any page is opened, allow only the interpreter, this package, the browser's own install and system data for reading, and the worker's
+    temporary home and shared memory for writing. Chromium inherits it, so neither can read the Core's stores, keys or the owner's files.
+    macOS has no qualified profile yet: the worker is a separate process with a scrubbed environment."""
+    if not sys.platform.startswith("linux"):
+        return "process_only"
+    spec = find_spec("playwright")
+    roots = [str(Path(__file__).resolve().parents[1]), os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""), os.environ.get("XAUTHORITY", "")]
+    if spec is not None and spec.origin is not None:
+        roots.append(str(Path(spec.origin).resolve().parent))
+    if executable:
+        roots.append(str(Path(executable).resolve().parent))
+    home = os.environ.get("HOME", "")
+    if not home or Path(home).resolve() == Path("/"):
+        raise sandbox.SandboxUnavailable("browser_home")
+    return sandbox.install_filesystem_deny(
+        read_roots=[*roots, "/proc", "/sys", "/opt/google", "/var/cache/fontconfig", "/var/lib/dbus"],
+        write_roots=[home, "/dev/shm", "/proc/self", "/dev/pts"],  # noqa: S108 - Chromium's shared memory, not a temporary file path
+    )
+
+
+def main(confinement: Callable[[str | None], str] | None = None) -> int:
     config = json.loads(sys.stdin.readline())
+    if confinement is not None:
+        confinement(config.get("executable"))  # a failure ends the worker before the browser starts
     engine = PlaywrightBrowser(
         config["hosts"],
         config["schemes"],
@@ -54,4 +82,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())
+    sys.exit(main(confine))  # the confinement is irreversible: applied to the worker process, never to a caller of `main`

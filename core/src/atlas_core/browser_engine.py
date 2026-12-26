@@ -337,6 +337,7 @@ class WorkerBrowser:
         # A fresh, empty home for this worker only (Chromium needs one). The owner's real home is never passed, and the folder is removed with the worker.
         self._home = tempfile.mkdtemp(prefix="atlas-worker-home-")
         env["HOME"] = self._home
+        env["TMPDIR"] = self._home  # the only folder the confined worker may write
         # Only this package's parent directory: a caller's PYTHONPATH could load other code into the worker.
         env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
         config = json.dumps(

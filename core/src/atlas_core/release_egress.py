@@ -18,6 +18,7 @@ from .api import Request
 from .app import Core, CoreConfig
 from .designation import InMemoryAnchor
 from .egress import AuditRecord, EgressGateway, Response, UrllibTransport
+from .fetch_worker import IsolatedTransport
 from .identity import ClientRegistry, sign_request
 from .intelligence import RuntimeFailure
 from .isolated import IsolatedEngine
@@ -64,7 +65,7 @@ def verify_packaged_public_egress(
     resolve: Callable[[str], Iterable[str]] | None = None,
 ) -> None:
     """Check deny, allow exactly one, and revoke using a temporary signed-owner Core."""
-    counted = _OneAllowedRead(transport or UrllibTransport())
+    counted = _OneAllowedRead(transport or IsolatedTransport())
     audit: list[AuditRecord] = []
     gateway = EgressGateway(counted, resolve=resolve, audit=audit.append) if resolve is not None else EgressGateway(counted, audit=audit.append)
     owner = Ed25519PrivateKey.from_private_bytes(secrets.token_bytes(32))

@@ -77,6 +77,24 @@ Hosts without Keychain (Linux development, synthetic data) take the database key
 - Linux: the worker denies itself all sockets, and caps memory, CPU, file writes and core dumps before reading.
 - Tests: `core/tests/test_public_parser.py` (run on Linux).
 
+## 5A. Second boundary built (26 December 2026, PRD-4-17)
+
+Equivalent verified boundary chosen: the operating system's own kernel sandbox (Linux: Landlock and seccomp), not a container or VM (DECISIONS.md, 26 December 2026). Each worker confines itself before it reads any request or untrusted byte; a failure ends it without a reply and the Core never does the work itself instead.
+
+| Worker | Files readable | Writable | Network |
+|---|---|---|---|
+| Public fetch (`fetch_worker.py`, new: the fetch no longer runs inside Core) | interpreter, system libraries and certificates, this package | nothing | TCP connect to port 443 only, no listen (Landlock ABI 4), IPv4/IPv6 sockets only (no local socket to Core) |
+| Public-content parser | interpreter, system data, this package and `defusedxml` | nothing | none |
+| Document parser | interpreter, system data, this package and its parsing libraries | nothing | none |
+| Browser worker | interpreter, system data, this package, Playwright and the browser install | its own temporary home and shared memory | not restricted by the OS; engine host list and pinned addresses |
+| Model worker | interpreter, system data, the staged model | nothing | none |
+
+The fetch request is typed: one URL, the address Core resolved and checked, a byte limit and a time limit. Core re-checks permission between connection and send. Tests: `core/tests/test_worker_boundaries.py` (run on Linux, with a local TLS server standing in for the public site).
+
+This supersedes the Linux statements in sections 3, 5 and 6 that file reads are unconfined and that the public fetch runs inside Core.
+
+**macOS:** `sandbox.mac_worker_candidate_profile` is a deny-by-default candidate for the fetch and parser workers. It is not launched by default and is not qualified; `test_worker_boundaries.py` holds its Mac qualification test, skipped elsewhere. The browser worker has no macOS candidate yet: a Chromium profile has to be written against a real Mac run.
+
 ## 6. Not isolated, not verified
 
 - **File reads are not confined.** The parser, browser and Linux document workers run as the same user as Core. Code execution in one of them could read any file that user can read, including key files and encrypted stores. A scrubbed environment is not a filesystem boundary.
@@ -89,6 +107,6 @@ Hosts without Keychain (Linux development, synthetic data) take the database key
 
 ## 7. Next steps
 
-1. Filesystem confinement for the parser and browser workers (Linux: Landlock or a container with no private mounts; macOS: a verified deny-by-default profile or a VM).
-2. Move the public fetch into that boundary behind a typed request that carries only a checked URL and address.
+1. Linux filesystem confinement and the isolated public fetch are built (section 5A).
+2. macOS: run and complete the deny-by-default candidates on the target Mac.
 3. Qualify on the target Mac with synthetic data: keys, worker profiles, failure and recovery.

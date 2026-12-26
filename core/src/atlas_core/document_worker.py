@@ -370,8 +370,20 @@ def _encoded_extraction(suffix: str, data: bytes) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def _parser_roots() -> list[str]:
+    """Where this package and its parsing dependencies live; other PYTHONPATH entries stay unreadable to the worker."""
+    roots = [str(Path(__file__).resolve().parents[1])]
+    for name in ("defusedxml", "pypdf"):
+        spec = find_spec(name)
+        if spec is not None and spec.origin is not None:
+            roots.append(str(Path(spec.origin).resolve().parent))
+    return roots
+
+
 def main(suffix: str) -> int:
     try:
+        if sys.platform.startswith("linux"):
+            sandbox.install_filesystem_deny(module_roots=_parser_roots())  # before the document is read: no store, key or owner file is readable
         sandbox.install_network_deny(allow_unix=False)
         _limit(resource.RLIMIT_CORE, 0)
         _limit(resource.RLIMIT_FSIZE, 0)  # results use stdout only, and no crash dump is written

@@ -1475,3 +1475,8 @@ Test: `core/tests/test_uc057_original_scope.py` (2 tests): the source adapters c
 
 Recommended option taken (owner rule). Quote extraction reads explicitly labelled English lines only (for example `Total: EUR 1200.00`). A label or amount in another language, or a currency symbol, gives no figure. Nothing is translated, guessed or converted. Recorded as an accepted limitation; the row stays Partly built with this named part.
 Test: `core/tests/test_uc066_labelled_quotes.py` (4 tests): an English quote gives its total and supplier; foreign labels give no figure; a foreign label next to an English one is not merged; a symbol or foreign amount format is not read.
+
+## 26 Dec 2026 — PRD-4-17: the internet-facing and untrusted-input boundary is the kernel sandbox, not a container (recommended option taken)
+
+Recommended option taken (owner rule). The "equivalent verified boundary" of the requirement and ADR-HYBRID-ISOLATION.md is Landlock plus seccomp on Linux and a deny-by-default sandbox profile on macOS. No container or VM. Reason: no paid or heavy dependency, no image to update, no second thing to start, and it keeps Keychain and Metal for the native Core and model. The public fetch moved out of Core into `fetch_worker` (typed request: checked URL, checked address, limits). A worker that cannot confine itself refuses; Core never does the work instead. On Linux this now needs Landlock ABI 4 for public reading. macOS profiles stay unqualified until a Mac runs them.
+Test: `core/tests/test_worker_boundaries.py`.

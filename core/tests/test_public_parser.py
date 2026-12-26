@@ -87,7 +87,7 @@ def test_the_worker_denies_itself_network_sockets():
     probe = "from atlas_core import public_parser as p; import socket\nprint(p._confine())\ntry:\n socket.socket()\nexcept PermissionError:\n print('denied')"
     env = {"PYTHONPATH": os.pathsep.join(public_parser._import_paths())}
     done = subprocess.run([sys.executable, "-P", "-c", probe], env=env, cwd="/", capture_output=True, check=True)
-    assert done.stdout.decode().split() == ["seccomp", "denied"]
+    assert done.stdout.decode().split() == ["seccomp+landlock", "denied"]
 
 
 def _reply(value):
@@ -98,9 +98,9 @@ def _reply(value):
     "reply",
     [
         {"confined": "none", "result": {"text": "x", "publication": None, "forms": None}},
-        {"confined": "seccomp", "result": {"text": "x", "publication": None, "forms": None, "path": "/etc/passwd"}},
-        {"confined": "seccomp", "result": {"text": "x" * 10_000, "publication": None, "forms": None}},
-        {"confined": "seccomp", "result": {"text": "x", "publication": None, "forms": {"forms": [], "partial": "no"}}},
+        {"confined": "seccomp+landlock", "result": {"text": "x", "publication": None, "forms": None, "path": "/etc/passwd"}},
+        {"confined": "seccomp+landlock", "result": {"text": "x" * 10_000, "publication": None, "forms": None}},
+        {"confined": "seccomp+landlock", "result": {"text": "x", "publication": None, "forms": {"forms": [], "partial": "no"}}},
     ],
 )
 def test_a_reply_outside_the_typed_shape_is_refused(monkeypatch, reply):

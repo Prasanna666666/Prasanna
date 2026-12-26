@@ -2,9 +2,9 @@
 
 HTML pages and RSS/Atom feeds are attacker-controlled. The Core sends one request (a fixed JSON header line and the bytes) over a private pipe
 to a fresh worker and accepts only a reply of the exact shape checked here. The worker gets no environment of the Core's, no path, credential,
-store or grant; its working folder is "/". On Linux it also denies itself network sockets (seccomp) and caps memory, CPU and file writes before
-reading; the Core refuses a Linux reply that does not report that. It does NOT confine file reads, and on macOS the worker is only a separate
-process with no operating-system confinement. A failure is a refusal: the Core never falls back to parsing in its own process.
+store or grant; its working folder is "/". On Linux it also denies itself network sockets (seccomp), confines file access to the interpreter and this
+package (Landlock) and caps memory, CPU and file writes before reading; the Core refuses a Linux reply that does not report that. On macOS the
+worker is only a separate process: the deny-by-default candidate (`sandbox.mac_worker_candidate_profile`) is not yet qualified on a Mac. A failure is a refusal: the Core never falls back to parsing in its own process.
 """
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ def _ask(header: dict[str, object], body: bytes) -> dict[str, Any]:
     try:
         raw = _exchange(command, json.dumps(header).encode() + b"\n" + body, timeout=PARSE_SECONDS, import_paths=_import_paths())
         reply = json.loads(raw)
-        expected = "seccomp" if sys.platform.startswith("linux") else "process_only"
+        expected = "seccomp+landlock" if sys.platform.startswith("linux") else "process_only"
         if not isinstance(reply, dict) or set(reply) != {"confined", "result"} or reply["confined"] != expected:
             raise ParserUnavailable("unconfined_or_malformed")
         result = reply["result"]
@@ -184,7 +184,9 @@ def _confine() -> str:
     if not sys.platform.startswith("linux"):
         return "process_only"  # macOS: no verified profile yet; the ADR records this
     _limit(resource.RLIMIT_AS, _MEMORY)
-    return sandbox.install_network_deny(allow_unix=False)
+    # The interpreter, system libraries and this package only: the Core's stores, keys and the owner's files are unreadable, and nothing is writable.
+    sandbox.install_filesystem_deny(module_roots=_import_paths())
+    return sandbox.install_network_deny(allow_unix=False) + "+landlock"
 
 
 def main() -> int:
