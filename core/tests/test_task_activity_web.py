@@ -247,3 +247,43 @@ def test_pending_conversation_scope_and_unavailable_read_stops_further_checks():
     assert "Task status unavailable" in html and "Further task checks paused" in html
     assert "Showing 1 task record" in html
     assert sum(call[0] == "GET" for call in link.calls) == 1
+
+
+def test_interrupted_task_resumes_once_on_activity_after_restart(tmp_path):
+    """A crash after the verified checkpoint resumes from that checkpoint on the Activity page: one record, one final event, one receipt."""
+    from conftest import World, grant, request
+    from test_api import Harness
+
+    from atlas_core.service import SimulatedCrash
+
+    world = World(tmp_path, [grant("documents")])
+    _, task = Harness(world).json("POST", "/v1/tasks", request(key="task-resume-once", objective="Resume the appliance question"), version="1.1")
+    task_id = task["task_id"]
+    world.faults.armed.add("after:verified")
+    with pytest.raises(SimulatedCrash):
+        world.service.run(task_id)
+    world.restart()
+
+    class SignedReader:
+        def __init__(self):
+            self.h = Harness(world)
+
+        def task(self, task_id, part):
+            status, body = self.h.json("GET", f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""), version="1.1")
+            return body if status == 200 else None
+
+        def post(self, path, body):
+            status, got = self.h.json("POST", path, body, version="1.1")
+            return got if status in (200, 201) else None
+
+    resumed = panel(SignedReader(), task_id)
+    assert "Waiting to run" in resumed and "Retrieval</strong> · Recorded complete" in resumed
+    assert "Resume the appliance question" in panel(SignedReader())
+    assert world.service.recover() == []  # a second start-up does not queue the same task again
+    assert world.service.run(task_id)["state"] == "completed"
+    done = panel(SignedReader(), task_id)
+    assert "Final receipt" in done and "Completed" in done
+    assert [e["type"] for e in world.store.events_after(task_id, 0)].count("final") == 1
+    world.restart()
+    assert "No pending Core conversation tasks" in panel(SignedReader())
+    assert "Final receipt" in panel(SignedReader(), task_id)
