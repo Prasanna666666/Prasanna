@@ -168,6 +168,8 @@ def change_projects(state: dict[str, Any], body: dict[str, Any]) -> None:
     if project is None:
         raise CoreError("not_found")
     if op == "stage":
+        if body["stage"] not in STAGES:
+            raise CoreError("invalid_request")
         project["stage"] = body["stage"]
     elif op == "quote":
         if len(project["quotes"]) >= MAX_QUOTES:
