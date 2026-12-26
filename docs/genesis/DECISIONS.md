@@ -1752,3 +1752,9 @@ Recommended options taken (owner rule).
 - **Other domains, live price, job and event sources** need the real Internet or an owner-named domain scope. They are not built here and stay named as outside inputs on UC-058.
 
 Tests: `core/tests/test_uc058_gateway_follow_up.py` (7 tests, scripted runtime, synthetic data). Related suites run with it: 402 passed (follow-up, watcher catch-up, web briefing, invoice and material monitors, watch preparation, connector, browser and finance watchers, contracts 1.1).
+## PRD-4-06 and UC-L09 closure check (26 Dec 2026)
+
+- Checked the Notes of PRD-4-06 and UC-L09 against the code at 85cdc0f2. Stale items found and recorded as already built: the model version (`ModelDescriptor.version`, 1.1 delta, test_model_version_is_a_closed_optional_field), the attachment searched-source counts (`attachment_answer._searched_source`, test_a_long_attachment_says_how_many_sections_were_searched_and_how_many_the_model_was_given), the primary-first routing of UC-042 (`ROUTE_POLICY_VERSION = "2"`, `intelligence.py`), and the stay-in-conversation and OCR-correction switch tests in `test_model_choice_home.py` and `test_model_switch_followup.py`.
+- Recommended option taken: both rows stay Partly built. Their remaining items need an installed model, a live model run, real OCR on the owner's Mac or native clients, which are outside inputs and are not built here.
+- Tests run on this head: 433 passed across `test_r20_review_link`, `test_api_v11`, `test_gguf_runtime`, `test_intelligence`, `test_model_choice`, `test_model_choice_home`, `test_model_switch_followup`, `test_home_attachment`, `test_batch16_ocr`, `test_attachment_review`, `test_home_plan_without_literal_hits`, `test_contracts_v11`; `test_heldout_qualification` and `test_model_choice_home` 26 passed.
+- No source change was needed for these rows; the requirement rows and their counts are unchanged and left to the reviewer.
