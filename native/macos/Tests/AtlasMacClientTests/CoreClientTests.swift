@@ -238,3 +238,53 @@ final class ContinuityTests: XCTestCase {
         XCTAssertEqual(calls.map(\.path), ["/v1/devices", "/v1/handoffs/share", "/v1/handoffs/revoke"])
     }
 }
+
+// UC-L16: the Core's cache ruling is read from the sync and revoke replies and decided on this device's clock.
+final class DeviceCacheRulingTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)  // 15 Jan 2027, synthetic clock
+
+    private func ruling(_ json: String) throws -> DeviceCacheRuling {
+        let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(DeviceCacheRuling.self, from: Data(json.utf8))
+    }
+
+    func testKeptRulingKeepsOnlyOwnRecordDomainsUntilExpiry() throws {
+        let kept = try ruling(#"{"keep":["notes","finance","calendar"],"wipe":false,"reason":"","expires_at":"2027-06-01T00:00:00Z"}"#)
+        XCTAssertEqual(kept.outcome(now: now), .keep(["notes", "calendar"]))  // finance is never cached on a device
+    }
+
+    func testWipeExpiredAndUnreadableRulingsPurge() throws {
+        let revoked = try ruling(#"{"keep":[],"wipe":true,"reason":"revoked","expires_at":null}"#)
+        XCTAssertEqual(revoked.outcome(now: now), .purge(reason: "revoked"))
+        let expired = try ruling(#"{"keep":["notes"],"wipe":false,"reason":"","expires_at":"2027-01-01T00:00:00Z"}"#)
+        XCTAssertEqual(expired.outcome(now: now), .purge(reason: "expired"))
+        let unreadable = try ruling(#"{"keep":["notes"],"wipe":false,"reason":"","expires_at":null}"#)
+        XCTAssertEqual(unreadable.outcome(now: now), .purge(reason: "unreadable"))
+    }
+
+    func testDeviceReadsItsRulingFromSyncAndIsRefusedOnceRevoked() async throws {
+        let synced = #"{"results":[],"cache":{"keep":["notes"],"wipe":false,"reason":"","expires_at":"2027-06-01T00:00:00Z"}}"#
+        let connection = FixtureConnection([reply(synced), reply("{\"detail\":\"refused\"}", status: 403)])
+        let client = NativeCoreClient(connection: connection, role: .pairedDevice(allowedSources: []))
+        let read = try await client.deviceCacheRuling()
+        XCTAssertEqual(read?.keep, ["notes"])
+        do {
+            _ = try await client.deviceCacheRuling()
+            XCTFail("a revoked device must be refused")
+        } catch NativeCoreError.permission {
+        }
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/sync", "/v1/sync"])
+        XCTAssertEqual(String(decoding: try XCTUnwrap(calls.first?.body), as: UTF8.self), #"{"ops":[]}"#)
+    }
+
+    func testOwnerRevokeReturnsTheRulingThatNowApplies() async throws {
+        let revoked = #"{"revoked":true,"cache":{"keep":[],"wipe":true,"reason":"revoked","expires_at":null}}"#
+        let connection = FixtureConnection([reply(revoked)])
+        let client = NativeCoreClient(connection: connection)
+        let result = try await client.revokeDevice("device-123")
+        XCTAssertEqual(result.cache?.outcome(now: now), .purge(reason: "revoked"))
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/devices/revoke"])
+    }
+}

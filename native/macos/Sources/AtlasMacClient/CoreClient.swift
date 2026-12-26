@@ -36,6 +36,13 @@ public enum NativeCoreError: LocalizedError, Equatable, Sendable {
 }
 public enum ReviewDecision: Equatable, Sendable { case approve, decline }
 
+/// A sync with no operations only reads the Core's cache ruling (UC-L16).
+private struct EmptySyncQueue: Encodable {
+    let ops: [String]
+    init() { ops = [] }
+}
+private struct DeviceRevokeRequest: Encodable { let deviceId: String }
+
 public struct NativeCoreClient: Sendable {
     private let connection: any SignedAtlasCoreConnection
     public let role: CoreConnectionRole
@@ -76,6 +83,16 @@ public struct NativeCoreClient: Sendable {
     private func opaque(_ value: String) throws -> String {
         guard value.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression) != nil else { throw NativeCoreError.invalidInput }
         return value
+    }
+    /// UC-L16: a paired device reads its cache ruling by syncing an empty queue. A revoked device is refused (403, `.permission`); the caller then purges.
+    public func deviceCacheRuling() async throws -> DeviceCacheRuling? {
+        try pairedOnly()
+        return try await post(DeviceSyncReply.self, "/v1/sync", EmptySyncQueue()).cache
+    }
+    /// UC-L16: the owner revokes a device. The reply carries the ruling that now applies to that device's cache (a purge).
+    public func revokeDevice(_ deviceID: String) async throws -> DeviceRevokeReply {
+        try ownerOnly()
+        return try await post(DeviceRevokeReply.self, "/v1/devices/revoke", DeviceRevokeRequest(deviceId: try opaque(deviceID)))
     }
     public func consent() async throws -> ConsentState { try ownerOnly(); return try await get(ConsentState.self, "/v1/consent") }
     public func modelChoice() async throws -> ModelChoice { try ownerOnly(); return try await get(ModelChoice.self, "/v1/model-choice") }

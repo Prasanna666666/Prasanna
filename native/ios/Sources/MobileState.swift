@@ -64,6 +64,8 @@ final class MobileState: ObservableObject {
     @Published private(set) var linkState: MobileLinkState = .unavailable
     @Published private(set) var turns: [MobileTurn] = []
     @Published private(set) var handoffs: HandoffList?
+    /// UC-L16: the Core's last cache ruling for this device; nil after a purge or a refusal.
+    @Published private(set) var cacheRuling: DeviceCacheRuling?
     @Published private(set) var handoffAnswer: ContinuitySnapshot?
     @Published private(set) var handoffExpiry: Date?
     @Published private(set) var handoffNotice: String?
@@ -129,6 +131,7 @@ final class MobileState: ObservableObject {
             guard foreground, handoffEpoch == epoch else { return }
             handoffs = result
             linkState = .authorized
+            await enforceCacheRuling(session)
         } catch {
             guard handoffEpoch == epoch else { return }
             invalidateDisplays(reason: errorMessage(error))
@@ -370,6 +373,33 @@ final class MobileState: ObservableObject {
         handoffExpiry = nil
         isReadingHandoff = false
         handoffNotice = reason
+        purgeAnswerCache()
+    }
+
+    /// UC-L16: read the Core's cache ruling for this device and act on it. A refused (revoked) device purges. A reply with no ruling purges.
+    /// An unreachable Core keeps the last ruling, whose expiry still applies on this device's clock.
+    private func enforceCacheRuling(_ session: MobileSession) async {
+        do {
+            cacheRuling = try await session.client.deviceCacheRuling()
+        } catch NativeCoreError.permission {
+            cacheRuling = nil
+        } catch {
+            // Unreachable: keep the last ruling. Nothing new is learned, so nothing new is kept.
+        }
+        switch cacheRuling?.outcome() ?? .purge(reason: "no_ruling") {
+        case .purge:
+            cacheRuling = nil
+            handoffs = nil  // the shared-task list is cached content too; a kept ruling leaves it in place
+        case .keep: break  // kept own-record domains are not held on iOS, so there is nothing to keep
+        }
+        purgeAnswerCache()
+    }
+
+    /// UC-L16: this device keeps no answer, citation or open handoff snapshot past a ruling. Answers are never an own-record domain, so no ruling keeps them.
+    private func purgeAnswerCache() {
+        handoffAnswer = nil
+        handoffExpiry = nil
+        controlled = nil
         clearCitation()
         for index in turns.indices { turns[index].answer = nil }
     }
