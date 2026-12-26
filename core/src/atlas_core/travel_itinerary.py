@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta
+from math import asin, cos, radians, sin, sqrt
 from typing import Any
 
 MAX_BYTES = 16_384
@@ -15,7 +16,14 @@ MAX_PLACE = 220
 MAX_SOURCE = 120  # SCR-05: a source label only, the text of the supplied quote's source; never a link or a fetched address
 IDENT = re.compile(r"[a-z0-9-]{1,48}\Z")
 FIELDS = {"id", "title", "starts", "ends", "place", "buffer_minutes"}
-OPTIONAL_FIELDS = {"source"}  # SCR-05: optional; an entry saved before this field existed stays valid
+PLACE_FIELDS = {"lat", "lon", "speed_kmh"}  # SCR-05: the owner's own coordinates and assumed speed, given together
+EVIDENCE_FIELDS = {"evidence_id", "evidence_version", "evidence_name"}  # SCR-05: one booking document of the owner's, by id and exact version
+OPTIONAL_FIELDS = {"source"} | PLACE_FIELDS | EVIDENCE_FIELDS  # an entry saved before these fields existed stays valid
+MAX_SPEED = 900
+DEFAULT_SPEED = 30
+EVIDENCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+EVIDENCE_VERSION = re.compile(r"[0-9a-f]{64}\Z")
+EARTH_KM = 6371.0
 
 
 def instant(value: str) -> datetime:
@@ -31,6 +39,38 @@ def _check_source(value: object) -> None:
     """SCR-05: the source is a label typed or copied from the owner's quote. It is kept as text; no address is opened or fetched."""
     if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > MAX_SOURCE or "://" in value or "www." in value.casefold():
         raise ValueError("invalid source label")
+
+
+def _check_extras(row: dict[str, Any]) -> None:
+    """Coordinates and a booking document are each all or nothing."""
+    keys = set(row)
+    if keys & PLACE_FIELDS:
+        if not keys >= PLACE_FIELDS:
+            raise ValueError("incomplete coordinates")
+        for name, limit in (("lat", 90), ("lon", 180)):
+            value = row[name]
+            if type(value) not in (int, float) or not -limit <= value <= limit:
+                raise ValueError("invalid coordinates")
+        if type(row["speed_kmh"]) is not int or not 1 <= row["speed_kmh"] <= MAX_SPEED:
+            raise ValueError("invalid speed assumption")
+    if keys & EVIDENCE_FIELDS:
+        if not keys >= EVIDENCE_FIELDS:
+            raise ValueError("incomplete evidence")
+        ident, version, name = row["evidence_id"], row["evidence_version"], row["evidence_name"]
+        if not (isinstance(ident, str) and EVIDENCE_ID.match(ident) and isinstance(version, str) and EVIDENCE_VERSION.match(version)):
+            raise ValueError("invalid evidence")
+        if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > MAX_SOURCE:
+            raise ValueError("invalid evidence name")
+
+
+def distance_km(first: dict[str, Any], second: dict[str, Any]) -> float | None:
+    """The straight-line (great circle) distance between two stops that both have coordinates. Never a route."""
+    if "lat" not in first or "lat" not in second:
+        return None
+    a, b = radians(first["lat"]), radians(second["lat"])
+    across = radians(second["lon"] - first["lon"])
+    half = sin((b - a) / 2) ** 2 + cos(a) * cos(b) * sin(across / 2) ** 2
+    return 2 * EARTH_KM * asin(min(1.0, sqrt(half)))
 
 
 def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, Any]]:
@@ -57,6 +97,7 @@ def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, An
                 raise ValueError("invalid text")
         if "source" in row:
             _check_source(row["source"])
+        _check_extras(row)
         start, end = instant(row["starts"]), instant(row["ends"])
         if end <= start or start < lower or (upper is not None and end > upper):
             raise ValueError("entry outside trip or invalid range")
@@ -74,8 +115,12 @@ def conflicts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             arrival = instant(following["starts"])
             if arrival < end:
                 found.append({"first": current["id"], "second": following["id"], "kind": "overlap"})
-            elif j == 0 and arrival < end + timedelta(minutes=following["buffer_minutes"]):
-                found.append({"first": current["id"], "second": following["id"], "kind": "transfer_buffer"})
+            elif j == 0:
+                if arrival < end + timedelta(minutes=following["buffer_minutes"]):
+                    found.append({"first": current["id"], "second": following["id"], "kind": "transfer_buffer"})
+                away = distance_km(current, following)
+                if away is not None and away / following["speed_kmh"] * 60 > (arrival - end).total_seconds() / 60:
+                    found.append({"first": current["id"], "second": following["id"], "kind": "too_far"})
     return found
 
 
@@ -122,4 +167,18 @@ def placed_after_previous(rows: list[dict[str, Any]], ident: str) -> list[dict[s
         if row["id"] == ident:
             row["starts"] = (instant(row["starts"]) + shift).isoformat()
             row["ends"] = (instant(row["ends"]) + shift).isoformat()
+    return result
+
+
+def placed_after(rows: list[dict[str, Any]], ident: str, after: str) -> list[dict[str, Any]]:
+    """Reorder: the stop starts when the chosen stop ends plus its own transfer buffer, keeping its duration. Range checks run in validate_wire."""
+    target, before = _stop(rows, ident), _stop(rows, after)
+    if ident == after:
+        raise ValueError("a stop cannot follow itself")
+    shift = instant(before["ends"]) + timedelta(minutes=target["buffer_minutes"]) - instant(target["starts"])
+    result = [dict(row) for row in rows]
+    for row in result:
+        if row["id"] == ident:
+            row["starts"] = (instant(row["starts"]) + shift).astimezone(instant(before["ends"]).tzinfo).isoformat()
+            row["ends"] = (instant(row["ends"]) + shift).astimezone(instant(before["ends"]).tzinfo).isoformat()
     return result

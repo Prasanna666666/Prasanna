@@ -494,6 +494,16 @@ ALLOWED_FREE_TEXT = {
     "HouseholdQuoteEvidence/properties/lines/items/properties/excerpt",  # owner-only exact selected quote evidence, never logged
     "FinancePaperSource/properties/path",  # UC-017 selected owner document relative locator, never logged
     "FinancePaperSource/properties/lines/items/properties/text",  # exact selected source text, owner only
+    "TravelEvidence/properties/quotes/items/properties/name",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/provider",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/reference",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/lines/items/properties/text",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/unread/items/properties/name",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/stated",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/total",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/refund",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/loss",  # SCR-05: the owner's own document text, bounded, owner only, never logged
+    "TravelEvidence/properties/quotes/items/properties/refund_until",  # SCR-05: the owner's own document text, bounded, owner only, never logged
     "EnergyRooms/properties/held_assignments/items/properties/room",  # UC-052 held owner-reviewed labels, never active or logged
     "EnergyRooms/properties/assignments/items/properties/room",  # UC-052 owner-entered room label, encrypted local workspace
     "EnergyRoomsChange/properties/room",
@@ -891,6 +901,7 @@ NEW_PATHS = {
     "/v1/finance/review",  # UC-017: exceptions, dates, currencies and a scenario; reads only
     "/v1/finance/review/decide",  # UC-017: one owner decision about one exception
     "/v1/finance/review/source",  # UC-017: exact selected current evidence, owner-only read
+    "/v1/travel/evidence",  # SCR-05: the owner's travel documents, exact figures, owner-only read
     "/v1/travel/packing-import/preview",
     "/v1/finance/portfolio/saved",
     "/v1/finance/portfolio/saved/clear",

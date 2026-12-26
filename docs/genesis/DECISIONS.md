@@ -1600,3 +1600,23 @@ Test: `core/tests/test_scr01_home_kept.py`, `core/tests/test_scr01_workspace_lay
 ## 26 Dec 2026: one public fetch worker (merge of row-close-c, PRD-4-17 and SEC-04)
 
 Recommended option taken (owner rule). Both lines of work built an isolated public fetch. Only `fetch_worker.IsolatedTransport` is kept and `egress.IsolatedTransport` is removed: it applies the same file boundary and also limits TCP to port 443, allows IPv4/IPv6 sockets only, and Core refuses a reply that does not report that confinement. This supersedes the `egress.IsolatedTransport` name in the SEC-04 entry above. The SEC-04 guard tests in `core/tests/test_public_parser.py` now run against it.
+## 26 Dec 2026 — SCR-04: the agent that prepares Finance exceptions is the Core's deterministic reviewer (recommended option taken)
+
+Recommended option taken (owner rule). "Agent-prepared exception review" is met by the Core preparing candidates, uncertainties and exceptions from the owner's records and documents, shown on the Finance page itself without any entry by the owner, with the existing watcher notices. The local model takes no part in matching or figures: exact numbers and dates are computed by code, and the reconciliation behaviour in `PURPOSE_LED_UI_AUDIT.md` (candidates, uncertainties, exceptions only) needs no model. Free questions over chosen Finance records stay with the existing Ask.
+Also: liabilities are the owner's recorded debt records, labelled historical and never a live balance. The Core builds the 1.1 contract before it says READY, so the first page after a start is not timed out.
+Tests: `core/tests/test_finance_review.py`, `core/tests/test_finance_liabilities.py`.
+
+## 26 Dec 2026 — SCR-05: offline coordinate map, straight-line check, and the owner's documents as sources (recommended options taken)
+
+Recommended options taken (owner rule), each the safest one that keeps every gate:
+- The map is drawn from coordinates the owner types: no tiles, no route, nothing fetched. A conflict is also raised when the straight-line distance cannot be covered in the gap at the owner's assumed speed. A straight line is a lower bound, so it never claims a route or a live travel time.
+- Reorder is drag and drop or "Put after" (same form): the stop starts when the chosen stop ends plus its own buffer.
+- Cost and refund comparisons and booking evidence come from the owner's own travel quotes and booking confirmations in Documents (`/v1/travel/evidence`, 1.1 delta), read from labelled lines only. Travellers and a cancellation day are editable and nothing is saved. A figure the document does not state stays unknown; currencies are never converted or added. A stop keeps a booking document by id and exact version; a changed document's lines are not shown.
+- The typed comparison form stays, closed, below the documents.
+Tests: `core/tests/test_travel_workspace_screen.py`.
+
+## 26 Dec 2026 — SCR-07: the native update control names a release folder; the Core verifies and switches (recommended option taken)
+
+Recommended options taken (owner rule). The native Mac app has an Updates screen over the existing owner routes (`/v1/app/updates`, `install`, `rollback`): the owner picks a release folder, the Core checks the signature, takes a verified backup and switches, and can go back. No new update channel or network path. The portable launcher's update and rollback are UC-L17's work and are not changed here.
+The Swift sources are not compiled here (no Swift toolchain or Apple SDK). The native app is still given no owner Core connection, has no first-run host set-up and no packaged one-click bundle; these need a Mac.
+Tests: `core/tests/test_native_candidates.py`, `core/tests/test_update_keeps_choices.py`.

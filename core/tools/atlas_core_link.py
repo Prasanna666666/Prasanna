@@ -169,6 +169,7 @@ POST_PATHS = frozenset(
         "/v1/finance/review",  # UC-017: exceptions, dates and currencies, one scenario; reads only
         "/v1/finance/review/decide",  # UC-017: one owner decision about one exception
         "/v1/finance/review/source",  # UC-017: selected current original finance paper lines only
+        "/v1/travel/evidence",  # SCR-05: exact figures from the owner's own travel documents; reads only
         "/v1/finance/statement-reconcile",  # FIN-03: statement and ledger reconciliation
         "/v1/finance/bank-statement",  # FIN-03: owner CSV or OFX bank statement import (one consent-bound write)
         "/v1/actions/bulk/preview",  # UC-035: bulk preview, nothing written

@@ -16,6 +16,7 @@ from conftest import KEY
 from test_domains import DomainWorld
 from test_web_compare_and_filters import Website
 
+from atlas_core import contracts
 from atlas_core.finance_calc import Tx, monthly_evidence
 from atlas_core.records import Record
 from atlas_core.recordstore import RecordStore, StoredRecords
@@ -289,6 +290,9 @@ def _money(rid, day, amount, kind, merchant, category):
 
 
 def test_through_the_real_core_each_chart_bar_opens_the_records_it_sums_and_they_add_to_it(tmp_path):
+    # The first API 1.1 response in a process builds the 1.1 contract (about 8-9 s here, meta-checking 342 delta definitions). That is a
+    # one-time start-up cost, not the page under test, so it is paid before the client's 10 s read timeout starts. Validation is unchanged.
+    contracts._validator("FinanceSummary", "1.1")
     world = DomainWorld(tmp_path)
     world.clock.now = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
     store = RecordStore(tmp_path / "finance.sqlite", KEY + "web-bars", frozenset({"finance"}))

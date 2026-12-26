@@ -163,6 +163,7 @@ FINANCE_MONTH_EVIDENCE = "/v1/finance/month-evidence"
 FINANCE_ARCHIVE = "/v1/finance/archive"
 FINANCE_REVIEW = "/v1/finance/review"  # UC-017: exceptions, dates and currencies, and a scenario over the owner's assumptions; reads only
 FINANCE_REVIEW_SOURCE = "/v1/finance/review/source"  # UC-017 selected exact original paper lines only
+TRAVEL_EVIDENCE = "/v1/travel/evidence"  # SCR-05: the owner's travel quotes and booking documents, exact figures; reads only
 FINANCE_REVIEW_DECIDE = "/v1/finance/review/decide"  # UC-017: one owner decision about one exception
 FINANCE_SUMMARY = "/v1/finance/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Finance source
 CHANGES, CHANGES_SEEN, CHANGES_PAGE = "/v1/changes", "/v1/changes/seen", "/v1/changes/page"  # owner-only API 1.1 routes
@@ -398,6 +399,7 @@ class _ApiPorts(TypedDict, total=False):
     restricted_grant: Callable[[str], str | None]
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
     finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
+    travel_evidence: Callable[[dict[str, Any]], tuple[dict[str, Any], Callable[[], bool]]] | None
     bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -481,6 +483,7 @@ class CoreApi:
         self._set_research_settings_port = ports.get("set_research_settings")
         self._finance_entry = ports.get("finance_entry")
         self._finance_review_port = ports.get("finance_review")
+        self._travel_evidence_port = ports.get("travel_evidence")
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
@@ -621,6 +624,7 @@ class CoreApi:
             FINANCE_REVIEW: lambda: self._finance_review(request, client, "FinanceReviewRequest", "FinanceReview"),
             FINANCE_REVIEW_DECIDE: lambda: self._finance_review(request, client, "FinanceReviewDecision", "FinanceReviewReceipt"),
             FINANCE_REVIEW_SOURCE: lambda: self._finance_review(request, client, "FinancePaperSourceRequest", "FinancePaperSource"),
+            TRAVEL_EVIDENCE: lambda: self._travel_evidence(request, client),
             FINANCE_BILL_PAYMENT: lambda: self._bill_payment(request, client),
             "/v1/investments/connected": lambda: self._connected_portfolio(request, client),
             FINANCE_ENTRY: lambda: self._write_finance_entry(request, client, remove=False),
@@ -1287,6 +1291,28 @@ class CoreApi:
             if finance_guard is not None:
                 finance_guard()
             self._check_current_read(documents[0])
+
+        reply.delivery_guard = recheck
+        return reply
+
+    def _travel_evidence(self, request: Request, client: str) -> Response:
+        """SCR-05: owner only. What was read from documents is withheld if the Documents grant or the owner goes before delivery."""
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        if self._travel_evidence_port is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("TravelEvidenceRequest", body, "1.1")
+        result, current = self._travel_evidence_port(body)
+        reply = self._owner_reply(client, result, "TravelEvidence")
+        owner = reply.delivery_guard
+
+        def recheck() -> None:
+            if owner is not None:
+                owner()
+            self._check_current_read(current)
 
         reply.delivery_guard = recheck
         return reply

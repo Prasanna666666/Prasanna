@@ -892,3 +892,107 @@ def decide(
     except StoreError as error:
         raise CoreError(error.code if error.code == "source_denied" else "conflict") from None
     return {"id": asked["id"], "decision": asked["decision"]}
+
+
+# SCR-05 (here because it reads labelled lines as the Finance papers do): the owner's own travel quotes and booking confirmations, read from labelled lines only. A missing, repeated or ambiguous figure is not guessed.
+TRAVEL_PAPER_WORDS = ("quote", "quotation", "offer", "offerte", "booking", "reservation", "ticket", "boarding", "confirmation")
+MAX_TRAVEL_PAPERS = 100
+_BOOKING = re.compile(r"\b(?:booking confirmation|reservation|e-ticket|ticket|boarding pass)\b", re.I)
+_QUOTE = re.compile(r"\b(?:quote|quotation|offer|offerte)\b", re.I)
+_TRAVEL = re.compile(r"\b(?:travel|trip|flight|hotel|train|ferry|bus|rail|stay)\b", re.I)
+_LABELS = {
+    "provider": frozenset({"provider", "supplier", "airline", "hotel", "operator", "from"}),
+    "total": frozenset({"total", "total price", "price", "total paid"}),
+    "per_person": frozenset({"price per person", "fare per person"}),
+    "reference": frozenset({"reference", "booking reference", "confirmation number"}),
+    "free_until": frozenset({"free cancellation until"}),
+    "refund_until": frozenset({"refund until", "refundable until"}),
+    "fee": frozenset({"cancellation fee", "refund fee"}),
+    "refundable": frozenset({"refundable", "refund terms"}),
+}
+
+
+def travel_paper(source_id: str, version: str, name: str, text: str) -> tuple[str, dict[str, Any] | None] | None:
+    """(kind, facts) for a travel quote or booking confirmation; facts is None when it does not state one clear price; None for other documents."""
+    heading = " ".join([line for line in text[:MAX_SCANNED].splitlines() if line.strip()][:HEADING_LINES])
+    if _BOOKING.search(heading):
+        kind = "booking"
+    elif _QUOTE.search(heading) and _TRAVEL.search(heading):
+        kind = "quote"
+    else:
+        return None
+    found: dict[str, list[tuple[str, int, str]]] = {key: [] for key in _LABELS}
+    for match in _LABELLED.finditer(text[:MAX_SCANNED]):
+        label = match.group(1).strip().casefold()
+        for key, names in _LABELS.items():
+            if label in names:
+                found[key].append((match.group(2), text.count("\n", 0, match.start()) + 1, match.group(0)))
+    if any(len(values) > 1 for values in found.values()) or len(found["total"]) + len(found["per_person"]) != 1:
+        return kind, None
+    one = {key: values[0][0] for key, values in found.items() if values}
+    price = _money(one.get("total") or one["per_person"])
+    fee = _money(one["fee"]) if "fee" in one else None
+    until_text = one.get("free_until") or one.get("refund_until")
+    until = _day(until_text) if until_text else None
+    if (
+        price is None
+        or ("fee" in one and (fee is None or fee[1] != price[1]))
+        or (until_text and until is None)
+        or ("free_until" in one and "refund_until" in one)
+    ):
+        return kind, None
+    refundable = one.get("refundable", "").strip().casefold()
+    used = sorted({(values[0][1], _clean(values[0][2], 200)) for values in found.values() if values})
+    return kind, {
+        "source_id": source_id,
+        "version": version,
+        "name": _clean(name) or "Checked scan",
+        "kind": kind,
+        "provider": _clean(one.get("provider", "")),
+        "reference": _clean(one.get("reference", "")),
+        "currency": price[1],
+        "stated": str(price[0]),
+        "per_person": "per_person" in one,
+        "refund_until": until or "",
+        "free_until": "free_until" in one,
+        "cancel_fee": None if fee is None else str(fee[0]),
+        "nonrefundable": refundable in ("no", "non-refundable", "nonrefundable", "not refundable"),
+        "lines": [{"number": number, "text": line} for number, line in used],
+    }
+
+
+def _cancellation(facts: dict[str, Any], total: Decimal, cancel_on: str) -> tuple[str, str | None, str | None]:
+    """(status, refund, loss) if cancelled on that day, only from what the document states."""
+    if facts["nonrefundable"]:
+        return "nonrefundable", "0", str(total)
+    if facts["refund_until"]:
+        if date.fromisoformat(cancel_on) > date.fromisoformat(facts["refund_until"]):
+            return "window_passed", None, None
+        fee = Decimal(facts["cancel_fee"]) if facts["cancel_fee"] is not None else (Decimal(0) if facts["free_until"] else None)
+        if fee is not None and fee <= total:
+            return "refundable", str(total - fee), str(fee)
+    return "unknown", None, None
+
+
+def travel_evidence(sources: Iterable[tuple[str, str, str, str]], travellers: int, cancel_on: str | None) -> dict[str, Any]:
+    """Exact cost and refund figures of the owner's travel documents under their editable assumptions. Currencies are never added or compared."""
+    quotes: list[dict[str, Any]] = []
+    unread: list[dict[str, str]] = []
+    for source_id, version, name, text in sources:
+        read = travel_paper(source_id, version, name, text)
+        if read is None:
+            continue
+        kind, facts = read
+        if facts is None:
+            unread.append({"source_id": source_id, "name": _clean(name) or "Checked scan", "kind": kind})
+            continue
+        total = Decimal(facts["stated"]) * (travellers if facts["per_person"] else 1)
+        status, refund, loss = _cancellation(facts, total, cancel_on) if cancel_on else ("not_asked", None, None)
+        del facts["free_until"], facts["nonrefundable"], facts["cancel_fee"]
+        quotes.append(facts | {"total": str(total), "cancellation": status, "refund": refund, "loss": loss})
+    lowest = []
+    for currency in sorted({q["currency"] for q in quotes if q["kind"] == "quote"}):
+        same = [q for q in quotes if q["currency"] == currency and q["kind"] == "quote"]
+        least = min(Decimal(q["total"]) for q in same)
+        lowest += [q["source_id"] for q in same if len(same) > 1 and Decimal(q["total"]) == least]
+    return {"travellers": travellers, "quotes": quotes, "unread": unread, "lowest_ids": lowest, "computed_by_code": True}

@@ -553,6 +553,27 @@
       },
       "description": "Propose one typed action as the owner. It runs at once if it needs no approval (everything outside PRD 4.4's four categories), otherwise it answers `needs_approval` with the exact payload and an approval id; the owner approves that id and proposes the SAME action and payload again with it. Owner client only."
     },
+    "AgentRunState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "paused"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "description": "UC-030 owner pause of one agent run: the run's state after the owner pauses or resumes it. Its plan and progress are kept; a paused run is held before its next step and is not picked up as queued work. Owner only; the reply carries no question, answer, plan or source text."
+    },
     "AnswerActivity": {
       "type": "object",
       "additionalProperties": false,
@@ -3855,6 +3876,94 @@
       ],
       "description": "UC-005: what was added, edited or removed since the owner last looked, across the owner's own records and the permitted indexed sources. Computed by code; ids, kinds, times and counts, plus the titles of the owner's own records. Owner client only."
     },
+    "ChatPlanRequest": {
+      "description": "CHAT-01: one Home question and the source names this Ask permits; no source content. Signed local owner only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question",
+        "sources"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "mail",
+              "web"
+            ]
+          }
+        }
+      }
+    },
+    "ChatPlanResult": {
+      "description": "CHAT-01: the local model's checked lookup plan, one query per permitted source, or not_planned with the failed check's code. Never logged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "lookups"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "not_planned"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "not_a_plan",
+            "bad_count",
+            "bad_entry",
+            "source_not_permitted",
+            "duplicate_source",
+            "bad_query"
+          ]
+        },
+        "lookups": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "query"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "documents",
+                  "mail",
+                  "web"
+                ]
+              },
+              "query": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              }
+            }
+          }
+        }
+      }
+    },
     "Citation": {
       "type": "object",
       "additionalProperties": false,
@@ -5009,6 +5118,164 @@
           }
         }
       ]
+    },
+    "DesktopSessionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "enable",
+            "stop"
+          ]
+        },
+        "windows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/DesktopWindowChoice"
+          }
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "DesktopSessionStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "expires_in",
+        "chosen",
+        "steps"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "paused",
+            "expired"
+          ]
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "chosen": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/DesktopWindowChoice"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "app",
+              "window",
+              "outcome"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "desktop.click",
+                  "desktop.type"
+                ]
+              },
+              "app": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "window": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "outcome": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "DesktopWindowChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "window"
+      ],
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/DesktopWindowName"
+        },
+        "window": {
+          "$ref": "#/$defs/DesktopWindowName"
+        }
+      }
+    },
+    "DesktopWindowList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "windows",
+        "truncated"
+      ],
+      "properties": {
+        "windows": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "app",
+              "title"
+            ],
+            "properties": {
+              "app": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "title": {
+                "$ref": "#/$defs/DesktopWindowName"
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "enum": [
+            "permission_needed",
+            "not_on_a_mac",
+            "query_timed_out"
+          ]
+        }
+      }
+    },
+    "DesktopWindowName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\x00-\\x1f\\x7f]{1,200}$"
     },
     "DeviceList": {
       "type": "object",
@@ -22047,6 +22314,215 @@
       "type": "string",
       "format": "date-time"
     },
+    "TravelEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "travellers",
+        "quotes",
+        "unread",
+        "lowest_ids",
+        "computed_by_code"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "off",
+            "partial",
+            "ready"
+          ]
+        },
+        "travellers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "quotes": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "version",
+              "name",
+              "kind",
+              "provider",
+              "reference",
+              "currency",
+              "stated",
+              "per_person",
+              "total",
+              "refund_until",
+              "cancellation",
+              "refund",
+              "loss",
+              "lines"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "kind": {
+                "enum": [
+                  "quote",
+                  "booking"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "reference": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "currency": {
+                "type": "string",
+                "maxLength": 3,
+                "pattern": "^[A-Z]{3}$"
+              },
+              "stated": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,12})?$"
+              },
+              "per_person": {
+                "type": "boolean"
+              },
+              "total": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,12})?$"
+              },
+              "refund_until": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "cancellation": {
+                "enum": [
+                  "not_asked",
+                  "nonrefundable",
+                  "window_passed",
+                  "refundable",
+                  "unknown"
+                ]
+              },
+              "refund": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "loss": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "lines": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "number",
+                    "text"
+                  ],
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "unread": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "kind": {
+                "enum": [
+                  "quote",
+                  "booking"
+                ]
+              }
+            }
+          }
+        },
+        "lowest_ids": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        },
+        "computed_by_code": {
+          "const": true
+        }
+      }
+    },
+    "TravelEvidenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "travellers"
+      ],
+      "properties": {
+        "travellers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "cancel_on": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
+    },
     "TravelResearchRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -25448,273 +25924,6 @@
               },
               "shortened": {
                 "type": "boolean"
-              }
-            }
-          }
-        }
-      }
-    },
-    "AgentRunState": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "task_id",
-        "state",
-        "paused"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/Opaque"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskState"
-        },
-        "paused": {
-          "type": "boolean"
-        }
-      },
-      "description": "UC-030 owner pause of one agent run: the run's state after the owner pauses or resumes it. Its plan and progress are kept; a paused run is held before its next step and is not picked up as queued work. Owner only; the reply carries no question, answer, plan or source text."
-    },
-    "DesktopWindowName": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200,
-      "pattern": "^[^\\x00-\\x1f\\x7f]{1,200}$"
-    },
-    "DesktopWindowChoice": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "app",
-        "window"
-      ],
-      "properties": {
-        "app": {
-          "$ref": "#/$defs/DesktopWindowName"
-        },
-        "window": {
-          "$ref": "#/$defs/DesktopWindowName"
-        }
-      }
-    },
-    "DesktopSessionRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "action"
-      ],
-      "properties": {
-        "action": {
-          "type": "string",
-          "enum": [
-            "enable",
-            "stop"
-          ]
-        },
-        "windows": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 10,
-          "items": {
-            "$ref": "#/$defs/DesktopWindowChoice"
-          }
-        },
-        "ttl_seconds": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3600
-        }
-      }
-    },
-    "DesktopSessionStatus": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "state",
-        "expires_in",
-        "chosen",
-        "steps"
-      ],
-      "properties": {
-        "state": {
-          "type": "string",
-          "enum": [
-            "off",
-            "on",
-            "paused",
-            "expired"
-          ]
-        },
-        "expires_in": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 3600
-        },
-        "chosen": {
-          "type": "array",
-          "maxItems": 10,
-          "items": {
-            "$ref": "#/$defs/DesktopWindowChoice"
-          }
-        },
-        "steps": {
-          "type": "array",
-          "maxItems": 20,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "app",
-              "window",
-              "outcome"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "enum": [
-                  "desktop.click",
-                  "desktop.type"
-                ]
-              },
-              "app": {
-                "$ref": "#/$defs/DesktopWindowName"
-              },
-              "window": {
-                "$ref": "#/$defs/DesktopWindowName"
-              },
-              "outcome": {
-                "type": "string",
-                "pattern": "^[a-z0-9_]{1,64}$"
-              }
-            }
-          }
-        }
-      }
-    },
-    "DesktopWindowList": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "windows",
-        "truncated"
-      ],
-      "properties": {
-        "windows": {
-          "type": "array",
-          "maxItems": 500,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "app",
-              "title"
-            ],
-            "properties": {
-              "app": {
-                "$ref": "#/$defs/DesktopWindowName"
-              },
-              "title": {
-                "$ref": "#/$defs/DesktopWindowName"
-              }
-            }
-          }
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "string",
-          "enum": [
-            "permission_needed",
-            "not_on_a_mac",
-            "query_timed_out"
-          ]
-        }
-      }
-    },
-    "ChatPlanRequest": {
-      "description": "CHAT-01: one Home question and the source names this Ask permits; no source content. Signed local owner only.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "question",
-        "sources"
-      ],
-      "properties": {
-        "question": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400
-        },
-        "sources": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 3,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "enum": [
-              "documents",
-              "mail",
-              "web"
-            ]
-          }
-        }
-      }
-    },
-    "ChatPlanResult": {
-      "description": "CHAT-01: the local model's checked lookup plan, one query per permitted source, or not_planned with the failed check's code. Never logged.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "reason",
-        "lookups"
-      ],
-      "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "planned",
-            "not_planned"
-          ]
-        },
-        "reason": {
-          "type": "string",
-          "enum": [
-            "accepted",
-            "not_a_plan",
-            "bad_count",
-            "bad_entry",
-            "source_not_permitted",
-            "duplicate_source",
-            "bad_query"
-          ]
-        },
-        "lookups": {
-          "type": "array",
-          "maxItems": 3,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "source",
-              "query"
-            ],
-            "properties": {
-              "source": {
-                "type": "string",
-                "enum": [
-                  "documents",
-                  "mail",
-                  "web"
-                ]
-              },
-              "query": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 400
               }
             }
           }

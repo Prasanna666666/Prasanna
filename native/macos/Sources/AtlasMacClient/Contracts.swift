@@ -155,6 +155,16 @@ public struct HandoffShared: Decodable, Sendable {
     public let expiresAt: String
 }
 public struct HandoffRevoked: Decodable, Sendable { public let revoked: Bool }
+/// SCR-07: the Core's signed update, as it reports it. `refused` is the Core's code when nothing was switched.
+public struct UpdateStatus: Decodable, Sendable {
+    public let installed: String?
+    public let canRollBack: Bool
+}
+public struct UpdateResult: Decodable, Sendable {
+    public let installed: String?
+    public let restartNeeded: Bool
+    public let refused: String?
+}
 public struct DeviceList: Decodable, Sendable {
     public struct Device: Decodable, Identifiable, Sendable {
         public let deviceId: String

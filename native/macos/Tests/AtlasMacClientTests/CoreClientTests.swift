@@ -55,6 +55,29 @@ final class CoreClientTests: XCTestCase {
         let calls = await connection.observed()
         XCTAssertEqual(calls.map(\.path), ["/v1/consent"])
     }
+    func testUpdateControlUsesTheOwnerUpdateRoutesAndReportsARefusal() async throws {
+        let connection = FixtureConnection([
+            reply(#"{"installed":"1.0.0","can_roll_back":false}"#),
+            reply(#"{"installed":null,"restart_needed":false,"refused":"bad_signature"}"#),
+            reply(#"{"installed":"0.9.0","restart_needed":true}"#)])
+        let client = NativeCoreClient(connection: connection)
+        let status = try await client.updateStatus()
+        XCTAssertEqual(status.installed, "1.0.0")
+        let refused = try await client.installUpdate(folder: "/synthetic/release")
+        XCTAssertEqual(refused.refused, "bad_signature")
+        let back = try await client.rollBackUpdate()
+        XCTAssertTrue(back.restartNeeded)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback"])
+    }
+    func testPairedDeviceCannotUpdate() async throws {
+        let connection = FixtureConnection([])
+        let client = NativeCoreClient(connection: connection, role: .pairedDevice(allowedSources: ["documents"]))
+        do { _ = try await client.installUpdate(folder: "/synthetic/release"); XCTFail("Expected refusal") }
+        catch { XCTAssertEqual(error as? NativeCoreError, .permission) }
+        let calls = await connection.observed()
+        XCTAssertTrue(calls.isEmpty)
+    }
     func testVersionMismatchNeverProducesTaskOrConsent() async throws {
         let connection = FixtureConnection([reply(consentJSON, version: "1.0")])
         do { _ = try await NativeCoreClient(connection: connection).consent(); XCTFail("Expected failure") }
